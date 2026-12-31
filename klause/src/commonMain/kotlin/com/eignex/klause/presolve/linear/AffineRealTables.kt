@@ -86,21 +86,22 @@ internal class AffineRealTables(
         }
         if (!enabled || predicates.isEmpty() || inputs.size < 2) return emptyList()
         declarations(inputs)
-        for ((index, factor) in factors.withIndex()) {
+        for ((index, operands) in definitions) {
+            capture { work.spend() }
+            if (!enabled) return emptyList()
+            val result = (factors[index] as Clause).literals.last()
+            conjunction(result, operands, Lit.NONE)
+            if (operands.size == 2) {
+                val first = predicates[operands[0]]
+                val second = predicates[operands[1]]
+                if (first != null && second != null) equalityFromBounds(result, first, second)
+            }
+        }
+        for (factor in factors) {
             capture { work.spend() }
             if (!enabled) return emptyList()
             if (factor !is Clause) continue
             val lits = factor.literals
-            val operands = definitions[index]
-            if (operands != null) {
-                val result = lits.last()
-                conjunction(result, operands, Lit.NONE)
-                if (operands.size == 2) {
-                    val first = predicates[operands[0]]
-                    val second = predicates[operands[1]]
-                    if (first != null && second != null) equalityFromBounds(result, first, second)
-                }
-            }
             if (lits.last() in scalars) {
                 val terms = IntArray(lits.size) { if (it == lits.lastIndex) lits[it] else Lit.negate(lits[it]) }
                 implication(terms, Lit.NONE)

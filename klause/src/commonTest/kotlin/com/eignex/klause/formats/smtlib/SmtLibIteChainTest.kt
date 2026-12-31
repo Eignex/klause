@@ -3,9 +3,8 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -39,35 +38,11 @@ class SmtLibIteChainTest {
         (check-sat)
         """.trimIndent()
 
-    private fun resultPerSelector(text: String): List<Long> {
-        val parsed = admitSmt(text)
-        val problem = parsed.model.bake()
-        val s = parsed.intVarNames.getValue("s")
+    private fun resultPerSelector(body: String): List<Long> = (SEL_LO..SEL_HI).map { v ->
+        val parsed = admitSmt(model(body, "(assert (= s $v))"))
         val r = parsed.intVarNames.getValue("r")
-        return (SEL_LO..SEL_HI).map { v ->
-            val domains = Array(problem.numIntVars) { i ->
-                if (i == s) IntDomain(v.toLong(), v.toLong()) else problem.rootIntDomain(i)
-            }
-            val solved = BacktrackSolver(problem.withIntDomains(domains).bake()).solve(BacktrackParams(randomSeed = 0L))
-            assertIs<SolveResult.Sat>(solved, "no solution for s = $v")
-            solved.assignment.ints[r]
-        }
-    }
-
-    @Test
-    fun `fixed entry variables should be reused for zero and signed endpoint constants`() {
-        val table = IteChainTable()
-        val constants = longArrayOf(0L, Long.MIN_VALUE, Long.MAX_VALUE, -1L)
-        var created = 0
-        for (i in constants.indices) {
-            assertEquals(i, table.fixedVar(constants[i]) { created++ })
-        }
-
-        for (i in constants.indices) {
-            assertEquals(i, table.fixedVar(constants[i]) { error("constant already has a variable") })
-        }
-
-        assertEquals(constants.size, created)
+        val solved = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
+        assertIs<OpenTheoryResult.Sat>(solved, "no solution for s = $v").assignment.intValue(r).toLong()
     }
 
     @Test
@@ -89,7 +64,7 @@ class SmtLibIteChainTest {
 
     @Test
     fun `a chain repeating an arm constant should keep the first arm that matches`() {
-        val text = model("(ite (= s 7) 1 ${chain("s") { if (it == 7) "2" else "${it * 10}" }})")
+        val body = "(ite (= s 7) 1 ${chain("s") { if (it == 7) "2" else "${it * 10}" }})"
         val expected = (SEL_LO..SEL_HI).map {
             when {
                 it == 7 -> 1L
@@ -98,6 +73,6 @@ class SmtLibIteChainTest {
             }
         }
 
-        assertEquals(expected, resultPerSelector(text))
+        assertEquals(expected, resultPerSelector(body))
     }
 }

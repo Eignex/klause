@@ -1,30 +1,13 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
-
-internal fun Compiler.Builder.retainDeclarationBounds() {
-    visitSmtDeclarationBounds(
-        semantics, intNames.filterKeys(::hasDeclarationSemantics).values,
-        realNames.filterKeys(::hasDeclarationSemantics).values, sourceCancellation,
-    ) { id, real, lower, value ->
-        factors.add(Linear.exact(
-            intArrayOf(if (real) Term.ofRealVar(id) else Term.ofIntVar(id)),
-            listOf(BigFraction.ONE), if (lower) LinearOp.GE else LinearOp.LE,
-            value.fraction(),
-        ))
-    }
-}
 
 internal fun smtPolynomialDeclarationBounds(
     semantics: EffectiveSourceSemantics,

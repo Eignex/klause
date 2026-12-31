@@ -149,7 +149,7 @@ class SourceSetupTest {
     fun `optional bound exhaustion should leave an exact product with its original witness`() {
         val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (= x 2)) (assert (= y (+ x 1))) (assert (= (* x y) 6)) " +
+                "(assert (= (* x y) 6)) (assert (= x 2)) (assert (= y (+ x 1))) " +
                 "(assert (= (div y 2) 1)) (assert (= (mod y 2) 1))",
         )
         val budget = PresolveBudget(1)

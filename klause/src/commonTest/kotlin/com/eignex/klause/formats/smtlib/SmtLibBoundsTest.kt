@@ -5,19 +5,9 @@ import com.eignex.klause.solver.source.pipelineRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SmtLibBoundsTest {
-    @Test
-    fun `bounds should decline products outside the signed integer range`() {
-        for ((coefficient, value) in listOf(-1L to Long.MIN_VALUE, Long.MIN_VALUE to -1L)) {
-            val result = mulAdd(0L, coefficient, value)
-
-            assertNull(result)
-        }
-    }
-
     @Test
     fun `preparation should close products and powers through affine operands`() {
         val source = admitAssertions("(<= 1 x 3)", "(= y (+ x 1))", "(>= (^ (+ (* y x) 1) 2) 1)", ints = "x y")

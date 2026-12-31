@@ -25,9 +25,13 @@ import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_TEN
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 import kotlin.coroutines.cancellation.CancellationException
 
 // Commands that neither declare nor constrain anything, so the lowered problem holds nothing of them either.
@@ -77,13 +81,20 @@ internal class SmtLibIncrementalBackend(
     private val termSortToSmtSort = HashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
     private val frames = arrayListOf(Frame())
     private var declaredLogic: String? = null
+    private val isPureRealLogic: Boolean
+        get() = declaredLogic?.let {
+            it.endsWith("LRA") || it.endsWith("RDL") || it.endsWith("NRA")
+        } == true
     private var logicalDepth = 0
     private var disabledAtDepth = Int.MAX_VALUE
 
     // The global declarations a disabled scope left out, which outlive it.
     private val skippedGlobals = ArrayList<SExpr.SList>()
 
-    class Bailout : RuntimeException()
+    var lastBailoutReason: String? = null
+        private set
+
+    class Bailout(val reason: String? = null) : RuntimeException()
 
     private class QueryInterrupted : RuntimeException()
 
@@ -295,6 +306,7 @@ internal class SmtLibIncrementalBackend(
             if (global) skippedGlobals.add(command)
             return
         }
+        lastBailoutReason = null
         try {
             val head = (command.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
             val targetFrame = if (global) frames.first() else frames.last()
@@ -302,8 +314,8 @@ internal class SmtLibIncrementalBackend(
                 "declare-datatype", "declare-datatypes" -> {
                     val headers = try {
                         datatypes.headers(command)
-                    } catch (_: UnsupportedSmtException) {
-                        bail()
+                    } catch (error: UnsupportedSmtException) {
+                        bail(error.message)
                     }
                     val epoch = nextDatatypeEpoch++
                     val added = ArrayList<String>(headers.size)
@@ -318,14 +330,14 @@ internal class SmtLibIncrementalBackend(
                         datatypes.declare(command) { sortExpr, params ->
                             resolveSmtSort(sortExpr, params)
                         }
-                    } catch (_: UnsupportedSmtException) {
+                    } catch (error: UnsupportedSmtException) {
                         for (key in added) {
                             targetFrame.freeSorts.remove(key)
                             targetFrame.datatypeNames.remove(key)
                             targetFrame.datatypeEpochs.remove(key)
                         }
                         datatypes.removeDeclared(added)
-                        bail()
+                        bail(error.message)
                     }
                 }
 
@@ -399,7 +411,8 @@ internal class SmtLibIncrementalBackend(
 
                 else -> bail()
             }
-        } catch (_: Bailout) {
+        } catch (bailout: Bailout) {
+            lastBailoutReason = bailout.reason
             if (global) skippedGlobals.add(command)
             disableCurrentScope()
         }
@@ -573,8 +586,8 @@ internal class SmtLibIncrementalBackend(
                         if (alias.params.isNotEmpty()) bail()
                         resolveSmtSort(alias.body, emptyMap())
                     } else {
-                        val free = findFreeSort(key) ?: bail()
-                        if (free.second != 0) bail()
+                        val free = findFreeSort(key) ?: bail("unsupported sort '$key'")
+                        if (free.second != 0) bail("unsupported sort '$key'")
                         SmtSort.Uninterpreted(free.first, emptyList())
                     }
                 }
@@ -872,10 +885,24 @@ internal class SmtLibIncrementalBackend(
                             termSession.assertRootDistinct(alignArithmeticList(loweredArgs))
                         }
 
+                        unshadowed && rawHead == "xor" && list.items.size >= 3 && termSession.recordsClauses -> {
+                            val operands = collectRootXorOperands(list.items.drop(1), locals)
+                            termSession.assertRootXor(operands, if (negated) 0 else 1)
+                        }
+
                         unshadowed && rawHead == "=" && list.items.size == 3 -> {
-                            val left = lowerExpr(list.items[1], initialLocals = locals)
-                            val right = lowerExpr(list.items[2], initialLocals = locals)
-                            assertRootEquality(left, right, negated)
+                            val leftExpr = list.items[1]
+                            val rightExpr = list.items[2]
+                            if (termSession.recordsClauses &&
+                                (isUnshadowedXor(leftExpr) || isUnshadowedXor(rightExpr))
+                            ) {
+                                val operands = collectRootXorOperands(listOf(leftExpr, rightExpr), locals)
+                                termSession.assertRootXor(operands, if (negated) 1 else 0)
+                            } else {
+                                val left = lowerExpr(leftExpr, initialLocals = locals)
+                                val right = lowerExpr(rightExpr, initialLocals = locals)
+                                assertRootEquality(left, right, negated)
+                            }
                         }
 
                         // Equal arrays and datatype terms need no truth value for their equality, which a formula
@@ -889,17 +916,25 @@ internal class SmtLibIncrementalBackend(
                             }
                         }
 
-                        unshadowed && (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
+                        unshadowed && !negated &&
+                            (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
+                            list.items.size >= 3 -> {
+                            val operands = alignArithmeticList(
+                                list.items.drop(1).map { lowerExpr(it, initialLocals = locals) },
+                            )
+                            for (i in 0 until operands.lastIndex) {
+                                assertRootLinearComparison(rawHead, operands[i], operands[i + 1])
+                            }
+                        }
+
+                        unshadowed && negated &&
+                            (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
                             list.items.size == 3 -> {
-                            val effectiveOp = if (!negated) {
-                                rawHead
-                            } else {
-                                when (rawHead) {
-                                    "<" -> ">="
-                                    "<=" -> ">"
-                                    ">" -> "<="
-                                    else -> "<"
-                                }
+                            val effectiveOp = when (rawHead) {
+                                "<" -> ">="
+                                "<=" -> ">"
+                                ">" -> "<="
+                                else -> "<"
                             }
                             assertRootLinearComparison(
                                 effectiveOp,
@@ -921,6 +956,32 @@ internal class SmtLibIncrementalBackend(
                 }
             }
         }
+    }
+
+    private fun isUnshadowedXor(expr: SExpr): Boolean {
+        val list = expr as? SExpr.SList ?: return false
+        val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: return false
+        return head == "xor" && list.items.size >= 3 && findDefinition(head) == null && findFunction(head) == null
+    }
+
+    private fun collectRootXorOperands(
+        roots: List<SExpr>,
+        locals: HashMap<String, ArrayDeque<SmtTerm>>,
+    ): List<SmtTerm> {
+        val operands = ArrayList<SmtTerm>(roots.size)
+        val stack = ArrayDeque<SExpr>()
+        for (i in roots.lastIndex downTo 0) stack.addLast(roots[i])
+        while (stack.isNotEmpty()) {
+            pollLowering(ExecutionControl.Never)
+            val expr = stack.removeLast()
+            if (isUnshadowedXor(expr)) {
+                val items = (expr as SExpr.SList).items
+                for (i in items.lastIndex downTo 1) stack.addLast(items[i])
+            } else {
+                operands.add(lowerFormula(expr, locals))
+            }
+        }
+        return operands
     }
 
     private fun assertRootDisjunction(
@@ -1103,8 +1164,11 @@ internal class SmtLibIncrementalBackend(
                 isSmtNumeral(raw) -> {
                     val value = parseBigInt(raw)
                     push(
-                        if (target == SmtTermSort.Real) termSession.realConst(BigFraction.ofInteger(value))
-                        else termSession.intConst(value),
+                        if (target == SmtTermSort.Real || (target == null && isPureRealLogic)) {
+                            termSession.realConst(BigFraction.ofInteger(value))
+                        } else {
+                            termSession.intConst(value)
+                        },
                     )
                 }
                 isSmtDecimal(raw) -> push(termSession.realConst(checkNotNull(parseRealLiteral(raw))))
@@ -1285,6 +1349,8 @@ internal class SmtLibIncrementalBackend(
             push(call.result, target)
         }
 
+        private val activeDefinitions = HashSet<FunDefinition>()
+
         // Lowers the body of [definition] in an empty scope, and hands its term to [remember] before the coercion.
         private inline fun enter(
             definition: FunDefinition,
@@ -1292,6 +1358,8 @@ internal class SmtLibIncrementalBackend(
             target: SmtTermSort?,
             crossinline remember: (LoweredCall) -> Unit,
         ) {
+            if (!activeDefinitions.add(definition)) bail("recursive helper definition")
+            defer { activeDefinitions.remove(definition) }
             val entry = guard?.let { caller ->
                 termSession.declareConst("", SmtTermSort.Bool).also {
                     termSession.assertRootClause(listOf(termSession.not(caller), it))
@@ -1379,7 +1447,7 @@ internal class SmtLibIncrementalBackend(
                 "xor", "=>", "=", "/", "div", "<", "<=", ">", ">=" -> args.size >= 2
                 else -> true
             }
-            if (!admitted) bail()
+            if (!admitted) bail("unsupported '$head' arity (${args.size})")
             when (head) {
                 "not" -> combine(args, SmtTermSort.Bool) { termSession.not(it[0]) }
                 "and" -> combine(args, SmtTermSort.Bool) { termSession.and(it) }
@@ -1847,9 +1915,34 @@ internal class SmtLibIncrementalBackend(
 
     private fun findDefinition(key: String): FunDefinition? = innermost { it.definitions[key] }
 
-    private fun bail(): Nothing = throw Bailout()
+    private fun bail(reason: String? = null): Nothing = throw Bailout(reason)
 
     companion object {
+        // Decides one snapshot in a session of its own, or answers null when the session declines it.
+        fun solveSnapshot(
+            commands: List<SExpr>,
+            cancellation: ExecutionControl,
+            handoffLimits: SmtProbeLimits,
+            reproducibleResourceLimit: Long,
+            controls: SmtIncrementalQueryControls,
+        ): IncrementalCheckOutcome? = SmtLibIncrementalBackend(cancellation, handoffLimits).use { backend ->
+            val normalized = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation)
+                .map { it as SExpr.SList }
+            if (!normalized.all(backend::onSourceCommand)) return null
+            val asserted = normalized.filter { it.headText == "assert" }
+            val context = normalized.filter { it.headText !in setOf("assert", "minimize", "maximize") }
+            backend.checkSat(
+                assumptions = emptyList(),
+                extraDefinitions = emptyList(),
+                globalDefinitions = false,
+                assertions = { asserted.map { it.items[1] } },
+                modelCommands = { context },
+                reproducibleResourceLimit = reproducibleResourceLimit,
+                minimizeCore = false,
+                controls = controls,
+            )
+        }
+
         private val STRICT_WORD_ORDERS = setOf("bvult", "bvugt", "bvslt", "bvsgt")
 
         private val NONLINEAR_LOGICS = setOf(
@@ -1983,4 +2076,19 @@ internal class SmtLibIncrementalBackend(
             "QF_UFRDL",
         ) + NONLINEAR_LOGICS
     }
+}
+
+private fun parseRealLiteral(s: String): BigFraction? {
+    val negative = s.startsWith('-')
+    val body = if (negative) s.substring(1) else s
+    if (body.isEmpty()) return null
+    val dot = body.indexOf('.')
+    val digits = if (dot < 0) body else body.substring(0, dot) + body.substring(dot + 1)
+    if (digits.isEmpty() || digits.any { it !in '0'..'9' }) return null
+    var num = parseBigInt(digits)
+    if (negative) num = -num
+    var den = BIG_ONE
+    val ten = BIG_TEN
+    if (dot >= 0) repeat(body.length - dot - 1) { den *= ten }
+    return BigFraction.of(num, den)
 }

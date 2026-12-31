@@ -91,7 +91,7 @@ class SmtLibScopeTest {
     @Test
     fun `unrestricted integer declarations beside retained real products should reach shared setup`() {
         val source = admitSmt("(declare-const unused Int) (declare-const x Real) " +
-            "(assert (= x 1)) (assert (= (* x x) 1))")
+            "(assert (= (* x x) 1)) (assert (= x 1))")
         val invocation = prepareSource(source.source)
 
         val result = source.solveSource()

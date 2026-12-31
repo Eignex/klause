@@ -126,22 +126,6 @@ internal fun analyzeSmtBindingUsage(
     )
 }
 
-internal fun isTrivialSmtValue(expression: SExpr): Boolean = when (expression) {
-    is SExpr.Atom -> true
-    is SExpr.SList -> {
-        val head = expression.headText
-        when {
-            head == "_" && expression.items.size == 3 -> {
-                val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol)
-                numeral != null && numeral.startsWith("bv") && numeral.length > 2 &&
-                    numeral.drop(2).all { it in '0'..'9' }
-            }
-            head == "-" && expression.items.size == 2 -> expression.items[1] is SExpr.Atom
-            else -> false
-        }
-    }
-}
-
 internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean =
     names.isNotEmpty() && root.anyPart(step) {
         it is SmtSort.Uninterpreted && smtSymbol(it.name) in names

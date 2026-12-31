@@ -2,7 +2,15 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
@@ -19,6 +27,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.util.ExecutionControl
@@ -331,21 +340,33 @@ class PolynomialBlockExecutionTest {
 
     @Test
     fun `an unsatisfiable trivial clause block beside many trivial and polynomial blocks should refute`() {
-        val script = buildString {
-            appendLine("(declare-const x Real)")
-            appendLine("(assert (= (* x x) 4))")
+        val factors = buildList<Factor> {
+            add(Product.real(0, 0, 1))
+            add(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(1)),
+                    listOf(BigFraction.ONE),
+                    LinearOp.EQ,
+                    BigFraction.ofLong(4),
+                ),
+            )
             for (i in 0 until 200) {
-                appendLine("(declare-const t$i Bool) (declare-const u$i Bool)")
-                appendLine("(assert (or t$i u$i))")
+                add(Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))))
             }
-            appendLine("(declare-const bad Bool)")
-            appendLine("(assert bad)")
-            appendLine("(assert (not bad))")
-            appendLine("(check-sat)")
+            add(Clause(intArrayOf(Lit.make(400, true))))
+            add(Clause(intArrayOf(Lit.make(400, false))))
         }
-        val parsed = admitSmt(script)
+        val problem = Problem(
+            numBoolVars = 401,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = factors.toTypedArray(),
+            numRealVars = 2,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
         val invocation = SourceSetup.prepare(
-            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+            SourceSetupRequest(SourceAttachment(problem), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
         )
 
         val result = assertPolynomial(

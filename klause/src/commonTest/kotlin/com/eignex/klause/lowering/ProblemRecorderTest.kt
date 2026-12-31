@@ -1,9 +1,11 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -183,6 +185,55 @@ class ProblemRecorderTest {
         }
         assertTrue(recorder.add(intArrayOf(d)))
         assertEquals(3, recorder.factors().size)
+    }
+
+    @Test
+    fun `a mixed product should combine an integer and a real column`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val n = recorder.integer()
+        val x = recorder.real()
+
+        val result = recorder.mixedProduct(n, x)
+
+        val product = assertIs<Product>(recorder.factors().single())
+        assertTrue(product.isMixed)
+        assertEquals(n, product.a)
+        assertEquals(x, product.b)
+        assertEquals(result, product.result)
+    }
+
+    @Test
+    fun `integer bounds should tighten single column rows and propagate integer products`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val a = recorder.integer()
+        val b = recorder.integer()
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.GE, BigFraction.of(2, 1))
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.LE, BigFraction.of(3, 1))
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(b)), numbers(1), LinearOp.GE, BigFraction.of(-4, 1))
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(b)), numbers(1), LinearOp.LE, BigFraction.of(5, 1))
+        val p = recorder.product(a, b, real = false)
+
+        val bounds = recorder.integerBounds()
+
+        assertEquals(2L, bounds.lower(a))
+        assertEquals(3L, bounds.upper(a))
+        assertEquals(-4L, bounds.lower(b))
+        assertEquals(5L, bounds.upper(b))
+        assertEquals(-12L, bounds.lower(p))
+        assertEquals(15L, bounds.upper(p))
+    }
+
+    @Test
+    fun `cancelled integer bound tightening should leave open bounds intact`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val a = recorder.integer()
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.GE, BigFraction.of(1, 1))
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.LE, BigFraction.of(5, 1))
+
+        val bounds = recorder.integerBounds(ExecutionControl { true })
+
+        assertTrue(bounds.isOpenLower(a))
+        assertTrue(bounds.isOpenUpper(a))
     }
 
     private fun numbers(vararg values: Long): List<BigFraction> = values.map { BigFraction.of(it, 1) }

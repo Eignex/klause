@@ -243,7 +243,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         val parsed = admitSmt(
             """
             (declare-const r Real) (declare-const n Int)
-            (assert (= r 2.5)) (assert (>= n 2)) (assert (<= n 2)) (assert (= n (to_int r)))
+            (assert (= n (to_int r))) (assert (= r 2.5)) (assert (>= n 2)) (assert (<= n 2))
             (check-sat)
             """.trimIndent(),
         )

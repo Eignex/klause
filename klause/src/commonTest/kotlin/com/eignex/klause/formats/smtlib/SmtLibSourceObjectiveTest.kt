@@ -20,7 +20,7 @@ class SmtLibSourceObjectiveTest {
     @Test
     fun `an affine helper objective beside a retained product should keep original declaration coefficients`() {
         val source = admitSmt("(declare-const x Real) (define-fun cost ((v Real)) Real (+ v 7)) " +
-            "(assert (= x 2)) (assert (= (* x x) 4)) (minimize (cost x))")
+            "(assert (= (* x x) 4)) (assert (= x 2)) (minimize (cost x))")
         val objective = assertNotNull(source.objective).toLinearObjective()
         val invocation = prepareSource(source.source, ExecutionOperation.OPTIMIZE, objective = objective)
 

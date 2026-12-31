@@ -224,15 +224,14 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. A script that holds words, functions, arrays or datatypes gets its
-model from the incremental session: the clauses of its circuits, and beside them a linear row for
-every comparison of integers or reals and a product for every multiplication of two unknowns. A session that
-searches puts large operations off until they matter. One that only produces a model writes
-every operation out, since the engines of the portfolio know nothing of what was put off;
-when those clauses outgrow the eager lowering limit, the run routes back to the incremental
-session instead of exhausting memory, and declines only when session execution is disabled.
-A script of numbers and truth values alone needs no session: its comparisons become rows and
-polynomials directly.
+multiplication and division. Every script gets its lowered model from the incremental
+session: the clauses of its Boolean structure and circuits, a linear row for every
+comparison of integers or reals, and a product for every multiplication of two unknowns.
+A session that searches puts large word operations off until they matter. One that only
+produces a model writes every operation out, since the engines of the portfolio know
+nothing of what was put off; when those clauses outgrow the eager lowering limit, the
+run routes back to the incremental session instead of exhausting memory, and declines
+only when session execution is disabled.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound.

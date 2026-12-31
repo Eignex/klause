@@ -4,12 +4,12 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.admitAssertions
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -48,6 +48,7 @@ import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -265,13 +266,15 @@ class CompilerLiftTest {
 
     @Test
     fun `bounded SMT absolute value terms should solve their retained source relation`() {
-        val source = admitSmt("(declare-const x Int) (assert (and (<= (- 3) x 3) (= (abs x) 2)))").model
-        val relation = source.factors.filterIsInstance<Abs>().single()
+        val satValues = (-3L..3L).filter { v ->
+            val literal = if (v < 0) "(- ${-v})" else "$v"
+            val parsed = admitSmt(
+                "(declare-const x Int) (assert (and (<= (- 3) x 3) (= (abs x) 2) (= x $literal)))",
+            )
+            parsed.solveSource() is OpenTheoryResult.Sat
+        }.toSet()
 
-        val solutions = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { it.ints[relation.operand] }.toSet()
-
-        assertEquals(setOf(-2L, 2L), solutions)
+        assertEquals(setOf(-2L, 2L), satValues)
     }
 
     @Test
@@ -355,15 +358,13 @@ class CompilerLiftTest {
     @Test
     fun `SMT division should retain a shared Euclidean relation with a negative divisor`() {
         val parsed = admitAssertions("(<= (- 8) a 8)", "(= (div a (- 3)) 3)", "(= (mod a (- 3)) 2)", ints = "a")
-        val factor = parsed.model.factors.filterIsInstance<DivMod>().single()
-        val samples = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(
-            randomSeed = 0L,
-            maxDecisions = 100,
-        ))
-            .map { it.intValue(parsed.intVarNames.getValue("a")) }.toSet()
+        val witness = assertIs<OpenTheoryResult.Sat>(parsed.solveSource()).assignment
 
-        assertEquals(DivisionConvention.EUCLIDEAN, factor.convention)
-        assertEquals(setOf(-7L), samples)
+        assertEquals("-7", witness.intValue(parsed.intVarNames.getValue("a")))
+        val other = admitAssertions(
+            "(<= (- 8) a 8)", "(= (div a (- 3)) 3)", "(= (mod a (- 3)) 2)", "(distinct a (- 7))", ints = "a",
+        )
+        assertIs<OpenTheoryResult.Unsat>(other.solveSource())
     }
 
     @Test
@@ -437,11 +438,13 @@ class CompilerLiftTest {
     @Test
     fun `native powers should preserve source grading with pinned outputs`() {
         for ((exponent, expected) in listOf(2 to 4L, 3 to 8L)) {
-            val parsed = admitAssertions("(and (<= 1 x 3) (= (^ x $exponent) $expected))", ints = "x")
-            val problem = parsed.model
+            val parsed = parseFlatZinc(
+                "var 1..3: x; var 1..27: r; constraint int_pow(x, $exponent, r); solve satisfy;",
+            )
+            val problem = parsed.problem
             val power = problem.factors.filterIsInstance<Power>().single()
             val output = (power.result as Power.Coordinate.Integer).id.index
-            val input = parsed.intVarNames.getValue("x")
+            val input = parsed.intVarsByName.getValue("x")
             val state = LocalSearchState(
                 LocalSearchModel.open(problem),
                 Random(1),

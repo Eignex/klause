@@ -1,7 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
-// The expansion and the arithmetic reduction add private declarations. The scalar signature is decoded once after them,
-// keeping declaration spelling separate from the symbol identity used in expressions.
+internal enum class Sort { BOOL, INT, REAL }
+
+// Scalar command decoding for polynomial formula and quadratic objective capture, keeping
+// declaration spelling separate from the symbol identity used in expressions.
 internal sealed class SmtScalarCommand {
     class Declaration(val spelling: String, val sort: Sort) : SmtScalarCommand()
     class Definition(

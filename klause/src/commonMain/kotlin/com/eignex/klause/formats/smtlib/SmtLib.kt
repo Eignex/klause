@@ -23,8 +23,6 @@ import com.eignex.util.io.StringCharSource
 /** Parsed SMT-LIB commands awaiting budgeted lowering into a solver source. */
 class SmtLibDocument internal constructor(
     private val commands: List<SExpr>,
-    private val unboundedIntLo: Long,
-    private val unboundedIntHi: Long,
     override val semantics: EffectiveSourceSemantics,
     override val embeddedObjectiveSense: ObjectiveSense?,
     // Ran on the same commands already, and goes on beside the lowered source.
@@ -35,8 +33,7 @@ class SmtLibDocument internal constructor(
         cancellation: ExecutionControl,
         boundCancellation: ExecutionControl,
     ): DeferredSourceOutcome = prepareSmtDocument(
-        commands, unboundedIntLo, unboundedIntHi, settings, cancellation, boundCancellation, semantics,
-        session,
+        commands, settings, cancellation, boundCancellation, semantics, session,
     )
 }
 
@@ -133,9 +130,7 @@ object SmtLib {
             val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
             transferred = true
             val commands = readSmtCommands(source)
-            SmtLibDocument(
-                commands, unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
-            )
+            SmtLibDocument(commands, semantics, embeddedSmtObjectiveSense(commands))
         } finally {
             if (!transferred) source.close()
         }
@@ -150,9 +145,7 @@ object SmtLib {
     ): SmtLibDocument {
         val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
         val commands = readSmtCommands(openSource())
-        return SmtLibDocument(
-            commands, unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
-        )
+        return SmtLibDocument(commands, semantics, embeddedSmtObjectiveSense(commands))
     }
 
     internal fun parseCommands(
@@ -160,7 +153,7 @@ object SmtLib {
         semanticOverrides: SemanticOverrides,
         session: SmtLiveSession? = null,
     ): SmtLibDocument = SmtLibDocument(
-        commands.toList(), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
+        commands.toList(),
         resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI, semanticOverrides),
         embeddedSmtObjectiveSense(commands), session,
     )

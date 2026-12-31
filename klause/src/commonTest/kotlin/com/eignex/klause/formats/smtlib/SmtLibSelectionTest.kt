@@ -3,44 +3,28 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.linear.candidateHints
-import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
-import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchBoolValue
-import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExactIntValue
-import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.solver.search.SearchSolveParams
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SmtLibSelectionTest {
     @Test
-    fun `affine integer conditionals should retain native selection`() {
+    fun `affine integer conditionals should preserve selected branch semantics`() {
         val parsed = admitAssertions("(and (<= 0 x 2) (<= 0 y 2) (> (ite b (+ x 1) y) 1))", bools = "b", ints = "x y")
 
-        val sample = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.model.bake())
-                .solve(BacktrackParams(randomSeed = 0)),
+        val sample = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0)),
         ).assignment
 
-        assertEquals(1, parsed.model.factors.filterIsInstance<Element>().size)
         val selected = if (sample.boolValue(parsed.boolVarNames.getValue("b"))) {
-            sample.intValue(parsed.intVarNames.getValue("x")) + 1
+            sample.intValue(parsed.intVarNames.getValue("x")).toLong() + 1
         } else {
-            sample.intValue(parsed.intVarNames.getValue("y"))
+            sample.intValue(parsed.intVarNames.getValue("y")).toLong()
         }
         assertTrue(selected > 1)
     }
@@ -51,13 +35,11 @@ class SmtLibSelectionTest {
             "(and (<= 0 i 1000) (<= 1 x 2) (= x (ite (= i 3) 1 (ite (= i 999) 2 0))))", ints = "i x",
         )
 
-        val sample = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.model.bake())
-                .solve(BacktrackParams(randomSeed = 0)),
+        val sample = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0)),
         ).assignment
 
-        assertEquals(1, parsed.model.factors.filterIsInstance<Element>().size)
-        val index = sample.intValue(parsed.intVarNames.getValue("i"))
+        val index = sample.intValue(parsed.intVarNames.getValue("i")).toLong()
         val expected = if (index == 3L) {
             1L
         } else if (index == 999L) {
@@ -65,53 +47,38 @@ class SmtLibSelectionTest {
         } else {
             0L
         }
-        assertEquals(expected, sample.intValue(parsed.intVarNames.getValue("x")))
+        assertEquals(expected, sample.intValue(parsed.intVarNames.getValue("x")).toLong())
     }
 
     @Test
     fun `shared conditions should not select inconsistent arithmetic branches`() {
         val parsed = admitAssertions("(= (+ (ite b 0 1) (ite b 1 0)) 0)", bools = "b")
 
-        val result = BacktrackSolver(parsed.model.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0))
 
-        assertEquals(2, parsed.model.factors.filterIsInstance<Element>().size)
-        assertIs<SolveResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
-    fun `signed conditional guards should receive point preferences without assigning source Booleans`() {
+    fun `signed conditional guards should select the matching bounded branch`() {
         for (positive in listOf(false, true)) {
-            val parsed = admitAssertions(
-                "(and (<= (- 4) x 4) (<= (- 4) y 4))",
-                "(= x y)",
-                "(= (+ x y) (ite ${if (positive) "b" else "(not b)"} (+ x 1) (- y 1)))",
-                bools = "b", ints = "x y",
-            )
-            val variable = parsed.boolVarNames.getValue("b")
-            parsed.model.componentPlan().search(parsed.model, emptyMap()).use { planned ->
-                assertNull(planned.candidateHints.preferredBool(variable))
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
+            for (branch in listOf(false, true)) {
+                val parsed = admitAssertions(
+                    "(and (<= (- 4) x 4) (<= (- 4) y 4))",
+                    "(= x y)",
+                    "(= (+ x y) (ite ${if (positive) "b" else "(not b)"} (+ x 1) (- y 1)))",
+                    if (branch) "b" else "(not b)",
+                    bools = "b", ints = "x y",
+                )
 
-                val preferred = assertNotNull(planned.candidateHints.preferredBool(variable))
-
-                assertNull(planned.session.boolValue(variable))
-                assertIs<ComponentResult.Consistent>(
-                    planned.session.push(SearchDecision.Bool(Lit.make(variable, preferred))),
+                val sample = assertIs<OpenTheoryResult.Sat>(
+                    BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0)),
+                ).assignment
+                assertEquals(branch, sample.boolValue(parsed.boolVarNames.getValue("b")))
+                assertEquals(
+                    if (branch == positive) "1" else "-1",
+                    sample.intValue(parsed.intVarNames.getValue("x")),
                 )
-                val result = assertIs<SearchResult.Satisfied>(
-                    planned.session.solve(
-                        parsed.model.numBoolVars,
-                        SearchSolveParams(maxDecisions = 16),
-                        candidateHints = planned.candidateHints,
-                    ),
-                )
-                assertEquals(preferred, result.model.valueOf(SearchBoolValue(variable)))
-                val x = assertNotNull(
-                    result.model.valueOf(
-                        SearchExactIntValue(SourceIntId(parsed.intVarNames.getValue("x"))),
-                    ),
-                )
-                assertEquals(if (preferred == positive) "1" else "-1", x.toString())
             }
         }
     }
@@ -136,9 +103,7 @@ class SmtLibSelectionTest {
             val result = BacktrackSolver.source(parsed.model)
                 .solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
-            assertEquals(live.model.numIntVars, parsed.model.numIntVars)
             assertEquals(live.boolVarNames.keys, parsed.boolVarNames.keys)
-            assertEquals(2, parsed.model.factors.filterIsInstance<Element>().map { it.idx }.distinct().size)
             val sample = assertIs<OpenTheoryResult.Sat>(result).assignment
             assertEquals(if (branch) "1" else "-1", sample.intValue(parsed.intVarNames.getValue("x")))
             assertEquals(if (branch) "-2" else "2", sample.intValue(parsed.intVarNames.getValue("z")))
@@ -195,11 +160,14 @@ class SmtLibSelectionTest {
     }
 
     @Test
-    fun `Boolean conditional normalization should remove unused private choices`() {
+    fun `Boolean conditional equality should constrain the condition`() {
         val parsed = admitSmt("(declare-const b Bool) (assert (= (ite b 1 2) 1))")
 
-        assertEquals(0, parsed.model.numIntVars)
-        assertTrue(parsed.model.factors.none { it is Element })
+        val witness = parsed.satisfyingAssignment()
+        assertEquals(true, witness.boolValue(parsed.boolVarNames.getValue("b")))
+        assertIs<OpenTheoryResult.Unsat>(
+            admitSmt("(declare-const b Bool) (assert (= (ite b 1 2) 1)) (assert (not b))").solveSource(),
+        )
     }
 
     @Test
@@ -229,9 +197,6 @@ class SmtLibSelectionTest {
 
             val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
-            val selections = parsed.model.factors.filterIsInstance<Element>()
-            assertTrue(selections.isNotEmpty())
-            assertEquals(1, selections.map { it.idx }.distinct().size)
             assertEquals(
                 if (branch) magnitude else "-$magnitude",
                 assertIs<OpenTheoryResult.Sat>(result, result.toString()).assignment
@@ -323,9 +288,7 @@ class SmtLibSelectionTest {
             (assert (< x 0))
             (assert (= (abs x) (/ 5 2)))
         """.trimIndent()
-        val builder = Compiler.Builder(-1000L, 1000L)
-        for (command in SExprReader(text).readAll()) builder.command(command)
-        val sat = builder.build()
+        val sat = admitSmt(text)
 
         assertEquals(0, sat.model.numIntVars)
         assertEquals(ProblemPipeline.EXACT_LRA, sat.model.componentPlan().theoryPipeline)

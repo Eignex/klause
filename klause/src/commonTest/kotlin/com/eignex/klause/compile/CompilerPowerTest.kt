@@ -32,7 +32,6 @@ class CompilerPowerTest {
             SchemaDef<SchemaEntry>(mapOf("x" to IntSpec(-3, 3), "power" to NamedConstraint(x.pow(4) eq 16)))
                 .compile().problem,
             parseFlatZinc("var -3..3: x; constraint int_pow(x, 4, 16); solve satisfy;").problem,
-            admitSmt("(declare-const x Int) (assert (and (<= (- 3) x 3) (= (^ x 4) 16)))").model,
             Xcsp3.parse(
                 """<instance><variables><var id="x">-3..3</var></variables>
                 <constraints><intension>eq(pow(x,4),16)</intension></constraints></instance>""",
@@ -48,6 +47,10 @@ class CompilerPowerTest {
 
             assertEquals(setOf(-2L, 2L), values)
         }
+        val smtValues = BacktrackSolver(
+            admitSmt("(declare-const x Int) (assert (and (<= (- 3) x 3) (= (^ x 4) 16)))").model.bake(),
+        ).enumerate(BacktrackParams(randomSeed = 0L, maxDecisions = 100)).map { it.intValue(0) }.toSet()
+        assertEquals(setOf(-2L, 2L), smtValues)
     }
 
     @Test

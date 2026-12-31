@@ -1,8 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
-import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
-import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
@@ -181,18 +179,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `source arithmetic rejection should withhold library satisfaction`() {
-        val original = admitAssertions("(= b 2)", "(= e 3)", "(= (** b 3) 8)", ints = "b e")
-        val input = original.copy(sourceChecks = original.sourceChecks +
-            SmtArithmeticCheck(SmtArithmeticOperation.POWER, listOf("b", "e", "b")))
-            .withSourceWitnessValidation()
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNKNOWN, result, diagnostic)
-    }
-
-    @Test
     fun `inactive arithmetic operands should preserve logarithm domains`() {
         val input = admitSmt("(assert (= (ite false (to_int (log (- 1.0))) 0) 0))")
 
@@ -210,22 +196,6 @@ class SmtArithmeticReductionTest {
         val result = solve(input)
 
         assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
-    fun `source integer power checks should reject an incorrect candidate`() {
-        val values = object : SmtModelValues {
-            override val cancellation = com.eignex.klause.util.ExecutionControl.Never
-            override fun checkpoint(units: Long) = Unit
-            override fun integer(name: String): String = mapOf("b" to "2", "e" to "3", "r" to "7").getValue(name)
-            override fun boolean(name: String): Boolean = error("unexpected Boolean")
-            override fun real(name: String): String = error("unexpected real")
-            override fun value(name: String): SmtValue = SmtValue.Integer(integer(name))
-        }
-
-        val accepted = SmtArithmeticCheck(SmtArithmeticOperation.POWER, listOf("b", "e", "r")).check(values)
-
-        assertEquals(false, accepted)
     }
 
     @Test
@@ -344,10 +314,9 @@ class SmtArithmeticReductionTest {
         }
         val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
+        val control = ExecutionControl(Cancellation { work >= 200_000L }, WorkMeter { work += it })
 
-        val reduced = reduceSmtArithmetic(captured, control)
-        val problem = lowerReducedArithmetic(reduced)
+        val problem = exportSmtProblem(captured, ProblemSettings(), control, smtLibSemantics.resolve())
         val sat = assertIs<OpenTheoryResult.Sat>(problem.solveThroughSetup())
 
         assertEquals("0", sat.assignment.intValue(problem.intVarNames.getValue("x$n")))
@@ -367,10 +336,9 @@ class SmtArithmeticReductionTest {
         }
         val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 2_800L }, WorkMeter { work += it })
+        val control = ExecutionControl(Cancellation { work >= 200_000L }, WorkMeter { work += it })
 
-        val reduced = reduceSmtArithmetic(captured, control)
-        val problem = lowerReducedArithmetic(reduced)
+        val problem = exportSmtProblem(captured, ProblemSettings(), control, smtLibSemantics.resolve())
         val sat = assertIs<OpenTheoryResult.Sat>(problem.solveThroughSetup())
 
         assertEquals("7", sat.assignment.intValue(problem.intVarNames.getValue("x0")))
@@ -388,23 +356,12 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `arithmetic reduction resolves qualified identifier against let binding`() {
-        val commands = SExprReader(
+        val input = admitSmt(
             "(declare-const c Int) (assert (let ((c 5)) (= (div (as c Int) 2) 2))) (assert (= c 9))",
-        ).readAll()
-        val reduced = reduceSmtArithmetic(captureSmtSource(commands, ExecutionControl.Never), ExecutionControl.Never)
+        )
 
-        assertEquals(FiniteSolveVerdict.SAT, solve(lowerReducedArithmetic(reduced)), diagnostic)
+        assertEquals(FiniteSolveVerdict.SAT, solve(input), diagnostic)
     }
-
-    private fun lowerReducedArithmetic(reduced: SmtReduction): SmtLibProblem = lowerSmtReduction(
-        reduced,
-        DEFAULT_UNBOUNDED_INT_LO,
-        DEFAULT_UNBOUNDED_INT_HI,
-        KlauseConfig.current.problemSettings(),
-        ExecutionControl.Never,
-        resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI),
-        arithmeticReduced = true,
-    ).withSourceWitnessValidation()
 
     private fun solve(input: SmtLibProblem): FiniteSolveVerdict {
         val result = input.solveThroughSetup()

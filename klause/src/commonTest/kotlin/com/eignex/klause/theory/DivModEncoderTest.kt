@@ -8,10 +8,12 @@ import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
@@ -45,20 +47,23 @@ import kotlin.test.assertTrue
 class DivModEncoderTest {
     @Test
     fun `SMT minimum word division should retain its exact over-word quotient`() {
-        val parsed = admitSmt(
-            """
-            (declare-const a Int) (assert (= a (- 9223372036854775808)))
-            (assert (= (div a (- 1)) 9223372036854775808))
-            (assert (= (mod a (- 1)) 0))
-            """.trimIndent(),
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            declaredIntDomains = openIntDomains(3),
+            factors = arrayOf(
+                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, bigIntOf(Long.MIN_VALUE)),
+                Linear(intArrayOf(1), arrayOf(BIG_ONE), LinearOp.EQ, parseBigInt("9223372036854775808")),
+                Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+                DivMod(0, bigIntOf(-1), 1, 2, DivisionConvention.EUCLIDEAN),
+            ),
         )
-        val source = parsed.model
         val relation = source.factors.filterIsInstance<DivMod>().single()
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
         val sample = queries.use { assertIs<NeighborhoodResult.Witness>(it.checkAt()).sample }
 
-        assertEquals(bigIntOf(Long.MIN_VALUE), sample.exactIntValue(parsed.intVarNames.getValue("a")))
+        assertEquals(bigIntOf(Long.MIN_VALUE), sample.exactIntValue(0))
         assertEquals(parseBigInt("9223372036854775808"), sample.exactIntValue(relation.quotient))
     }
 
@@ -104,9 +109,16 @@ class DivModEncoderTest {
 
     @Test
     fun `theory operand windows should retract before checking a sibling`() {
-        val parsed = admitSmt("(declare-const a Int) (assert (= (div a 3) 2))")
-        val source = parsed.model
-        val index = parsed.intVarNames.getValue("a")
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            declaredIntDomains = openIntDomains(3),
+            factors = arrayOf(
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+                DivMod(0, bigIntOf(3), 1, 2, DivisionConvention.EUCLIDEAN),
+            ),
+        )
+        val index = 0
         val factor = source.factors.filterIsInstance<DivMod>().single()
         val plan = source.prepareExecutionPlan()
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
@@ -123,20 +135,38 @@ class DivModEncoderTest {
 
     @Test
     fun `wide Euclidean source terms should retain their original exact correlation`() {
-        val parsed = admitSmt(
-            """
-            (declare-const a Int) (assert (<= 0 a 2))
-            (assert (= (mod (+ 1000000000000000000000000000000 a) 1000000000000000000000000000000) 2))
-            """.trimIndent(),
+        val base = parseBigInt("1000000000000000000000000000000")
+        val domains = SourceIntDomains.ofBounds(
+            IntBounds.fromFiniteBounds(
+                longArrayOf(0L, 0L, 2L),
+                longArrayOf(2L, 0L, 2L),
+                openLo = booleanArrayOf(false, true, false),
+                openHi = booleanArrayOf(false, true, false),
+                packedOpenLo = null,
+                packedOpenHi = null,
+            ),
         )
-        val source = parsed.model
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            declaredIntDomains = domains,
+            factors = arrayOf(
+                DivMod(
+                    WideAffineInt(mapOf(0 to BIG_ONE), base),
+                    base,
+                    WideAffineInt(mapOf(1 to BIG_ONE), BIG_ZERO),
+                    WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
+                    DivisionConvention.EUCLIDEAN,
+                ),
+            ),
+        )
         val factor = source.factors.filterIsInstance<DivMod>().single { it.isWide }
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
         val sample = queries.use { assertIs<NeighborhoodResult.Witness>(it.checkAt()).sample }
 
         assertEquals(DivisionConvention.EUCLIDEAN, factor.convention)
-        assertEquals(bigIntOf(2), sample.exactIntValue(parsed.intVarNames.getValue("a")))
+        assertEquals(bigIntOf(2), sample.exactIntValue(0))
     }
 
     @Test
@@ -278,4 +308,15 @@ class DivModEncoderTest {
         assertEquals("-2", sat.assignment.intValue(0))
         assertEquals("-1", sat.assignment.intValue(1))
     }
+
+    private fun openIntDomains(count: Int): SourceIntDomains = SourceIntDomains.ofBounds(
+        IntBounds.fromFiniteBounds(
+            LongArray(count),
+            LongArray(count),
+            openLo = BooleanArray(count) { true },
+            openHi = BooleanArray(count) { true },
+            packedOpenLo = null,
+            packedOpenHi = null,
+        ),
+    )
 }

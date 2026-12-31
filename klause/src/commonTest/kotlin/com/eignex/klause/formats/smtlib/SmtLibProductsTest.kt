@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -68,11 +67,11 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `bounded powers should retain one native relation`() {
+    fun `bounded powers should preserve exact roots`() {
         val parsed = admitSmt("(declare-const x Int) (assert (and (<= 0 x 2) (= (^ x 4) 16)))")
 
-        assertEquals(4, parsed.model.factors.filterIsInstance<Power>().single().exponent)
-        assertTrue(parsed.model.factors.none { it is Product })
+        val witness = parsed.satisfyingAssignment()
+        assertEquals("2", witness.intValue(parsed.intVarNames.getValue("x")))
     }
 
     @Test
@@ -95,17 +94,14 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `word overflowing products should retain exact source coordinates`() {
-        val sources = listOf(
-            "(declare-const x Int) (assert (and (<= 3037000500 x 3037000501) (= (* x x) 1)))",
-            "(declare-const x Int) (declare-const y Real) (assert (= x 9007199254740993)) " +
-                "(assert (= (* (to_real x) y) 1))",
+    fun `word overflowing products should preserve exact verdicts and witnesses`() {
+        val unsat = admitSmt("(declare-const x Int) (assert (and (<= 3037000500 x 3037000501) (= (* x x) 1)))")
+        val sat = admitSmt(
+            "(declare-const x Int) (declare-const y Real) (assert (= (* (to_real x) y) 1)) " +
+                "(assert (= x 9007199254740993))",
         )
 
-        for (source in sources) {
-            val captured = admitSmt(source)
-
-            assertIs<NonlinearIntegerProblem>(captured.source.originalSource)
-        }
+        assertIs<OpenTheoryResult.Unsat>(unsat.solveSource())
+        assertEquals("1/9007199254740993", sat.satisfyingAssignment().realValue(0))
     }
 }
