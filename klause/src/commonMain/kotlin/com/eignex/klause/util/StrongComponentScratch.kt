@@ -3,9 +3,9 @@ package com.eignex.klause.util
 import com.eignex.util.collections.IntArrayList
 
 internal class StrongComponentScratch(val capacity: Int) {
-    // Unvisited nodes have index -1. Popped nodes use index.size so they cannot lower any live lowlink.
     val index = IntArray(capacity)
     val lowlink = IntArray(capacity)
+    val onStack = BooleanArray(capacity)
     val tarjanStack = IntArray(capacity)
     val callStack = IntArray(capacity)
     val iterStack = IntArray(capacity)
@@ -26,6 +26,7 @@ internal class StrongComponentScratch(val capacity: Int) {
 
     fun reset(total: Int) {
         index.fill(-1, 0, total)
+        onStack.fill(false, 0, total)
         beginSparse(total)
     }
 
@@ -117,6 +118,7 @@ internal inline fun resumeStrongComponents(
     if (scratch.activeTotal != total) scratch.reset(total)
     val index = scratch.index
     val lowlink = scratch.lowlink
+    val onStack = scratch.onStack
     val tarjanStack = scratch.tarjanStack
     val callStack = scratch.callStack
     val iterStack = scratch.iterStack
@@ -151,6 +153,7 @@ internal inline fun resumeStrongComponents(
                 lowlink[entered] = nextIndex
                 nextIndex++
                 tarjanStack[stackTop++] = entered
+                onStack[entered] = true
                 entered = -1
             }
             val v = callStack[depth]
@@ -169,14 +172,14 @@ internal inline fun resumeStrongComponents(
                 iterStack[depth] = cursor
                 if (index[w] == -1) {
                     entered = w
-                } else if (index[w] < lowlink[v]) {
+                } else if (onStack[w] && index[w] < lowlink[v]) {
                     lowlink[v] = index[w]
                 }
             } else {
                 if (lowlink[v] == index[v]) {
                     while (true) {
                         val member = tarjanStack[--stackTop]
-                        index[member] = index.size
+                        onStack[member] = false
                         sccId[member] = nextScc
                         if (sccNodes != null) sccNodes[memberCount++] = member
                         if (member == v) break

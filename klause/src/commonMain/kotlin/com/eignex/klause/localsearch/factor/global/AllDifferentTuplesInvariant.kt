@@ -52,17 +52,12 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val rows = rowsByVariable[intVar] ?: return
         val payload = state.refPayload[factorId] as TupleState
-        var excess = state.intPayload[factorId]
+        for (row in rows) state.intPayload[factorId] += adjust(payload.counts, payload.keys[row], -1)
         for (row in rows) {
-            val previous = payload.keys[row]
-            val delta = adjust(payload.counts, previous, -1)
-            // Only removing the last copy leaves excess unchanged and detaches the key from the map.
-            val storage = if (delta == 0) previous.values else null
-            val replacement = key(state, row, storage = storage)
+            val replacement = key(state, row)
             payload.keys[row] = replacement
-            excess += delta + adjust(payload.counts, replacement, 1)
+            state.intPayload[factorId] += adjust(payload.counts, replacement, 1)
         }
-        state.intPayload[factorId] = excess
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -92,30 +87,23 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         }
     }
 
-    private fun key(
-        state: LocalSearchState,
-        row: Int,
-        variable: Int = -1,
-        value: Long = 0,
-        storage: LongArray? = null,
-    ): RowKey {
+    private fun key(state: LocalSearchState, row: Int, variable: Int = -1, value: Long = 0): RowKey {
         val tuple = tuples[row]
         val scoring = if (variable >= 0) state else null
         var hash = 1
-        val values = storage ?: LongArray(tuple.size)
-        for (i in tuple.indices) {
+        val values = LongArray(tuple.size) {
             scoring?.checkScoringWork()
-            val coordinate = tuple[i]
+            val coordinate = tuple[it]
             val entry = if (coordinate == variable) value else state.assignment.intValue(coordinate)
             hash = 31 * hash + entry.hashCode()
-            values[i] = entry
+            entry
         }
         return RowKey(values, hash, scoring)
     }
 
     // Only temporary lookup keys carry a scoring control. Either operand may be the lookup key.
     private class RowKey(
-        val values: LongArray,
+        private val values: LongArray,
         private val hash: Int,
         private val scoring: LocalSearchState?,
     ) {
