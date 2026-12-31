@@ -113,8 +113,10 @@ interface Solver<P : SolverParams> {
     /**
      * Approximate model count over [config]'s sampling set (all variables by default): a
      * probabilistic interval within a multiplicative `(1 ± ε)` factor at confidence `1 - δ`.
-     * Backend-agnostic — XOR hashes are counted natively via ApproxMC; an integer projection is
-     * channelled to Boolean bits the hashes range over (see [Count]).
+     * XOR hashes are counted natively via ApproxMC; an integer projection is channelled to
+     * Boolean bits the hashes range over (see [Count]). Models with continuous variables require
+     * a solver configured with continuous relaxation or completion; without one, continuous
+     * leaves remain undecided.
      */
     fun approximateCount(config: ApproxCountConfig = ApproxCountConfig()): Count =
         if (problem.sourceLayout == null) ApproxMC.run(problem, config)
@@ -123,6 +125,7 @@ interface Solver<P : SolverParams> {
     /**
      * Anytime exact (projected) model counting: a lazy stream of [Count]s whose interval tightens until
      * [Count.exact]. Each step resumes the feasibility search; [count] falls back to [approximateCount].
+     * Models with continuous variables require a solver configured with continuous relaxation or completion.
      */
     fun exactCount(config: ExactCountConfig = ExactCountConfig()): Sequence<Count> =
         if (problem.sourceLayout == null) AnytimeCounter.run(problem, config)
@@ -141,7 +144,8 @@ interface Solver<P : SolverParams> {
      * Quality-tiered sampling. [SampleQuality.CHEAP] delegates to [samples]; [SampleQuality.ACCURATE] runs
      * near-uniform UniGen2 XOR-hashing over the projection's bits. The sequence is lazy, and an accurate one ends
      * only when there is no solution. If no further near-uniform draw is possible, it throws
-     * [com.eignex.klause.count.SamplingStoppedException] with the reason.
+     * [com.eignex.klause.count.SamplingStoppedException] with the reason. Accurate sampling over models with
+     * continuous variables requires a solver or parameters configured with continuous relaxation or completion.
      */
     fun samples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)

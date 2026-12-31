@@ -39,6 +39,8 @@ internal class CellContext private constructor(
             reals = model.reals,
             exactReals = model.exactReals,
             exactInts = model.exactInts?.take(baseNumIntVars),
+            algebraicReals = model.algebraicReals,
+            symbolicReals = model.symbolicReals,
         ).withSourceSemantics(problem.semantics)
     }
 

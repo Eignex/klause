@@ -1,8 +1,15 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.count.ApproxCountConfig
+import com.eignex.klause.count.Count
+import com.eignex.klause.count.ExactCountConfig
+import com.eignex.klause.count.LeafCandidateCompleter
+import com.eignex.klause.count.LeafCandidateDecision
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.accurateSamples
+import com.eignex.klause.count.accurateSamplesWithCompleter
+import com.eignex.klause.count.approximateCountWithCompleter
+import com.eignex.klause.count.exactCountWithCompleter
 import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.ResumableOptimizer
@@ -51,9 +58,10 @@ class LocalSearchSolver(
     /** Maintains [definitionalSweep]'s definitions after every move and excludes defined vars from move
      *  generation. Requires [definitionalSweep]. */
     val perMoveInvariants: Boolean = false,
-    /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point.
-     *  Without one, such a model is declined except by minimization of an [Objective] known only by its score, which
-     *  completes its own candidates at the continuous values it scored, or at the nearest feasible ones. */
+    /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point, and
+     *  also decides continuous leaves during model counting and [SampleQuality.ACCURATE] sampling. Without one,
+     *  such a model is declined except by minimization of an [Objective] known only by its score, which completes
+     *  its own candidates at the continuous values it scored, or at the nearest feasible ones. */
     val completion: CandidateCompletion? = null,
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
@@ -128,6 +136,31 @@ class LocalSearchSolver(
     override fun openEnumerate(params: LocalSearchParams): SearchStream<Sample> =
         openSamples(params, warm = null)
 
+    internal val countingCompleter: LeafCandidateCompleter? = completion?.let { completer ->
+        LeafCandidateCompleter { candidate, cancellation ->
+            when (val decision = completer.complete(candidate, cancellation)) {
+                is Completion.Witness -> LeafCandidateDecision.Witness(decision.sample)
+                is Completion.Refuted -> LeafCandidateDecision.Refuted
+                is Completion.Undecided -> LeafCandidateDecision.Undecided
+            }
+        }
+    }
+
+    override fun approximateCount(config: ApproxCountConfig): Count =
+        problem.approximateCountWithCompleter(config, countingCompleter)
+
+    override fun exactCount(config: ExactCountConfig): Sequence<Count> =
+        problem.exactCountWithCompleter(config, countingCompleter)
+
+    override fun samples(config: SamplingConfig, params: LocalSearchParams): Sequence<Sample> = when (config.quality) {
+        SampleQuality.CHEAP -> samples(params)
+        SampleQuality.ACCURATE -> problem.accurateSamplesWithCompleter(
+            params.assumptions,
+            config.withEffectiveCancellation(params.cancellation),
+            countingCompleter,
+        )
+    }
+
     override fun openSamples(config: SamplingConfig, params: LocalSearchParams): SearchStream<Sample> =
         openSamples(config, params, warm = null)
 
@@ -139,7 +172,11 @@ class LocalSearchSolver(
         when (config.quality) {
             SampleQuality.CHEAP -> openSamples(params, warm)
             SampleQuality.ACCURATE -> engine.openSamples {
-                problem.accurateSamples(params.assumptions, config.withEffectiveCancellation(params.cancellation))
+                problem.accurateSamplesWithCompleter(
+                    params.assumptions,
+                    config.withEffectiveCancellation(params.cancellation),
+                    countingCompleter,
+                )
             }
         }
 
