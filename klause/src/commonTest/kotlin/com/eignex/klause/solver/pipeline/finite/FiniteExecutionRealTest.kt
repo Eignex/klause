@@ -628,13 +628,16 @@ class FiniteExecutionRealTest {
         assertEquals(FiniteSolveVerdict.UNSAT, verdict)
     }
 
-    private val independentFloatBlockSource = """
+    private val independentFloatBlockVars = """
         var -4.0..4.0: x :: output_var;
         var -4.0..4.0: y :: output_var;
         var 0..2: i :: output_var;
         var 0.0..2.0: fi;
         var bool: b1 :: output_var;
         var bool: b0 :: output_var;
+    """.trimIndent()
+
+    private val independentFloatBlockConstraints = """
         constraint int2float(i,fi);
         constraint float_lin_le([3.0,-0.5],[x,y],-2.5);
         constraint float_lin_lt([-3.0,3.0],[y,fi],-4.5);
@@ -645,11 +648,12 @@ class FiniteExecutionRealTest {
     @Test
     fun `satisfiable float model with an independent clause should solve under source tolerance`() {
         val cases = listOf(
-            "single active block" to "$independentFloatBlockSource\nsolve satisfy;",
+            "single active block" to "$independentFloatBlockVars\n$independentFloatBlockConstraints\nsolve satisfy;",
             "multiple active blocks" to """
-                $independentFloatBlockSource
+                $independentFloatBlockVars
                 var bool: c0 :: output_var;
                 var bool: c1 :: output_var;
+                $independentFloatBlockConstraints
                 constraint bool_clause([c0, c1], []);
                 constraint bool_clause([], [c0, c1]);
                 solve satisfy;
@@ -682,7 +686,7 @@ class FiniteExecutionRealTest {
 
     @Test
     fun `optimization float model with an independent clause should prove optimum under source tolerance`() {
-        val source = "$independentFloatBlockSource\nsolve minimize i;"
+        val source = "$independentFloatBlockVars\n$independentFloatBlockConstraints\nsolve minimize i;"
         val program = parseFlatZinc(source)
         val policy = assertNotNull(program.problem.semantics.effective.feasibilityTolerance)
         val objective = assertNotNull(program.sourceProgram.linearObjective())

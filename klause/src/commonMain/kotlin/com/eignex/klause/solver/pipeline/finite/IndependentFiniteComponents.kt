@@ -10,7 +10,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
@@ -45,6 +47,7 @@ import com.eignex.klause.solver.plan.projectGroup
 import com.eignex.klause.solver.plan.projectGroups
 import com.eignex.klause.solver.plan.weighs
 import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
 import com.eignex.klause.solver.source.partitionBlockHints
 import com.eignex.klause.solver.source.partitionForBlocks
@@ -809,23 +812,32 @@ private fun FiniteExecution.completed(): FiniteSolveOutcome.Completed = outcome 
 
 // A lone active block lifts the parent source check directly onto its coordinates; any other split relies on
 // local `capturedRealAcceptance(baked)`, which is sound only when the parent check reads the same untransformed
-// model and every block that reads row tolerances keeps the parent's equilibrated row exponents.
+// model and every block that reads row tolerances keeps the source's equilibrated row exponents.
 private fun FiniteExecutionRequest.blocksPreserveSourceAcceptance(
     blocks: List<IndependentSourceProjection>,
     stop: ExecutionControl,
 ): Boolean {
     if (toleranceCheck == null) return true
+    if (problem.semantics.effective.feasibilityTolerance?.isExact != false) return true
+    val linear = sourceInvocation?.linearSource
     if (blocks.size != 1) {
-        if (sourceInvocation?.linearSource != null) return false
         val mapping = sourceMapping
         if (mapping != null &&
             (!mapping.rebuild.isEmpty || mapping.stages.any { it.opaqueReconstruction } ||
                 !problem.sameModelAs(mapping.source))
         ) return false
-        val sourceProblem = sourceInvocation?.source?.problem
+        val sourceProblem = linear?.view?.model ?: sourceInvocation?.source?.problem
         if (sourceProblem != null && !problem.sameModelAs(sourceProblem)) return false
     }
-    if (problem.semantics.effective.feasibilityTolerance?.isExact != false) return true
+    if (linear != null) {
+        return if (blocks.size == 1) {
+            val parentScale = problem.toleranceRowScale(stop) ?: return false
+            val own = blocks[0].selection.problem.toleranceRowScale(stop)
+            own != null && parentScale.projectGroups(blocks[0].factors).sameExponents(own)
+        } else {
+            linear.blocksMatchSourceScale(problem, blocks, stop)
+        }
+    }
     val floatsTyped = problem.semantics.effective.floats != null
     if (blocks.none { it.reals.isNotEmpty() || !floatsTyped }) return true
     val parentScale = problem.toleranceRowScale(stop) ?: return false
@@ -835,6 +847,33 @@ private fun FiniteExecutionRequest.blocksPreserveSourceAcceptance(
         } else {
             val own = block.selection.problem.toleranceRowScale(stop)
             own != null && parentScale.projectGroups(block.factors).sameExponents(own)
+        }
+    }
+}
+
+private fun PreparedLinearSource.blocksMatchSourceScale(
+    parent: BakedProblem,
+    blocks: List<IndependentSourceProjection>,
+    stop: ExecutionControl,
+): Boolean {
+    val sourceScale = view.source.toleranceRowScale(stop) ?: return false
+    var workingScale: ToleranceRowScale? = null
+    return blocks.all { block ->
+        val own = block.selection.problem.toleranceRowScale(stop) ?: return@all false
+        val factors = block.selection.problem.factors
+        factors.indices.all { local ->
+            val count = factors[local].toleranceRows.size
+            if (count == 0) return@all true
+            val origIdx = block.factors[local]
+            val sourceRowIdx = view.sourceRowIndex(origIdx)
+            if (sourceRowIdx >= 0 && view.sourceRowScale(origIdx) == BIG_ONE) {
+                val expected = sourceScale.exponent(sourceRowIdx, 0)
+                (0 until count).all { pos -> own.exponent(local, pos) == expected }
+            } else {
+                val fallback = workingScale
+                    ?: (parent.toleranceRowScale(stop) ?: return@all false).also { workingScale = it }
+                (0 until count).all { pos -> own.exponent(local, pos) == fallback.exponent(origIdx, pos) }
+            }
         }
     }
 }
