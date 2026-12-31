@@ -19,6 +19,7 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.storage.borrowBackingArray
 
 /** Immutable equivalence-class snapshot produced by [CongruenceClosureComponent.snapshotModel]. */
 class CongruenceModel internal constructor(
@@ -752,28 +753,26 @@ class CongruenceClosureComponent : SearchComponent {
     ): MergeResult {
         val watchesB = eqWatchesByRep[repB]
         val oldSizeB = watchesB.size
-        var cursor = mergeWatches.next
         val sizeA = watchesA.size
         var paused = false
-        while (cursor < sizeA) {
+        while (!paused && mergeWatches.next < sizeA) {
+            val cursor = mergeWatches.next
             val end = cursor + minOf(sizeA - cursor, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+            val source = watchesA.borrowBackingArray()
+            var start = cursor
             for (i in cursor until end) {
-                val idx = watchesA[i]
-                val watch = eqWatches[idx]
-                if (!cc.areEqual(watch.lhs, watch.rhs)) {
-                    watchesB.add(idx)
-                } else if (context.litTruth(watch.literal) != true) {
+                val watch = eqWatches[source[i]]
+                if (!cc.areEqual(watch.lhs, watch.rhs)) continue
+                watchesB.addAll(source, start, i)
+                start = i + 1
+                if (context.litTruth(watch.literal) != true) {
                     queuePropagation(watch.literal, watch.lhs, watch.rhs)
                 }
             }
-            val count = end - cursor
-            cursor = end
+            watchesB.addAll(source, start, end)
             mergeWatches.next = end
-            chargeContext(count.toLong())
-            if (context.cancelled()) {
-                paused = true
-                break
-            }
+            chargeContext((end - cursor).toLong())
+            paused = context.cancelled()
         }
         // Record each survivor's pre-level length at most once per decision level;
         // late registrations between interrupted slices append in order and unwind with the same cutoff.
