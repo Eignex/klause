@@ -733,15 +733,12 @@ class CongruenceClosureComponent : SearchComponent {
     ): MergeResult {
         // Late registrations can append to the survivor between slices. Trail each range in insertion order.
         val diseqsB = diseqsByRep[repB]
-        val oldDiseqSizeB = diseqsB.size
+        pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, diseqsB.size)
         return mergeDiseqs.transfer(diseqsA, context) { idx ->
             val diseq = eqWatches[idx]
             if (cc.areEqual(diseq.lhs, diseq.rhs)) {
                 buildDiseqConflict(diseq)
             } else {
-                if (diseqsB.size == oldDiseqSizeB) {
-                    pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldDiseqSizeB)
-                }
                 diseqsB.add(idx)
                 null
             }
