@@ -3,7 +3,10 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -98,7 +101,7 @@ class ResumableMinimizeMixedRoundingTest {
                 maxDecisions = 0L,
                 objectiveBoundSupplier = { 5.0 },
                 pooledIncumbents = pool,
-                lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
             )
 
             val sample = onlyPublication(problem, objective, params)
@@ -124,7 +127,7 @@ class ResumableMinimizeMixedRoundingTest {
                 randomSeed = 0L,
                 maxDecisions = 0L,
                 objectiveBoundSupplier = { 5.0 },
-                lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
             )
 
             val sample = onlyPublication(problem, objective, params)
@@ -153,7 +156,7 @@ class ResumableMinimizeMixedRoundingTest {
                 sample.numRealVars == 1 && sample.reals.single() in 0.0..0.5 &&
                     kotlin.math.abs(sample.ints.single() + sample.reals.single() - 1.3) < 1e-8
             },
-            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
         )
 
         val sample = onlyPublication(problem, objective, params)
@@ -200,10 +203,8 @@ class ResumableMinimizeMixedRoundingTest {
         Linear(ints, DoubleArray(ints.size) { coefficient }, intArrayOf(0), doubleArrayOf(realCoefficient), op, bound)
 
     private val UnresolvedRealLeafFixture.rootProbing: BacktrackParams
-        get() = params.copy(
-            maxDecisions = 0L,
-            lpPlan = params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false),
-        )
+        get() = params.copy(maxDecisions = 0L)
+            .withLp(lpPlan = params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false))
 
     private fun onlyPublication(
         problem: BakedProblem,

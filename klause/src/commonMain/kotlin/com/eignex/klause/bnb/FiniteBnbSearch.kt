@@ -10,6 +10,8 @@ import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.runWithin
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.propagation.BakedProblem
@@ -237,7 +239,7 @@ internal class FiniteBnbSearch(
                 }
             FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                 // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
-                val cpSolver = com.eignex.klause.backtrack.BacktrackSolver(
+                val cpSolver = com.eignex.klause.backtrack.BacktrackSolver.withLp(
                     problem, solveContext, tuning = backtrackTuning, lpTuning = bnbConfig.lpTuning,
                 )
                 val obj = objective

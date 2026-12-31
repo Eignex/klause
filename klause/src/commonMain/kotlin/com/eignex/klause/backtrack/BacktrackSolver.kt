@@ -14,10 +14,6 @@ import com.eignex.klause.engine.Solver
 import com.eignex.klause.engine.asSearchStream
 import com.eignex.klause.engine.inSourceOrder
 import com.eignex.klause.engine.terminationReason
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
-import com.eignex.klause.lp.bounding.LpAutoConfig
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
@@ -61,29 +57,27 @@ import kotlin.time.ComparableTimeMark
  */
 class BacktrackSolver internal constructor(
     override val problem: BakedProblem,
-    internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem? = null,
     internal val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    internal val lpTuning: LpTuning = LpTuning.DEFAULT,
-    internal val relaxation: BacktrackRelaxationProvider? = LpBacktrackRelaxationProvider(lpSolveContext, lpTuning),
+    internal val relaxation: BacktrackRelaxationProvider? = null,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,
     ResumableSolver<BacktrackParams> {
 
-    /** Solve a baked problem whose LP deductions are certified exactly. */
-    constructor(problem: BakedProblem) : this(problem, LpSolveContext.Production)
+    /** Solve a baked discrete problem with finite-domain propagation and backtracking. */
+    constructor(problem: BakedProblem) : this(problem, nativeProjection = null)
 
     internal fun withTuning(tuning: BacktrackTuning): BacktrackSolver {
         if (tuning == this.tuning) return this
-        return BacktrackSolver(problem, lpSolveContext, nativeProjection, tuning, lpTuning, relaxation).also {
+        return BacktrackSolver(problem, nativeProjection, tuning, relaxation).also {
             it.sharedPropagationIndexes = sharedPropagationIndexes
             it.sharedRootLpPoint = sharedRootLpPoint
         }
     }
 
     internal fun forProblem(target: BakedProblem): BacktrackSolver =
-        BacktrackSolver(target, lpSolveContext, tuning = tuning, lpTuning = lpTuning, relaxation = relaxation)
+        BacktrackSolver(target, tuning = tuning, relaxation = relaxation)
 
     internal fun propagationProjection(nativeSat: Boolean, model: BakedProblem = problem): PropagationProblem =
         if (nativeSat && nativeProjection?.isNativeSatEligible == true && nativeProjection.problem === model) {
@@ -279,8 +273,7 @@ class BacktrackSolver internal constructor(
     }
 
     override fun describe(params: BacktrackParams): String {
-        val lp = params.lpConfig?.let { "config" }
-            ?: if (params.lpPlan.bounding) "bounding${if (params.lpPlan.variableShaving) "+shave" else ""}" else "off"
+        val lp = params.relaxation?.describe() ?: "off"
         return """
             backtrack
               seed:        ${params.randomSeed ?: "auto"}
@@ -513,8 +506,8 @@ class BacktrackSolver internal constructor(
      * one terminal verdict ([MinimizeResult.Optimal] / [MinimizeResult.Infeasible] / final
      * [MinimizeResult.BestFound] / [MinimizeResult.Unknown]).
      *
-     * With [BacktrackParams.lpConfig], [LpAutoConfig.resolve] enables the LP techniques its emphasis permits whose
-     * target structure the problem contains.
+     * With [BacktrackParams.relaxation], the configured relaxation module supplies bounding, cuts,
+     * and primal guidance alongside finite-domain search.
      */
     override fun improvements(objective: Objective, params: BacktrackParams): Sequence<MinimizeResult> =
         sequence { for (result in openImprovements(objective, params)) yield(result) }

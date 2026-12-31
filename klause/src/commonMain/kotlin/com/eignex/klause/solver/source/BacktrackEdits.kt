@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withLp
 
 // Kept apart from the option declarations, and read only once a backtrack option is set: every process initializes the
 // declarations, and creating these edits there costs a measurable part of a short run.
@@ -20,8 +22,8 @@ internal val BACKTRACK_EDITS = ExecutionOptionEdits<BacktrackParams>(ExecutionOp
     ExecutionOption.vivification.sets { copy(vivification = it) }
     ExecutionOption.subsumption.sets { copy(subsumption = it) }
     ExecutionOption.rootSimplification.sets { copy(rootSimplification = it) }
-    ExecutionOption.lpBranching.sets { copy(lpPlan = lpPlan.copy(branching = it)) }
-    ExecutionOption.lpRootCuts.sets { copy(lpPlan = lpPlan.copy(rootCutHarvest = it)) }
+    ExecutionOption.lpBranching.sets { withLp(lpPlan = lpPlan.copy(branching = it)) }
+    ExecutionOption.lpRootCuts.sets { withLp(lpPlan = lpPlan.copy(rootCutHarvest = it)) }
     ExecutionOption.pbLearning.sets { copy(pbLearning = it) }
     ExecutionOption.integerRowLearning.sets { copy(integerRowLearning = it) }
     ExecutionOption.costAwarePropagation.sets { copy(costAwarePropagation = it) }

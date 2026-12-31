@@ -20,6 +20,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -49,7 +50,7 @@ class AbsRealCompletionTest {
             realUpper = doubleArrayOf(2.0, 1.0, -1.0),
         )
 
-        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         val witness = assertIs<SolveResult.Sat>(result).assignment
         val coordinates = assertNotNull(witness.exactReals)
@@ -91,7 +92,7 @@ class AbsRealCompletionTest {
                 realUpper = doubleArrayOf(2.0, 2.0),
             )
 
-            val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             if (integer == 0L) {
                 assertIs<SolveResult.Unsat>(result)
@@ -112,7 +113,7 @@ class AbsRealCompletionTest {
             realUpper = doubleArrayOf(2.0, 1.0),
         )
 
-        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         val witness = assertIs<SolveResult.Sat>(result).assignment
         val coordinates = assertNotNull(witness.exactReals)
@@ -202,7 +203,7 @@ class AbsRealCompletionTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Abs.real(0, 1), row(0, LinearOp.EQ, 0.5)),
             numRealVars = 2, realLower = doubleArrayOf(-1.0, 0.0), realUpper = doubleArrayOf(1.0, 3.0))
 
-        val result = BacktrackSolver(source.bake())
+        val result = BacktrackSolver.withLp(source.bake())
             .minimize(LinearObjective(intCoefficients = longArrayOf(1)), BacktrackParams(randomSeed = 0L))
 
         val optimum = assertIs<MinimizeResult.Optimal>(result)

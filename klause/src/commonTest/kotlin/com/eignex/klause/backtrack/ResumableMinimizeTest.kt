@@ -17,6 +17,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -145,7 +146,8 @@ class ResumableMinimizeTest {
 
         val bounds = listOf(0L, Long.MAX_VALUE).map { sliceMillis ->
             var first: Double? = null
-            val params = BacktrackParams(randomSeed = 62L, lpPlan = LpPlan(bounding = true),
+            val params = BacktrackParams(
+                randomSeed = 62L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
                 objectiveLowerBoundSink = { if (first == null) first = it })
             ResumableMinimize(BacktrackSolver(problem), objective, params).use { search ->
                 search.runSlice(ExecutionControl.Never, sliceMillis, 100_000L) {}
@@ -174,7 +176,7 @@ class ResumableMinimizeTest {
             randomSeed = 0L,
             variableSelector = selector,
             valueSelector = IndomainMin,
-            lpPlan = LpPlan(bounding = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false)),
             objectiveBoundSupplier = { 5.0 },
             pooledIncumbents = pooledFive(),
         )
@@ -198,7 +200,7 @@ class ResumableMinimizeTest {
             randomSeed = 0L,
             valueSelector = SolutionGuided(IndomainMin),
             solutionPhasing = true,
-            lpPlan = LpPlan(bounding = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false)),
             objectiveBoundSupplier = { 5.0 },
             pooledIncumbents = pooledFive(),
         )
@@ -281,7 +283,9 @@ class ResumableMinimizeTest {
 
         val result = BacktrackSolver(problem.bake()).minimize(
             LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 0, 0, 1)),
-            BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.OFF, maxDecisions = 0L),
+            BacktrackParams(
+                randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF), maxDecisions = 0L,
+            ),
         )
 
         assertIs<MinimizeResult.Infeasible>(result)
@@ -377,7 +381,7 @@ class ResumableMinimizeTest {
         learnedMemoryWork = work,
         learnedMemoryScratchBytes = 64L,
         tieredLearnedDb = tiered,
-        lpConfig = LpConfig.OFF,
+        relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF),
     )
 
     private fun ResumableMinimize.runUnitSlices(limit: Int): MinimizeResult {

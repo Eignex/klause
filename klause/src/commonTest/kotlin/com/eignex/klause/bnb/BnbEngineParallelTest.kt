@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -45,7 +46,7 @@ class BnbEngineParallelTest {
         fun runOnce(): MinimizeResult.Optimal = FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 7L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 7L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },

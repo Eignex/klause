@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
@@ -58,7 +59,7 @@ class RootInprocessingSearchTest {
             }
             val configured = params(native, exchange).copy(lubyRestartBase = null, inprocessingGrowth = 1,
                 inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L,
-                lpConfig = LpConfig.OFF)
+                relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF))
             val solver = BacktrackSolver(problem().bake())
             val objective = LinearObjective(boolWeights = LongArray(6) { 1L })
 
@@ -131,7 +132,8 @@ class RootInprocessingSearchTest {
             }
         }
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
-            lubyRestartBase = 1L, rootSimplification = false, lpConfig = LpConfig.OFF, maxDecisions = 32L,
+            lubyRestartBase = 1L, rootSimplification = false, relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF),
+            maxDecisions = 32L,
             clauseExchange = exchange, branchObserver = object : SearchBranchAttemptObserver {
                 override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                     val session = recipient ?: return

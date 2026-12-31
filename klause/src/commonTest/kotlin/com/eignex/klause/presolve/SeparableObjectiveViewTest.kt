@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -98,11 +97,13 @@ class SeparableObjectiveViewTest {
         val problem = prepared.problem.bake()
         val view = checkNotNull(SeparableObjectiveView.create(problem, authority))
         val floors = mutableListOf<Double>()
-        val search = CoreGuidedSearch(problem, authority, BacktrackParams(
-            randomSeed = 0L,
-            objectiveLowerBoundSink = { floors += it },
-        ),
-            LpSolveContext.Production)
+        val search = CoreGuidedSearch(
+            problem, authority,
+            BacktrackParams(
+                randomSeed = 0L,
+                objectiveLowerBoundSink = { floors += it },
+            ),
+        )
 
         val result = search.use {
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -129,7 +130,7 @@ class SeparableObjectiveViewTest {
             val search = CoreGuidedSearch(problem, objective, BacktrackParams(
                 randomSeed = 0L,
                 assumptions = Assumptions(ints = mapOf(0 to 1L)),
-            ), LpSolveContext.Production)
+            ))
 
             val result = search.use {
                 assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -158,7 +159,7 @@ class SeparableObjectiveViewTest {
         val objective = prepared.objective ?: original
         val floors = mutableListOf<Double>()
         val search = CoreGuidedSearch(prepared.problem.bake(), objective,
-            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }), LpSolveContext.Production)
+            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }))
 
         val result = search.use {
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -337,7 +338,7 @@ class SeparableObjectiveViewTest {
             ),
         ).bake()
         val objective = LinearObjective(intCoefficients = LongArray(numInts) { if (it == wideTerms) 1L else 0L })
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L))
 
         var slices = 0
         var sliceNodes = 1L

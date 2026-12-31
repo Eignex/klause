@@ -21,6 +21,7 @@ import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.meta.weighted.WeightedClauseSearch
@@ -255,7 +256,7 @@ private fun executeSourceFinite(
 }
 
 private fun FiniteExecutionRequest.backtrackSolver(problem: BakedProblem = this.problem): BacktrackSolver =
-    BacktrackSolver(
+    BacktrackSolver.withLp(
         problem, lpSolveContext, tuning = executionOptions.tuning.backtrack, lpTuning = executionOptions.tuning.lp,
     )
 
@@ -760,7 +761,7 @@ private fun backtrackDryRun(
     kind: Kind,
 ): FiniteSolveOutcome.DryRun {
     val recipes = pool?.map { it() } ?: BacktrackCatalog.ranked(kind)
-    val solver = BacktrackSolver(problem, lpSolveContext)
+    val solver = BacktrackSolver.withLp(problem, lpSolveContext)
     return FiniteSolveOutcome.DryRun(
         heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
         lines = buildList {

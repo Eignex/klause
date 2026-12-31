@@ -14,7 +14,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_WEIGHTS
@@ -415,13 +417,13 @@ class AlnsResumableRepairWorkTest {
         val seed = Sample(BooleanArray(0), longArrayOf(5L, 5L))
         val queryLimits = mutableListOf<Long>()
         val budget = NodeBudget(40L)
-        val solver = BacktrackSolver(problem, LpSolveContext(onQuery = { queryLimits += it.workLimit }))
+        val solver = BacktrackSolver.withLp(problem, LpSolveContext(onQuery = { queryLimits += it.workLimit }))
         val alns = Alns(
             inner = NoFeasibleLs(problem),
             backtrack = solver,
             backtrackParams = BacktrackParams(
                 randomSeed = 0L,
-                lpPlan = LpPlan(bounding = true),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
                 nodeBudget = budget,
             ),
             destroyOperators = listOf(DestroyOperator.Random),

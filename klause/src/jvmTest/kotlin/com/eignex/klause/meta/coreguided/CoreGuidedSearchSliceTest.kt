@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -30,9 +29,9 @@ class CoreGuidedSearchSliceTest(private val nativeSat: Boolean) {
         val objective = LinearObjective(longArrayOf(-7, -2, -1), constant = 10)
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
         val fresh = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
+            coreRefinement = CoreRefinementMode.REASONS)
         val sliced = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
+            coreRefinement = CoreRefinementMode.REASONS)
         val expected = assertIs<MinimizeResult.Optimal>(fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         var result: MinimizeResult? = null
         var previousWork = 0L
@@ -56,9 +55,9 @@ class CoreGuidedSearchSliceTest(private val nativeSat: Boolean) {
         val objective = LinearObjective(longArrayOf(9_007_199_254_740_993L, Long.MAX_VALUE, Long.MIN_VALUE))
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
         val fresh = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, stratify = true, coreRefinement = CoreRefinementMode.REASONS)
+            stratify = true, coreRefinement = CoreRefinementMode.REASONS)
         val sliced = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, stratify = true, coreRefinement = CoreRefinementMode.REASONS)
+            stratify = true, coreRefinement = CoreRefinementMode.REASONS)
         val expected = assertIs<MinimizeResult.Optimal>(fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         var result: MinimizeResult? = null
 

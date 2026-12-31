@@ -1,6 +1,7 @@
 package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.engine.ResumableOptimizer
@@ -8,8 +9,6 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.Solver
 import com.eignex.klause.engine.StatelessSession
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
@@ -20,16 +19,15 @@ import com.eignex.klause.solver.objective.Objective
 
 internal class CoreGuidedSolver(
     override val problem: BakedProblem,
-    private val lpSolveContext: LpSolveContext,
+    private val relaxation: BacktrackRelaxationProvider? = null,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
     private val nativeWatchProjection: PropagationProblem? = null,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) :
-    Solver<BacktrackParams> by BacktrackSolver(problem, lpSolveContext, tuning = backtrackTuning, lpTuning = lpTuning),
+    Solver<BacktrackParams> by BacktrackSolver(problem, tuning = backtrackTuning, relaxation = relaxation),
     ResumableOptimizer<BacktrackParams> {
     override fun session(): Session<BacktrackParams> = StatelessSession(this)
 
@@ -39,9 +37,9 @@ internal class CoreGuidedSolver(
             "core-guided search minimizes only a LinearObjective; another Objective needs a search by its score, " +
                 "such as BacktrackSolver"
         }
-        return CoreGuidedSearch(problem, objective, params, lpSolveContext, maximumWork = maximumWork,
+        return CoreGuidedSearch(problem, objective, params, relaxation = relaxation, maximumWork = maximumWork,
             maximumMillis = maximumMillis, coreRefinement = coreRefinement, continueProductive = continueProductive,
-            nativeWatchProjection = nativeWatchProjection, backtrackTuning = backtrackTuning, lpTuning = lpTuning)
+            nativeWatchProjection = nativeWatchProjection, backtrackTuning = backtrackTuning)
     }
 
     override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =

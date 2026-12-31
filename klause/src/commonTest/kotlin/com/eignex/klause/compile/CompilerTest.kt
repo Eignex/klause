@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpAutoConfig
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.CardinalityExpr
@@ -54,7 +55,6 @@ import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -76,7 +76,7 @@ class CompilerTest {
             ),
         ).compile()
 
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = BacktrackSolver.withLp(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
         val sample = assertIs<SolveResult.Sat>(result).assignment
 
         val exactId = compiled.realVarIdByName.getValue("exact")
@@ -154,7 +154,7 @@ class CompilerTest {
         val compiled = schema.compile()
         assertEquals(1, compiled.problem.numRealVars)
         val sat = assertIs<SolveResult.Sat>(
-            BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 99)),
+            BacktrackSolver.withLp(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 99)),
         )
         val rate = compiled.decode(schema.rate, sat.assignment)
         assertTrue(rate >= 0.5 - 1e-9, "rate=$rate violated ge 0.5")

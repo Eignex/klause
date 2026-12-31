@@ -8,8 +8,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
@@ -68,12 +70,13 @@ class ResumableMinimizeGuidanceTest {
             val params = BacktrackParams(
                 randomSeed = 0L,
                 maxDecisions = 0L,
-                lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false,
-                    rootMaxWork = allowance),
+                relaxation = LpBacktrackConfig(
+                    lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false, rootMaxWork = allowance),
+                ),
             )
             val offered = ArrayList<Sample>()
 
-            BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
+            BacktrackSolver.withLp(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) { offered += it.sample }
                 assertTrue(offered.isEmpty())
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100_000L) { offered += it.sample }
@@ -99,11 +102,11 @@ class ResumableMinimizeGuidanceTest {
         val params = BacktrackParams(
             randomSeed = 0L,
             maxDecisions = 0L,
-            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
             objectiveLowerBoundSink = { bounds += it },
         )
 
-        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true))
+        BacktrackSolver.withLp(problem, LpSolveContext(factory, numericalDeductions = true))
             .resumable(objective, params).use { search ->
                 val stopAtPoint = ExecutionControl { offered.isNotEmpty() }
                 search.runSlice(stopAtPoint, Long.MAX_VALUE, 1L) { offered += it.sample }
@@ -176,9 +179,9 @@ class ResumableMinimizeGuidanceTest {
             variableSelector = InputOrder,
             valueSelector = IndomainMin,
             objectiveLowerBoundSink = published::add,
-            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
         )
-        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true))
+        BacktrackSolver.withLp(problem, LpSolveContext(factory, numericalDeductions = true))
             .resumable(objective, params).use { search ->
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) { offered += it.sample }
                 assertTrue(offered.isEmpty())
@@ -249,10 +252,12 @@ class ResumableMinimizeGuidanceTest {
             maxDecisions = 16L,
             variableSelector = InputOrder,
             valueSelector = IndomainMin,
-            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false, rootMaxWork = 100_000L),
+            relaxation = LpBacktrackConfig(
+                lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false, rootMaxWork = 100_000L),
+            ),
         )
         val lpTuning = LpTuning(bounding = LpBoundingTuning(rootRoundingUnproductiveWorkDivisor = 20L))
-        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true), lpTuning = lpTuning)
+        BacktrackSolver.withLp(problem, LpSolveContext(factory, numericalDeductions = true), lpTuning = lpTuning)
             .resumable(objective, params).use { search ->
                 val result = assertIs<MinimizeResult.Optimal>(
                     search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) {},

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -223,7 +224,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         val parsed = admitSmt(
             "(declare-const x Real) (assert (< x 2.5)) (assert (> x 2.4)) (check-sat)",
         )
-        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = BacktrackSolver.withLp(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         val x = r.assignment.reals[0]
         assertTrue(x > 2.4 && x < 2.5, "x=$x must sit strictly inside (2.4, 2.5)")
@@ -234,7 +235,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         val parsed = admitSmt(
             "(declare-const x Real) (assert (< x 2.0)) (assert (>= x 2.0)) (check-sat)",
         )
-        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = BacktrackSolver.withLp(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Unsat, "expected UNSAT, got $r")
     }
 

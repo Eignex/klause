@@ -5,7 +5,9 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -83,7 +85,7 @@ internal class UnresolvedRealLeafFixture(val withIncumbent: Boolean) {
             }
         },
     )
-    val solver = BacktrackSolver(problem, context)
+    val solver = BacktrackSolver.withLp(problem, context)
     val params = BacktrackParams(
         randomSeed = 0L,
         valueSelector = IndomainMin,
@@ -117,7 +119,7 @@ internal object FiniteCutoffKnapsackFixture {
     val params = BacktrackParams(
         randomSeed = 62L,
         lubyRestartBase = 1,
-        lpPlan = LpPlan(bounding = true, boundEvery = 1, rootMaxWork = 1L),
+        relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, boundEvery = 1, rootMaxWork = 1L)),
     )
 
     fun sourceCost(mask: Int): Long = 11L - profits.indices.sumOf { if (mask and (1 shl it) != 0) profits[it] else 0L }

@@ -18,6 +18,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -233,7 +234,7 @@ class EncoderTest {
         )
         val providers = privateRealCopyProviders(LinearOp.EQ, BigFraction.ONE)
 
-        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withLp(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
 
         val sample = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ONE), sample.exactReals)

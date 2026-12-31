@@ -21,6 +21,9 @@ import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
+import com.eignex.klause.lp.bounding.lpConfig
+import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
@@ -104,7 +107,7 @@ internal data class BacktrackWorkerConfig(
             )
         }
         matchedPools?.cuts?.let {
-            params = params.copy(
+            params = params.withLp(
                 cutExchange = PoolCutExchange(it, origin = index, tally = matchedPools.contributions, meter = meter),
             )
         }
@@ -249,7 +252,9 @@ internal data class BacktrackWorkerConfig(
             }
             return worker.also { it.backtrackArm = recipe.arm }
         }
-        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, backtrackTuning, lpTuning)
+        val solver = BacktrackSolver.withLp(
+            problem, context, matchedPools?.nativeProjection, backtrackTuning, lpTuning,
+        )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,
@@ -298,7 +303,7 @@ internal data class BacktrackWorkerConfig(
                 solutionPhasing = true,
             )
         }
-        val solver = BacktrackSolver(
+        val solver = BacktrackSolver.withLp(
             problem,
             LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
             pools?.nativeProjection,
@@ -407,9 +412,9 @@ internal fun BacktrackRecipe.capLp(ceiling: LpConfig): BacktrackRecipe =
     BacktrackRecipe(origin, label) { seed, onEvent ->
         val p = build(seed, onEvent)
         val intended = p.lpConfig
-        if (intended != null) p.copy(lpConfig = intended.cappedUnder(ceiling))
+        if (intended != null) p.withLp(lpConfig = intended.cappedUnder(ceiling))
         else if (ceiling.sourcePreparation == null || p.lpPlan.hasDefaultNumericalSettings()) p
-        else p.copy(lpPlan = p.lpPlan.copy(sourcePreparation = ceiling.sourcePreparation))
+        else p.withLp(lpPlan = p.lpPlan.copy(sourcePreparation = ceiling.sourcePreparation))
     }
 
 internal fun BacktrackRecipe.spending(budget: NodeBudget?): BacktrackRecipe {

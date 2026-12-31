@@ -73,7 +73,7 @@ internal val PolynomialStrategyParams.supportsBlockDecomposition: Boolean
         backtrack.componentFactory == null &&
         backtrack.toleranceCheck == null &&
         backtrack.clauseExchange == null &&
-        backtrack.cutExchange == null &&
+        backtrack.relaxation?.exchangesExternalState != true &&
         backtrack.sharedIncumbents == null &&
         backtrack.pooledIncumbents == null &&
         backtrack.improvedSolutionSink == null &&

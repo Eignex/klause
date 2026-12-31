@@ -14,9 +14,10 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.alns.Alns
@@ -123,10 +124,10 @@ internal data class AlnsWorkerConfig(
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = matchedPools?.solutions,
             literalSweep = definitionalSweep,
-            connectedRepairLp = connectedRepairLp?.takeIf {
+            connectedRepairRelaxation = connectedRepairLp?.takeIf {
                 objective != null && problem.numRealVars == 0 &&
                     DiffnOrderScope.hasMultipleVariableFactors(problem.factors)
-            },
+            }?.let { LpBacktrackConfig(lpConfig = it) },
             rng = Random(seed),
         )
         return worker(alns, site, objective, lsObjective)
@@ -150,7 +151,7 @@ internal data class AlnsWorkerConfig(
         val seed = site.seed + site.index
         val meter = SharingMeter()
         val local = LocalSearchSolver(site.problem).withTuning(localSearchTuning).apply { reuse(projection) }
-        val repair = BacktrackSolver(
+        val repair = BacktrackSolver.withLp(
             relaxation.problem,
             LpSolveContext.finite(false, tuning = lpTuning.engine),
             pools?.nativeProjection,
@@ -239,7 +240,7 @@ internal data class AlnsWorkerConfig(
         return hasLinear
     }
 
-    private fun repairSolver(problem: BakedProblem, pools: SharedPools?): BacktrackSolver = BacktrackSolver(
+    private fun repairSolver(problem: BakedProblem, pools: SharedPools?): BacktrackSolver = BacktrackSolver.withLp(
         problem,
         LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
         pools?.nativeProjection,
@@ -275,8 +276,7 @@ internal data class AlnsWorkerConfig(
             clauseExchange = exchange,
             nodeBudget = nodeBudget,
             toleranceCheck = tolerance,
-            lpConfig = lpConfig,
-        )
+        ).withLp(lpConfig = lpConfig)
     }
 
     private fun worker(

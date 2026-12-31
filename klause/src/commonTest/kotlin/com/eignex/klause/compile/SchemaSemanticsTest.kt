@@ -6,6 +6,7 @@ import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.model.FloatLinearConstraint
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.IntCmpOp
@@ -32,7 +33,7 @@ class SchemaSemanticsTest {
             bools = mapOf(compiled.boolVarIdByName.getValue("x__present") to false),
         )
 
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(
+        val result = BacktrackSolver.withLp(compiled.problem.bake()).solve(BacktrackParams(
             randomSeed = 0L,
             assumptions = assumptions,
         ))
@@ -84,7 +85,7 @@ class SchemaSemanticsTest {
             "strict" to NamedConstraint(FloatLinearConstraint(doubleArrayOf(1.0), listOf("x"), IntCmpOp.LT, 4.0)),
         )).compile()
 
-        val values = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        val values = BacktrackSolver.withLp(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.approximateRealValue(compiled.realVarIdByName.getValue("x")) }.toSet()
 
         assertEquals(setOf(3.5), values)

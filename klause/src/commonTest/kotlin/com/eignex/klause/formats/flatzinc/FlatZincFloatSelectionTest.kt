@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
@@ -97,7 +98,7 @@ class FlatZincFloatSelectionTest {
         )
         val value = program.floatVarsByName.getValue("x")
         val index = program.intVarsByName.getValue("i")
-        val solver = BacktrackSolver(program.problem.bake())
+        val solver = BacktrackSolver.withLp(program.problem.bake())
 
         for ((selected, expected) in listOf(1L to 0.0, 2L to 0.5, 3L to 0.5, 4L to 1.0)) {
             val pinned = Assumptions(ints = mapOf(index to selected))
@@ -120,7 +121,7 @@ class FlatZincFloatSelectionTest {
             """.trimIndent(),
         )
         val index = program.intVarsByName.getValue("i")
-        val solver = BacktrackSolver(program.problem.bake())
+        val solver = BacktrackSolver.withLp(program.problem.bake())
 
         for (selected in listOf(0L, 3L)) {
             val pinned = Assumptions(ints = mapOf(index to selected))

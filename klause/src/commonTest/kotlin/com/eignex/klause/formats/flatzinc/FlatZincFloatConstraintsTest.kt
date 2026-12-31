@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.util.numbers.BIG_ONE
@@ -239,7 +240,7 @@ class FlatZincFloatConstraintsTest {
         val xVar = program.intVarsByName.getValue("x")
         val bVar = program.boolVarsByName.getValue("b")
 
-        val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        val actual = BacktrackSolver.withLp(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.ints[xVar] to it.bools[bVar] }
             .toSet()
 

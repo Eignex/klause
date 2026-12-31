@@ -27,6 +27,7 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.ClauseExchange
@@ -597,8 +598,7 @@ internal fun openIntegerProductRequest(
     val backtrack = BacktrackParams(
         randomSeed = 17,
         maxDecisions = 25,
-        lpConfig = LpConfig.AGGRESSIVE,
-        lpPlan = LpPlan(bounding = true),
+        relaxation = LpBacktrackConfig(lpConfig = LpConfig.AGGRESSIVE, lpPlan = LpPlan(bounding = true)),
     )
     return SourceExecutionRequest(
         invocation,

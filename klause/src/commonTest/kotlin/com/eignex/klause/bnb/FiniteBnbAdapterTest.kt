@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -76,7 +77,7 @@ class FiniteBnbAdapterTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             globalVarLowerSupplier = varBounds::lowerOf,
             globalVarUpperSupplier = varBounds::upperOf,
         )
@@ -128,7 +129,7 @@ class FiniteBnbAdapterTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
         )
         FiniteBnbSearch(
@@ -170,7 +171,7 @@ class FiniteBnbAdapterTest {
         val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             sink = SolveStatsSink(backend = "bnb"),
@@ -228,7 +229,7 @@ class FiniteBnbAdapterTest {
         FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { (bigConstant + 1L).toDouble() },
@@ -249,7 +250,7 @@ class FiniteBnbAdapterTest {
         val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             sink = SolveStatsSink(backend = "bnb"),
@@ -343,7 +344,7 @@ class FiniteBnbAdapterTest {
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             toleranceCheck = { s ->
                 val y = s.reals[0]
                 y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
@@ -413,7 +414,7 @@ class FiniteBnbAdapterTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             toleranceCheck = { s ->
                 val y = s.reals[0]
                 y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
@@ -451,7 +452,7 @@ class FiniteBnbAdapterTest {
         FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(false),
             readExternalBound = { Double.POSITIVE_INFINITY },
@@ -511,7 +512,7 @@ class FiniteBnbAdapterTest {
                 objective = objective,
                 params = BacktrackParams(
                     randomSeed = 0L,
-                    lpConfig = lpConfig,
+                    relaxation = LpBacktrackConfig(lpConfig = lpConfig),
                     toleranceCheck = if (numerical) check else null,
                 ),
                 lpConfig = lpConfig,
@@ -565,7 +566,9 @@ class FiniteBnbAdapterTest {
         FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
+            params = BacktrackParams(
+                randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig), toleranceCheck = check,
+            ),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { 5.0 },
@@ -594,7 +597,9 @@ class FiniteBnbAdapterTest {
         FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, nodeBudget = NodeBudget(20L)),
+            params = BacktrackParams(
+                randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig), nodeBudget = NodeBudget(20L),
+            ),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },

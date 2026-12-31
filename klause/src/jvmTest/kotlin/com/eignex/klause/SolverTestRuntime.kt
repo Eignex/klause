@@ -14,6 +14,7 @@ import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.tightenOpenIntBounds
@@ -96,7 +97,7 @@ internal object SolverTestRuntime {
         val problem = Problem(0, 0, emptyArray(), arrayOf(
             Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.GE, 1),
         ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val params = BacktrackParams(randomSeed = 0, lpConfig = LpConfig.AGGRESSIVE)
+        val params = BacktrackParams(randomSeed = 0, relaxation = LpBacktrackConfig(lpConfig = LpConfig.AGGRESSIVE))
         check(BacktrackSolver(problem.bake()).solve(params) is SolveResult.Sat)
         check(BacktrackSolver(problem.bake()).minimize(
             LinearObjective(realCoefficients = doubleArrayOf(1.0)), params,

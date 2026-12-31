@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.CLAUSAL_COP_DEFAULT_ARMS

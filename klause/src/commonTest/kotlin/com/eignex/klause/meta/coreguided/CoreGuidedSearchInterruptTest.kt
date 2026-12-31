@@ -9,7 +9,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -46,7 +45,7 @@ class CoreGuidedSearchInterruptTest {
         val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val objective = LinearObjective(longArrayOf(2, 1))
         val search = CoreGuidedSearch(
-            problem, objective, inputOrderParams(selector), LpSolveContext.Production, timeSource = clock,
+            problem, objective, inputOrderParams(selector), timeSource = clock,
         )
         var result: MinimizeResult? = null
 
@@ -69,7 +68,7 @@ class CoreGuidedSearchInterruptTest {
         }
         val search = CoreGuidedSearch(
             source.bake(providers.prepare(source)), LinearObjective(longArrayOf(1, 1, 1)),
-            inputOrderParams().copy(objectiveBoundSupplier = { 1.0 }), LpSolveContext.Production,
+            inputOrderParams().copy(objectiveBoundSupplier = { 1.0 }),
             timeSource = clock, coreRefinement = CoreRefinementMode.REASONS,
         )
 
@@ -92,7 +91,7 @@ class CoreGuidedSearchInterruptTest {
             Clause(intArrayOf(Lit.make(6, true), Lit.make(7, true))),
         ).bake()
         val search = CoreGuidedSearch(
-            problem, LinearObjective(longArrayOf(2, 2, 2, 1)), inputOrderParams(), LpSolveContext.Production,
+            problem, LinearObjective(longArrayOf(2, 2, 2, 1)), inputOrderParams(),
             coreRefinement = CoreRefinementMode.REASONS,
         )
 
@@ -121,7 +120,7 @@ class CoreGuidedSearchInterruptTest {
             source.bake(providers.prepare(source)),
             LinearObjective(longArrayOf(1, 1, 7, 7)),
             BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { bounds += it }),
-            LpSolveContext.Production, stratify = false, timeSource = clock,
+            stratify = false, timeSource = clock,
         )
 
         search.use {
@@ -144,7 +143,7 @@ class CoreGuidedSearchInterruptTest {
         var cancelled = false
         val search = CoreGuidedSearch(source, LinearObjective(longArrayOf(1, 1, 1)),
             BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 2.0 },
-                objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }), LpSolveContext.Production,
+                objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }),
             maximumMillis = 2_000L, timeSource = clock, continueProductive = true)
         val caller = ExecutionControl.until(clock.markNow() + 60.seconds) or ExecutionControl { cancelled }
 
@@ -173,8 +172,9 @@ class CoreGuidedSearchInterruptTest {
             emptyList()
         })
         val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(Problem(1, 0, emptyArray(), emptyArray()).bake(), objective, params,
-            LpSolveContext.Production)
+        val search = CoreGuidedSearch(
+            Problem(1, 0, emptyArray(), emptyArray()).bake(), objective, params,
+        )
 
         val paused = search.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1L) {
             error("cancelled construction")
@@ -209,7 +209,7 @@ class CoreGuidedSearchInterruptTest {
             *Array<Factor>(19) { Clause(intArrayOf(Lit.make(2 * it + 1, true), Lit.make(2 * it + 2, true))) },
         ).bake()
         val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, timeSource = clock)
+        val search = CoreGuidedSearch(problem, objective, params, timeSource = clock)
 
         val paused = search.runSlice(ExecutionControl.Never, 1_000L, -1L) { error("interrupted query") }
 
@@ -233,7 +233,6 @@ class CoreGuidedSearchInterruptTest {
             Problem(2, 0, emptyArray(), emptyArray()).bake(),
             LinearObjective(longArrayOf(1)),
             params,
-            LpSolveContext.Production,
         )
 
         val stopped = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { error("unchecked candidate") }
@@ -264,7 +263,6 @@ class CoreGuidedSearchInterruptTest {
             Problem(1, 0, emptyArray(), emptyArray()).bake(),
             objective,
             params,
-            LpSolveContext.Production,
             timeSource = clock,
         )
 
@@ -290,7 +288,7 @@ class CoreGuidedSearchInterruptTest {
         val source = Problem(3, 0, emptyArray(), listOf(clause)).bake()
         val objective = LinearObjective(longArrayOf(1))
         val stop = ExecutionControl { cancelled }
-        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+        val search = CoreGuidedSearch(source, objective, params)
 
         search.use {
             assertNull(it.runSlice(stop, Long.MAX_VALUE, -1L) { error("interrupted opening") })
@@ -314,7 +312,7 @@ class CoreGuidedSearchInterruptTest {
     fun `cancelled slice should publish no incomplete proof and resume`() {
         val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(Long.MIN_VALUE), constant = 4)
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L))
 
         val paused = search.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 1) { error("cancelled publication") }
         val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {}
@@ -337,7 +335,7 @@ class CoreGuidedSearchInterruptTest {
             BacktrackParams(
                 randomSeed = 0L,
                 objectiveLowerBoundSink = { if (it == 1.0) cancelled = true },
-            ), LpSolveContext.Production,
+            ),
             stratify = true,
         )
 
@@ -379,7 +377,6 @@ class CoreGuidedSearchInterruptTest {
             source.bake(providers.prepare(source)),
             objective,
             BacktrackParams(randomSeed = 0L),
-            LpSolveContext.Production,
             stratify = false,
             timeSource = clock,
         )
@@ -420,7 +417,6 @@ class CoreGuidedSearchInterruptTest {
             problem,
             objective,
             params,
-            LpSolveContext.Production,
             timeSource = clock,
         )
         val caller = ExecutionControl.until(clock.markNow() + 10.seconds)
@@ -457,7 +453,6 @@ class CoreGuidedSearchInterruptTest {
             source.bake(providers.prepare(source)),
             objective,
             BacktrackParams(randomSeed = 0L),
-            LpSolveContext.Production,
             stratify = false,
             timeSource = clock,
         )

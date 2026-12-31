@@ -9,7 +9,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -30,9 +29,9 @@ class CoreGuidedSearchSessionTest {
         val source = repeatedQueryProblem()
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
         val params = inputOrderParams().copy(nativeSat = false)
-        val retained = CoreGuidedSearch(source, objective, params, LpSolveContext.Production, stratify = false)
+        val retained = CoreGuidedSearch(source, objective, params, stratify = false)
         val control = CoreGuidedSearch(source, objective, params,
-            LpSolveContext.Production, stratify = false, retainQueryLearning = false)
+            stratify = false, retainQueryLearning = false)
 
         val withLearning = retained.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
         val withoutLearning = control.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
@@ -47,7 +46,7 @@ class CoreGuidedSearchSessionTest {
         val source = repeatedQueryProblem(conditional = true)
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
         val search = CoreGuidedSearch(
-            source, objective, inputOrderParams().copy(nativeSat = false), LpSolveContext.Production, stratify = false,
+            source, objective, inputOrderParams().copy(nativeSat = false), stratify = false,
         )
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
@@ -83,7 +82,7 @@ class CoreGuidedSearchSessionTest {
             }
         }
         val search = CoreGuidedSearch(source, objective, inputOrderParams(selector).copy(nativeSat = false),
-            LpSolveContext.Production, stratify = false)
+            stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -100,7 +99,7 @@ class CoreGuidedSearchSessionTest {
             nativeSat = false,
             assumptions = Assumptions(bools = mapOf(7 to false)), objectiveLowerBoundSink = { stopped = true },
         )
-        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production, stratify = false)
+        val search = CoreGuidedSearch(source, objective, params, stratify = false)
         val cancellation = ExecutionControl { stopped }
 
         val paused = search.runSlice(cancellation, Long.MAX_VALUE, -1L) {}
@@ -128,10 +127,10 @@ class CoreGuidedSearchSessionTest {
             }
         }
         val persistent = CoreGuidedSearch(
-            source, objective, inputOrderParams(selector), LpSolveContext.Production, stratify = false,
+            source, objective, inputOrderParams(selector), stratify = false,
         )
         val control = CoreGuidedSearch(
-            source, objective, inputOrderParams().copy(nativeSat = false), LpSolveContext.Production,
+            source, objective, inputOrderParams().copy(nativeSat = false),
             stratify = false, retainQueryLearning = false,
         )
 
@@ -188,7 +187,7 @@ class CoreGuidedSearchSessionTest {
             phaseSaving = true,
             targetPhasing = true,
         )
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
+        val search = CoreGuidedSearch(problem, objective, params, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -220,7 +219,7 @@ class CoreGuidedSearchSessionTest {
             variableSelector = selector,
             assumptions = Assumptions(bools = mapOf(0 to false)),
         )
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
+        val search = CoreGuidedSearch(problem, objective, params, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -244,7 +243,7 @@ class CoreGuidedSearchSessionTest {
         val problem = boolProblem(6, *clauses.toTypedArray()).bake()
         val objective = LinearObjective(LongArray(6) { 1L })
         val params = BacktrackParams(randomSeed = 0L, variableSelector = selector)
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+        val search = CoreGuidedSearch(problem, objective, params)
 
         val optimal = assertIs<MinimizeResult.Optimal>(
             search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
@@ -263,7 +262,7 @@ class CoreGuidedSearchSessionTest {
         val problem = boolProblem(5, *clauses.toTypedArray()).bake()
         val objective = LinearObjective(LongArray(5) { 1L })
         val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true)
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+        val search = CoreGuidedSearch(problem, objective, params)
 
         val optimal = assertIs<MinimizeResult.Optimal>(
             search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
@@ -288,7 +287,7 @@ class CoreGuidedSearchSessionTest {
             rootProbeBatch = 16,
             inprocessingInterval = 1L,
         )
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+        val search = CoreGuidedSearch(problem, objective, params)
 
         val optimal = assertIs<MinimizeResult.Optimal>(
             search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },

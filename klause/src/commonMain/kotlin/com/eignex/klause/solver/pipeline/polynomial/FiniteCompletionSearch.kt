@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
@@ -41,7 +42,7 @@ internal class FiniteCompletionSearch(
     private val probe = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     // The theory routes decide exact semantics, so their LP deductions are certified exactly.
-    fun backtrack() = BacktrackSolver(
+    fun backtrack() = BacktrackSolver.withLp(
         finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
     )
 

@@ -51,7 +51,8 @@ internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine,
     if (complete.componentFactory != null || complete.toleranceCheck != null) return false
     if (traversal && complete.onEvent != null) return false
     if (protectFiniteScope && (traversal || engine == FiniteEngine.ALNS) && (
-            complete.clauseExchange != null || complete.cutExchange != null || complete.pooledIncumbents != null ||
+            complete.clauseExchange != null || complete.relaxation?.exchangesExternalState == true ||
+                complete.pooledIncumbents != null ||
                 complete.globalVarBoundSink != null || complete.globalVarLowerSupplier != null ||
                 complete.globalVarUpperSupplier != null || complete.globalVarImportSink != null ||
                 complete.improvedSolutionSink != null || complete.onEvent != null)

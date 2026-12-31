@@ -12,6 +12,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -63,7 +64,7 @@ class ResumableMinimizeRebindTest {
             },
             randomSeed = 62L,
             lubyRestartBase = 1,
-            lpPlan = LpPlan(bounding = true, boundEvery = 1, rootMaxWork = 100_000L),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, boundEvery = 1, rootMaxWork = 100_000L)),
         )
 
         ResumableMinimize(BacktrackSolver(problem), objective, params, rebindable = true).use { search ->
@@ -102,7 +103,7 @@ class ResumableMinimizeRebindTest {
         val params = BacktrackParams(
             randomSeed = 0L,
             valueSelector = IndomainMin,
-            lpPlan = LpPlan(bounding = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false)),
             objectiveBoundSupplier = { 5.0 },
         )
         val offers = mutableListOf<Double>()

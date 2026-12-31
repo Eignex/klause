@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -25,7 +26,7 @@ class FlatZincIntegerFloatImagesTest {
         )
         for (source in cases) {
             val problem = parseFlatZinc("$source solve satisfy;").problem
-            val solver = BacktrackSolver(problem.bake(), LpSolveContext.finite(numerical = true))
+            val solver = BacktrackSolver.withLp(problem.bake(), LpSolveContext.finite(numerical = true))
 
             val result = solver.solve(BacktrackParams(randomSeed = 0L, toleranceCheck = tolerantAcceptance(problem)))
 

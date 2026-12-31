@@ -9,7 +9,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
@@ -33,14 +35,17 @@ class ResumableMinimizeGapTest : RuntimeInitializedTest() {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(10, 12, 14, 0))
         val gap = OptimalityGap(OptimalityTolerance(SemanticRational.of(bigIntOf(17))), integral = true)
-        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
-            lpPlan = LpPlan(bounding = true, learn = true), optimalityGap = gap)
+        val params = BacktrackParams(
+            randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, learn = true)), optimalityGap = gap,
+        )
 
         for (numerical in listOf(false, true)) {
             val context = if (numerical) LpSolveContext(numericalDeductions = true,
                 certificationPolicy = LpCertificationPolicy { _, _ -> false }) else LpSolveContext.Production
 
-            val result = ResumableMinimize(BacktrackSolver(problem, context), objective, params, pausable = false,
+            val result = ResumableMinimize(BacktrackSolver.withLp(problem, context), objective, params,
+                pausable = false,
                 initialCandidate = Sample(booleanArrayOf(), longArrayOf(1, 1, 1, 1))).use {
                 assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
             }

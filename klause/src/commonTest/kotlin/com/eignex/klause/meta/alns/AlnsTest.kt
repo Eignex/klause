@@ -18,6 +18,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_DEAREST
@@ -70,7 +71,7 @@ class AlnsTest {
         val center = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
         val alns = Alns(inner = NoFeasibleLs(problem), repairOperators = listOf(RepairOperator { null }),
             backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 7L),
-            maxIterations = 1, connectedRepairLp = LpConfig.AUTO)
+            maxIterations = 1, connectedRepairRelaxation = LpBacktrackConfig(lpConfig = LpConfig.AUTO))
 
         var incumbent = center
         alns.resumable(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = center)).use { search ->
@@ -104,7 +105,8 @@ class AlnsTest {
                 }
             }),
             backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 7L),
-            maxIterations = 3, flipsPerIteration = 4L, connectedRepairLp = LpConfig.AUTO)
+            maxIterations = 3, flipsPerIteration = 4L,
+            connectedRepairRelaxation = LpBacktrackConfig(lpConfig = LpConfig.AUTO))
         val handle = assertIs<InstructionSlicedSearch>(
             alns.resumable(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = seed)),
         )
@@ -133,7 +135,8 @@ class AlnsTest {
             ),
             repairOperators = listOf(RepairOperator { null }), backtrack = BacktrackSolver(problem),
             backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = budget),
-            maxIterations = 2, flipsPerIteration = 32_000L, connectedRepairLp = LpConfig.AUTO)
+            maxIterations = 2, flipsPerIteration = 32_000L,
+            connectedRepairRelaxation = LpBacktrackConfig(lpConfig = LpConfig.AUTO))
         val handle = assertIs<InstructionSlicedSearch>(
             alns.resumable(objective, LocalSearchParams(
                 randomSeed = 0L,

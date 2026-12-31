@@ -2,6 +2,7 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.movesource.MoveSourceCatalog
+import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind

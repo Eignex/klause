@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.engine.Basis
@@ -64,7 +65,7 @@ internal fun finiteSearch(
     problem: BakedProblem,
     objective: LinearObjective,
     lpConfig: LpConfig = LpConfig(LpEmphasis.DEFAULT),
-    params: BacktrackParams = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+    params: BacktrackParams = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
     numerical: Boolean = true,
     externalBound: Double = Double.POSITIVE_INFINITY,
 ) = FiniteBnbSearch(

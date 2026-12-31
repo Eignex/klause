@@ -14,6 +14,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -95,7 +96,7 @@ class BnbEngineOpenModelTest {
         accepts: (Sample) -> Boolean,
     ): MinimizeResult.Optimal {
         val config = LpConfig(LpEmphasis.DEFAULT)
-        val params = BacktrackParams(randomSeed = 0L, lpConfig = config,
+        val params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = config),
             toleranceCheck = if (numerical) FiniteSourceAcceptance(accepts, true) else null)
         return finiteSearch(problem.bake(), objective, config, params, numerical).use { search ->
             search.optimum("numerical = $numerical")
@@ -487,7 +488,7 @@ class BnbEngineOpenModelTest {
         externalBound: Double,
         stop: ExecutionControl,
         lpConfig: LpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false)),
-        params: BacktrackParams = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+        params: BacktrackParams = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
     ): FiniteBnbAdapter {
         val opened = FiniteBnbAdapter.opening(
             problem = problem.bake(),

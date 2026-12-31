@@ -9,11 +9,13 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundingEngine
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -192,7 +194,7 @@ class LpLifecycleTest {
     @Test
     fun `solve should close persistent solvers before returning`() {
         val factory = LifecycleFactory()
-        val solver = BacktrackSolver(enumerationProblem().bake(), context(factory))
+        val solver = BacktrackSolver.withLp(enumerationProblem().bake(), context(factory))
 
         solver.solve(params())
 
@@ -202,7 +204,7 @@ class LpLifecycleTest {
     @Test
     fun `LP refuted UNSAT terminal should close its persistent solver`() {
         val factory = LifecycleFactory()
-        val solver = BacktrackSolver(lpInfeasibleProblem().bake(), context(factory))
+        val solver = BacktrackSolver.withLp(lpInfeasibleProblem().bake(), context(factory))
 
         assertIs<SolveResult.Unsat>(solver.solve(params()))
 
@@ -212,9 +214,9 @@ class LpLifecycleTest {
     @Test
     fun `paused resumable search should retain factors until explicit close`() {
         val factory = LifecycleFactory()
-        val search = BacktrackSolver(sixVariableCover().bake(), context(factory)).resumable(
+        val search = BacktrackSolver.withLp(sixVariableCover().bake(), context(factory)).resumable(
             objective(),
-            params().copy(lpConfig = null),
+            params().withLp(lpConfig = null),
         )
 
         assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 8L) {})
@@ -249,7 +251,7 @@ class LpLifecycleTest {
             }
         }
         val factory = LifecycleFactory().also { it.failPersistentClose = true }
-        val solver = BacktrackSolver(sixVariableCover().bake(), context(factory))
+        val solver = BacktrackSolver.withLp(sixVariableCover().bake(), context(factory))
         val repair = solver.openRepair(objective(), params().copy(clauseExchange = exchange))
         repair.repair(
             Assumptions.None,
@@ -275,9 +277,9 @@ class LpLifecycleTest {
     @Test
     fun `callback failure should close the resumable owner and keep the primary failure`() {
         val factory = LifecycleFactory().also { it.failPersistentClose = true }
-        val search = BacktrackSolver(sixVariableCover().bake(), context(factory)).resumable(
+        val search = BacktrackSolver.withLp(sixVariableCover().bake(), context(factory)).resumable(
             objective(),
-            params().copy(lpConfig = null),
+            params().withLp(lpConfig = null),
         )
 
         val primary = IllegalStateException("callback failure")
@@ -343,8 +345,7 @@ class LpLifecycleTest {
 
     private fun params() = BacktrackParams(
         randomSeed = 0L,
-        lpConfig = LpConfig(),
-        lpPlan = LpPlan(bounding = true),
+        relaxation = LpBacktrackConfig(lpConfig = LpConfig(), lpPlan = LpPlan(bounding = true)),
     )
 
     private fun objective() = LinearObjective(intCoefficients = LongArray(6) { (it % 4 + 1).toLong() })

@@ -20,11 +20,16 @@ import com.eignex.klause.bound.StripEnergyFloor
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.cutExchange
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
+import com.eignex.klause.lp.bounding.lpConfig
+import com.eignex.klause.lp.bounding.lpParams
+import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.lp
@@ -79,7 +84,7 @@ internal class LpOptimizationRelaxation(
     private val tuning = request.tuning
 
     private val lpParams = (if (request.pureContinuousLeaf) {
-        params.copy(lpConfig = null, lpPlan = LpPlan()).lpParams()
+        params.withLp(lpConfig = null, lpPlan = LpPlan()).lpParams()
     } else {
         params.lpParams()
     }).withTuning(lpTuning)

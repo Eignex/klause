@@ -123,7 +123,7 @@ class LpShavingTest {
             obj,
             BacktrackParams(
                 randomSeed = 1L,
-                lpPlan = LpPlan(bounding = true, objectiveShaving = true),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, objectiveShaving = true)),
                 objectiveLowerBoundSink = { published.add(it) },
             ),
         )
@@ -167,7 +167,7 @@ class LpShavingTest {
             LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1)),
             BacktrackParams(
                 randomSeed = 1L,
-                lpPlan = LpPlan(bounding = true, variableShaving = true),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, variableShaving = true)),
                 globalVarBoundSink = { v, lo, hi -> published[v] = lo to hi },
             ),
         )
@@ -195,7 +195,9 @@ class LpShavingTest {
         val model = ModelIdentity.of(executable, objective)
 
         fun worker(plan: LpPlan, pools: SharedPools, bindSource: Boolean = false): PortfolioWorker {
-            val recipe = BacktrackRecipe("shaving") { _, _ -> BacktrackParams(randomSeed = 1L, lpPlan = plan) }
+            val recipe = BacktrackRecipe("shaving") { _, _ ->
+                BacktrackParams(randomSeed = 1L, relaxation = LpBacktrackConfig(lpPlan = plan))
+            }
             val worker = BacktrackWorkerConfig(recipe)
                 .materializeAlone(executable, objective, pools, seed = 1L)
             if (!bindSource) return worker

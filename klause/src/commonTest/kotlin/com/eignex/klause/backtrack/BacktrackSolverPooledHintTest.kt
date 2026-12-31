@@ -7,6 +7,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
@@ -51,7 +52,9 @@ class BacktrackSolverPooledHintTest {
             valueSelector = SolutionGuided(IndomainMin),
             phaseSaving = true,
             solutionPhasing = true,
-            lpPlan = LpPlan(bounding = true, branching = true, rootMaxWork = 1L, rootCutHarvest = false),
+            relaxation = LpBacktrackConfig(
+                lpPlan = LpPlan(bounding = true, branching = true, rootMaxWork = 1L, rootCutHarvest = false),
+            ),
             pooledIncumbents = IncumbentExchange.minimizing<Sample>().apply {
                 offer(Sample(BooleanArray(8), LongArray(0)), 0.0)
             },

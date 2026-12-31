@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
@@ -192,7 +191,7 @@ class BinaryColumnSubstitutionObjectiveTest {
         } finally {
             noLpWorkers.forEach { it.close() }
         }
-        val core = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+        val core = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L))
         val result = try {
             assertIs<MinimizeResult.Optimal>(core.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         } finally {

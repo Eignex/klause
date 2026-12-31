@@ -15,6 +15,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -192,7 +193,7 @@ class PresolvePipelineTest {
         )
 
         val outcome = PresolvePipeline.run(problem, null, config, false)
-        val solved = BacktrackSolver(outcome.problem.bake()).solve()
+        val solved = BacktrackSolver.withLp(outcome.problem.bake()).solve()
 
         assertFalse(outcome.stats.infeasible)
         assertIs<SolveResult.Unsat>(solved)

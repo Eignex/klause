@@ -10,6 +10,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -297,7 +298,7 @@ class PortfolioIncumbentAcceptanceTest {
         ).bake()
         val pool = SharedClausePool()
         var declined = false
-        val donor = BacktrackSolver(
+        val donor = BacktrackSolver.withLp(
             problem,
             LpSolveContext(
                 fixture.factory,
@@ -327,7 +328,7 @@ class PortfolioIncumbentAcceptanceTest {
         val worker = PortfolioWorker.of(
             "fresh",
             0,
-            BacktrackSolver(problem).session(),
+            BacktrackSolver.withLp(problem).session(),
             fixture.params.copy(clauseExchange = PoolClauseExchange(pool)),
             objective = fixture.objective,
             withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },

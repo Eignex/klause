@@ -2,9 +2,9 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
+import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.RepairSearch
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -16,7 +16,7 @@ internal class ConnectedDiffnRepair(
     private val source: BacktrackSolver,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
-    private val lp: LpConfig,
+    private val relaxation: BacktrackRelaxationConfig,
 ) : AutoCloseable {
     class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
 
@@ -143,7 +143,7 @@ internal class ConnectedDiffnRepair(
     private fun open(): RepairSearch {
         val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
         return source.openRepair(objective, preset.copy(
-            lpConfig = lp,
+            relaxation = relaxation,
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
         ), deferredPreparation = true)
