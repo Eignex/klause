@@ -41,7 +41,7 @@ internal class FactorExpansion(
         for (factor in emitted) {
             work = saturatedAdd(
                 work,
-                maxOf(workOf(factor), PresolveMatrixCodec.ingestWork(factor, markAsModified = true)),
+                maxOf(workOf(factor), PresolveMatrixCodec.replacementWork(factor)),
             )
         }
         return commit(work)
@@ -58,14 +58,7 @@ internal class FactorExpansion(
         if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
         matrix.tombstone(slot, scan)
         for (factor in emitted) {
-            PresolveMatrixCodec.ingestReservedFactor(
-                matrix = matrix,
-                factor = factor,
-                isImplied = wasImplied,
-                scan = scan,
-                foldSingleVar = false,
-                markAsModified = true,
-            )
+            PresolveMatrixCodec.ingestReservedFactor(matrix, factor, wasImplied, scan)
         }
         if (addedBools > 0) matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         return ExpansionOutcome.EXPANDED

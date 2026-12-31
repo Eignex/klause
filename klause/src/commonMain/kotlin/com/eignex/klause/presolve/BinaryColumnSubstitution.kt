@@ -233,16 +233,7 @@ internal object BinaryColumnSubstitution {
         control: ExecutionControl,
     ): Boolean {
         for (factor in lowered) {
-            PresolveMatrixCodec.ingestFactor(
-                matrix = matrix,
-                factor = factor,
-                isImplied = implied,
-                scan = control,
-                foldSingleVar = false,
-                markAsModified = true,
-            ) {
-                return false
-            }
+            if (!PresolveMatrixCodec.tryIngestReplacement(matrix, factor, implied, control)) return false
         }
         return true
     }
