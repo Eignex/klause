@@ -39,9 +39,10 @@ internal class FiniteTraversal(
     val session: SearchSession get() = checkNotNull(opened) { "the finite session is not open" }
 
     fun componentWork(): Long {
+        val components = meteredComponents
         var total = 0L
-        for (component in meteredComponents) {
-            total = saturatedAdd(total, component.nativeWork)
+        for (i in components.indices) {
+            total = saturatedAdd(total, components[i].nativeWork)
         }
         return total
     }
