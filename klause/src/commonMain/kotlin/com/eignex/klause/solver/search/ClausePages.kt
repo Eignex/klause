@@ -144,11 +144,12 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
     fun admissionWorkAt(targetIndex: Int, literals: Int): Long {
         val required = (targetIndex and PAGE_MASK) + 1
-        val tableCapacity = tableCapacityFor(targetIndex ushr PAGE_SHIFT)
+        val index = targetIndex ushr PAGE_SHIFT
+        val tableCapacity = tableCapacityFor(index)
         val growth = if (tableCapacity > pages.size) tableCapacity * 2L else 0L
         val metaFactor = if (trackScan) 6L else 4L
         val allocation = pageOrNull(targetIndex)?.growthWork(required, literals)
-            ?: (pageCapacityFor(required) * metaFactor + slabCapacityFor(0, literals) * 2L + 8L)
+            ?: (clausePageCapacity(index, required) * metaFactor + slabCapacityFor(0, literals) * 2L + 8L)
         return literals * 2L + 12L + growth + allocation
     }
 
@@ -156,9 +157,10 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
     fun addAt(targetIndex: Int, literals: IntArray) {
         val slot = targetIndex and PAGE_MASK
+        val index = targetIndex ushr PAGE_SHIFT
         val page = pageOrNull(targetIndex)
-            ?: Page(pageCapacityFor(slot + 1), slabCapacityFor(0, literals.size), trackScan).also {
-                install(targetIndex ushr PAGE_SHIFT, it)
+            ?: Page(clausePageCapacity(index, slot + 1), slabCapacityFor(0, literals.size), trackScan).also {
+                install(index, it)
             }
         page.append(slot, literals, 0, literals.size)
         if (targetIndex >= size) size = targetIndex + 1
@@ -264,7 +266,7 @@ internal class ClausePages(private val trackScan: Boolean = false) {
             return work
         }
         val targetPage = pageOrNull(target)
-            ?: Page(pageCapacityFor(targetSlot + 1), slabCapacityFor(0, len), trackScan).also {
+            ?: Page(clausePageCapacity(targetIndex, targetSlot + 1), slabCapacityFor(0, len), trackScan).also {
                 install(targetIndex, it)
                 work += it.lengths.size * (if (trackScan) 6L else 4L) + it.slab.size * 2L + 8L
             }
@@ -389,4 +391,8 @@ internal class ClausePages(private val trackScan: Boolean = false) {
     }
 }
 
-internal fun pageCapacityFor(rows: Int): Int = 1 shl (Int.SIZE_BITS - (rows - 1).countLeadingZeroBits())
+// Keep small stores compact. Later pages usually fill, so reserve their metadata once.
+internal fun clausePageCapacity(index: Int, required: Int): Int =
+    if (index > 0) ClausePages.PAGE_SIZE else pageCapacityFor(required)
+
+private fun pageCapacityFor(rows: Int): Int = 1 shl (Int.SIZE_BITS - (rows - 1).countLeadingZeroBits())

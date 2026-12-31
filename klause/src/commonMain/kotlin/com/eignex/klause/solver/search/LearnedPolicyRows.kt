@@ -1,5 +1,8 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.solver.search.ClausePages.Companion.PAGE_MASK
+import com.eignex.klause.solver.search.ClausePages.Companion.PAGE_SHIFT
+import com.eignex.klause.solver.search.ClausePages.Companion.PAGE_SIZE
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 
@@ -60,18 +63,13 @@ internal open class LearnedPolicyRows(
         return if (index < table.size) table[index] else null
     }
 
-    // Page 0 grows geometrically so small stores keep a compact footprint; subsequent pages allocate full capacity
-    // once to avoid repeated copy-and-discard cycles as learned clauses accumulate.
-    private fun targetCapacity(index: Int, required: Int): Int =
-        if (index > 0) PAGE_SIZE else pageCapacityFor(required)
-
     private fun tableWork(index: Int): Long = if (index < pages.size) 0L else maxOf(index + 1, pages.size * 2) * 2L
 
     private fun allocationWork(index: Int, page: Page?, required: Int): Long = when {
-        page == null -> targetCapacity(index, required) * rowWork * 2L + 8L
+        page == null -> clausePageCapacity(index, required) * rowWork * 2L + 8L
         required * stride > page.values.size -> {
             val capacity = page.values.size / stride
-            targetCapacity(index, required) * rowWork * 2L + page.values.size +
+            clausePageCapacity(index, required) * rowWork * 2L + page.values.size +
                 (if (objectColumns) capacity * 2L else 0L) + 8L
         }
         else -> 0L
@@ -95,17 +93,17 @@ internal open class LearnedPolicyRows(
             val required = (size and PAGE_MASK) + 1
             if (page != null && required * stride <= page.values.size) return 0L
             val held = if (page == null) 0 else page.values.size / stride
-            return tableWork(index) + held + targetCapacity(index, required)
+            return tableWork(index) + held + clausePageCapacity(index, required)
         }
 
     private fun ensurePage(index: Int, existing: Page?, required: Int): Page {
         if (existing == null) {
-            val created = Page(index, targetCapacity(index, required), stride, objectColumns)
+            val created = Page(index, clausePageCapacity(index, required), stride, objectColumns)
             if (index >= pages.size) pages = pages.copyOf(maxOf(index + 1, pages.size * 2))
             pages[index] = created
             return created
         }
-        resize(existing, targetCapacity(index, required))
+        resize(existing, clausePageCapacity(index, required))
         return existing
     }
 
@@ -350,14 +348,10 @@ internal open class LearnedPolicyRows(
         val reservedSlots = if (size == 0) {
             1L
         } else {
-            val fullPages = (size ushr PAGE_SHIFT).toLong()
+            val fullPages = size ushr PAGE_SHIFT
             val rem = size and PAGE_MASK
-            val tailSlots = when {
-                rem == 0 -> 0L
-                fullPages > 0L -> PAGE_SIZE.toLong()
-                else -> pageCapacityFor(rem).toLong()
-            }
-            fullPages * PAGE_SIZE + tailSlots
+            val tailSlots = if (rem == 0) 0 else clausePageCapacity(fullPages, rem)
+            fullPages.toLong() * PAGE_SIZE + tailSlots
         }
         val reservedBytes = reservedSlots * rowBytes + rowPages * 12L
         val tableBytes = pages.size.toLong() * Long.SIZE_BYTES
@@ -371,9 +365,6 @@ internal open class LearnedPolicyRows(
     }
 
     private companion object {
-        const val PAGE_SHIFT = 6
-        const val PAGE_SIZE = 1 shl PAGE_SHIFT
-        const val PAGE_MASK = PAGE_SIZE - 1
         const val ADMISSION_INTS = 2
     }
 }
