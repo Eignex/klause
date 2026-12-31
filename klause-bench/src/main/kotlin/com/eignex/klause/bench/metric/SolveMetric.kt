@@ -13,12 +13,7 @@ import com.eignex.klause.bench.runner.MiniZincIdentityEvidence
 import com.eignex.klause.bench.runner.MiniZincIdentityFailure
 import com.eignex.klause.bench.runner.MiniZincRunner
 import com.eignex.klause.bench.runner.ResolvedProblem
-import com.eignex.klause.bench.runner.Runners
-import com.eignex.klause.bench.runner.SourceCliRunner
 import com.eignex.klause.bench.source.ProblemKind
-import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
-import com.eignex.klause.formats.smtlib.UnsupportedSmtException
-import com.eignex.klause.formats.xcsp3.UnsupportedXcsp3Exception
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -88,10 +83,7 @@ internal data class SolveRecord(
 
 internal object SolveMetric {
     private const val REASON_CAP = 400
-    private const val MAX_LOAD_CAUSE_DEPTH = 64
 
-    // A problem that fails to load gets a record too: `stats.unsupported` when klause declines the model, else
-    // `stats.loadError`. The caller decides where the record goes.
     fun solveOne(
         ref: ProblemRef,
         budget: Budget,
@@ -108,23 +100,22 @@ internal object SolveMetric {
         val timestamp = Instant.now().toString()
         val sha = timings.measure("harnessGitIdentityMs") { Reports.readGitSha() }
         val name = Reports.fileStem(ref.name)
-        val stdoutFile = stdoutFile(settings, outDir, name)
+        val stdoutFile = prepareStdout(settings, outDir, name)
         val modelOutputFile = if (ref.format == Format.MINIZINC) File(outDir, "$name.model.dzn") else null
-        val (rec, raw) = runCatching {
+        val rec = runCatching {
             timings.measure("harnessModelResolveMs") {
-                SourcePreparationCapture.measure("model-resolve") { Runners.resolve(ref, settings.exact) }
+                SourcePreparationCapture.measure("model-resolve") { ResolvedProblem(ref) }
             }
         }.fold(
             { entry ->
-                if (ref.format == Format.MINIZINC) {
+                entry.mapping?.let { mapping ->
                     settings.captureDirectory?.let { directory ->
                         directory.mkdirs()
-                        val runner = MiniZincRunner()
                         timings.measure("harnessFznCaptureMs") {
-                            runner.compileFzn(ref).copyTo(directory.resolve("model.fzn"), overwrite = true)
+                            entry.file.copyTo(directory.resolve("model.fzn"), overwrite = true)
                         }
                         timings.measure("harnessOutputCaptureMs") {
-                            runner.compileOutput(ref).copyTo(directory.resolve("model.ozn"), overwrite = true)
+                            mapping.copyTo(directory.resolve("model.ozn"), overwrite = true)
                         }
                     }
                 }
@@ -142,15 +133,10 @@ internal object SolveMetric {
                 }
                 timings.measure("harnessLoadFailureMs") {
                     loadFailureRecord(ref, settings, budget, timestamp, sha, failure)
-                } to null
+                }
             },
         )
         val outputStats = buildMap {
-            try {
-                raw?.copyTo(stdoutFile)
-            } catch (failure: IOException) {
-                put("outputArtifactFailure", outputFailureReason(failure))
-            }
             if (modelOutputFile?.isFile == true && "finalModelOutputArtifact" !in rec.stats) {
                 try {
                     Files.deleteIfExists(modelOutputFile.toPath())
@@ -164,10 +150,12 @@ internal object SolveMetric {
         return rec.copy(stats = rec.stats + outputStats + timings.stats())
     }
 
-    // The solver's stdout is kept once: in the capture directory's spool when one is configured, else beside the
-    // record.
-    internal fun stdoutFile(settings: SolverInvocation.Settings, outDir: File, name: String): File =
-        settings.stdoutFile ?: File(outDir, "$name.out")
+    internal fun prepareStdout(settings: SolverInvocation.Settings, outDir: File, name: String): File {
+        val file = settings.stdoutFile ?: File(outDir, "$name.out")
+        // Source preparation can fail before the subprocess opens its spool.
+        if (file.isFile) Files.delete(file.toPath())
+        return file
+    }
 
     internal fun loadFailureRecord(
         ref: ProblemRef,
@@ -183,7 +171,7 @@ internal object SolveMetric {
         val kind = if (runCatching { ProblemKind.isCop(ref) }.getOrDefault(false)) "optimize" else "satisfy"
         return unsolvedRecord(ref.name, s, budget, kind, maximize = false, timestamp, sha, "LOAD").copy(
             stats = buildMap {
-                put((if (declined(failure)) "unsupported" else "loadError"), reason)
+                put("loadError", reason)
                 if (failure is MiniZincCompileFailure) {
                     put("compilerExit", failure.exitCode.toString())
                     put("compilerElapsedNs", failure.elapsedNs.toString())
@@ -197,12 +185,6 @@ internal object SolveMetric {
         )
     }
 
-    // Declined a model it read, as opposed to failing to compile or parse it.
-    private fun declined(failure: Throwable): Boolean = generateSequence(failure) { it.cause }
-        .take(MAX_LOAD_CAUSE_DEPTH).any {
-            it is UnsupportedFlatZincException || it is UnsupportedXcsp3Exception || it is UnsupportedSmtException
-        }
-
     // A solve that throws becomes an error record.
     internal fun solve(
         entry: ResolvedProblem,
@@ -215,12 +197,12 @@ internal object SolveMetric {
             SolverInvocation::run,
         modelOutputFile: File? = null,
         timings: HarnessTimings = HarnessTimings(),
-    ): Pair<SolveRecord, SolverOutput?> {
+    ): SolveRecord {
         val started = timings.start()
         val optimize = timings.measure("harnessObjectiveMs") {
             SourcePreparationCapture.measure("model-objective") { entry.optimizes }
         }
-        val catalogObjective = SourceCliRunner.supports(entry.ref) && entry.ref.category == Category.OPTIMIZATION
+        val catalogObjective = entry.cliReportsSense && entry.ref.category == Category.OPTIMIZATION
         val kind = if (optimize || catalogObjective) "optimize" else "satisfy"
         var sourceHashes: Map<String, String> = emptyMap()
         var provenance: BuildProvenance? = null
@@ -260,7 +242,7 @@ internal object SolveMetric {
                     }
                     else -> identified
                 }
-            } to r.stdout
+            }
         }.getOrElse { failure ->
             val invocation = (failure as? SolverInvocation.Failure)?.result
             val failed = if (failure is MiniZincIdentityFailure) {
@@ -278,10 +260,10 @@ internal object SolveMetric {
                     buildFingerprint = provenance?.fingerprint,
                 )
             println("?? [${entry.name}] $kind ERROR: ${record.stats["errorMessage"] ?: record.stats["errorClass"]}")
-            record to invocation?.stdout
+            record
         }
         timings.finish("harnessSolveMs", started)
-        return result.first.copy(stats = result.first.stats + timings.stats()) to result.second
+        return result.copy(stats = result.stats + timings.stats())
     }
 
     private fun retainWitness(
@@ -298,7 +280,7 @@ internal object SolveMetric {
             timings.measure("harnessOutputMappingMs") {
                 val mapping = checkNotNull(invocation.outputMapping) { "no compiled MiniZinc output mapping" }
                 val hash = invocation.compiledInputHashes.getValue("outputMapping")
-                MiniZincRunner().modelOutput(mapping, hash, lines, limit)
+                MiniZincRunner.modelOutput(mapping, hash, lines, limit)
             }
         } ?: return record
         val stats = buildMap {
@@ -339,7 +321,7 @@ internal object SolveMetric {
         sha: String?,
         r: SolverInvocation.Result,
     ): SolveRecord {
-        val sourceSense = r.stats["sourceObjectiveSense"].takeIf { SourceCliRunner.supports(entry.ref) }
+        val sourceSense = r.stats["sourceObjectiveSense"].takeIf { entry.cliReportsSense }
         val maximize = when (sourceSense) {
             "MAXIMIZE" -> true
             "MINIMIZE", "SATISFY" -> false

@@ -3,7 +3,6 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
@@ -134,23 +133,13 @@ internal object LabInputs {
         return trees to includedFiles
     }
 
-    private fun isMaterialized(source: ProblemSource): Boolean {
-        val raw = source.untransformed() as? ProblemSource.External ?: return true
-        return CorpusFetcher.materialized(raw.collection, raw.relPath) != null
-    }
+    private fun isMaterialized(source: ProblemSource): Boolean =
+        source !is ProblemSource.External || CorpusFetcher.materialized(source.collection, source.relPath) != null
 
     private fun declared(source: ProblemSource, role: String): BenchInput? {
-        val raw = source.untransformed() as? ProblemSource.External ?: return null
-        val collection = raw.collection
-        val index = CorpusFetcher.knownIndex(collection)
-        val entry = if (index != null) {
-            index.entry(CorpusFiles.plainPath(raw.relPath))
-        } else {
-            val view = CorpusFetcher.indexed(collection) ?: return null
-            val selected = view.entry(CorpusFetcher.resolve(raw) { view.root }) ?: return null
-            view.index.entry(CorpusFiles.plainPath(selected.path))
-        } ?: return null
-        val path = "${collection.id}/${entry.path}"
+        if (source !is ProblemSource.External) return null
+        val entry = knownEntry(source) ?: return null
+        val path = "${source.collection.id}/${entry.path}"
         val declaredPath = if (portable(path)) {
             path
         } else {
@@ -165,13 +154,12 @@ internal object LabInputs {
         accounting: CorpusCache.Batch?,
     ): List<BenchInput> = buildList {
         fun sourceInput(source: ProblemSource, role: String): Path {
-            val raw = source.untransformed()
-            var file = CorpusFetcher.resolve(raw)
-            val expected = if (ref.format == Format.MINIZINC) null else indexedContent(raw, file)
-            if (expected != null && CorpusFetcher.materializeInputs && raw is ProblemSource.External &&
-                !matchesExpected(file, expected) && CorpusFetcher.refresh(raw.collection)
+            var file = CorpusFetcher.resolve(source)
+            val expected = if (ref.format == Format.MINIZINC) null else indexedContent(source, file)
+            if (expected != null && CorpusFetcher.materializeInputs && source is ProblemSource.External &&
+                !matchesExpected(file, expected) && CorpusFetcher.refresh(source.collection)
             ) {
-                file = CorpusFetcher.resolve(raw)
+                file = CorpusFetcher.resolve(source)
             }
             return file.toPath().also { add(input(it, role, expected, accounting)) }
         }

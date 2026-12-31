@@ -6,6 +6,7 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.metric.InstanceClassifier
+import com.eignex.klause.ir.ObjectiveSense
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -43,7 +44,7 @@ internal enum class ProblemKind(val label: String) {
             requireNotNull(entries.firstOrNull { it.label == label }) { "unknown problem kind '$label'" }
 
         fun isCop(ref: ProblemRef): Boolean = when (ref.format) {
-            Format.DIMACS, Format.JSON_SCHEMA, Format.IN_CODE -> false
+            Format.DIMACS, Format.JSON_SCHEMA -> false
 
             Format.WCNF -> true
 
@@ -61,15 +62,7 @@ internal enum class ProblemKind(val label: String) {
 
             is ProblemSource.Vendored -> read(format, CorpusFetcher.resolve(source), emptyList())
 
-            // The transformation removes every free row, the objective included.
-            is ProblemSource.MpsFeasibility -> CSP
-
-            // Relaxing integrality preserves the objective row.
-            is ProblemSource.MpsRelaxation -> of(source.source, format)
-
             is ProblemSource.External -> external(source.collection, source.relPath, format)
-
-            is ProblemSource.InCode -> error("$format source has no indexed kind")
         }
 
         private fun external(collection: ExternalCollection, relPath: String, format: Format): ProblemKind {
@@ -84,40 +77,40 @@ internal enum class ProblemKind(val label: String) {
         }
 
         private fun read(format: Format, file: File, includeDirs: List<File>): ProblemKind {
-            val objective = when (format) {
-                Format.SMTLIB -> SmtObjective.read(file) != null
-
-                Format.MPS -> MpsObjective.read(file) != null
-
-                Format.MINIZINC -> FlatZincObjective.read(
-                    InstanceClassifier.readMinizincWithIncludes(file, includeDirs).reader(),
-                ) != null
-
-                Format.OPB -> CorpusFiles.open(file).bufferedReader().useLines { lines ->
-                    lines.any(OPB_OBJECTIVE::containsMatchIn)
-                }
-
-                Format.XCSP3 -> hasXcspObjective(file)
-
-                else -> error("$format declares no objective in its source text")
+            val sense = if (format == Format.MINIZINC) {
+                FlatZincObjective.read(InstanceClassifier.readMinizincWithIncludes(file, includeDirs).reader())
+            } else {
+                objective(format, file)
             }
-            return if (objective) COP else CSP
+            return if (sense != null) COP else CSP
         }
 
-        private fun hasXcspObjective(file: File): Boolean = CorpusFiles.open(file).use { input ->
+        fun objective(format: Format, file: File): ObjectiveSense? = when (format) {
+            Format.SMTLIB -> SmtObjective.read(file)
+            Format.MPS -> MpsObjective.read(file)
+            Format.WCNF -> ObjectiveSense.MINIMIZE
+            Format.OPB -> CorpusFiles.open(file).bufferedReader().useLines { lines ->
+                ObjectiveSense.MINIMIZE.takeIf { lines.any(OPB_OBJECTIVE::containsMatchIn) }
+            }
+            Format.XCSP3 -> xcspObjective(file)
+            else -> null
+        }
+
+        private fun xcspObjective(file: File): ObjectiveSense? = CorpusFiles.open(file).use { input ->
             val factory = XMLInputFactory.newInstance().apply {
                 setProperty(XMLInputFactory.SUPPORT_DTD, false)
                 setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
             }
             val reader = factory.createXMLStreamReader(input)
             try {
-                hasXcspObjective(reader)
+                xcspObjective(reader)
             } finally {
                 reader.close()
             }
         }
 
-        private fun hasXcspObjective(reader: XMLStreamReader): Boolean {
+        private fun xcspObjective(reader: XMLStreamReader): ObjectiveSense? {
+            var declared = false
             var objectivesDepth = 0
             while (reader.hasNext()) {
                 if (Thread.currentThread().isInterrupted) {
@@ -126,10 +119,11 @@ internal enum class ProblemKind(val label: String) {
                 val event = reader.next()
                 if (event == XMLStreamConstants.START_ELEMENT) {
                     when (reader.localName) {
-                        "instance" -> if (reader.getAttributeValue(null, "type") == "COP") return true
+                        "instance" -> if (reader.getAttributeValue(null, "type") == "COP") declared = true
                         "objectives" -> objectivesDepth++
-                        "objective" -> return true
-                        "minimize", "maximize" -> if (objectivesDepth > 0) return true
+                        "objective" -> declared = true
+                        "minimize" -> if (objectivesDepth > 0) return ObjectiveSense.MINIMIZE
+                        "maximize" -> if (objectivesDepth > 0) return ObjectiveSense.MAXIMIZE
                     }
                 } else if (event == XMLStreamConstants.END_ELEMENT &&
                     reader.localName == "objectives" && objectivesDepth > 0
@@ -137,7 +131,7 @@ internal enum class ProblemKind(val label: String) {
                     objectivesDepth--
                 }
             }
-            return false
+            return ObjectiveSense.MINIMIZE.takeIf { declared }
         }
     }
 }

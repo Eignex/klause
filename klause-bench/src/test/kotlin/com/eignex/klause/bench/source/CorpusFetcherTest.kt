@@ -5,7 +5,7 @@ import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.catalog.RemoteFile
+import com.eignex.klause.bench.catalog.corpus
 import com.eignex.klause.bench.withSystemProperties
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -87,27 +87,30 @@ class CorpusFetcherTest {
         assertFalse(outside.exists())
     }
 
-    @Test
-    fun `selective HTTP member reuses already unpacked plain file without redownloading`(@TempDir root: File) {
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `indexed HTTP member resolves from a plain cache entry or its upstream path`(
+        cached: Boolean,
+        @TempDir root: File,
+    ) {
         withSystemProperties(
             "klause.bench.corpusCache" to root.path,
             "klause.bench.corpus.shared" to "false",
             "klause.bench.declaredInputs" to "false",
         ) {
-            val dir = File(root, "http-reuse").apply { mkdirs() }
-            File(dir, CorpusStore.SELECTIVE).writeText("")
-            val unpacked = File(dir, "qap15.mps").apply { writeText("NAME QAP15") }
+            val model = CorpusFetcher.resolve(corpus("mps/feasible-tiny.mps"))
+            val upstream = File(root, "origin").apply { mkdirs() }
+            val dir = if (cached) File(root, "http-reuse") else File(upstream, "models")
+            model.copyTo(File(dir, model.name))
+            CorpusIndexes(root).save(CorpusIndex.of("http-reuse", dir))
+            if (cached) File(dir, CorpusStore.SELECTIVE).writeText("")
             val collection = ExternalCollection(
-                "http-reuse",
-                "https://example.invalid/files",
-                "test",
-                "test",
-                FetchMethod.HttpFiles(listOf(RemoteFile("qap15.mps.bz2", "qap15.mps"))),
+                "http-reuse", upstream.toURI().toString(), "test", "test", FetchMethod.HttpMps { "models/$it.mps" },
             )
 
-            val resolved = CorpusFetcher.resolve(ProblemSource.External(collection, "qap15.mps.zst"))
+            val resolved = CorpusFetcher.resolve(ProblemSource.External(collection, "${model.name}.zst"))
 
-            assertEquals(unpacked.canonicalFile, resolved.canonicalFile)
+            assertEquals(model.readText(), CorpusFiles.readText(resolved))
         }
     }
 

@@ -9,9 +9,9 @@ declaration. See [corpus management](../README.md#corpus-and-build-identity).
 |---|---|
 | `dimacs` | SATLIB-style small random 3-SAT samples; self-authored pigeonhole, implication-chain, bipartite-colouring and weighted MaxSAT cases |
 | `opb` | Self-authored set-cover/cardinality; academic PB/MaxSAT competition samples `sporttournament06.opb` and `queens4-soft.wbo` |
-| `schema` | Self-authored campaign and roster schemas; regenerate campaign with `:klause-bench:dumpSchema` |
+| `schema` | Self-authored campaign and roster schemas |
 | `smtlib` | Self-authored linear arithmetic and combined QF satisfaction, optimization, infeasibility, exact-rational, wide-word, datatype and total-division cases |
-| `xcsp3` | Self-authored magic-series, sum optimization, pair-cover cost, magic-square and graph-colouring cases |
+| `xcsp3` | Self-authored magic-series, sum optimization, pair-cover cost, magic-square, Golomb ruler and graph-colouring cases |
 | `extensional-overlap` | Self-authored Apache-2.0 table/MDD shared-tuple contradiction and reconvergence controls |
 | `mps` | Self-authored integer and continuous optimization, equality feasibility, infeasibility, unboundedness and open decimal witness controls |
 | `mps-linear-source-v1` | Self-authored Apache-2.0 exact decimal, indicator, wide-coordinate and mixed primal-point source controls; original sense, constants and integral LP columns retain their source mappings |
@@ -22,6 +22,10 @@ declaration. See [corpus management](../README.md#corpus-and-build-identity).
 MiniZinc smoke models live under
 [klause-mzn-lib/test-models](../../klause-mzn-lib/test-models) and are referenced
 by the `mzn-smoke` suite. They are not duplicated in the smoke corpus.
+
+`xcsp3/golomb-6-17.xml` is a self-authored Apache-2.0 Golomb ruler. Its six
+marks need 15 distinct positive distances from `1..17`, leaving two values unused
+in the all-different constraint. The shorter first gap breaks reflection symmetry.
 
 `xcsp3/pair-cover-alias-costs.xml` retains `o = x + y + z` over the sparse
 pair-cover domains and minimizes `o`. `pair-cover-alias-replaced.xml` retains the

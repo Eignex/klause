@@ -85,7 +85,7 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["harness", "library", "solver"])
+    @ValueSource(strings = ["harness", "catalog", "library", "solver"])
     fun `comparison identities separate harness and library changes from solver revisions`(
         kind: String,
         @TempDir root: File,
@@ -103,19 +103,24 @@ class ComparisonProvenanceTest {
         }
         val before = ComparisonProvenance.capture(harness, classpath)
         val changed = when (kind) {
-            "harness" -> harness
+            "harness", "catalog" -> harness
             "library" -> library
             else -> solver
         }
 
         JarOutputStream(changed.outputStream()).use { jar ->
             jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
-            jar.write("changed".toByteArray())
+            jar.write((if (kind == "catalog") "original" else "changed").toByteArray())
             jar.closeEntry()
+            if (kind == "catalog") {
+                jar.putNextEntry(JarEntry("com/eignex/klause/bench/catalog/fixtures.tsv"))
+                jar.write("row".toByteArray())
+                jar.closeEntry()
+            }
         }
         val after = ComparisonProvenance.capture(harness, classpath)
 
-        assertEquals(kind == "harness", before.harnessFingerprint != after.harnessFingerprint)
+        assertEquals(changed == harness, before.harnessFingerprint != after.harnessFingerprint)
         assertEquals(kind == "library", before.libraryFingerprint != after.libraryFingerprint)
     }
 

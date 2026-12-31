@@ -44,6 +44,7 @@ class FrozenSourceDescriptorsTest {
 
     @ParameterizedTest
     @CsvSource(
+        "transform, mpsTransform",
         "stored, attribute sourcePlainSha256 repeats the stored sha256",
         "malformed, is not a lowercase 64-digit SHA-256",
         "data, 'has role data, which only MINIZINC sources accept'",
@@ -53,6 +54,10 @@ class FrozenSourceDescriptorsTest {
     fun `descriptor violations explain what to correct`(defect: String, expected: String) {
         val model = BenchInput("miplib2017/timtab1CUTS.mps.zst", BenchInputRoot.CORPUS, "model", packed)
         val broken = when (defect) {
+            "transform" -> template(
+                attributes = mapOf("sourcePlainSha256" to "6".repeat(64), "mpsTransform" to "relaxation"),
+            )
+
             "stored" -> template(attributes = mapOf("sourcePlainSha256" to packed))
 
             "malformed" -> template(attributes = mapOf("sourcePlainSha256" to "ABC"))

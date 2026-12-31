@@ -80,55 +80,6 @@ class BuildProvenanceTest {
         assertEquals(environment, runtimeOptions(environment))
     }
 
-    @Test
-    fun `a manifest should reuse captured hashes and bind each case runtime options`() = withRoot { root ->
-        val launcher = distribution(root)
-        val runtime = File(root, "jdk")
-        val manifest = File(root, "provenance.json")
-        InstalledBuild.writeManifest(manifest, launcher, runtime)
-        val environment = mapOf("JAVA_OPTS" to "-Dklause.workspace.root=/work -Xmx3g")
-
-        val reused = InstalledBuild.readManifest(manifest, launcher, runtime, environment)
-        val fresh = InstalledBuild.capture(launcher, runtime, environment)
-        val changedRuntime = InstalledBuild.readManifest(
-            manifest,
-            launcher,
-            runtime,
-            mapOf("KLAUSE_CLI_OPTS" to "-XX:ActiveProcessorCount=2"),
-        )
-
-        assertEquals(fresh, reused)
-        assertNotEquals(reused.fingerprint, changedRuntime.fingerprint)
-    }
-
-    @Test
-    fun `manifest freshness should reject changed bytes with their modification time preserved`() = withRoot { root ->
-        val launcher = distribution(root)
-        val jar = File(root, "dist/lib/solver.jar")
-        val manifest = File(root, "provenance.json")
-        InstalledBuild.writeManifest(manifest, launcher, File(root, "jdk"))
-        val timestamp = jar.lastModified()
-
-        jar.writeText("SOLVER")
-        jar.setLastModified(timestamp)
-
-        assertFailsWith<IllegalArgumentException> {
-            InstalledBuild.readManifest(manifest, launcher, File(root, "jdk"), emptyMap())
-        }
-    }
-
-    @Test
-    fun `a manifest should not claim another runtime`() = withRoot { root ->
-        val launcher = distribution(root)
-        val manifest = File(root, "provenance.json")
-        InstalledBuild.writeManifest(manifest, launcher, File(root, "jdk"))
-        File(root, "jdk").copyRecursively(File(root, "other-jdk"))
-
-        assertFailsWith<IllegalArgumentException> {
-            InstalledBuild.readManifest(manifest, launcher, File(root, "other-jdk"), emptyMap())
-        }
-    }
-
     private fun withRoot(block: (File) -> Unit) {
         val root = Files.createTempDirectory("provenance").toFile()
         try {

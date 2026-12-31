@@ -5,7 +5,6 @@ import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.metric.HarnessTimings
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.InstanceClassifier
@@ -14,22 +13,17 @@ import com.eignex.klause.bench.metric.SolveMetric
 import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.metric.sha256
-import com.eignex.klause.bench.profile.HarnessRecording
 import com.eignex.klause.bench.profile.SourcePreparationCapture
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.source.CommittedCorpusFeatures
 import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
-import com.eignex.klause.bench.source.CorpusFiles
-import com.eignex.klause.bench.source.MpsFeasibility
-import com.eignex.klause.bench.source.MpsRelaxation
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.bench.target.SelectedProblem
 import com.eignex.klause.bench.target.collectionOf
 import com.eignex.lab.bench.*
 import kotlinx.serialization.json.JsonObject
-import java.io.File
+import kotlinx.serialization.json.encodeToJsonElement
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
@@ -53,7 +47,7 @@ fun main(args: Array<String>) {
         )
         Files.writeString(
             output.resolve(KlauseLabSuite.RECORD_HANDOFF),
-            Reports.json.encodeToString(SolveRecord.serializer(), record),
+            Reports.json.encodeToString(record),
         )
     } else {
         BenchCli.execute(KlauseLabSuite, args, stdout = protocolOutput)
@@ -106,7 +100,6 @@ internal fun configureLabPaths() {
     System.getenv("LAB_MATERIALIZE_INPUTS_FILE")?.let {
         System.setProperty("klause.bench.materializeInputsFile", it)
     }
-    System.setProperty("klause.bench.cache", "false")
 }
 
 internal object KlauseLabSuite : BenchSuite {
@@ -138,7 +131,6 @@ internal object KlauseLabSuite : BenchSuite {
         val selected = selectDistinctProblems(settings)
         val resolvedInputs = Array<List<BenchInput>?>(selected.size) { index ->
             val ref = checkNotNull(selected[index]).ref
-            require(ref.source !is ProblemSource.InCode) { "Lab subprocess solves require file-backed inputs" }
             resolveInputs(ref, settings.inputOnly)
         }
         val parametersByVariant = HashMap<Pair<String, Long>, Map<String, String>>()
@@ -155,7 +147,7 @@ internal object KlauseLabSuite : BenchSuite {
         val plainResources = settings.resources(compilerStaged = false)
         val compilerResources by lazy { settings.resources(compilerStaged = true) }
         val compilerTrees = mutableMapOf<Path, String>()
-        val declaredFeatureCache = HashMap<Pair<Format, String>, Map<String, String>>()
+        val declaredFeatureCache = HashMap<Pair<Format, String>, InstanceFeatures>()
         val cases = ArrayList<BenchCase>(selected.size * expansions.size)
         for (index in selected.indices) {
             val item = checkNotNull(selected[index])
@@ -165,7 +157,8 @@ internal object KlauseLabSuite : BenchSuite {
             resolvedInputs[index] = null
             val trees = LabInputs.treeHashes(inputs, compilerTrees)
             val collection = collectionOf(item.ref)
-            val features = declaredFeatures(item.ref, collection, inputs, declaredFeatureCache)
+            val features = InstanceClassifier.classify(item.ref, collection, declaredFeatureCache)
+                ?.attributes().orEmpty()
             val resources = if (inputs.any { it.role == "compiler" }) compilerResources else plainResources
             appendCases(cases, item, inputs, trees, collection, features, resources, budgetMs, expansions)
         }
@@ -230,8 +223,6 @@ internal object KlauseLabSuite : BenchSuite {
                 put("recordSchema", "solver-v1")
                 put("repeat", expansion.repeatText)
                 put("validationPolicy", "reported-result-v1")
-                if (ref.source is ProblemSource.MpsFeasibility) put("mpsTransform", "feasibility")
-                if (ref.source is ProblemSource.MpsRelaxation) put("mpsTransform", "relaxation")
             }
             cases.add(
                 BenchCase(
@@ -245,66 +236,10 @@ internal object KlauseLabSuite : BenchSuite {
         }
     }
 
-    internal fun declaredFeatures(
-        ref: ProblemRef,
-        collection: String,
-        inputs: List<BenchInput>,
-        declaredCache: MutableMap<Pair<Format, String>, Map<String, String>>? = null,
-    ): Map<String, String> {
-        val key = ref.format to collection
-        declaredCache?.get(key)?.let { return it }
-        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { features ->
-            val attrs = features.attributes()
-            declaredCache?.put(key, attrs)
-            return attrs
-        }
-        CommittedCorpusFeatures.lookup(ref, collection, inputs)?.let { entry ->
-            return featureAttributes(entry.structure, entry.logic, entry.themes)
-        }
-        return classifyLocal(ref, inputs)?.attributes().orEmpty()
-    }
-
-    private fun InstanceFeatures.attributes() = featureAttributes(structure, logic, themes)
-
-    private fun featureAttributes(structure: String, logic: String, themes: Set<String>) = buildMap {
+    private fun InstanceFeatures.attributes() = buildMap {
         if (structure.isNotEmpty()) put("structure", structure)
         if (logic.isNotEmpty()) put("logic", logic)
         if (themes.isNotEmpty()) put("themes", themes.sorted().joinToString(","))
-    }
-
-    // Classifies local repo fixtures and already-materialized inputs without touching the network.
-    private fun classifyLocal(ref: ProblemRef, inputs: List<BenchInput>): InstanceFeatures? {
-        return runCatching {
-            when (val source = ref.source.untransformed()) {
-                is ProblemSource.Prepared ->
-                    InstanceClassifier.classifyFile(ref.format, source.file, source.includes)
-
-                is ProblemSource.Vendored -> {
-                    val file = CorpusFetcher.workspaceRoot().resolve(source.workspaceRelPath)
-                    if (file.isFile) InstanceClassifier.classifyFile(ref.format, file) else null
-                }
-
-                else -> {
-                    val model = inputs.firstOrNull { it.role == "model" } ?: return null
-                    val file = localInputFile(model) ?: return null
-                    if (!file.isFile || file.length() == 0L) return null
-                    val includeDirs = if (ref.format == Format.MINIZINC) {
-                        inputs.filter { it.role == "include" }.mapNotNull(::localInputFile).filter { it.isDirectory }
-                    } else {
-                        emptyList()
-                    }
-                    InstanceClassifier.classifyFile(ref.format, file, includeDirs)
-                }
-            }
-        }.getOrNull()
-    }
-
-    private fun localInputFile(input: BenchInput): File? {
-        val candidate = when (input.root) {
-            BenchInputRoot.SOURCE -> runCatching { CorpusFetcher.workspaceRoot().resolve(input.path) }.getOrNull()
-            BenchInputRoot.CORPUS -> CorpusFetcher.cacheRoot.resolve(input.path)
-        } ?: return null
-        return if (candidate.exists()) candidate else File(candidate.path + CorpusFiles.SUFFIX).takeIf { it.isFile }
     }
 
     internal fun solveRecord(case: BenchCase, context: BenchContext): SolveRecord {
@@ -320,39 +255,32 @@ internal object KlauseLabSuite : BenchSuite {
         System.setProperty("klause.bench.mzn.timeoutSec", p.getValue("compile-timeout-sec"))
         val settings = case.cliSettings(context, observeSourceHarness = p.getValue("debug").toBooleanStrict())
         val budget = Budget(p.getValue("timeout-ms").toLong())
-        var tempTransformDir: File? = null
-        val record = try {
-            val modelSource = resolveModelSource(case, context, includes) {
-                Files.createTempDirectory("klause-mps-").toFile().also { tempTransformDir = it }
-            }
-            val ref = ProblemRef(
-                case.attributes.getValue("problem"),
-                Format.valueOf(case.attributes.getValue("format")),
-                modelSource,
-                Category.valueOf(case.attributes.getValue("category")),
-                Expected.Unknown,
-                data = case.inputs.singleOrNull { it.role == "data" }?.let(::source),
+        val model = case.inputs.single { it.role == "model" }
+        val ref = ProblemRef(
+            case.attributes.getValue("problem"),
+            Format.valueOf(case.attributes.getValue("format")),
+            ProblemSource.Prepared(LabInputs.path(model, context).toFile(), includes),
+            Category.valueOf(case.attributes.getValue("category")),
+            Expected.Unknown,
+            data = case.inputs.singleOrNull { it.role == "data" }?.let(::source),
+        )
+        timings.finish("harnessInputSetupMs", inputStarted)
+        val record = if (ref.format == Format.JSON_SCHEMA) {
+            val reason = "JSON schema is an in-process catalog format; the installed CLI has no schema frontend"
+            SolveMetric.loadFailureRecord(
+                ref,
+                settings,
+                budget,
+                Instant.now().toString(),
+                Reports.readGitSha(),
+                IllegalArgumentException(reason),
+            ).copy(
+                command = "UNSUPPORTED",
+                stats = mapOf("unsupported" to reason),
+                buildProvenance = InstalledBuild.current,
             )
-            timings.finish("harnessInputSetupMs", inputStarted)
-            if (ref.format == Format.JSON_SCHEMA) {
-                val reason = "JSON schema is an in-process catalog format; the installed CLI has no schema frontend"
-                SolveMetric.loadFailureRecord(
-                    ref,
-                    settings,
-                    budget,
-                    Instant.now().toString(),
-                    Reports.readGitSha(),
-                    IllegalArgumentException(reason),
-                ).copy(
-                    command = "UNSUPPORTED",
-                    stats = mapOf("unsupported" to reason),
-                    buildProvenance = InstalledBuild.current,
-                )
-            } else {
-                SolveMetric.solveOne(ref, budget, settings, context.outputDirectory.resolve("report").toFile(), timings)
-            }
-        } finally {
-            tempTransformDir?.deleteRecursively()
+        } else {
+            SolveMetric.solveOne(ref, budget, settings, context.outputDirectory.resolve("report").toFile(), timings)
         }
         val provenanceStarted = timings.start()
         val provenance = record.buildProvenance?.let { build ->
@@ -406,24 +334,7 @@ internal object KlauseLabSuite : BenchSuite {
         put("harnessJfr", p["harness-jfr"] ?: "false")
         put("verbose", p["verbose"] ?: "auto")
         p["jvm-tier"]?.let { put("jvm-tier", it) }
-        case.attributes["mpsTransform"]?.let { put("mpsTransform", it) }
         case.attributes["labInputDigest"]?.let { put("inputDigest", it) }
-    }
-
-    internal fun resolveModelSource(
-        case: BenchCase,
-        context: BenchContext,
-        includes: List<File>,
-        transformDirectory: () -> File,
-    ): ProblemSource.Prepared {
-        val model = LabInputs.path(case.inputs.single { it.role == "model" }, context).toFile()
-        val file = when (val transform = case.attributes["mpsTransform"]) {
-            null -> model
-            "feasibility" -> MpsFeasibility.resolve(model, transformDirectory())
-            "relaxation" -> MpsRelaxation.resolve(model, transformDirectory())
-            else -> error("Unsupported MPS transform: $transform")
-        }
-        return ProblemSource.Prepared(file, includes = includes)
     }
 
     internal fun failure(record: SolveRecord): String? = record.stats["loadError"] ?: record.stats["errorMessage"]
@@ -463,7 +374,6 @@ internal object KlauseLabSuite : BenchSuite {
                 null
             }
         }.getOrElse { "CLI adapter failed: ${it.message}" }
-        if (case.parameters["harness-jfr"] == "true") HarnessRecording.extract(report)
         val resources = LabRuntime.resourceMetrics(report)
         val artifacts = context.artifacts() + listOf(
             "input.json",
@@ -487,7 +397,7 @@ internal object KlauseLabSuite : BenchSuite {
         if (error == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
         metrics = record?.let(::metrics).orEmpty() + resources,
         artifacts = artifacts,
-        details = record?.let { Reports.json.encodeToJsonElement(SolveRecord.serializer(), it) as JsonObject },
+        details = record?.let { Reports.json.encodeToJsonElement(it) as JsonObject },
         message = error,
     )
 

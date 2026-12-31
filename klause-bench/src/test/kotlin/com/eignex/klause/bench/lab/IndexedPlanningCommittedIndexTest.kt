@@ -7,24 +7,18 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusIndex
 import com.eignex.klause.bench.source.CorpusIndexes
 import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.bench.target.BenchCli
 import com.eignex.klause.bench.withSystemProperties
-import com.eignex.klause.formats.mps.Mps
-import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchContext
-import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -82,6 +76,14 @@ class IndexedPlanningCommittedIndexTest {
         }
 
         assertFalse(File(cache, collection.id).exists())
+    }
+
+    @Test
+    fun `classification reads a materialized source that the index does not classify`() = withCache { cache ->
+        File(cache, "${collection.id}/model.opb").apply { parentFile.mkdirs() }
+            .writeText("min: +1 x1 ;\n+1 x1 >= 1 ;\n")
+
+        assertTrue(withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) })
     }
 
     @Test
@@ -149,141 +151,27 @@ class IndexedPlanningCommittedIndexTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `miplib2017-csp declares the original model without corpus bytes`(declared: Boolean) = withCache { cache ->
-        val request = BenchRequest(parameters = mapOf("suite" to "miplib2017-csp", "name" to "square47"))
-        val entry = assertNotNull(CommittedCorpusIndexes.load("miplib2017")?.entry("square47.mps"))
-
-        val case = withProperties(cache, declared) {
-            KlauseLabSuite.plan(request) { ref, inputOnly ->
-                // Stop before the download fallback if the model cannot be declared.
-                assertNotNull(LabInputs.indexed(ref, inputOnly))
-            }.single()
-        }
-
-        assertEquals(
-            BenchInput("miplib2017/${entry.path}", BenchInputRoot.CORPUS, "model", entry.sha256),
-            case.inputs.single(),
-        )
-        assertEquals("feasibility", case.attributes["mpsTransform"])
-        assertEquals("CSP", case.attributes["category"])
-        assertFalse(File(cache, "miplib2017").exists())
-    }
-
     @Test
-    fun `materialized feasibility plans keep the original model hash`() = withCache { cache ->
-        val source = """
-            ROWS
-             N cost
-             L cap
-            COLUMNS
-             x cost 5 cap 1
-            ENDATA
-        """.trimIndent() + "\n"
-        val file = File(cache, "${collection.id}/sample.mps").apply { parentFile.mkdirs() }
-        file.writeText(source)
-        val model = ProblemSource.MpsFeasibility(ProblemSource.External(collection, file.name))
-        val ref = ProblemRef("sample", Format.MPS, model, Category.CSP, Expected.Unknown)
-
-        val input = withProperties(cache, declared = false) { LabInputs.resolve(ref).single() }
-
-        assertEquals(BenchInput("${collection.id}/sample.mps", BenchInputRoot.CORPUS, "model", sha256(source)), input)
-    }
-
-    @Test
-    fun `worker removes the objective only in its private feasibility model`() = withCache { cache ->
-        val source = """
-            ROWS
-             N cost
-             L cap
-            COLUMNS
-             x cost 5 cap 2
-            RHS
-             rhs cap 4
-            BOUNDS
-             UI bound x 3
-            ENDATA
-        """.trimIndent()
-        val file = File(cache, "sample.mps").apply { writeText(source) }
-        val case = BenchCase(
-            "miplib2017-csp/sample",
-            inputs = listOf(BenchInput(file.name, BenchInputRoot.CORPUS, "model", sha256(source))),
-            attributes = mapOf("mpsTransform" to "feasibility"),
-        )
-        val context = BenchContext(cache.toPath(), corpusDirectory = cache.toPath())
-        val directory = File(cache, "transformed")
-
-        val resolved = KlauseLabSuite.resolveModelSource(case, context, emptyList()) { directory }
-
-        assertEquals(directory.canonicalFile, resolved.file.parentFile.canonicalFile)
-        val model = Mps.parse(resolved.file.readText())
-        assertTrue(model.objective.indices.isEmpty())
-        assertEquals(Mps.parse(source).variables, model.variables)
-        assertEquals(4.0, model.constraints.single().upper)
-        assertEquals(listOf(2.0), model.constraints.single().coeffs.toList())
-        LabInputs.verify(case, context, cacheDirectory = null)
-    }
-
-    @Test
-    fun `miplib2017-lp plans offline with declared inputs and defers relaxation to execution`() = withCache { cache ->
-        withSystemProperties(
-            "klause.bench.corpusCache" to cache.path,
-            "klause.bench.corpus.shared" to "false",
-            "klause.bench.declaredInputs" to null,
-            "http.proxyHost" to "127.0.0.1",
-            "http.proxyPort" to "1",
-            "https.proxyHost" to "127.0.0.1",
-            "https.proxyPort" to "1",
-        ) {
-            val request = BenchRequest(parameters = mapOf("suite" to "miplib2017-lp", "name" to "square47"))
-            val case = KlauseLabSuite.plan(request).single()
-            val model = case.inputs.single()
-
-            assertEquals(BenchInputRoot.CORPUS, model.root)
-            assertNotNull(model.sha256)
-            assertEquals("relaxation", case.attributes["mpsTransform"])
-            assertEquals("arithmetic", case.attributes["structure"])
-            assertEquals("LP", case.attributes["logic"])
-            assertEquals("mp-lp", case.attributes["themes"])
-            assertFalse(File(cache, "miplib2017").exists(), "offline planning must not materialize miplib2017")
-            assertFailsWith<IllegalArgumentException> { ReferenceLabSuite.plan(request) }
-            assertFailsWith<IllegalArgumentException> { NativeLpSuite.plan(request) }
-        }
-
-        val corpus = Files.createDirectories(cache.toPath().resolve("exec-corpus"))
-        val mps = corpus.resolve("miplib2017/sample.mps").apply {
-            Files.createDirectories(parent)
-            Files.writeString(
-                this,
-                """
-                    ROWS
-                     N obj
-                     L row
-                    COLUMNS
-                     M0 'MARKER' 'INTORG'
-                     x obj 1 row 1
-                     M1 'MARKER' 'INTEND'
-                    RHS
-                     rhs row 1
-                    ENDATA
-                """.trimIndent() + "\n",
+    fun `sweep v9 and reference v3 PB and MaxSAT additions plan offline with committed indexes`() = withCache { cache ->
+        withProperties(cache, declared = true) {
+            val requests = listOf(
+                mapOf("set" to "reference-v3", "suite" to "pb-comp") to "OPB",
+                mapOf("set" to "reference-v3", "suite" to "pb-comp-2025") to "OPB",
+                mapOf("set" to "reference-v3", "suite" to "maxsat-unweighted") to "WCNF",
+                mapOf("set" to "reference-v3", "suite" to "maxsat-weighted") to "WCNF",
+                mapOf("suite" to "satcomp-medium-v1", "max" to "4") to "DIMACS",
             )
+            for ((params, expectedFormat) in requests) {
+                val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
+                assertTrue(cases.isNotEmpty(), "empty plan for $params")
+                for (case in cases) {
+                    assertEquals(expectedFormat, case.attributes["format"], case.id)
+                    assertEquals(BenchInputRoot.CORPUS, case.inputs.single().root, case.id)
+                    assertNotNull(case.inputs.single().sha256, case.id)
+                    assertNotNull(case.attributes["themes"], "missing themes for ${case.id}")
+                }
+            }
         }
-        val transformedDir = Files.createDirectories(cache.toPath().resolve("transformed"))
-        val execCase = BenchCase(
-            "miplib2017-lp/sample",
-            inputs = listOf(BenchInput("miplib2017/sample.mps", BenchInputRoot.CORPUS, "model")),
-            attributes = mapOf("mpsTransform" to "relaxation"),
-        )
-        val context = BenchContext(cache.toPath(), corpusDirectory = corpus)
-        val resolved = KlauseLabSuite.resolveModelSource(execCase, context, emptyList()) { transformedDir.toFile() }
-
-        val parsed = Mps.parse(resolved.file.readText())
-        assertFalse(parsed.variables.single().integer)
-        assertEquals(0.0, parsed.variables.single().lower)
-        assertEquals(1.0, parsed.variables.single().upper)
-        assertTrue(Mps.parse(Files.readString(mps)).variables.single().integer)
     }
 
     @Test
@@ -338,7 +226,7 @@ class IndexedPlanningCommittedIndexTest {
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = ["false"])
-    fun `non-flat committed index selection uses the listing view without fetching`(declared: String?) =
+    fun `non-flat committed index selection does not write a listing or fetch sources`(declared: String?) =
         withCache { cache ->
             val materialized = File(cache, "materialized")
             val tree = File(materialized, collection.id)
@@ -361,7 +249,7 @@ class IndexedPlanningCommittedIndexTest {
                 )
 
                 assertEquals(listOf("demo/model"), selected.map { it.name })
-                assertFalse(File(fresh, collection.id).exists(), "selection must not fetch the collection")
+                assertFalse(fresh.walk().any { it.isFile })
             }
         }
 
@@ -389,28 +277,6 @@ class IndexedPlanningCommittedIndexTest {
                 assertFalse(File(cache, "mse24-exact-weighted").exists())
                 assertFalse(File(cache, "pb-comp-2024").exists())
             }
-        }
-
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = ["false", "true"])
-    fun `an index view is used while the bytes are absent and bypassed once materialized`(declared: String?) =
-        withCache { cache ->
-            CorpusIndexes(cache).save(CorpusIndex(collection.id, emptyList()))
-            assertTrue(
-                withSystemProperties(
-                    "klause.bench.corpusCache" to cache.path,
-                    "klause.bench.declaredInputs" to declared,
-                ) { CorpusFetcher.indexed(collection) } != null,
-            )
-            write(File(cache, collection.id))
-            assertEquals(
-                null,
-                withSystemProperties(
-                    "klause.bench.corpusCache" to cache.path,
-                    "klause.bench.declaredInputs" to declared,
-                ) { CorpusFetcher.indexed(collection) },
-            )
         }
 
     private fun opb(path: String) = ProblemRef(

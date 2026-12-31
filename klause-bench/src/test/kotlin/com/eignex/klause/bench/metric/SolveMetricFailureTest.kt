@@ -21,18 +21,17 @@ import kotlin.test.assertTrue
 
 class SolveMetricFailureTest {
     private val ref = ProblemRef("php4", Format.DIMACS, corpus("dimacs/php4.cnf"), Category.CSP, Expected.Unknown)
-    private val entry = ResolvedProblem(ref, lazy { error("subprocess input must stay lazy") })
+    private val entry = ResolvedProblem(ref)
     private val build = BuildProvenance(mapOf("lib/solver.jar" to "fixture"), emptyMap(), emptyMap(), "Linux", "amd64")
     private val settings = SolverInvocation.Settings(engine = "cp", processors = 2, seed = 17)
 
     private fun persisted(failure: Throwable): SolveRecord {
-        val (record, raw) = SolveMetric.solve(
+        val record = SolveMetric.solve(
             entry, settings, Budget(1000),
             "timestamp", "revision",
             installedBuild = { build },
             invoke = { _, _, _, _ -> throw failure },
         )
-        assertNull(raw)
         val file = File.createTempFile("solve-error-", ".json")
         try {
             file.writeText(Reports.json.encodeToString(record))
@@ -117,7 +116,7 @@ class SolveMetricFailureTest {
 
     @Test
     fun `an unavailable build capture should not mask its exception or invent an identity`() {
-        val (record, _) = SolveMetric.solve(
+        val record = SolveMetric.solve(
             entry, settings, Budget(1000), "timestamp", "revision",
             installedBuild = { throw IOException("missing installation") },
             invoke = { _, _, _, _ -> error("must not launch") },

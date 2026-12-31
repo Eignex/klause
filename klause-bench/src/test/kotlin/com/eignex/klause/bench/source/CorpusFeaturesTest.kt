@@ -8,7 +8,6 @@ import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.catalog.corpus
 import com.eignex.klause.bench.lab.CorpusFeaturesSuite
-import com.eignex.klause.bench.lab.KlauseLabSuite
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.BenchContext
@@ -85,21 +84,17 @@ class CorpusFeaturesTest {
             expected = Expected.Sat,
         )
 
-        val mpsFeatures = KlauseLabSuite.declaredFeatures(mps, "miplib2003", emptyList())
-        val dimacsFeatures = KlauseLabSuite.declaredFeatures(dimacs, "satlib-uf20-91", emptyList())
-        val xcspFeatures = KlauseLabSuite.declaredFeatures(xcsp, "xcsp3-csp-22to25", emptyList())
-        val smtFeatures = KlauseLabSuite.declaredFeatures(
-            vendoredSmt,
-            "klause-bench/smoke-corpus/qfnra-v1/core/algebraic",
-            emptyList(),
-        )
+        val mpsFeatures = assertNotNull(InstanceClassifier.classify(mps, "miplib2003"))
+        val dimacsFeatures = assertNotNull(InstanceClassifier.classify(dimacs, "satlib-uf20-91"))
+        val xcspFeatures = assertNotNull(InstanceClassifier.classify(xcsp, "xcsp3-csp-22to25"))
+        val smtFeatures = assertNotNull(InstanceClassifier.classify(vendoredSmt, "qfnra-v1/core/algebraic"))
 
-        assertEquals("MIP", mpsFeatures["logic"])
-        assertEquals("mp-mip", mpsFeatures["themes"])
-        assertEquals("bool-sat", dimacsFeatures["themes"])
-        assertEquals("cp", xcspFeatures["themes"])
-        assertEquals("QF_NRA", smtFeatures["logic"])
-        assertEquals("smt-nonlinear-real", smtFeatures["themes"])
+        assertEquals("MIP", mpsFeatures.logic)
+        assertEquals(setOf("mp-mip"), mpsFeatures.themes)
+        assertEquals(setOf("bool-sat"), dimacsFeatures.themes)
+        assertEquals(setOf("cp"), xcspFeatures.themes)
+        assertEquals("QF_NRA", smtFeatures.logic)
+        assertEquals(setOf("smt-nonlinear-real"), smtFeatures.themes)
     }
 
     @Test

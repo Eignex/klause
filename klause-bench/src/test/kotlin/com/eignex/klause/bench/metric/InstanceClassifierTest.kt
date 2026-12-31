@@ -48,13 +48,11 @@ class InstanceClassifierTest {
     fun `a minizinc model with a global constraint should classify as global`() {
         val f = InstanceClassifier.fromSource(Format.MINIZINC, "var 1..9: x;\nconstraint all_different([x]);")
         assertEquals("global", f.structure)
-        assertTrue(f.numGlobal >= 1)
     }
 
     @Test
     fun `a bool-dominated minizinc model should classify as pseudo-boolean`() {
         val f = InstanceClassifier.fromSource(Format.MINIZINC, "var bool: a;\nvar bool: b;\nconstraint a \\/ b;")
-        assertTrue(f.boolHeavy)
         assertEquals("pseudo-boolean", f.structure)
     }
 
@@ -65,7 +63,6 @@ class InstanceClassifierTest {
             "<instance><constraints><allDifferent>x1 x2 x3</allDifferent></constraints></instance>",
         )
         assertEquals("global", f.structure)
-        assertTrue(f.numGlobal >= 1)
     }
 
     @Test
@@ -279,15 +276,7 @@ class InstanceClassifierTest {
     @Test
     fun `every SMT-LIB collection classifies into known themes`() {
         val known = InstanceClassifier.THEMES.toSet()
-        val allCollections = ExternalCollections.smtlibGround.values +
-            listOf(
-                ExternalCollections.smtlibQfLia,
-                ExternalCollections.smtlibQfLra,
-                ExternalCollections.smtlibQfNra,
-                ExternalCollections.smtlibQfLira,
-                ExternalCollections.smtlibQfIdl,
-                ExternalCollections.smtlibQfRdl,
-            )
+        val allCollections = ExternalCollections.smtlibGround.values
         assertEquals(
             setOf("smt-euf", "smt-linear-int", "smt-linear-real"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_uflira")?.themes,

@@ -2,11 +2,11 @@
   "main": "com.eignex.klause.bench.lab.LabAdapterKt",
   "sourceHistory": "snapshot",
   "classpath": [
-    "klause-bench/build/install/klause-bench-cli/lib/*"
+    "klause-bench/build/install/klause-bench/lib/*"
   ],
   "buildTasks": [
     ":klause-cli:installJvmDist",
-    ":klause-bench:installCliHarness",
+    ":klause-bench:installDist",
     ":klause-bench:prepareLabRuntime"
   ],
   "planIdentity": "committed",

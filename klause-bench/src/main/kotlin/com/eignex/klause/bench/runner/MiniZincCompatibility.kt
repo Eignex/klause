@@ -1,6 +1,5 @@
 package com.eignex.klause.bench.runner
 
-import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.sha256Digest
@@ -108,38 +107,6 @@ internal object MiniZincCompatibility {
                 put("compilerIdentity", Reports.json.encodeToJsonElement(it))
             })
         }
-    }
-
-    // Compile original bytes without invoking a solver or trusting an earlier compilation.
-    private val freshCompile: (ProblemRef) -> Unit = { MiniZincRunner().compileFzn(it, fresh = true) }
-
-    fun exclusion(ref: ProblemRef, compile: (ProblemRef) -> Unit = freshCompile): MiniZincCompileFailure? = try {
-        compile(ref)
-        null
-    } catch (failure: MiniZincCompileFailure) {
-        if (failure.incompatibility == null) throw failure
-        failure
-    }
-
-    fun admit(suite: String, ref: ProblemRef, compile: (ProblemRef) -> Unit = freshCompile): Boolean {
-        val failure = exclusion(ref, compile) ?: return true
-        System.err.println(
-            buildJsonObject {
-                put("suite", suite)
-                put("problem", ref.name)
-                put("selectionPolicy", MZN_COMPATIBILITY_POLICY)
-                put("status", "source-compiler-incompatible")
-                put("reason", failure.incompatibility)
-                put("diagnostic", failure.diagnostic.take(4000))
-                put("compilerExit", failure.exitCode)
-                put("compilerElapsedNs", failure.elapsedNs)
-                failure.timeoutSec?.let { put("compilerTimeoutSec", it) }
-                put("compilerCommand", Reports.json.encodeToJsonElement(failure.command))
-                put("sourceHashes", Reports.json.encodeToJsonElement(failure.sourceHashes))
-                put("compilerIdentity", Reports.json.encodeToJsonElement(failure.compiler))
-            },
-        )
-        return false
     }
 
     fun treeHash(root: File): String {
