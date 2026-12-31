@@ -103,9 +103,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Linear -> scoringView(domains)
 
-    is Mdd -> MddInvariant(
-        seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost, symbolHi,
-    )
+    is Mdd -> MddInvariant(this)
 
     is NValue -> NValueInvariant(
         n, xs, mode, presents, exceptSet.toSet(),

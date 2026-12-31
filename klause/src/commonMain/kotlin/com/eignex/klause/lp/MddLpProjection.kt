@@ -1,7 +1,6 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.mddBlock
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
@@ -27,10 +26,7 @@ internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
     for (layer in 0 until n) {
         val box = builder.rootDomain(seq[layer])
         val live = builder.liveDomain(seq[layer])
-        val block = starts.mddBlock(layer)
-        var p = starts[block]
-        val end = starts[block + 1]
-        while (p < end) {
+        forEachRecord(layer) { p ->
             val src = trans[p].toInt()
             val value = trans[p + 1]
             val dst = trans[p + 2].toInt()
@@ -49,7 +45,6 @@ internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
                     costWeight.add(trans[p + 3])
                 }
             }
-            p += stride
         }
     }
     if (!flow.emit(builder, seq, reach, initial)) return
@@ -74,9 +69,7 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
     maxArcs: Int,
 ): LayeredReach? {
     val n = factor.seq.size
-    val stride = factor.recordStride
     val trans = factor.transitions
-    val starts = factor.layerStarts
     val reach = emptyLayers(n + 1)
     var visits = 0
     reach[0].add(factor.initial)
@@ -84,17 +77,13 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
     for (layer in 0 until n) {
         if (++visits % 256 == 0) yield(Unit)
         val dom = domainOf(factor.seq[layer])
-        val block = starts.mddBlock(layer)
-        var p = starts[block]
-        val end = starts[block + 1]
-        while (p < end) {
+        factor.forEachRecord(layer) { p ->
             if (++visits % 256 == 0) yield(Unit)
             if (trans[p].toInt() in reach[layer] && trans[p + 1] in dom) {
                 reach[layer + 1].add(trans[p + 2].toInt())
                 arcCount++
                 if (arcCount > maxArcs) return null
             }
-            p += stride
         }
         if (reach[layer + 1].isEmpty()) return null
     }

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.table
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.ExtensionalSupportProvider
 import com.eignex.klause.propagation.IntEvent
@@ -11,19 +12,9 @@ import com.eignex.klause.propagation.factor.table.internals.MddIncrementalState
 import com.eignex.klause.propagation.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.propagation.longAt
 
-@Suppress("LongParameterList")
 internal class MddPropagator(
-    val intVars: IntArray,
-    private val seq: IntArray,
-    private val numStatesPerLayer: IntArray,
-    private val layerStarts: IntArray,
-    private val transitions: LongArray,
-    private val initial: Int,
-    private val accepting: IntArray,
-    private val recordStride: Int,
-    private val cost: Int,
-    private val transitionIndex: MddTransitionIndex? = null,
-    private val symbolHi: LongArray? = null,
+    private val mdd: Mdd,
+    transitionIndex: MddTransitionIndex?,
 ) : InterruptiblePropagator, ExtensionalSupportProvider {
 
     override fun supportCounts(
@@ -41,25 +32,21 @@ internal class MddPropagator(
 
     override val expensiveBake: Boolean get() = true
 
-    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(intVars)
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(mdd.intVars)
 
     override val consumesIntEventDelta: Boolean = true
 
     // Built once and shared with the incremental state, so a large diagram is not indexed twice.
     private val index by lazy(LazyThreadSafetyMode.NONE) {
-        transitionIndex ?: MddTransitionIndex.build(
-            transitions, layerStarts, numStatesPerLayer, recordStride, symbolHi,
-        )
+        transitionIndex ?: MddTransitionIndex.build(mdd)
     }
 
-    private val explainer = MddExplainer(
-        seq, numStatesPerLayer, transitions, recordStride, initial, accepting, cost, symbolHi,
-    ) { index }
+    private val explainer = MddExplainer(mdd) { index }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = if (state.undoLogging) {
         explainer.conflict(state, state.undo.size)
     } else {
-        collectHoleAndBoundAntecedents(state, intVars)
+        collectHoleAndBoundAntecedents(state, mdd.intVars)
     }
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
@@ -78,10 +65,7 @@ internal class MddPropagator(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.finiteWork.begin()
         val inc = (state.refPayload[factorId] as? MddIncrementalState) ?: run {
-            val fresh = MddIncrementalState(
-                state, seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost,
-                index, symbolHi,
-            )
+            val fresh = MddIncrementalState(state, mdd, index)
             state.refPayload[factorId] = fresh
             fresh
         }

@@ -21,8 +21,6 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-internal fun IntArray.mddBlock(layer: Int): Int = if (size == 2) 0 else layer
-
 /**
  * Acceptance by a layered multi-valued decision diagram with `seq.size + 1` state layers. Layer `i` of
  * [transitions] spans `layerStarts(i) until layerStarts(i+1)`, or the same block for every layer
@@ -81,6 +79,16 @@ class Mdd(
     }
 
     internal fun recordSymbolHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]
+
+    internal inline fun forEachRecord(layer: Int, visit: (Int) -> Unit) {
+        val block = if (layerStarts.size == 2) 0 else layer
+        var record = layerStarts[block]
+        val end = layerStarts[block + 1]
+        while (record < end) {
+            visit(record)
+            record += recordStride
+        }
+    }
 
     override fun remap(mapping: VarRemap): Factor = Mdd(
         mapping.ints(seq),
@@ -182,12 +190,9 @@ class Mdd(
         scan: ScanMeter,
         visit: (p: Int, src: Int, dst: Int) -> Unit,
     ): Boolean {
-        var p = layerStarts[layer]
-        val end = layerStarts[layer + 1]
         var pending = 0L
-        while (p < end) {
+        forEachRecord(layer) { p ->
             visit(p, transitions[p].toInt(), transitions[p + 2].toInt())
-            p += recordStride
             if (++pending == 256L) {
                 if (!scan.visit(pending)) return false
                 pending = 0L

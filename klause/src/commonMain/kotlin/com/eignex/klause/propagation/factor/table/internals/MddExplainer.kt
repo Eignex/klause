@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.PropagationState
@@ -29,21 +30,8 @@ import com.eignex.util.numbers.plus
 // A cost bound `cost >= L` holds because every live accepting path weighs at least `L`. A lighter path would use
 // some cut edge, and every edge of such a path lies on an uncut path lighter than `L`, so citing each cut edge on
 // such a path suffices. The upper bound is the mirror image.
-@Suppress("LongParameterList")
-internal class MddExplainer(
-    private val seq: IntArray,
-    private val numStatesPerLayer: IntArray,
-    private val transitions: LongArray,
-    private val recordStride: Int,
-    private val initial: Int,
-    private val accepting: IntArray,
-    private val cost: Int,
-    private val symbolHi: LongArray? = null,
-    private val index: () -> MddTransitionIndex,
-) {
-    private val n = seq.size
-
-    private fun recordHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]
+internal class MddExplainer(private val mdd: Mdd, private val index: () -> MddTransitionIndex) {
+    private val n = mdd.seq.size
 
     // A primitive SAM avoids boxing each edge. Native cannot inline this traversal inside Cut.
     private fun interface RecordVisitor {
@@ -55,7 +43,7 @@ internal class MddExplainer(
         val cut = Cut(state, atTrail, reachTo = pos, acceptFrom = pos + 1)
         val idx = index()
         if (value != null) {
-            val symbols = idx.symbolSupports(transitions) { state.checkFiniteWork() }
+            val symbols = idx.symbolSupports(mdd.transitions) { state.checkFiniteWork() }
             val explain = RecordVisitor { src, lo, hi, dst, _ ->
                 if (cut.contains(pos, lo, hi)) {
                     check(!cut.fwd[pos][src] || !cut.bwd[pos + 1][dst]) {
@@ -71,15 +59,15 @@ internal class MddExplainer(
             } else {
                 symbols[pos].forEachRow(value, value, { row ->
                     val p = idx.fwdPtr[pos][row]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst in 0 until numStatesPerLayer[pos + 1]) {
-                        explain(transitions[p].toInt(), value, value, dst, 0L)
+                    val dst = mdd.transitions[p + 2].toInt()
+                    if (dst in 0 until mdd.numStatesPerLayer[pos + 1]) {
+                        explain(mdd.transitions[p].toInt(), value, value, dst, 0L)
                     }
                 }) { state.checkFiniteWork() }
             }
             return cut.finish()
         }
-        if (symbolHi == null) {
+        if (mdd.symbolHi == null) {
             val supported = LongHashSet()
             cut.forEachRecord(pos) { src, lo, _, dst, _ ->
                 if (cut.contains(pos, lo, lo) && cut.fwd[pos][src] && cut.bwd[pos + 1][dst]) supported.add(lo)
@@ -113,7 +101,7 @@ internal class MddExplainer(
     @Suppress("ReturnCount")
     fun pruneBound(state: PropagationState, pos: Int, lower: Boolean, bound: Long, atTrail: Int): IntArray {
         val cut = Cut(state, atTrail, reachTo = pos, acceptFrom = pos + 1)
-        val root = state.rootDomains[seq[pos]]
+        val root = state.rootDomains[mdd.seq[pos]]
         if (if (lower) bound <= root.min else bound >= root.max) return IntArray(0)
         val from = if (lower) root.min else bound + 1L
         val to = if (lower) bound - 1L else root.max
@@ -130,12 +118,12 @@ internal class MddExplainer(
 
     fun conflict(state: PropagationState, atTrail: Int): IntArray {
         val cut = Cut(state, atTrail, reachTo = n, acceptFrom = n)
-        if (accepting.any { it in 0 until numStatesPerLayer[n] && cut.fwd[n][it] }) {
+        if (mdd.accepting.any { it in 0 until mdd.numStatesPerLayer[n] && cut.fwd[n][it] }) {
             // Only the cost can then be at odds with the diagram.
-            check(cost >= 0) { "an mdd without cost failed with an accepted word" }
+            check(mdd.cost >= 0) { "an mdd without cost failed with an accepted word" }
             return costConflict(state, cut)
         }
-        for (q in accepting) if (q in 0 until numStatesPerLayer[n]) cut.unreachable(n, q)
+        for (q in mdd.accepting) if (q in 0 until mdd.numStatesPerLayer[n]) cut.unreachable(n, q)
         return cut.finish()
     }
 
@@ -149,27 +137,27 @@ internal class MddExplainer(
     // The diagram still accepts a word, so the conflict is its weight against the cost domain: every live path
     // lies above the cost's upper bound, below its lower bound, or misses the fixed cost between the extrema.
     private fun costConflict(state: PropagationState, cut: Cut): IntArray {
-        val d = state.domainAt(cost, cut.atTrail)
-        val root = state.rootDomains[cost]
+        val d = state.domainAt(mdd.cost, cut.atTrail)
+        val root = state.rootDomains[mdd.cost]
         val dMin = bigIntOf(d.min)
         val dMax = bigIntOf(d.max)
         val minLive = cut.livePathWeight(lower = true)
         val maxLive = cut.livePathWeight(lower = false)
         when {
             minLive == null || maxLive == null -> {
-                for (q in accepting) if (q in 0 until numStatesPerLayer[n]) cut.unreachable(n, q)
+                for (q in mdd.accepting) if (q in 0 until mdd.numStatesPerLayer[n]) cut.unreachable(n, q)
             }
             minLive > dMax -> {
-                if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
+                if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(mdd.cost, d.max), false))
                 cut.cutLighter(lower = true, bound = dMax + BIG_ONE)
             }
             maxLive < dMin -> {
-                if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
+                if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(mdd.cost, d.min), false))
                 cut.cutLighter(lower = false, bound = dMin - BIG_ONE)
             }
             else -> {
-                if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
-                if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
+                if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(mdd.cost, d.min), false))
+                if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(mdd.cost, d.max), false))
                 cut.cutReachingInterval(dMin, dMax)
             }
         }
@@ -188,19 +176,19 @@ internal class MddExplainer(
         private val idx = index()
         private val domains = Array(n) {
             state.checkFiniteWork()
-            state.domainAt(seq[it], atTrail)
+            state.domainAt(mdd.seq[it], atTrail)
         }
         private val intervals = IntervalHistories(state, atTrail)
         private val excluded = MutableIntObjectMap<CutRanges>()
-        val fwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        val bwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        private val explainedFwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        private val explainedBwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
+        val fwd = Array(n + 1) { BooleanArray(mdd.numStatesPerLayer[it]) }
+        val bwd = Array(n + 1) { BooleanArray(mdd.numStatesPerLayer[it]) }
+        private val explainedFwd = Array(n + 1) { BooleanArray(mdd.numStatesPerLayer[it]) }
+        private val explainedBwd = Array(n + 1) { BooleanArray(mdd.numStatesPerLayer[it]) }
 
         init {
-            if (initial in 0 until numStatesPerLayer[0]) fwd[0][initial] = true
+            if (mdd.initial in 0 until mdd.numStatesPerLayer[0]) fwd[0][mdd.initial] = true
             for (i in 0 until reachTo) markReachable(i)
-            for (q in accepting) if (q in 0 until numStatesPerLayer[n]) bwd[n][q] = true
+            for (q in mdd.accepting) if (q in 0 until mdd.numStatesPerLayer[n]) bwd[n][q] = true
             for (i in n - 1 downTo acceptFrom) markAccepting(i)
         }
 
@@ -209,14 +197,16 @@ internal class MddExplainer(
             val head = idx.fwdHead[layer]
             val ptr = idx.fwdPtr[layer]
             val next = fwd[layer + 1]
-            for (src in 0 until numStatesPerLayer[layer]) {
+            for (src in 0 until mdd.numStatesPerLayer[layer]) {
                 state.checkFiniteWork()
                 if (!fwd[layer][src]) continue
                 for (k in head[src] until head[src + 1]) {
                     state.checkFiniteWork()
                     val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst in next.indices && !next[dst] && contains(layer, transitions[p + 1], recordHi(p))) {
+                    val dst = mdd.transitions[p + 2].toInt()
+                    if (dst in next.indices && !next[dst] &&
+                        contains(layer, mdd.transitions[p + 1], mdd.recordSymbolHi(p))
+                    ) {
                         next[dst] = true
                     }
                 }
@@ -229,7 +219,7 @@ internal class MddExplainer(
             val syms = idx.bwdSym[layer]
             val symsHi = idx.bwdSymHi?.get(layer)
             val previous = bwd[layer]
-            for (dst in 0 until numStatesPerLayer[layer + 1]) {
+            for (dst in 0 until mdd.numStatesPerLayer[layer + 1]) {
                 state.checkFiniteWork()
                 if (!bwd[layer + 1][dst]) continue
                 for (k in head[dst] until head[dst + 1]) {
@@ -246,7 +236,7 @@ internal class MddExplainer(
         fun domainOf(pos: Int) = domains[pos]
 
         fun contains(pos: Int, lo: Long, hi: Long): Boolean {
-            val v = seq[pos]
+            val v = mdd.seq[pos]
             val d = domains[pos]
             if (lo == hi) return state.inDomainAt(v, lo, atTrail, d)
             if (hi < d.min || lo > d.max) return false
@@ -259,15 +249,15 @@ internal class MddExplainer(
         fun forEachRecord(layer: Int, action: RecordVisitor) {
             val head = idx.fwdHead[layer]
             val ptr = idx.fwdPtr[layer]
-            val numN = numStatesPerLayer[layer + 1]
-            for (src in 0 until numStatesPerLayer[layer]) {
+            val numN = mdd.numStatesPerLayer[layer + 1]
+            for (src in 0 until mdd.numStatesPerLayer[layer]) {
                 state.checkFiniteWork()
                 for (k in head[src] until head[src + 1]) {
                     state.checkFiniteWork()
                     val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    val weight = if (cost >= 0) transitions[p + 3] else 0L
-                    if (dst in 0 until numN) action(src, transitions[p + 1], recordHi(p), dst, weight)
+                    val dst = mdd.transitions[p + 2].toInt()
+                    val weight = if (mdd.cost >= 0) mdd.transitions[p + 3] else 0L
+                    if (dst in 0 until numN) action(src, mdd.transitions[p + 1], mdd.recordSymbolHi(p), dst, weight)
                 }
             }
         }
@@ -291,7 +281,7 @@ internal class MddExplainer(
                 for (k in head[t] until head[t + 1]) {
                     state.checkFiniteWork()
                     val p = srcs[k]
-                    if (p !in 0 until numStatesPerLayer[i - 1]) continue
+                    if (p !in 0 until mdd.numStatesPerLayer[i - 1]) continue
                     if (!fwd[i - 1][p]) {
                         push(stack, explainedFwd, i - 1, p)
                     } else {
@@ -316,12 +306,12 @@ internal class MddExplainer(
                 for (k in head[s] until head[s + 1]) {
                     state.checkFiniteWork()
                     val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numStatesPerLayer[i + 1]) continue
+                    val dst = mdd.transitions[p + 2].toInt()
+                    if (dst !in 0 until mdd.numStatesPerLayer[i + 1]) continue
                     if (!bwd[i + 1][dst]) {
                         push(stack, explainedBwd, i + 1, dst)
                     } else {
-                        citeRange(i, transitions[p + 1], recordHi(p))
+                        citeRange(i, mdd.transitions[p + 1], mdd.recordSymbolHi(p))
                     }
                 }
             }
@@ -330,9 +320,9 @@ internal class MddExplainer(
         fun livePathWeight(lower: Boolean): BigInt? {
             val best = extremeFromRoot(lower, live = true)
             var result: BigInt? = null
-            for (q in accepting) {
+            for (q in mdd.accepting) {
                 state.checkFiniteWork()
-                if (q !in 0 until numStatesPerLayer[n]) continue
+                if (q !in 0 until mdd.numStatesPerLayer[n]) continue
                 val cand = best[n][q] ?: continue
                 if (result == null || (if (lower) cand < result else cand > result)) result = cand
             }
@@ -377,8 +367,8 @@ internal class MddExplainer(
 
         // Lightest (heaviest) weight from the root to each state, over live edges or the whole diagram.
         private fun extremeFromRoot(lower: Boolean, live: Boolean): Array<Array<BigInt?>> {
-            val best = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-            if (initial in 0 until numStatesPerLayer[0]) best[0][initial] = BIG_ZERO
+            val best = Array(n + 1) { arrayOfNulls<BigInt>(mdd.numStatesPerLayer[it]) }
+            if (mdd.initial in 0 until mdd.numStatesPerLayer[0]) best[0][mdd.initial] = BIG_ZERO
             for (i in 0 until n) {
                 state.checkFiniteWork()
                 forEachRecord(i) { src, lo, hi, dst, w ->
@@ -394,8 +384,8 @@ internal class MddExplainer(
 
         // Lightest (heaviest) weight from each state to acceptance over the whole diagram.
         private fun extremeToAccept(lower: Boolean): Array<Array<BigInt?>> {
-            val best = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-            for (q in accepting) if (q in 0 until numStatesPerLayer[n]) best[n][q] = BIG_ZERO
+            val best = Array(n + 1) { arrayOfNulls<BigInt>(mdd.numStatesPerLayer[it]) }
+            for (q in mdd.accepting) if (q in 0 until mdd.numStatesPerLayer[n]) best[n][q] = BIG_ZERO
             for (i in n - 1 downTo 0) {
                 state.checkFiniteWork()
                 forEachRecord(i) { src, _, _, dst, w ->
@@ -416,7 +406,7 @@ internal class MddExplainer(
         }
 
         private fun cite(pos: Int, sym: Long) {
-            add(state.exclusionLiteral(seq[pos], sym, atTrail, domains[pos]))
+            add(state.exclusionLiteral(mdd.seq[pos], sym, atTrail, domains[pos]))
         }
 
         fun citeRange(pos: Int, lo: Long, hi: Long) {
@@ -424,7 +414,7 @@ internal class MddExplainer(
                 cite(pos, lo)
                 return
             }
-            val v = seq[pos]
+            val v = mdd.seq[pos]
             val d = domains[pos]
             val root = state.rootDomains[v]
             if (lo < d.min && d.min > root.min && hi >= root.min) {

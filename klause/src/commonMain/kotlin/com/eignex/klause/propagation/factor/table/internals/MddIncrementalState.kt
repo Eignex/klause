@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.internals.MDD_MAX_DENSE_SPAN
 import com.eignex.klause.factor.table.internals.MDD_MAX_WIDE_GAP_WALK
 import com.eignex.klause.factor.table.internals.PathWeightExtrema
@@ -31,27 +32,19 @@ import com.eignex.util.numbers.toLongExact
 // Reversible, delta-driven layered-MDD filtering. Each layer keeps forward and backward reachability; a symbol at
 // position i survives iff a forward-reachable state transitions on it to a backward-reachable state. A fire
 // recomputes affected layers and backtracking restores changed words. Sweeps visit only edges of reachable states.
-@Suppress("LongParameterList", "TooManyFunctions")
+@Suppress("TooManyFunctions")
 internal class MddIncrementalState(
     state: PropagationState,
-    private val seq: IntArray,
-    private val numStatesPerLayer: IntArray,
-    private val layerStarts: IntArray,
-    private val transitions: LongArray,
-    private val initial: Int,
-    private val accepting: IntArray,
-    private val recordStride: Int,
-    private val cost: Int,
-    index: MddTransitionIndex? = null,
-    private val symbolHi: LongArray? = null,
+    private val mdd: Mdd,
+    private val idx: MddTransitionIndex,
 ) {
-    private val n = seq.size
+    private val n = mdd.seq.size
 
     // Each layer's bitset is packed to its own width: middle layers of word MDDs are far wider than the ends, and
     // a uniform width would multiply memory per factor. `layerBase` is each layer's word offset into `fwd`/`bwd`.
-    private val layerWords = IntArray(seq.size + 1) { (numStatesPerLayer[it] + 63) ushr 6 }
-    private val layerBase = IntArray(seq.size + 2).also { for (i in 0..seq.size) it[i + 1] = it[i] + layerWords[i] }
-    private val totalWords = layerBase[seq.size + 1]
+    private val layerWords = IntArray(n + 1) { (mdd.numStatesPerLayer[it] + 63) ushr 6 }
+    private val layerBase = IntArray(n + 2).also { for (i in 0..n) it[i + 1] = it[i] + layerWords[i] }
+    private val totalWords = layerBase[n + 1]
     private val w = layerWords.max()
 
     // Held for the deferred `fwd`/`bwd` construction below; every other reversible cell is built here.
@@ -72,10 +65,6 @@ internal class MddIncrementalState(
     // own. Reversible, so a backtrack past the fill restores 1 and the stale bitsets are re-seeded before use.
     private val snapshotOnly = RevInt(state, 0)
 
-    // Shared across factors over one diagram when the caller passes one in.
-    private val idx = index ?: MddTransitionIndex.build(
-        transitions, layerStarts, numStatesPerLayer, recordStride, symbolHi,
-    )
     private val fwdHead = idx.fwdHead
     private val fwdPtr = idx.fwdPtr
     private val bwdHead = idx.bwdHead
@@ -89,8 +78,6 @@ internal class MddIncrementalState(
     private val denseAlphabet = idx.hasDenseAlphabet
     private val denseSpan = idx.denseSpan
     private val symWords = if (denseAlphabet) (denseSpan + 63) ushr 6 else 0
-
-    private fun recordHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]
 
     private fun edgeMatches(d: IntDomain, lo: Long, hi: Long): Boolean =
         if (lo == hi) lo in d else d.overlapsRange(lo, hi)
@@ -116,11 +103,11 @@ internal class MddIncrementalState(
     private inline fun forEachEdge(layer: Int, src: Int, action: (Int, Int) -> Unit) {
         val head = fwdHead[layer]
         val ptr = fwdPtr[layer]
-        val numN = numStatesPerLayer[layer + 1]
+        val numN = mdd.numStatesPerLayer[layer + 1]
         for (k in head[src] until head[src + 1]) {
             owner.checkFiniteWork()
             val p = ptr[k]
-            val dst = transitions[p + 2].toInt()
+            val dst = mdd.transitions[p + 2].toInt()
             if (dst in 0 until numN) action(p, dst)
         }
     }
@@ -147,11 +134,13 @@ internal class MddIncrementalState(
     // fwd(i+1) = { dst : (src,[lo,hi],dst) ∈ layer i, src ∈ fwd(i), [lo,hi] ∩ domain(seq(i)) ≠ ∅ }
     private fun recomputeForward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
         scratch.fill(0L)
-        val d = state.intDomains[seq[i]]
-        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+        val d = state.intDomains[mdd.seq[i]]
+        forEachState(fwd, i, mdd.numStatesPerLayer[i]) { src ->
             forEachEdge(i, src) { p, dst ->
                 val bit = 1L shl (dst and 63)
-                if ((scratch[dst ushr 6] and bit) == 0L && edgeMatches(d, transitions[p + 1], recordHi(p))) {
+                if ((scratch[dst ushr 6] and bit) == 0L &&
+                    edgeMatches(d, mdd.transitions[p + 1], mdd.recordSymbolHi(p))
+                ) {
                     scratch[dst ushr 6] = scratch[dst ushr 6] or bit
                 }
             }
@@ -163,8 +152,8 @@ internal class MddIncrementalState(
     // One edge keeps a state, so each forward state is scanned only up to its first support.
     private fun recomputeBackward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
         scratch.fill(0L)
-        val d = state.intDomains[seq[i]]
-        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+        val d = state.intDomains[mdd.seq[i]]
+        forEachState(fwd, i, mdd.numStatesPerLayer[i]) { src ->
             if (reachesAcceptance(d, i, src)) scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
         }
         return writeLayer(bwd, i, scratch)
@@ -172,7 +161,7 @@ internal class MddIncrementalState(
 
     private fun reachesAcceptance(d: IntDomain, i: Int, src: Int): Boolean {
         forEachEdge(i, src) { p, dst ->
-            if (testBit(bwd, i + 1, dst) && edgeMatches(d, transitions[p + 1], recordHi(p))) return true
+            if (testBit(bwd, i + 1, dst) && edgeMatches(d, mdd.transitions[p + 1], mdd.recordSymbolHi(p))) return true
         }
         return false
     }
@@ -187,13 +176,13 @@ internal class MddIncrementalState(
         survives: LongArray,
     ): Boolean {
         scratch.fill(0L)
-        val d = state.intDomains[seq[i]]
-        val numI = numStatesPerLayer[i]
+        val d = state.intDomains[mdd.seq[i]]
+        val numI = mdd.numStatesPerLayer[i]
         val head = bwdHead[i]
         val srcs = bwdSrc[i]
         val syms = bwdSym[i]
         val symsHi = bwdSymHi?.get(i)
-        forEachState(bwd, i + 1, numStatesPerLayer[i + 1]) { dst ->
+        forEachState(bwd, i + 1, mdd.numStatesPerLayer[i + 1]) { dst ->
             var k = head[dst]
             val e = head[dst + 1]
             while (k < e) {
@@ -218,7 +207,7 @@ internal class MddIncrementalState(
         if (!denseAlphabet) return false
         for (i in 0 until n) {
             owner.checkFiniteWork()
-            val d = state.intDomains[seq[i]]
+            val d = state.intDomains[mdd.seq[i]]
             if (d.min > minSym || d.max < maxSym) return false
             if (d.holeCount == 0L) continue
             if (minSym !in d || maxSym !in d) return false
@@ -235,7 +224,7 @@ internal class MddIncrementalState(
         survives: LongArray,
         ant: IntArray?,
     ): Boolean {
-        val v = seq[i]
+        val v = mdd.seq[i]
         val firstSet = firstSetBit(state, survives, survives.size)
         if (firstSet < 0) return false
         val lastSet = lastSetBit(state, survives, survives.size)
@@ -259,8 +248,8 @@ internal class MddIncrementalState(
     // bwd(n) = accepting ∩ fwd(n)
     private fun recomputeAcceptLayer(scratch: LongArray): Boolean {
         scratch.fill(0L)
-        val numN = numStatesPerLayer[n]
-        for (s in accepting) {
+        val numN = mdd.numStatesPerLayer[n]
+        for (s in mdd.accepting) {
             owner.checkFiniteWork()
             if (s in 0 until numN && testBit(fwd, n, s)) scratch[s ushr 6] = scratch[s ushr 6] or (1L shl (s and 63))
         }
@@ -268,15 +257,15 @@ internal class MddIncrementalState(
     }
 
     private fun anyAcceptingForward(): Boolean {
-        val numN = numStatesPerLayer[n]
-        for (s in accepting) if (s in 0 until numN && testBit(fwd, n, s)) return true
+        val numN = mdd.numStatesPerLayer[n]
+        for (s in mdd.accepting) if (s in 0 until numN && testBit(fwd, n, s)) return true
         return false
     }
 
     private fun prune(state: PropagationState, lo: Int, hi: Int, ant: IntArray?): Boolean {
         for (i in lo..hi) {
             owner.checkFiniteWork()
-            val d = state.intDomains[seq[i]]
+            val d = state.intDomains[mdd.seq[i]]
             val domSpanU = (d.max - d.min).toULong()
             if (domSpanU < MDD_MAX_DENSE_SPAN.toULong()) {
                 if (!pruneDenseLayer(state, i, d, (domSpanU + 1UL).toInt(), ant)) return false
@@ -290,10 +279,10 @@ internal class MddIncrementalState(
     // Visits the clipped domain interval of every edge of layer i on a path from the start to an accepting state.
     // Stops and returns false once `visit` does.
     private inline fun allSupportedIntervals(i: Int, d: IntDomain, visit: (Long, Long) -> Boolean): Boolean {
-        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+        forEachState(fwd, i, mdd.numStatesPerLayer[i]) { src ->
             forEachEdge(i, src) { p, dst ->
-                val lo = transitions[p + 1]
-                val hi = recordHi(p)
+                val lo = mdd.transitions[p + 1]
+                val hi = mdd.recordSymbolHi(p)
                 if (testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
                     !visit(maxOf(lo, d.min), minOf(hi, d.max))
                 ) {
@@ -305,7 +294,7 @@ internal class MddIncrementalState(
     }
 
     private fun tightenTo(state: PropagationState, i: Int, minSup: Long, maxSup: Long, ant: IntArray?): Boolean {
-        val v = seq[i]
+        val v = mdd.seq[i]
         if (minSup > state.intDomains[v].min &&
             !state.tightenIntMin(v, minSup, reason(state, PRUNE_LOWER, i, ant, minSup))
         ) return false
@@ -343,7 +332,7 @@ internal class MddIncrementalState(
     // Wide domains avoid allocating span-sized survivor bitsets by merging the surviving clipped intervals.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun pruneWideLayer(state: PropagationState, i: Int, d: IntDomain, ant: IntArray?): Boolean {
-        val v = seq[i]
+        val v = mdd.seq[i]
         val rawLo = LongArrayList()
         val rawHi = LongArrayList()
         val partial = allSupportedIntervals(i, d) { lo, hi ->
@@ -408,15 +397,15 @@ internal class MddIncrementalState(
     // when the word and cost are both fixed and multiple distinct path weights exist.
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun tightenCost(state: PropagationState, ant: IntArray?): Boolean {
-        val weights = PathWeightExtrema(numStatesPerLayer)
-        if (initial in 0 until numStatesPerLayer[0]) weights.seed(0, initial)
+        val weights = PathWeightExtrema(mdd.numStatesPerLayer)
+        if (mdd.initial in 0 until mdd.numStatesPerLayer[0]) weights.seed(0, mdd.initial)
         forEachLiveEdge(state, { layer, src -> weights.reaches(layer, src) }) { layer, src, weight, dst ->
             if (!weights.extend(layer, src, weight, layer + 1, dst)) return tightenCostBig(state, ant)
         }
-        val range = weights.rangeOver(n, accepting) { owner.checkFiniteWork() } ?: return false
-        if (!state.tightenIntMin(cost, range.min, reason(state, COST, 1, ant))) return false
-        if (!state.tightenIntMax(cost, range.max, reason(state, COST, 0, ant))) return false
-        val costDomain = state.intDomains[cost]
+        val range = weights.rangeOver(n, mdd.accepting) { owner.checkFiniteWork() } ?: return false
+        if (!state.tightenIntMin(mdd.cost, range.min, reason(state, COST, 1, ant))) return false
+        if (!state.tightenIntMax(mdd.cost, range.max, reason(state, COST, 0, ant))) return false
+        val costDomain = state.intDomains[mdd.cost]
         if (range.min < range.max && costDomain.isFixed && allSeqFixed(state)) {
             return canReachExactCost(state, costDomain.min)
         }
@@ -425,20 +414,20 @@ internal class MddIncrementalState(
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun tightenCostBig(state: PropagationState, ant: IntArray?): Boolean {
-        val weights = WidePathWeightExtrema(numStatesPerLayer)
-        if (initial in 0 until numStatesPerLayer[0]) weights.seed(0, initial)
+        val weights = WidePathWeightExtrema(mdd.numStatesPerLayer)
+        if (mdd.initial in 0 until mdd.numStatesPerLayer[0]) weights.seed(0, mdd.initial)
         forEachLiveEdge(state, { layer, src -> weights.reaches(layer, src) }) { layer, src, weight, dst ->
             weights.extend(layer, src, weight, layer + 1, dst)
         }
-        val range = weights.rangeOver(n, accepting) { owner.checkFiniteWork() } ?: return false
+        val range = weights.rangeOver(n, mdd.accepting) { owner.checkFiniteWork() } ?: return false
         if (range.min > BIG_LONG_MAX || range.max < BIG_LONG_MIN) return false
         if (range.min >= BIG_LONG_MIN &&
-            !state.tightenIntMin(cost, range.min.toLongExact(), reason(state, COST, 1, ant))
+            !state.tightenIntMin(mdd.cost, range.min.toLongExact(), reason(state, COST, 1, ant))
         ) return false
         if (range.max <= BIG_LONG_MAX &&
-            !state.tightenIntMax(cost, range.max.toLongExact(), reason(state, COST, 0, ant))
+            !state.tightenIntMax(mdd.cost, range.max.toLongExact(), reason(state, COST, 0, ant))
         ) return false
-        val costDomain = state.intDomains[cost]
+        val costDomain = state.intDomains[mdd.cost]
         if (range.min < range.max && costDomain.isFixed && allSeqFixed(state)) {
             return canReachExactCostBig(state, bigIntOf(costDomain.min))
         }
@@ -446,7 +435,7 @@ internal class MddIncrementalState(
     }
 
     private fun allSeqFixed(state: PropagationState): Boolean {
-        for (i in 0 until n) if (!state.intDomains[seq[i]].isFixed) return false
+        for (i in 0 until n) if (!state.intDomains[mdd.seq[i]].isFixed) return false
         return true
     }
 
@@ -459,14 +448,14 @@ internal class MddIncrementalState(
     ) {
         for (i in 0 until n) {
             owner.checkFiniteWork()
-            val d = state.intDomains[seq[i]]
-            forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+            val d = state.intDomains[mdd.seq[i]]
+            forEachState(fwd, i, mdd.numStatesPerLayer[i]) { src ->
                 if (!reached(i, src)) return@forEachState
                 forEachEdge(i, src) { p, dst ->
                     if (testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
-                        edgeMatches(d, transitions[p + 1], recordHi(p))
+                        edgeMatches(d, mdd.transitions[p + 1], mdd.recordSymbolHi(p))
                     ) {
-                        visit(i, src, transitions[p + 3], dst)
+                        visit(i, src, mdd.transitions[p + 3], dst)
                     }
                 }
             }
@@ -480,19 +469,19 @@ internal class MddIncrementalState(
     ) {
         for (i in n - 1 downTo 0) {
             owner.checkFiniteWork()
-            val sym = state.intDomains[seq[i]].min
-            forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+            val sym = state.intDomains[mdd.seq[i]].min
+            forEachState(fwd, i, mdd.numStatesPerLayer[i]) { src ->
                 forEachEdge(i, src) { p, dst ->
-                    if (sym in transitions[p + 1]..recordHi(p)) visit(i, src, transitions[p + 3], dst)
+                    if (sym in mdd.transitions[p + 1]..mdd.recordSymbolHi(p)) visit(i, src, mdd.transitions[p + 3], dst)
                 }
             }
         }
     }
 
     private inline fun forEachLiveAccepting(visit: (Int) -> Unit) {
-        for (s in accepting) {
+        for (s in mdd.accepting) {
             owner.checkFiniteWork()
-            if (s in 0 until numStatesPerLayer[n] && testBit(fwd, n, s)) visit(s)
+            if (s in 0 until mdd.numStatesPerLayer[n] && testBit(fwd, n, s)) visit(s)
         }
     }
 
@@ -504,21 +493,23 @@ internal class MddIncrementalState(
         extend: (weights: S, weight: Long, layer: Int, dst: Int, next: Array<S?>) -> Unit,
         holdsTarget: (S) -> Boolean,
     ): Boolean {
-        var current = arrayOfNulls<S>(numStatesPerLayer[0])
-        current[initial] = start
+        var current = arrayOfNulls<S>(mdd.numStatesPerLayer[0])
+        current[mdd.initial] = start
         for (i in 0 until n) {
             owner.checkFiniteWork()
-            val sym = state.intDomains[seq[i]].min
-            val next = arrayOfNulls<S>(numStatesPerLayer[i + 1])
+            val sym = state.intDomains[mdd.seq[i]].min
+            val next = arrayOfNulls<S>(mdd.numStatesPerLayer[i + 1])
             for (src in current.indices) {
                 val weights = current[src] ?: continue
                 forEachEdge(i, src) { p, dst ->
-                    if (sym in transitions[p + 1]..recordHi(p)) extend(weights, transitions[p + 3], i + 1, dst, next)
+                    if (sym in mdd.transitions[p + 1]..mdd.recordSymbolHi(p)) {
+                        extend(weights, mdd.transitions[p + 3], i + 1, dst, next)
+                    }
                 }
             }
             current = next
         }
-        for (s in accepting) {
+        for (s in mdd.accepting) {
             owner.checkFiniteWork()
             val weights = (if (s in current.indices) current[s] else null) ?: continue
             if (holdsTarget(weights)) return true
@@ -529,15 +520,15 @@ internal class MddIncrementalState(
     // Exact path-sum reachability for a fixed word and fixed target cost, pruned by suffix extrema.
     @Suppress("ReturnCount")
     private fun canReachExactCost(state: PropagationState, target: Long): Boolean {
-        val suffix = PathWeightExtrema(numStatesPerLayer)
+        val suffix = PathWeightExtrema(mdd.numStatesPerLayer)
         forEachLiveAccepting { suffix.seed(n, it) }
         forEachWordEdgeBackward(state) { layer, src, weight, dst ->
             if (suffix.reaches(layer + 1, dst) && !suffix.extend(layer + 1, dst, weight, layer, src)) {
                 return canReachExactCostBig(state, bigIntOf(target))
             }
         }
-        if (initial !in 0 until numStatesPerLayer[0] || !suffix.reaches(0, initial)) return false
-        if (target !in suffix.min(0, initial)..suffix.max(0, initial)) return false
+        if (mdd.initial !in 0 until mdd.numStatesPerLayer[0] || !suffix.reaches(0, mdd.initial)) return false
+        if (target !in suffix.min(0, mdd.initial)..suffix.max(0, mdd.initial)) return false
         return wordCarries(
             state,
             LongHashSet().apply { add(0L) },
@@ -564,13 +555,13 @@ internal class MddIncrementalState(
 
     @Suppress("ReturnCount")
     private fun canReachExactCostBig(state: PropagationState, target: BigInt): Boolean {
-        val suffix = WidePathWeightExtrema(numStatesPerLayer)
+        val suffix = WidePathWeightExtrema(mdd.numStatesPerLayer)
         forEachLiveAccepting { suffix.seed(n, it) }
         forEachWordEdgeBackward(state) { layer, src, weight, dst ->
             if (suffix.reaches(layer + 1, dst)) suffix.extend(layer + 1, dst, weight, layer, src)
         }
-        if (initial !in 0 until numStatesPerLayer[0] || !suffix.reaches(0, initial)) return false
-        if (target < suffix.min(0, initial) || target > suffix.max(0, initial)) return false
+        if (mdd.initial !in 0 until mdd.numStatesPerLayer[0] || !suffix.reaches(0, mdd.initial)) return false
+        if (target < suffix.min(0, mdd.initial) || target > suffix.max(0, mdd.initial)) return false
         return wordCarries(
             state,
             hashSetOf(BIG_ZERO),
@@ -608,24 +599,22 @@ internal class MddIncrementalState(
     fun supportCounts(variable: Int, values: LongArray, visit: () -> Boolean): ExtensionalSupportCounts? {
         if (valid.value == 0) return null
         var pos = -1
-        for (i in seq.indices) {
+        for (i in mdd.seq.indices) {
             if (!visit()) return null
-            if (seq[i] == variable) {
+            if (mdd.seq[i] == variable) {
                 pos = i
                 break
             }
         }
         if (pos < 0) return null
-        if (!pathWeightsAttempted && cost < 0) {
-            pathWeights = MddPathWeights.build(
-                owner, seq, numStatesPerLayer, transitions, idx, initial, accepting, visit,
-            )
+        if (!pathWeightsAttempted && mdd.cost < 0) {
+            pathWeights = MddPathWeights.build(owner, mdd, idx, visit)
             pathWeightsAttempted = true
         }
         pathWeights?.supportCounts(owner, pos, values, visit)?.let { return it }
         val snapshot = if (snapshotOnly.value == 1) idx.rootSnapshot ?: return null else null
         val counts = IntArray(values.size)
-        val domain = owner.intDomains[seq[pos]]
+        val domain = owner.intDomains[mdd.seq[pos]]
         val head = fwdHead[pos]
         val ptr = fwdPtr[pos]
         var total = 0
@@ -635,14 +624,14 @@ internal class MddIncrementalState(
             while (word != 0L) {
                 val src = (k shl 6) + word.countTrailingZeroBits()
                 word = word and (word - 1)
-                if (src >= numStatesPerLayer[pos]) continue
+                if (src >= mdd.numStatesPerLayer[pos]) continue
                 for (edge in head[src] until head[src + 1]) {
                     if (!visit()) return null
                     val p = ptr[edge]
-                    val lo = transitions[p + 1]
-                    val hi = recordHi(p)
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numStatesPerLayer[pos + 1] || !edgeMatches(domain, lo, hi)) continue
+                    val lo = mdd.transitions[p + 1]
+                    val hi = mdd.recordSymbolHi(p)
+                    val dst = mdd.transitions[p + 2].toInt()
+                    if (dst !in 0 until mdd.numStatesPerLayer[pos + 1] || !edgeMatches(domain, lo, hi)) continue
                     val slot = layerBase[pos + 1] + (dst ushr 6)
                     val backward = if (snapshot == null) bwd[slot] else snapshot.bwd[slot]
                     if (backward and (1L shl (dst and 63)) == 0L) continue
@@ -665,7 +654,7 @@ internal class MddIncrementalState(
     }
 
     fun propagate(state: PropagationState, factorId: Int): Boolean {
-        if (initial < 0 || initial >= numStatesPerLayer[0]) return false
+        if (mdd.initial < 0 || mdd.initial >= mdd.numStatesPerLayer[0]) return false
         val dirty = state.drainIntEventDirtyVars(factorId)
         if (valid.value == 1 && dirty.isEmpty()) return true
         // With the undo log each deduction's reason is built only if analysis reads it (`MddExplainer`); without
@@ -673,7 +662,7 @@ internal class MddIncrementalState(
         val ant = if (state.undoLogging) {
             null
         } else {
-            collectHoleAndBoundAntecedents(state, if (cost >= 0) seq + intArrayOf(cost) else seq)
+            collectHoleAndBoundAntecedents(state, mdd.intVars)
         }
         if (valid.value == 0) return rebuild(state, ant)
         // The incremental step rewrites the bitsets, so a factor on the shared snapshot copies it first.
@@ -698,7 +687,7 @@ internal class MddIncrementalState(
             fwd[k] = 0L
             bwd[k] = 0L
         }
-        scratch[initial ushr 6] = 1L shl (initial and 63)
+        scratch[mdd.initial ushr 6] = 1L shl (mdd.initial and 63)
         writeLayer(fwd, 0, scratch)
         for (i in 0 until n) {
             owner.checkFiniteWork()
@@ -727,17 +716,17 @@ internal class MddIncrementalState(
             snapshotOnly.set(0)
             if (!prune(state, 0, n - 1, ant)) return false
         }
-        if (cost >= 0 && !tightenCost(state, ant)) return false
+        if (mdd.cost >= 0 && !tightenCost(state, ant)) return false
         return true
     }
 
     private fun applyRootSnapshot(state: PropagationState, snap: MddRootSnapshot, ant: IntArray?): Boolean {
         // The snapshot is this factor's reachability, so `fwd`/`bwd` stay unbuilt until an incremental step needs
         // them. A cost diagram copies now, since its bound reads the forward lattice.
-        if (cost >= 0) seedFrom(snap) else snapshotOnly.set(1)
+        if (mdd.cost >= 0) seedFrom(snap) else snapshotOnly.set(1)
         valid.set(1)
         for (i in 0 until n) if (!pruneFromBitset(state, i, minSym, snap.survivors[i], ant)) return false
-        if (cost >= 0 && !tightenCost(state, ant)) return false
+        if (mdd.cost >= 0 && !tightenCost(state, ant)) return false
         return true
     }
 
@@ -762,7 +751,7 @@ internal class MddIncrementalState(
     private fun delta(state: PropagationState, dirty: IntArray, ant: IntArray?): Boolean {
         var minD = n
         var maxD = -1
-        forEachDirtyPosition(state, seq, dirty) { i ->
+        forEachDirtyPosition(state, mdd.seq, dirty) { i ->
             if (i < minD) minD = i
             if (i > maxD) maxD = i
         }
@@ -798,7 +787,7 @@ internal class MddIncrementalState(
             if (!prune(state, lo, hi, ant)) return false
         }
         // Cheap relative to the reachability cascade, so cost bounds are recomputed on every change.
-        if (cost >= 0 && !tightenCost(state, ant)) return false
+        if (mdd.cost >= 0 && !tightenCost(state, ant)) return false
         return true
     }
 

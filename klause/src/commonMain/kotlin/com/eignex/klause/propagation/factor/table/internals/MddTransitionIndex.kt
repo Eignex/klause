@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.internals.ExtensionalSupportIndex
 import com.eignex.klause.factor.table.internals.MDD_MAX_DENSE_SPAN
 import com.eignex.klause.factor.table.internals.SUPPORT_INDEX_MAX_BYTES
@@ -67,18 +68,13 @@ internal class MddTransitionIndex(
     var rootSnapshot: MddRootSnapshot? = null
 
     companion object {
+        fun build(mdd: Mdd): MddTransitionIndex = build(mdd, mdd.seq.size)
+
         @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
-        fun build(
-            transitions: LongArray,
-            layerStarts: IntArray,
-            numStatesPerLayer: IntArray,
-            recordStride: Int,
-            symbolHi: LongArray? = null,
-        ): MddTransitionIndex {
-            val n = numStatesPerLayer.size - 1
+        private fun build(mdd: Mdd, n: Int): MddTransitionIndex = with(mdd) {
             if (layerStarts.size == 2 && n > 1) {
-                val block = build(transitions, layerStarts, numStatesPerLayer.copyOf(2), recordStride, symbolHi)
-                return MddTransitionIndex(
+                val block = build(mdd, 1)
+                return@with MddTransitionIndex(
                     Array(n) { block.fwdHead[0] },
                     Array(n) { block.fwdPtr[0] },
                     Array(n) { block.bwdHead[0] },
@@ -124,7 +120,7 @@ internal class MddTransitionIndex(
                 while (p < end) {
                     val src = transitions[p].toInt()
                     val symLo = transitions[p + 1]
-                    val symHi = symbolHi?.get(p / recordStride) ?: symLo
+                    val symHi = recordSymbolHi(p)
                     val dst = transitions[p + 2].toInt()
                     if (symLo < minSym) minSym = symLo
                     if (symHi > maxSym) maxSym = symHi
@@ -148,7 +144,7 @@ internal class MddTransitionIndex(
                 minSym = 0L
                 maxSym = -1L
             }
-            return MddTransitionIndex(fwdHead, fwdPtr, bwdHead, bwdSrc, bwdSym, bwdSymHi, minSym, maxSym)
+            MddTransitionIndex(fwdHead, fwdPtr, bwdHead, bwdSrc, bwdSym, bwdSymHi, minSym, maxSym)
         }
     }
 }

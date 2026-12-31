@@ -85,19 +85,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Linear -> propagationView()
 
-    is Mdd -> MddPropagator(
-        intVars,
-        seq,
-        numStatesPerLayer,
-        layerStarts,
-        transitions,
-        initial,
-        accepting,
-        recordStride,
-        cost,
-        preparation?.mddIndex(this),
-        symbolHi,
-    )
+    is Mdd -> MddPropagator(this, preparation?.mddIndex(this))
 
     is NValue -> NValuePropagator(intVars, n, xs, mode, presents, exceptSet.toSet())
 
