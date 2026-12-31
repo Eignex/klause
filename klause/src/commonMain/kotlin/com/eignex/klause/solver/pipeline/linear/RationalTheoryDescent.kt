@@ -1,35 +1,22 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
-import com.eignex.klause.bnb.linear.LinearInvocationResult
-import com.eignex.klause.bnb.linear.linearValue
 import com.eignex.klause.engine.ResumableSearch
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.factor.arithmetic.ExactSearchRow
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.BranchOptimum
-import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.DescendingDirection
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.optimization.checkWitness
-import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimizeContinuousBranch
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -54,22 +41,18 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+// A model at which the objective has [value] and from which it decreases without limit along [direction], over real
+// columns followed by integer ones.
+internal class UnboundedDescent(val sample: Sample, val value: BigFraction, val direction: List<BigFraction>)
+
 internal class RationalTheoryDescent(
     private val source: Problem,
     private val objective: LinearObjective,
     private val params: TheoryParams,
-    private val context: SourceProofContext? = source.linearAuthorityContext(
-        objective,
-        ObjectiveSense.MINIMIZE,
-        params.cancellation or params.timeout,
-    ),
     private val publicationInvocation: EngineInvocation? = null,
-    private val gapTolerance: OptimalityTolerance? = if (context != null) {
-        context.semantics?.effective?.optimalityTolerance
-    } else source.semantics.effective.optimalityTolerance,
+    private val gapTolerance: OptimalityTolerance? = source.semantics.effective.optimalityTolerance,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
-    private val solveContext: () -> LpSolveContext = { LpSolveContext.Production.copy(tuning = tuning.lp.engine) },
-    private val external: () -> Pair<Sample, BigFraction>? = { null },
+    private val external: () -> Sample? = { null },
 ) : ResumableSearch {
     init {
         require(
@@ -79,8 +62,7 @@ internal class RationalTheoryDescent(
                         publicationInvocation.sourceModel.sameModel(ModelIdentity.of(source)) ||
                             publicationInvocation.preparedPlan.model === source
                         ) &&
-                        publicationInvocation.model.matches(ModelIdentity.of(source, objective)) &&
-                        publicationInvocation.scope == context?.scope
+                        publicationInvocation.model.matches(ModelIdentity.of(source, objective))
                     ),
         ) {
             "rational witness publication has a different source invocation"
@@ -88,30 +70,14 @@ internal class RationalTheoryDescent(
     }
 
     private val state = OpenTheorySolveState(params)
-    private var linear = context?.let {
-        LinearAuthorityInvocation(it, params, external = { external()?.first }, state = state,
-            gapTolerance = gapTolerance,
-            solveContext = solveContext,
-            bnbTuning = tuning.bnb,
-            lpTuning = tuning.lp)
-    }
-    private var proofDeclined = false
-    private var checkedIncumbent: Sample? = null
-    private var checkedValue: BigFraction? = null
-    private val conditioned by lazy { conditionedSource() }
     private var witnessContext: SourceProofContext? = null
-    var linearResult: LinearOptimizationResult? = null
-        private set
     var objectiveGapBound: BigFraction? = null
         private set
-    var unboundedWitness: Pair<Sample, BigFraction>? = null
+    var unbounded: UnboundedDescent? = null
         private set
     var provedLimit: BigFraction? = null
         private set
-    fun linearSnapshot(): LinearOptimizationResult? = linearResult ?: linear?.let { invocation ->
-        val result = invocation.snapshot(TerminationReason.BudgetExhausted)
-        requireNotNull(context).resultOf(result, terminal = null)
-    }
+
     private var round: ResumableOpenTheory? = null
     private var incumbent: Sample? = null
     private var value: BigFraction? = null
@@ -123,8 +89,8 @@ internal class RationalTheoryDescent(
     private var result: MinimizeResult? = null
     private var closed = false
     override val isDone: Boolean get() = result != null
-    override val stats: SolveStats get() = linear?.stats ?: state.stats(round?.session, nativeStats)
-    override val work: Long get() = linear?.work ?: state.work.spent
+    override val stats: SolveStats get() = state.stats(round?.session, nativeStats)
+    override val work: Long get() = state.work.spent
 
     override fun runSlice(
         global: ExecutionControl,
@@ -142,71 +108,6 @@ internal class RationalTheoryDescent(
             TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         }
         val endWork = if (sliceNodes < 0) Long.MAX_VALUE else work + minOf(sliceNodes, Long.MAX_VALUE - work)
-        linear?.let { invocation ->
-            val sign = if (context?.scope?.objective?.sense == ObjectiveSense.MAXIMIZE) {
-                BigFraction.MINUS_ONE
-            } else {
-                BigFraction.ONE
-            }
-            val completed = invocation.runSlice(global, sliceMillis, sliceNodes) { sample, exact ->
-                val reported = (exact * sign).toDouble()
-                attestWitness(sample, reported, stop)
-                onIncumbent(improvement(sample, reported))
-            } ?: return null
-            val sourceContext = requireNotNull(context)
-            val authority = sourceContext.resultOf(completed, gapClosed = completed.gapClosed)
-            linearResult = authority
-            if (authority.gapClosed) {
-                val bound = ((requireNotNull(authority.bound).claim as SourceClaim.Bound).value as SourceValue.Rational)
-                    .value * sign
-                objectiveGapBound = bound
-                result = MinimizeResult.Optimal(requireNotNull(authority.incumbent),
-                    (requireNotNull(authority.value) * sign).toDouble(), stats, authority.evidence,
-                    gapBound = bound.floorDouble())
-                return result
-            }
-            if (authority.terminal == null &&
-                authority.reason == TerminationReason.Unsupported && sourceContext.affineObjectiveAvailable &&
-                sourceContext.linearCoordinatesSupported()
-            ) {
-                nativeStats = completed.stats
-                checkedIncumbent = authority.incumbent
-                checkedValue = authority.value
-                incumbent = authority.incumbent
-                value = incumbent?.let(objective::evaluateExact)
-                invocation.close()
-                linear = null
-                proofDeclined = true
-            } else {
-                val sample = authority.incumbent
-                val exact = authority.value?.let { it * sign }
-                result = when (val claim = authority.terminal?.claim) {
-                    is SourceClaim.Optimal -> MinimizeResult.Optimal(
-                        claim.sample,
-                        requireNotNull(exact).toDouble(),
-                        stats,
-                        authority.evidence,
-                    )
-
-                    SourceClaim.Refutation -> MinimizeResult.Infeasible(stats = stats, evidence = authority.evidence)
-
-                    else -> {
-                        // Scalar worker completion cannot express a limit or a lattice ray.
-                        val reason = if (authority.terminal != null) TerminationReason.Unsupported else authority.reason
-                        sample?.let {
-                            MinimizeResult.BestFound(
-                                it,
-                                requireNotNull(exact).toDouble(),
-                                reason,
-                                stats,
-                                authority.evidence,
-                            )
-                        } ?: MinimizeResult.Unknown(reason, stats, authority.evidence)
-                    }
-                }
-                return result
-            }
-        }
         var advanced = work > startWork
         while (!(global or params.cancellation or params.timeout)()) {
             if (!state.work.hasAllowance() || state.work.snapshot().openTheoryChecks >= params.maxLeaves) {
@@ -214,19 +115,14 @@ internal class RationalTheoryDescent(
             }
             if (advanced && (work >= endWork || deadline?.hasPassedNow() == true)) return null
             val current = round ?: run {
-                external()?.let { (sample, _) ->
-                    if (!proofDeclined || retainChecked(sample, stop)) {
-                        val exact = objective.evaluateExact(sample)
-                        if (value == null || exact < requireNotNull(value)) {
-                            adopt(sample, exact)
-                        }
-                    }
+                external()?.let { sample ->
+                    val exact = objective.evaluateExact(sample)
+                    if (value == null || exact < requireNotNull(value)) adopt(sample, exact)
                 }
-                val base = if (proofDeclined) conditioned else source
                 val model = value?.let { incumbentValue ->
-                    val cutoff = if (proofDeclined) incumbentValue else gapTolerance
-                        ?.takeUnless { it.isExact }?.let { OptimalityGap(it).floor(incumbentValue) } ?: incumbentValue
-                    val activeLimit = if (!proofDeclined) limitBound?.takeIf { it < cutoff } else null
+                    val cutoff = gapTolerance?.takeUnless { it.isExact }
+                        ?.let { OptimalityGap(it).floor(incumbentValue) } ?: incumbentValue
+                    val activeLimit = limitBound?.takeIf { it < cutoff }
                     val boundRow = if (activeLimit != null) {
                         roundLimitBound = activeLimit
                         roundGapBound = null
@@ -236,8 +132,8 @@ internal class RationalTheoryDescent(
                         roundGapBound = cutoff.takeIf { it < incumbentValue }
                         objective.below(cutoff)
                     }
-                    base.withAppendedFactors(listOf(boundRow))
-                } ?: base
+                    source.withAppendedFactors(listOf(boundRow))
+                } ?: source
                 val route = model.componentPlan().theoryPipeline
                 if (route == ProblemPipeline.UNSUPPORTED_OPEN || route == ProblemPipeline.FINITE_CP) {
                     return finish(TerminationReason.Unsupported)
@@ -269,32 +165,14 @@ internal class RationalTheoryDescent(
                     val sample = verdict.assignment.toSample(source)
                     val exact = objective.evaluateExact(sample)
                     check(value == null || exact < requireNotNull(value))
-                    val standing = checkedIncumbent
-                    if (proofDeclined && !retainChecked(sample, stop)) {
-                        return finish(
-                            if (params.timeout()) {
-                                TerminationReason.Timeout
-                            } else if ((global or params.cancellation)()) {
-                                TerminationReason.Cancelled
-                            } else {
-                                TerminationReason.Unsupported
-                            },
-                        )
-                    }
                     adopt(sample, exact)
                     val reported = exact.toDouble()
                     attestWitness(sample, reported, stop)
-                    if (proofDeclined) linearResult = partial(TerminationReason.BudgetExhausted)
-                    if (!proofDeclined || checkedIncumbent !== standing) {
-                        publish(improvement(sample, reported), onIncumbent)
-                    }
-                    if (!proofDeclined) {
-                        refineBranch(sample, exact, stop, onIncumbent)?.let { return it }
-                    }
+                    publish(improvement(sample, reported), onIncumbent)
+                    refineBranch(sample, exact, stop, onIncumbent)?.let { return it }
                 }
 
                 is OpenTheoryResult.Unsat -> {
-                    if (proofDeclined) return finish(TerminationReason.Unsupported)
                     val activeLimit = roundLimitBound
                     if (activeLimit != null && incumbent != null) {
                         provedLimit = activeLimit
@@ -348,8 +226,8 @@ internal class RationalTheoryDescent(
                 state.smt::observeSourceLp,
                 tuning.lp,
             )
-            if (ray == true) return finishUnbounded(sample, exact)
-            if (ray == false && source.statesOneBranch()) rayRefusedForEveryWitness = true
+            if (ray is DescendingDirection.Found) return finishUnbounded(sample, exact, ray.direction)
+            if (ray == DescendingDirection.None && source.statesOneBranch()) rayRefusedForEveryWitness = true
             return null
         }
         return when (
@@ -361,11 +239,11 @@ internal class RationalTheoryDescent(
                 tuning.lp,
             )
         ) {
-            BranchOptimum.Unbounded -> finishUnbounded(sample, exact)
+            is BranchOptimum.Unbounded -> finishUnbounded(sample, exact, branch.direction)
             is BranchOptimum.Attained -> {
                 if (source.statesOneBranch()) rayRefusedForEveryWitness = true
                 if (branch.objective < exact) {
-                    val optSample = sampleWithExactReals(sample, branch.point, source.numRealVars)
+                    val optSample = sampleAt(sample, branch.point)
                     adopt(optSample, branch.objective)
                     val reported = branch.objective.toDouble()
                     attestWitness(optSample, reported, stop)
@@ -384,39 +262,21 @@ internal class RationalTheoryDescent(
         }
     }
 
-    private fun finishUnbounded(sample: Sample, exact: BigFraction): MinimizeResult {
-        unboundedWitness = sample to exact
+    private fun finishUnbounded(sample: Sample, exact: BigFraction, direction: List<BigFraction>): MinimizeResult {
+        unbounded = UnboundedDescent(sample, exact, direction)
         result = MinimizeResult.Unbounded(sample, exact.toDouble(), emptyList(), stats)
         return requireNotNull(result)
     }
 
-    private fun sampleWithExactReals(base: Sample, point: List<BigFraction>, realCount: Int): Sample {
-        val reals = point.take(realCount)
-        return Sample(
-            BooleanArray(base.numBoolVars, base::boolValue),
-            if (base.exactInts == null) LongArray(base.numIntVars, base::intValue) else LongArray(0),
-            DoubleArray(realCount) { reals[it].toDouble() },
-            exactReals = reals,
-            exactInts = base.exactInts,
-        )
-    }
+    // The Booleans of [base] with the numeric columns of [point], real columns first.
+    private fun sampleAt(base: Sample, point: List<BigFraction>): Sample = rationalSample(
+        BooleanArray(base.numBoolVars, base::boolValue),
+        point.drop(source.numRealVars).map { it.num },
+        point.take(source.numRealVars),
+    )
 
     private fun interruption(): TerminationReason =
         if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled
-
-    fun linearSnapshot(reason: TerminationReason): LinearOptimizationResult? {
-        if (proofDeclined) return partial(reason)
-        linearResult?.let { return it }
-        val captured = context ?: return null
-        val snapshot = linear?.snapshot(reason) ?: return null
-        return captured.resultOf(snapshot)
-    }
-
-    fun matchesInvocation(invocation: EngineInvocation): Boolean = invocation.preparedPlan.originalSource === source &&
-        invocation.model.matches(ModelIdentity.of(source, objective)) &&
-        invocation.executionObjective === objective &&
-        invocation.scope == context?.scope &&
-        context?.scope?.condition?.implies(invocation.executionCondition) == true
 
     private fun attestWitness(sample: Sample, reportedValue: Double, cancellation: ExecutionControl) {
         val original = witnessContext ?: source.linearAuthorityContext(
@@ -437,64 +297,6 @@ internal class RationalTheoryDescent(
         }
     }
 
-    private fun retainChecked(sample: Sample, cancellation: ExecutionControl): Boolean {
-        val original = requireNotNull(context)
-        if (original.checkWitness(sample, cancellation) != SourceEvidenceCheck.Checked) return false
-        val exact = original.linearValue(sample, cancellation) ?: return false
-        val standing = checkedValue
-        val minimizes = original.scope.objective?.sense == ObjectiveSense.MINIMIZE
-        if (standing == null || if (minimizes) exact < standing else exact > standing) {
-            checkedIncumbent = sample
-            checkedValue = exact
-        }
-        return true
-    }
-
-    private fun conditionedSource(): Problem {
-        val condition = context?.scope?.condition ?: return source
-        val rows = ArrayList<Factor>()
-        for ((id, value) in condition.bools) {
-            rows += ExactSearchRow.of(
-                intArrayOf(Term.ofLit(Lit.make(id, true))),
-                listOf(BigFraction.ONE),
-                LinearOp.EQ,
-                if (value) BigFraction.ONE else BigFraction.ZERO,
-            )
-        }
-        fun bound(coordinate: SourceCoordinate, value: BigFraction, relation: LinearOp) {
-            val ref = when (coordinate.kind) {
-                SourceCoordinate.Kind.Integer -> Term.ofIntVar(coordinate.id)
-                SourceCoordinate.Kind.Real -> Term.ofRealVar(coordinate.id)
-                SourceCoordinate.Kind.Boolean -> error("numeric condition cannot restrict a Boolean coordinate")
-            }
-            rows += ExactSearchRow.of(intArrayOf(ref), listOf(BigFraction.ONE), relation, value)
-        }
-        condition.lower.forEach { (coordinate, value) -> bound(coordinate, value, LinearOp.GE) }
-        condition.upper.forEach { (coordinate, value) -> bound(coordinate, value, LinearOp.LE) }
-        return if (rows.isEmpty()) source else source.withAppendedFactors(rows)
-    }
-
-    private fun SourceProofContext.resultOf(
-        result: LinearInvocationResult,
-        terminal: SourceEvidence? = result.terminal,
-        gapClosed: Boolean = false,
-    ): LinearOptimizationResult = LinearOptimizationResult(scope, terminal, result.bound, result.incumbent,
-        result.value, result.reason, result.stats, semantics, gapClosed)
-
-    private fun partial(reason: TerminationReason): LinearOptimizationResult {
-        val captured = requireNotNull(context)
-        return LinearOptimizationResult(
-            captured.scope,
-            null,
-            linearResult?.bound,
-            checkedIncumbent,
-            checkedValue,
-            reason,
-            stats,
-            captured.semantics,
-        )
-    }
-
     @Suppress("TooGenericExceptionCaught") // Publication failure closes the retained search before propagating.
     private fun publish(candidate: MinimizeResult.WithSample, callback: (MinimizeResult.WithSample) -> Unit) {
         cleanupOnFailure({ close() }) {
@@ -503,21 +305,16 @@ internal class RationalTheoryDescent(
     }
 
     private fun finish(reason: TerminationReason): MinimizeResult {
-        if (proofDeclined) linearResult = partial(reason)
-        val sample = if (proofDeclined) checkedIncumbent else incumbent
-        result = sample?.let { MinimizeResult.BestFound(it, objective.evaluateExact(it).toDouble(), reason, stats) }
+        result = incumbent?.let { MinimizeResult.BestFound(it, objective.evaluateExact(it).toDouble(), reason, stats) }
             ?: MinimizeResult.Unknown(reason, stats)
         return requireNotNull(result)
     }
 
     override fun close() {
         if (closed) return
-        if (linearResult == null) linearResult = linearSnapshot(interruption())
-        linear?.close()
         round?.let { pending -> nativeStats = pending.stats.copy(lp = nativeStats.lp.mergedWith(pending.stats.lp)) }
         round?.close()
         round = null
-        if (proofDeclined && result == null) linearResult = partial(interruption())
         closed = true
     }
 }
@@ -525,7 +322,7 @@ internal class RationalTheoryDescent(
 internal fun MinimizeResult.openOptimum(
     objective: LinearObjective,
     exactGapBound: BigFraction? = null,
-    unboundedWitness: Pair<Sample, BigFraction>? = null,
+    unbounded: UnboundedDescent? = null,
 ): OpenTheoryOptimum = when (this) {
     is MinimizeResult.Optimal -> OpenTheoryOptimum.Optimal(
         OpenTheoryAssignment.Sampled(sample),
@@ -546,9 +343,8 @@ internal fun MinimizeResult.openOptimum(
     is MinimizeResult.Unknown -> OpenTheoryOptimum.Bounded(null, null, reason, stats)
 
     is MinimizeResult.Unbounded -> {
-        val (witness, exact) = requireNotNull(unboundedWitness) {
-            "rational feasibility descent supplies no recession certificate"
-        }
-        OpenTheoryOptimum.Unbounded(OpenTheoryAssignment.Sampled(witness), exact, stats)
+        val ray = requireNotNull(unbounded) { "rational feasibility descent supplies no recession certificate" }
+        OpenTheoryOptimum.Unbounded(OpenTheoryAssignment.Sampled(ray.sample), ray.value, stats,
+            direction = ray.direction)
     }
 }

@@ -1,11 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -19,8 +13,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
-import com.eignex.klause.result.LinearOptimizationResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -35,6 +27,7 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.refuted
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -215,12 +208,10 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val base = realSample(listOf(BigFraction.ZERO))
-        val scope = SourceScope(SourceRevision("ray-source", "klause-ir-exact-v1"))
-        val ray = SourceClaim.Ray(base, mapOf(SourceCoordinate(SourceCoordinate.Kind.Real, 0) to BigFraction.ONE))
-        val linear = LinearOptimizationResult(scope, SourceEvidence(scope, ray, SourceDerivation.SourceRay), null,
-            base, BigFraction.ZERO, TerminationReason.SearchExhausted, SolveStats.EMPTY)
-        val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Unbounded(
-            OpenTheoryAssignment.Sampled(base), BigFraction.ZERO, SolveStats.EMPTY, linear))
+        val native = OpenTheoryExecution.Optimize(
+            OpenTheoryOptimum.Unbounded(OpenTheoryAssignment.Sampled(base), BigFraction.ZERO, SolveStats.EMPTY),
+            OpenEvidence(recessionDirection = listOf(BigFraction.ONE)),
+        )
 
         val result = invocation.conclude(native)
 

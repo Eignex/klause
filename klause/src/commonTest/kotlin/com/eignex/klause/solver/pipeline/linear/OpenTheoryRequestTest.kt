@@ -1,19 +1,10 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceInequality
-import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourcePremise
-import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
@@ -21,6 +12,8 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -39,37 +32,31 @@ class OpenTheoryRequestTest {
         )
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
 
-        val result = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request)).result
+        val execution = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request))
 
-        assertIs<OpenTheoryOptimum.Unbounded>(result)
-        val ray = assertIs<SourceClaim.Ray>(assertNotNull(result.linearResult?.terminal).claim)
-        assertTrue(ray.direction.values.single() < BigFraction.ZERO)
+        assertIs<OpenTheoryOptimum.Unbounded>(execution.result)
+        assertTrue(assertNotNull(execution.evidence.recessionDirection).single() < BigFraction.ZERO)
     }
 
     @Test
-    fun `ordinary requests should use the source owner exact rows and objective`() {
+    fun `a ray should move its integer columns by whole steps`() {
         val model = realProblem(
-            realLower = doubleArrayOf(1.0 / 3.0),
+            Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(10.0), LinearOp.GE, 0.0),
+            intBounds = nonnegativeInteger(),
+            realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val third = BigFraction.ofLong(3).reciprocal()
-        val context = SourceProofContext(
-            SourceScope(
-                SourceRevision("exact-source", "exact-affine"),
-                objective = SourceObjective("cost", ObjectiveSense.MINIMIZE),
-            ),
-            setOf(real),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), third.negated()))),
-            mapOf(real to third),
-        )
-        val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0 / 3.0)))
-            .withLinearAuthority(context)
+        val request = OpenTheoryRequest(model, LinearObjective(intCoefficients = longArrayOf(-1)))
 
-        val result = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request)).result
+        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
+            val execution = assertIs<OpenTheoryExecution.Optimize>(
+                OpenTheoryPipeline.execute(request, TheoryParams(openWorkLimit = 1000, maxFlips = 0), engine),
+            )
 
-        assertEquals(third * third, assertIs<OpenTheoryOptimum.Optimal>(result).value)
-        assertEquals(context.scope, assertNotNull(result.linearResult).scope)
+            val (real, integer) = assertNotNull(execution.evidence.recessionDirection)
+            assertTrue(integer.isInteger && integer > BigFraction.ZERO)
+            assertTrue(real * BigFraction.ofLong(10) >= integer)
+        }
     }
 
     @Test

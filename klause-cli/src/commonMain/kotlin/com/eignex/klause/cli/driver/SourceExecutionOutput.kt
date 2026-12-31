@@ -11,7 +11,6 @@ import com.eignex.klause.cli.output.formatNumber
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
@@ -93,16 +92,14 @@ internal class SourceReport(
         val open = (evidence as? NativeEvidence.Open)?.execution
         val quadratic = (evidence as? NativeEvidence.Quadratic)?.execution
         val optimization = open as? OpenTheoryExecution.Optimize
-        val linear = optimization?.result?.linearResult?.takeIf { result.work == null }
-        val stats = linear?.stats ?: result.stats
-        context(stats, result.reason, result.completeSearchAdmitted)
+        context(result.stats, result.reason, result.completeSearchAdmitted)
         val published = when (evidence) {
             is NativeEvidence.Open -> when (val execution = evidence.execution) {
                 is OpenTheoryExecution.Satisfy -> (result.answer as? SourceAnswer.Satisfied)?.let {
                     publication.publishWitness(render(it.point))
                     true
                 }
-                is OpenTheoryExecution.Optimize -> publishOptimum(execution, linear, result.answer, render)
+                is OpenTheoryExecution.Optimize -> publishOptimum(execution, result.answer, render)
             }
             is NativeEvidence.Quadratic -> evidence.execution.publishLast(render)
             is NativeEvidence.Finite -> error("finite source execution requires its finite renderer")
@@ -110,33 +107,24 @@ internal class SourceReport(
             null -> null
         }
         if (published != false) {
-            linear?.let(output::onLinearResult)
-            quadratic?.let { output.onQuadraticResult(it.result) }
+            if (quadratic != null) output.onQuadraticResult(quadratic.result)
+            else (result.answer as? SourceAnswer.Limit)?.let { output.onUnattainedLimit(it.bound) }
         }
         val solutions = complete(result.answer, optimization != null || quadratic != null, published)
         if (statistics) {
             val counters = quadratic?.counters() ?: if (open != null) result.work?.counters() else null
-            reportStatistics(stats, solutions, counters.orEmpty(), result.preparationStats)
+            reportStatistics(result.stats, solutions, counters.orEmpty(), result.preparationStats)
         }
     }
 
     private fun publishOptimum(
         execution: OpenTheoryExecution.Optimize,
-        linear: LinearOptimizationResult?,
         answer: SourceAnswer,
         render: (OpenTheoryAssignment) -> String,
     ): Boolean? {
-        val receipt = execution.acceptedIncumbent
-        return when {
-            receipt != null -> publication.publish(receipt.value, receipt.version) {
-                render(OpenTheoryAssignment.Sampled(receipt.sample))
-            }
-            linear == null -> publishAnswer(answer, render)
-            // A limit or ray can rest on a point that was never accepted as an incumbent.
-            else -> linear.incumbent?.let { sample ->
-                val value = linear.value ?: return false
-                publication.publish(SourceValue.Rational(value)) { render(OpenTheoryAssignment.Sampled(sample)) }
-            }
+        val receipt = execution.acceptedIncumbent ?: return publishAnswer(answer, render)
+        return publication.publish(receipt.value, receipt.version) {
+            render(OpenTheoryAssignment.Sampled(receipt.sample))
         }
     }
 

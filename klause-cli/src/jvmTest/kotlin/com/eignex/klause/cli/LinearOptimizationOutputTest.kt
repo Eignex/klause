@@ -6,11 +6,8 @@ import com.eignex.klause.cli.driver.SourceReport
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
-import com.eignex.klause.result.LinearOptimizationResult
-import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
@@ -52,19 +49,11 @@ class LinearOptimizationOutputTest(
 
     @Test
     fun `a late exhausted budget should preserve a completed linear verdict`() {
-        val native = assertIs<NativeEvidence.Open>(execution.evidence).execution
-        val linear = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(native).result.linearResult)
-        var retained: LinearOptimizationResult? = null
-        val output = object : RecordingOutput() {
-            override fun onLinearResult(result: LinearOptimizationResult) {
-                retained = result
-            }
-        }
+        val output = RecordingOutput()
 
         SourceReport(output, RunClock(TestTimeSource())) { exhausted }.exact(execution) { "point" }
 
         assertEquals(expected, output.verdict?.name)
-        assertSame(linear, retained)
         assertEquals(exhausted, assertNotNull(output.verdictContext).budgetExhausted)
     }
 }

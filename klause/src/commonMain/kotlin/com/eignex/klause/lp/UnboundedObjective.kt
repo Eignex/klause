@@ -20,6 +20,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.commonRowDenominator
 import com.eignex.util.numbers.BigFraction
 
 // The witness fixes every conditional row, disjunct and disequality side, leaving a polyhedron inside the
@@ -27,9 +28,9 @@ import com.eignex.util.numbers.BigFraction
 // the model. The cone of a rational polyhedron holding a mixed-integer point is the cone of its
 // mixed-integer hull (R. R. Meyer, "On the existence of optimal solutions to integer and mixed-integer
 // programming problems", Math. Programming 7, 1974, https://doi.org/10.1007/BF01585518), so the direction
-// scales to integral integer steps.
+// scales to integral integer steps, and is returned at that scale over real columns followed by integer ones.
 //
-// `false`: this witness's branch carries no such direction (a bounded branch of an unbounded model answers
+// `None`: this witness's branch carries no such direction (a bounded branch of an unbounded model answers
 // that too). `null`: not decided.
 internal fun Problem.objectiveUnboundedBelow(
     terms: IntArray,
@@ -38,7 +39,7 @@ internal fun Problem.objectiveUnboundedBelow(
     cancellation: ExecutionControl = ExecutionControl.Never,
     onWork: (SourceLpWorkStats) -> Unit,
     lpTuning: LpTuning = LpTuning.DEFAULT,
-): Boolean? {
+): DescendingDirection? {
     val intCoeffs = LongArray(numIntVars)
     for (index in terms.indices) {
         val column = terms[index]
@@ -59,25 +60,33 @@ internal fun Problem.objectiveUnboundedBelow(
     cancellation: ExecutionControl = ExecutionControl.Never,
     onWork: (SourceLpWorkStats) -> Unit,
     lpTuning: LpTuning = LpTuning.DEFAULT,
-): Boolean? {
+): DescendingDirection? {
     val budget = SourceLpBudget(onWork = onWork, lpTuning = lpTuning)
     return budget.run(emptyList(), numRealVars + numIntVars, cancellation) { token ->
         if (token()) return@run null
         val activity = objectiveActivity(objective, token) ?: return@run null
-        if (activity.isEmpty() || descentSidesClosed(objective)) return@run false
+        if (activity.isEmpty() || descentSidesClosed(objective)) return@run DescendingDirection.None
         val point = verifiedWitnessPoint(witness, token) ?: return@run null
         val rows = branchRowsAt(witness, token, skipBoundedOnly = true) ?: return@run null
         budget.run(rows, point.size, token) checked@{ checkedToken ->
             if (!point.satisfiesSourceRows(rows, checkedToken)) return@checked null
-            sourceDescendingDirection(
+            val found = sourceDescendingDirection(
                 rows,
                 exactRow(activity, BigFraction.ZERO),
                 point.size,
                 checkedToken,
                 budget,
             )
+            if (found is DescendingDirection.Found) integralSteps(found.direction, checkedToken) else found
         }
     }
+}
+
+private fun Problem.integralSteps(direction: List<BigFraction>, stop: ExecutionControl): DescendingDirection? {
+    val scale = commonRowDenominator(direction.subList(numRealVars, direction.size),
+        before = { _, _ -> if (stop.stoppedAfter()) return null }) ?: return null
+    val factor = BigFraction.ofInteger(scale)
+    return DescendingDirection.Found(direction.map { it * factor })
 }
 
 // First certifies whether the witness's full mixed-integer branch has a descending ray; if the branch is bounded
@@ -90,10 +99,10 @@ internal fun Problem.optimizeContinuousBranch(
     onWork: (SourceLpWorkStats) -> Unit,
     lpTuning: LpTuning = LpTuning.DEFAULT,
 ): BranchOptimum {
-    when (objectiveUnboundedBelow(objective, witness, cancellation, onWork, lpTuning)) {
-        true -> return BranchOptimum.Unbounded
+    when (val found = objectiveUnboundedBelow(objective, witness, cancellation, onWork, lpTuning)) {
+        is DescendingDirection.Found -> return BranchOptimum.Unbounded(found.direction)
         null -> return BranchOptimum.Undecided
-        false -> Unit
+        DescendingDirection.None -> Unit
     }
     if (objective.realCoefficientValues.none { it != 0.0 }) return BranchOptimum.Undecided
     val budget = SourceLpBudget(onWork = onWork, lpTuning = lpTuning)

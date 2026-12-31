@@ -7,6 +7,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linear.ExactWitness
 import com.eignex.klause.ir.linear.asFraction
+import com.eignex.klause.lp.DescendingDirection
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.objectiveUnboundedBelow
@@ -334,14 +335,14 @@ internal class OpenTheoryMinimizer(
                             // A bound row states that nothing feasible sits at the incumbent or
                             // above it, and a model with a ray has a witness below every such row:
                             // the descent would improve forever, so it states the verdict instead.
-                            unboundedBelow(opened.prepared.problem, installed.assignment, params, state) ->
+                            else -> rayFrom(opened.prepared.problem, installed.assignment, params, state)?.let { ray ->
                                 OpenTheoryOptimum.Unbounded(
                                     installed.assignment,
                                     installed.objective.asFraction(),
                                     finish(result.stats),
+                                    direction = ray,
                                 )
-
-                            else -> null
+                            }
                         }
                     }
 
@@ -408,7 +409,7 @@ internal class OpenTheoryMinimizer(
     // What the descent prepares once: the prepared source, its closed model, and the plan selected with the row.
     private class Opening(val prepared: PreparedSource, val base: Problem, val boundedPlan: ComponentPlan)
 
-    // Whether the objective descends without limit through the branch `witness` lies in.
+    // A direction along which the objective descends without limit through the branch `witness` lies in.
     //
     // Asked of the model without the descent's own row. The row states that nothing feasible sits at the
     // incumbent or above it, which is a fact about where the descent has reached rather than one about the
@@ -418,14 +419,14 @@ internal class OpenTheoryMinimizer(
     // same every round, and rebuilding it per improvement would cost an exact rational run to reach the
     // refusal already on hand. Only a refusal is remembered — a run the stop cut short decided nothing,
     // and reading it as a refusal would retire the certificate over a question never asked.
-    private fun unboundedBelow(
+    private fun rayFrom(
         model: Problem,
         witness: OpenTheoryAssignment,
         params: TheoryParams,
         state: OpenTheorySolveState,
-    ): Boolean {
-        if (rayRefusedForEveryWitness) return false
-        val point = witness.exactWitness(model.numRealVars) ?: return false
+    ): List<BigFraction>? {
+        if (rayRefusedForEveryWitness) return null
+        val point = witness.exactWitness(model.numRealVars) ?: return null
         val ray = model.objectiveUnboundedBelow(
             terms,
             coefficients,
@@ -435,8 +436,8 @@ internal class OpenTheoryMinimizer(
             state.smt::observeSourceLp,
             lpTuning,
         )
-        rayRefusedForEveryWitness = ray == false && model.statesOneBranch()
-        return ray == true
+        rayRefusedForEveryWitness = ray == DescendingDirection.None && model.statesOneBranch()
+        return (ray as? DescendingDirection.Found)?.direction
     }
 
     // The row `Σ c(i)·x(i) ≤ bound − constant`.

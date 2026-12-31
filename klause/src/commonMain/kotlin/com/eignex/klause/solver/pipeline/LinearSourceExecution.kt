@@ -1,11 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -92,17 +87,15 @@ internal fun executeLinearSource(
     }
     val answer = result.answer
     val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
-    val linear = open?.result?.linearResult
     val tail = open?.evidence?.logisticRay?.base?.takeIf { it.quadraticSource === prepared.quadratic }
     // What the source accepts, not the arithmetic that decided it. An exact run over a tolerance envelope refutes the
     // source or proves its optimum within the tolerance, which its arithmetic alone would not tell.
     val tolerant = prepared.view.source.semantics.relaxesFeasibility
     val native = answer.conclusion.takeUnless {
-        // An open optimization without a linear result states no native conclusion for a mere incumbent.
-        it == LinearSourceConclusion.SATISFIABLE && open != null && linear == null
+        // An open optimization states no native conclusion for a mere incumbent.
+        it == LinearSourceConclusion.SATISFIABLE && open != null
     } ?: LinearSourceConclusion.UNKNOWN
-    // A linear result keeps its best point apart from the base of its limit or ray.
-    val held = if (linear == null) answer.point else linear.incumbent?.let { OpenTheoryAssignment.Sampled(it) }
+    val held = answer.point
     val heldWitness = held?.let { point ->
         val check = if (tail != null) LinearSourceCheck.Accepted(tail) else check(point)
         accept(check, point)
@@ -216,10 +209,7 @@ private fun SourceValue.rational(): BigFraction? = when (this) {
 // The improving ray beside an unbounded answer, in source declaration order. Only a numerical finite solve offers one.
 private fun PreparedLinearSource.provedRay(result: SourceExecutionResult, tolerant: Boolean): List<BigFraction>? =
     when (val evidence = result.evidence) {
-        is NativeEvidence.Open -> (evidence.execution as? OpenTheoryExecution.Optimize)?.let { open ->
-            (open.result.linearResult?.terminal?.claim as? SourceClaim.Ray)?.let { sourceRay(it) }
-                ?: open.evidence.recessionDirection
-        }
+        is NativeEvidence.Open -> (evidence.execution as? OpenTheoryExecution.Optimize)?.evidence?.recessionDirection
         is NativeEvidence.Finite -> (evidence.result.outcome as? FiniteSolveOutcome.Completed)
             ?.unboundedDirection?.takeIf { tolerant }?.let { sourceRay(it) }
         else -> null
@@ -239,7 +229,7 @@ private fun PreparedLinearSource.provedBound(
         return LinearSourceBound(value * view.objectiveScale.reciprocal(), objective.sense, strict = false,
             toleranceEnvelope = acceptedModelExact)
     }
-    return open?.result?.linearResult?.bound?.let { qualifyBound(it, unrestricted) }
+    return null
 }
 
 // Whether `point` attains the proved optimal value, both in source units and direction. A numerical solve reads both
@@ -284,32 +274,4 @@ private fun PreparedLinearSource.attains(
 private fun PreparedLinearSource.sourceRay(direction: List<BigFraction>): List<BigFraction>? {
     if (direction.size != view.model.numRealVars) return null
     return view.columns.map { if (Term.isReal(it)) direction[Term.realVar(it)] else BigFraction.ZERO }
-}
-
-// A native ray claim's direction in source declaration order; a column the claim omits does not move.
-private fun PreparedLinearSource.sourceRay(claim: SourceClaim.Ray): List<BigFraction> {
-    val direction = claim.direction
-    return view.columns.map { reference ->
-        val coordinate = when {
-            Term.isBool(reference) ->
-                SourceCoordinate(SourceCoordinate.Kind.Boolean, Lit.variable(Term.lit(reference)))
-            Term.isInt(reference) -> SourceCoordinate(SourceCoordinate.Kind.Integer, Term.intVar(reference))
-            else -> SourceCoordinate(SourceCoordinate.Kind.Real, Term.realVar(reference))
-        }
-        direction[coordinate] ?: BigFraction.ZERO
-    }
-}
-
-internal fun PreparedLinearSource.qualifyBound(
-    evidence: SourceEvidence?,
-    unrestricted: Boolean,
-): LinearSourceBound? {
-    val claim = evidence?.claim as? SourceClaim.Bound ?: return null
-    val objective = view.source.objective ?: return null
-    if ((!view.exact && !acceptedModelExact) || !unrestricted || evidence.scope.condition != SourceCondition() ||
-        evidence.scope.objective?.sense != objective.sense
-    ) return null
-    val value = (claim.value as? SourceValue.Rational)?.value ?: return null
-    return LinearSourceBound(value * view.objectiveScale.reciprocal(), objective.sense, claim.strict,
-        toleranceEnvelope = acceptedModelExact)
 }

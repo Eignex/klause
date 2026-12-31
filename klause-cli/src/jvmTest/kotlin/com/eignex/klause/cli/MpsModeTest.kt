@@ -184,7 +184,7 @@ class MpsModeTest {
         )
 
         assertPrints(
-            text, "s OPTIMUM FOUND", "o 0", "c frontendRoutingOutcome=open", "c reportedBackend=linear-authority",
+            text, "s OPTIMUM FOUND", "o 0", "c frontendRoutingOutcome=open", "c reportedBackend=exact-lira",
         )
         assertFalse("declaredTheoryRoute=" in text, text)
     }

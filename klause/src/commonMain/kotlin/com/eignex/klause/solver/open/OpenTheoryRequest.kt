@@ -1,9 +1,6 @@
 package com.eignex.klause.solver.open
 
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
@@ -57,7 +54,6 @@ internal class OpenTheoryRequest(
     val preparedPlan: PreparedSourcePlan = model.preparedWithComponents(
         componentPlan, objective = objective, maximize = maximize,
     ),
-    val linearContext: SourceProofContext? = null,
     private val gapToleranceOverride: OptimalityTolerance? = null,
 ) {
     constructor(
@@ -75,12 +71,9 @@ internal class OpenTheoryRequest(
         get() = objective?.let { if (maximize) it.negated() else it }
 
     val gapTolerance: OptimalityTolerance?
-        get() = gapToleranceOverride ?: if (linearContext != null) {
-            linearContext.semantics?.effective?.optimalityTolerance
-        } else preparedPlan.sourceSemantics?.effective?.optimalityTolerance
+        get() = gapToleranceOverride ?: preparedPlan.sourceSemantics?.effective?.optimalityTolerance
 
-    // Whether a source-bound descent can execute objective without leaving the admitted theories. Complete affine
-    // source capture enables checked bounds, limits and source rays.
+    // Whether a source-bound descent can execute objective without leaving the admitted theories.
     val canMinimize: Boolean
         get() = objective != null &&
             preparedPlan.capabilities.admission(ExecutionStrategy.COMPLETE, ExecutionOperation.OPTIMIZE).runnable
@@ -100,7 +93,6 @@ internal class OpenTheoryRequest(
         cancellation,
         budget,
         preparedPlan,
-        linearContext,
         gapToleranceOverride,
     )
 
@@ -109,22 +101,8 @@ internal class OpenTheoryRequest(
         gapTolerance: OptimalityTolerance? = gapToleranceOverride,
     ): OpenTheoryRequest = OpenTheoryRequest(
         model, objective, maximize, componentPlan, presolveConfig, solutionSetSensitive, presolveCancellation,
-        presolveBudget, plan, linearContext, gapTolerance,
+        presolveBudget, plan, gapTolerance,
     )
-
-    // Bind the source owner's complete exact affine premises, objective and original-coordinate semantics.
-    fun withLinearAuthority(context: SourceProofContext): OpenTheoryRequest {
-        require(objective != null && context.affineObjectiveAvailable)
-        require(context.scope.objective?.sense == if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE)
-        val coordinates = buildSet {
-            repeat(preparedPlan.sourceBoolCount) { add(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) }
-            repeat(preparedPlan.sourceIntCount) { add(SourceCoordinate(SourceCoordinate.Kind.Integer, it)) }
-            repeat(preparedPlan.sourceRealCount) { add(SourceCoordinate(SourceCoordinate.Kind.Real, it)) }
-        }
-        require(context.coordinates == coordinates) { "linear authority requires original source coordinates" }
-        return OpenTheoryRequest(model, objective, maximize, componentPlan, presolveConfig, solutionSetSensitive,
-            presolveCancellation, presolveBudget, preparedPlan, context, gapToleranceOverride)
-    }
 }
 
 /** The common execution result for a complete open-model request. */

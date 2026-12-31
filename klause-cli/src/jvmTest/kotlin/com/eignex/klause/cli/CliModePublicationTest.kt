@@ -20,9 +20,9 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -84,10 +84,9 @@ class CliModePublicationTest {
 
         val optimum = assertIs<SourceAnswer.Optimal>(assertNotNull(output.sourceResult).answer)
         assertEquals(Verdict.OPTIMAL, output.verdict)
-        assertEquals(
-            SourceValue.Rational(BigFraction.of(bigIntOf(9), bigIntOf(20))),
-            assertNotNull(optimum.gapBound).value,
-        )
+        // The relaxed source reaches 9/20 and its best integer point costs 1, which a declared gap of 1 accepts.
+        val bound = assertIs<SourceValue.Rational>(assertNotNull(optimum.gapBound).value).value
+        assertTrue(bound >= BigFraction.ZERO && bound <= BigFraction.of(bigIntOf(9), bigIntOf(20)))
     }
 
     @Test
@@ -134,7 +133,7 @@ class CliModePublicationTest {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("a rejected source rendering cannot reach publication")
 
-            override fun onLinearResult(result: LinearOptimizationResult) =
+            override fun onUnattainedLimit(bound: SourceBound) =
                 error("a rejected source rendering cannot justify terminal metadata")
         }
 

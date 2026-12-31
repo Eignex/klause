@@ -1,11 +1,9 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.bnb.linear.linearValue
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.portfolio.PortfolioIncumbents
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.incompleteReason
@@ -51,30 +49,11 @@ internal class OpenSourceObjective(
 
     fun minimizedSource(value: BigFraction): BigFraction = if (maximize) value.negated() else value
 
-    fun completed(
-        authority: LinearOptimizationResult,
-        stop: ExecutionControl,
-        stoppedReason: TerminationReason,
-    ): OpenTheoryOptimum {
-        val ray = authority.terminal?.claim as? SourceClaim.Ray ?: return authority.openOptimum()
-        val pointValue = context?.linearValue(ray.sample, stop)
-        if (pointValue != null) return OpenTheoryOptimum.Unbounded(OpenTheoryAssignment.Sampled(ray.sample),
-            minimizedSource(pointValue), authority.stats, authority)
-        val partial = LinearOptimizationResult(authority.scope, null, authority.bound, authority.incumbent,
-            authority.value, if (stop()) stoppedReason else TerminationReason.Unsupported, authority.stats,
-            authority.semantics)
-        return partial.openOptimum()
-    }
-
     fun incomplete(result: MinimizeResult, incumbents: PortfolioIncumbents<OpenIncumbentValue>): OpenTheoryOptimum {
         val pooled = incumbents.exchange.current()
         val reason = result.incompleteReason ?: TerminationReason.BudgetExhausted
-        val authority = context?.let {
-            LinearOptimizationResult(it.scope, null, null,
-                pooled?.assignment, pooled?.objective?.source, reason, result.stats, it.semantics)
-        }
         return OpenTheoryOptimum.Bounded(pooled?.assignment?.let { OpenTheoryAssignment.Sampled(it) },
-            pooled?.objective?.source?.let(::minimizedSource), reason, result.stats, authority)
+            pooled?.objective?.source?.let(::minimizedSource), reason, result.stats)
     }
 
     fun publish(sample: Sample, observer: SourcePublicationObserver) {

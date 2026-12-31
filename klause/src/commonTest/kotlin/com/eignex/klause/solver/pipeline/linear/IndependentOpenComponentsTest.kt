@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -124,11 +122,10 @@ class IndependentOpenComponentsTest {
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
         val request = OpenTheoryRequest(source, LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0)))
 
-        val execution = OpenTheoryPipeline.execute(request)
+        val execution = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request))
 
-        val result = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
-        val limit = assertIs<SourceClaim.Limit>(assertNotNull(result.linearResult?.terminal).claim)
-        assertEquals(SourceValue.Rational(BigFraction.ZERO), limit.value)
+        assertIs<OpenTheoryOptimum.Bounded>(execution.result)
+        assertEquals(BigFraction.ZERO, execution.evidence.limitBound)
     }
 
     @Test

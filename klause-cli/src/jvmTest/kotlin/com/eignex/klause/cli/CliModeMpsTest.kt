@@ -57,7 +57,7 @@ class CliModeMpsTest {
 
             assertPrints(kept, "s OPTIMUM FOUND", "o -5", "v x=5")
             assertTrue("c frontendRoutingOutcome=open" in declined.lines(), declined)
-            val backend = if (exact) "linear-authority" else "numerical-linear"
+            val backend = if (exact) "exact-lira" else "numerical-linear"
             assertPrints(declined, "c reportedBackend=$backend", "s OPTIMUM FOUND", "o -5", "v x=5")
             assertFalse("cancelled" in declined, declined)
         }

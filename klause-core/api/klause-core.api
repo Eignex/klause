@@ -3617,19 +3617,6 @@ public final class com/eignex/klause/propagation/PropagationResult$Unsat : com/e
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/result/LinearOptimizationResult {
-	public final fun getBound ()Lcom/eignex/klause/evidence/SourceEvidence;
-	public final fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun getGapClosed ()Z
-	public final fun getIncumbent ()Lcom/eignex/klause/solution/Sample;
-	public final fun getReason ()Lcom/eignex/klause/result/TerminationReason;
-	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
-	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun getTerminal ()Lcom/eignex/klause/evidence/SourceEvidence;
-	public final fun getValue ()Lcom/eignex/util/numbers/BigFraction;
-}
-
 public abstract interface class com/eignex/klause/result/MinimizeResult {
 	public abstract fun getAssignment ()Lcom/eignex/klause/solution/Sample;
 	public abstract fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
