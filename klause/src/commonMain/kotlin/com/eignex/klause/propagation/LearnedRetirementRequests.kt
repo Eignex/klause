@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.solver.search.ReclamationPreparation
 
-internal enum class LearnedRetirementStatus {
+internal enum class LearnedRetirementStatus(val isTerminal: Boolean = false) {
     Captured,
     AlreadyOwned,
     Pending,
@@ -10,10 +10,10 @@ internal enum class LearnedRetirementStatus {
     StaleSelection,
     Unsupported,
     ProtectedFloor,
-    Retired,
-    AlreadyGone,
-    Cancelled,
-    ScopeReleased,
+    Retired(isTerminal = true),
+    AlreadyGone(isTerminal = true),
+    Cancelled(isTerminal = true),
+    ScopeReleased(isTerminal = true),
     Idle,
 }
 
@@ -139,7 +139,7 @@ internal class LearnedRetirementRequests {
 
     fun cancel(handle: LearnedRetirementHandle, budget: ReclamationPreparation): LearnedRetirementResult =
         change(handle, budget) {
-            if (!terminal(handle.storedStatus)) {
+            if (!handle.storedStatus.isTerminal) {
                 if (handle.storedStatus == LearnedRetirementStatus.Pending) pending--
                 handle.storedStatus = LearnedRetirementStatus.Cancelled
                 terminalOwners++
@@ -148,7 +148,7 @@ internal class LearnedRetirementRequests {
 
     fun acknowledge(handle: LearnedRetirementHandle, budget: ReclamationPreparation): LearnedRetirementResult =
         change(handle, budget) {
-            if (terminal(handle.storedStatus) && !handle.acknowledged) {
+            if (handle.storedStatus.isTerminal && !handle.acknowledged) {
                 handle.acknowledged = true
                 terminalOwners--
                 acknowledged++
@@ -195,7 +195,7 @@ internal class LearnedRetirementRequests {
                 LearnedRetirementResult(LearnedRetirementStatus.AlreadyGone, payloadReleased = true,
                     physicalReleased = true)
             } else retire(request.index, budget)
-            if (terminal(retired.status)) {
+            if (retired.status.isTerminal) {
                 handle.storedStatus = retired.status
                 handle.payloadReleased = retired.payloadReleased
                 handle.physicalReleased = retired.physicalReleased
@@ -284,10 +284,4 @@ internal class LearnedRetirementRequests {
         status, handle, budget.work, handle?.payloadReleased == true,
         handle?.physicalReleased == true, handle?.acknowledged == true,
     )
-
-    private fun terminal(status: LearnedRetirementStatus): Boolean = when (status) {
-        LearnedRetirementStatus.Retired, LearnedRetirementStatus.AlreadyGone,
-        LearnedRetirementStatus.Cancelled, LearnedRetirementStatus.ScopeReleased, -> true
-        else -> false
-    }
 }

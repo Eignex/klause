@@ -99,12 +99,8 @@ internal class RootLearnedRetirement {
         val phase = if (cancelling) "ExecutionControl" else "Authorization"
         budget.note("Retirement${phase}Work", session.work - before)
         budget.note("Retirement$phase${result.status.name}")
-        if (result.status == LearnedRetirementStatus.Deferred) return false
-        when (result.status) {
-            LearnedRetirementStatus.Pending, LearnedRetirementStatus.Retired, LearnedRetirementStatus.AlreadyGone,
-            LearnedRetirementStatus.Cancelled, LearnedRetirementStatus.ScopeReleased, -> clearCapture()
-            else -> return false
-        }
+        if (result.status != LearnedRetirementStatus.Pending && !result.status.isTerminal) return false
+        clearCapture()
         return true
     }
 
@@ -130,7 +126,7 @@ internal class RootLearnedRetirement {
         protectedAnchor = null
         parkedAt = -1L
         parkAfterSlice = false
-        if (handle != null && !result.acknowledged && terminal(result.status) && !budget.stopped()) {
+        if (handle != null && !result.acknowledged && result.status.isTerminal && !budget.stopped()) {
             val beforeAck = session.work
             val acknowledged = session.acknowledgeLearnedRetirement(handle, budget.remaining,
                 params.learnedMemoryScratchBytes) { budget.stopped() }
@@ -151,12 +147,6 @@ internal class RootLearnedRetirement {
         selected = false
         published = false
         abandoned = false
-    }
-
-    private fun terminal(status: LearnedRetirementStatus): Boolean = when (status) {
-        LearnedRetirementStatus.Retired, LearnedRetirementStatus.AlreadyGone,
-        LearnedRetirementStatus.Cancelled, LearnedRetirementStatus.ScopeReleased, -> true
-        else -> false
     }
 
     private companion object {
