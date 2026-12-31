@@ -9,11 +9,11 @@ internal fun normalizeSmtSourceCommands(
     commands: List<SExpr>,
     scope: SmtLibScope,
     cancellation: ExecutionControl,
-): List<SExpr> {
-    val normalized = ArrayList<SExpr>()
+): List<SExpr.SList> {
+    val normalized = ArrayList<SExpr.SList>(commands.size)
     fun accept(command: SExpr) {
         if (!scope.command(command)) smtUnsupported("source symbol or expression sort is invalid in its lexical scope")
-        normalized += command
+        normalized += command as SExpr.SList
     }
     for (command in commands) {
         val commandHead = command.headText
