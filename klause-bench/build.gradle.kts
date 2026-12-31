@@ -1,5 +1,4 @@
 import com.eignex.gradle.LabSdkRepository
-import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.HexFormat
 
@@ -87,45 +86,27 @@ dependencies {
     }
     implementation("com.eignex:lab-bench:$labBenchVersion")
     implementation(project(":klause"))
-    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21")
     testImplementation("org.junit.jupiter:junit-jupiter")
-    // SolveStats exposes kumulant summary types.
-    implementation("com.eignex:kumulant:0.3.4-ci.50669543317.1-20261220.192743-1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
     implementation("org.tukaani:xz:1.12")
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("com.github.luben:zstd-jni:1.5.7-24")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core")
 }
 
 application {
     mainClass.set("com.eignex.klause.bench.target.BenchCli")
 }
 
-val cliHarnessJar = tasks.register<Jar>("cliHarnessJar") {
-    archiveBaseName.set("klause-bench-cli")
-    isPreserveFileTimestamps = false
-    isReproducibleFileOrder = true
-    from(sourceSets["main"].output)
-}
-
-val cliHarnessDirectory = layout.buildDirectory.dir("install/klause-bench-cli")
-val installCliHarness = tasks.register<Sync>("installCliHarness") {
-    group = "distribution"
-    description = "Install the lab CLI driver without standalone profiling programs."
-    into(cliHarnessDirectory)
-    duplicatesStrategy = DuplicatesStrategy.FAIL
-    // A launch classpath must not retain jars left by another installation.
+// A lab classpath must not retain stale jars from a different revision.
+val installation = tasks.named<Sync>("installDist") {
     outputs.upToDateWhen { false }
-    from(cliHarnessJar) { into("lib") }
-    from(configurations.runtimeClasspath) { into("lib") }
 }
 
 tasks.named<Test>("test") {
-    dependsOn(installCliHarness)
-    inputs.dir(cliHarnessDirectory)
-    systemProperty("klause.bench.cliHarness", cliHarnessDirectory.get().asFile.absolutePath)
+    inputs.files(installation)
+    systemProperty("klause.bench.installation", installation.get().destinationDir.absolutePath)
+    maxHeapSize = "4g"
 }
 
 // Forwards `-Dklause.*` props to the child JVM; doFirst keeps the property snapshot config-cache safe.
@@ -147,25 +128,6 @@ tasks.register<JavaExec>("bench") {
     val workspaceRoot = rootDir.absolutePath
     forwardBenchProps()
     doFirst { systemProperty("klause.workspace.root", workspaceRoot) }
-}
-
-tasks.register("dumpSchema", JavaExec::class) {
-    group = "tools"
-    description = "Regenerate bundled JSON SchemaDef sample at smoke-corpus/schema/campaign.json."
-    notCompatibleWithConfigurationCache(
-        "JavaExec.standardOutput is not serialisable into the configuration cache",
-    )
-    classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("com.eignex.klause.bench.tools.SchemaDumperKt")
-    doFirst {
-        standardOutput = FileOutputStream(
-            layout.projectDirectory.file("smoke-corpus/schema/campaign.json").asFile,
-        )
-    }
-}
-
-tasks.withType<Test> {
-    maxHeapSize = "4g"
 }
 
 val prepareLabRuntime = tasks.register("prepareLabRuntime") {

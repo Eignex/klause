@@ -1,47 +1,41 @@
 package com.eignex.klause.bench.catalog
 
-import com.eignex.klause.bench.runner.InProcessRunner
-import com.eignex.klause.bench.source.CorpusSelection
-import com.eignex.klause.bench.source.CorpusSelection.Selection
+import com.eignex.klause.bench.runner.ResolvedProblem
+import com.eignex.klause.bench.source.CorpusFetcher
 import kotlin.test.Test
-import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CatalogTest {
 
-    private fun ref(suite: String, name: String): ProblemRef = Catalog.suite(suite).problems.first { it.name == name }
+    @Test
+    fun `file backed suite and problem names should identify a single fixture`() {
+        val suites = Catalog.suites
+
+        assertTrue(suites.map { it.id }.distinct().size == suites.size)
+        for (suite in suites) {
+            val names = suite.problems.map { it.name }
+            assertTrue(names.distinct().size == names.size, suite.id)
+        }
+    }
 
     @Test
-    fun `xcsp3-core maximization should resolve its sense with a minimise-canonical objective`() {
-        val resolved = InProcessRunner.resolve(ref("xcsp3-core", "sum-opt-tiny"))
+    fun `smoke models and data files should exist in the checkout`() {
+        val root = CorpusFetcher.workspaceRoot()
+
+        for (ref in Catalog.suites.flatMap { it.problems }) {
+            for (source in listOfNotNull(ref.source, ref.data)) {
+                val path = assertIs<ProblemSource.Vendored>(source).workspaceRelPath
+                assertTrue(root.resolve(path).isFile, path)
+            }
+        }
+    }
+
+    @Test
+    fun `xcsp3-core maximization should resolve its sense from the source`() {
+        val ref = Catalog.suite("xcsp3-core").problems.single { it.name == "sum-opt-tiny" }
+        val resolved = ResolvedProblem(ref)
 
         assertTrue(resolved.maximize)
-        assertEquals(listOf(-3L, -2L, -1L), resolved.objective?.intCoefficients?.toList())
-    }
-
-    @Test
-    fun `catalogue admission should fill caps from valid identities before provider sampling`() {
-        val sources = listOf(ref("dimacs-core", "php4"), ref("dimacs-core", "php3"))
-            .map { it.copy(family = "pigeonhole") }
-        val dynamic = DynamicSuite("admission", "admission", admit = { it.name != "php4" }) { selection ->
-            CorpusSelection.applySelectionBy(sources, selection) { it.family.orEmpty() }
-        }
-
-        val selected = Catalog.selected(dynamic, Selection(perFamily = 1, maxInstances = 1))
-
-        assertEquals(listOf("php3"), selected.problems.map { it.name })
-    }
-
-    @Test
-    fun `raw identity discovery should bypass admission and provider caps`() {
-        val sources = listOf(ref("dimacs-core", "php4"), ref("dimacs-core", "php3"))
-            .map { it.copy(family = "pigeonhole") }
-        val dynamic = DynamicSuite("admission", "admission", defaultPerFamily = 1, admit = { false }) { selection ->
-            CorpusSelection.applySelectionBy(sources, selection) { it.family.orEmpty() }
-        }
-
-        val discovered = Catalog.discovered(dynamic)
-
-        assertEquals(listOf("php4", "php3"), discovered.map { it.name })
     }
 }

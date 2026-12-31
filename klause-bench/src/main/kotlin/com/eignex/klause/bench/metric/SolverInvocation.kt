@@ -1,16 +1,13 @@
 package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.catalog.Format
-import com.eignex.klause.bench.catalog.ext
 import com.eignex.klause.bench.profile.SourcePreparationCapture
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.MiniZincRunner
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
-import com.eignex.klause.bench.tools.CliProfile
 import kotlinx.serialization.Serializable
 import java.io.BufferedReader
 import java.io.File
@@ -78,12 +75,8 @@ internal object SolverInvocation {
         executable: File,
         startProcess: (List<String>) -> Process,
     ): Result {
-        val file = if (entry.ref.format == Format.MINIZINC) {
-            MiniZincRunner().compileFzn(entry.ref)
-        } else {
-            CorpusFetcher.resolve(entry.ref.source)
-        }
-        val outputMapping = if (entry.ref.format == Format.MINIZINC) MiniZincRunner().outputFile(file) else null
+        val file = entry.file
+        val outputMapping = entry.mapping
         val compiled = if (outputMapping != null) {
             SolveEvidence.fileHashes(
                 mapOf(
@@ -100,7 +93,7 @@ internal object SolverInvocation {
                 SmtModelInput::withInput
             } else null,
         ) { plain, remaining ->
-            val cmd = klauseCommand(entry, settings, remaining, optimize, plain, executable)
+            val cmd = klauseCommand(entry.ref.format, settings, remaining, optimize, plain, executable)
             try {
                 invoke(
                     cmd,
@@ -110,7 +103,7 @@ internal object SolverInvocation {
                     captureDirectory = settings.captureDirectory,
                     measureResources = settings.measureResources,
                     stdoutFile = settings.stdoutFile,
-                    captureSourceObjectives = entry.ref.format == Format.LP || entry.ref.format == Format.AMPL_NL,
+                    captureSourceObjectives = entry.cliReportsSense,
                 ).copy(compiledInputHashes = compiled, outputMapping = outputMapping)
             } catch (failure: Failure) {
                 throw Failure(failure.result.copy(compiledInputHashes = compiled), failure.message.orEmpty(), failure)
@@ -243,7 +236,7 @@ internal object SolverInvocation {
         }
 
     internal fun klauseCommand(
-        entry: ResolvedProblem,
+        format: Format,
         s: Settings,
         budget: Budget,
         optimize: Boolean,
@@ -253,9 +246,9 @@ internal object SolverInvocation {
         check(bin.canExecute()) { "klause-cli is not executable at $bin" }
         return buildList {
             add(bin.absolutePath)
-            if (entry.ref.format in sourceCliFormats) {
+            if (format in sourceCliFormats) {
                 add("--format")
-                add(entry.ref.format.ext)
+                add(format.ext)
             }
             add(file.absolutePath)
             add("-t")
@@ -268,11 +261,11 @@ internal object SolverInvocation {
             }
             if (verbose) add("-v")
             if (s.exact) add("--exact")
-            if (s.completeAssignment && entry.ref.format == Format.MINIZINC) add("--output-complete-assignment")
+            if (s.completeAssignment && format == Format.MINIZINC) add("--output-complete-assignment")
             if (optimize) {
                 add("-a")
                 // The objective var is usually not in the model's `output` section.
-                if (entry.ref.format == Format.MINIZINC) add("--output-objective")
+                if (format == Format.MINIZINC) add("--output-objective")
             }
             // No -f: the engine value encodes free vs fixed search (fixed = follow the annotation).
             s.engine?.let {
@@ -610,13 +603,6 @@ internal object SolverInvocation {
         stats["exit"] = exit?.toString() ?: "unavailable"
         if (dialect == Dialect.SMT_LIB) stats["smtQueryResponses"] = smtResponses.toString()
         diagnostics.quarantines?.let { stats[QUARANTINED] = it }
-        if (cmd.first().substringAfterLast('/') == "klause-cli") {
-            System.getenv("KLAUSE_LAB_PROFILE_DIR")?.let { directory ->
-                val recording = File(directory, "cli.jfr")
-                runCatching { CliProfile.summarizeCli(recording) }
-                    .onFailure { System.err.println("CLI profile summary failed: ${it.message}") }
-            }
-        }
         val result = Result(
             feasible = when {
                 anySolution -> true
@@ -656,8 +642,6 @@ internal object SolverInvocation {
         }
         return result
     }
-
-    internal fun parsePbObjective(text: String): Double? = ExactObjective.parse(text)?.approximate()
 
     private fun smtProven(unsat: Boolean, smtSat: Boolean, exactObjective: String?, status: String?): Boolean {
         val provedOptimization = status == "unbounded" || (status == "optimal" && exactObjective != null)

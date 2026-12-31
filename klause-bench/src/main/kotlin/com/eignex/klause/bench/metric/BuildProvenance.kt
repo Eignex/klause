@@ -1,14 +1,10 @@
 package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.report.Reports
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.WorkspaceChecksums
 import kotlinx.serialization.Serializable
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 
 @Serializable
@@ -26,82 +22,8 @@ internal data class BuildProvenance(
 internal object InstalledBuild {
     // The installed distribution and runtime stay fixed for the process.
     val current: BuildProvenance by lazy {
-        val launcher = SolverInvocation.klauseCliBin()
         val environment = System.getenv()
-        val javaHome = javaHome(environment)
-        val manifest = environment["KLAUSE_BENCH_PROVENANCE"]?.let(::File)
-        if (manifest == null) {
-            capture(launcher, javaHome, environment)
-        } else {
-            readManifest(manifest, launcher, javaHome, environment)
-        }
-    }
-
-    val reference: BuildProvenance by lazy {
-        val harness = File(CorpusFetcher.workspaceRoot(), "klause-bench/build/install/klause-bench")
-        require(File(harness, "lib").isDirectory) { "Missing installed reference harness: $harness" }
-        current.copy(harness = hashes(harness))
-    }
-
-    fun writeManifest(output: File) {
-        writeManifest(output, SolverInvocation.klauseCliBin(), javaHome(System.getenv()))
-    }
-
-    fun writeManifest(output: File, launcher: File, javaHome: File) {
-        val distribution = launcher.canonicalFile.parentFile.parentFile
-        val runtime = javaHome.canonicalFile
-        val destination = output.canonicalFile
-        require(
-            !destination.toPath().startsWith(distribution.toPath()) &&
-                !destination.toPath().startsWith(runtime.toPath()),
-        ) { "Manifest must be outside its captured trees" }
-        val distributionFiles = metadata(distribution)
-        val runtimeFiles = metadata(runtime)
-        val provenance = capture(launcher, runtime, emptyMap())
-        require(distributionFiles == metadata(distribution) && runtimeFiles == metadata(runtime)) {
-            "Installed files changed during provenance capture"
-        }
-        val manifest = ProvenanceManifest(
-            launcher = launcher.canonicalPath,
-            javaHome = runtime.path,
-            provenance = provenance,
-            distributionFiles = distributionFiles,
-            runtimeFiles = runtimeFiles,
-        )
-        destination.parentFile.mkdirs()
-        val temporary = File.createTempFile("provenance-", ".json", destination.parentFile)
-        try {
-            temporary.writeText(Reports.json.encodeToString(manifest))
-            Files.move(
-                temporary.toPath(),
-                destination.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } finally {
-            temporary.delete()
-        }
-    }
-
-    fun readManifest(input: File, launcher: File, javaHome: File, environment: Map<String, String>): BuildProvenance {
-        val manifest = Reports.json.decodeFromString<ProvenanceManifest>(input.readText())
-        require(manifest.version == 1) { "Unsupported provenance manifest version: ${manifest.version}" }
-        require(manifest.launcher == launcher.canonicalPath && manifest.javaHome == javaHome.canonicalPath) {
-            "Provenance manifest belongs to another distribution or runtime"
-        }
-        require(
-            manifest.distributionFiles == metadata(launcher.canonicalFile.parentFile.parentFile) &&
-                manifest.runtimeFiles == metadata(javaHome.canonicalFile),
-        ) {
-            "Installed files changed after provenance capture; regenerate the manifest"
-        }
-        require(
-            manifest.provenance.osName == System.getProperty("os.name") &&
-                manifest.provenance.osArch == System.getProperty("os.arch"),
-        ) {
-            "Provenance manifest belongs to another host platform"
-        }
-        return manifest.provenance.copy(runtimeOptions = runtimeOptions(environment))
+        capture(SolverInvocation.klauseCliBin(), javaHome(environment), environment)
     }
 
     private fun javaHome(environment: Map<String, String>): File {
@@ -111,21 +33,6 @@ internal object InstalledBuild {
             ?: error("No Java runtime on JAVA_HOME or PATH")
         return java.canonicalFile.parentFile.parentFile
     }
-
-    private fun metadata(root: File): Map<String, InstalledFile> = root.walkTopDown().filter { it.isFile }
-        .sortedBy { it.relativeTo(root).invariantSeparatorsPath }.associate { file ->
-            val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
-            val changed = runCatching { Files.getAttribute(file.toPath(), "unix:ctime").toString() }.getOrNull()
-            require(changed != null && attributes.fileKey() != null) {
-                "Provenance manifests require file identity and change time: $file"
-            }
-            file.relativeTo(root).invariantSeparatorsPath to InstalledFile(
-                attributes.size(),
-                attributes.lastModifiedTime().toString(),
-                changed,
-                attributes.fileKey().toString(),
-            )
-        }
 
     fun capture(launcher: File, javaHome: File, environment: Map<String, String>): BuildProvenance {
         require(launcher.isFile) { "Missing installed CLI: $launcher" }
@@ -141,7 +48,7 @@ internal object InstalledBuild {
         )
     }
 
-    private fun hashes(root: File, cacheDirectory: Path? = WorkspaceChecksums.directory()): Map<String, String> =
+    private fun hashes(root: File, cacheDirectory: Path?): Map<String, String> =
         WorkspaceChecksums(root.toPath(), cacheDirectory).use { checksums ->
             root.walkTopDown().filter { it.isFile }
                 .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
@@ -150,19 +57,6 @@ internal object InstalledBuild {
                 }
         }
 }
-
-@Serializable
-internal data class ProvenanceManifest(
-    val version: Int = 1,
-    val launcher: String,
-    val javaHome: String,
-    val provenance: BuildProvenance,
-    val distributionFiles: Map<String, InstalledFile>,
-    val runtimeFiles: Map<String, InstalledFile>,
-)
-
-@Serializable
-internal data class InstalledFile(val size: Long, val modified: String, val changed: String, val identity: String)
 
 internal fun runtimeOptions(environment: Map<String, String>): Map<String, String> =
     RUNTIME_OPTIONS.mapNotNull { name ->

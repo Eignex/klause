@@ -40,6 +40,7 @@ internal object FrozenSourceDescriptors {
 
     private fun violations(template: BenchCase): List<String> = buildList {
         val attributes = attributes(template)
+        if ("mpsTransform" in attributes) add("Frozen inputs must be original files without mpsTransform")
         for (key in listOf("suite", "problem")) {
             if (attributes[key].isNullOrBlank()) add("attribute $key is missing or blank")
         }

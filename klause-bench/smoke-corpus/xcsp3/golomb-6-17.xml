@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<instance format="XCSP3" type="CSP">
+  <variables>
+    <array id="x" size="[6]"> 0..17 </array>
+    <array id="d" size="[15]"> 1..17 </array>
+  </variables>
+  <constraints>
+    <intension> eq(x[0],0) </intension>
+    <intension> eq(d[0],sub(x[1],x[0])) </intension>
+    <intension> eq(d[1],sub(x[2],x[0])) </intension>
+    <intension> eq(d[2],sub(x[3],x[0])) </intension>
+    <intension> eq(d[3],sub(x[4],x[0])) </intension>
+    <intension> eq(d[4],sub(x[5],x[0])) </intension>
+    <intension> eq(d[5],sub(x[2],x[1])) </intension>
+    <intension> eq(d[6],sub(x[3],x[1])) </intension>
+    <intension> eq(d[7],sub(x[4],x[1])) </intension>
+    <intension> eq(d[8],sub(x[5],x[1])) </intension>
+    <intension> eq(d[9],sub(x[3],x[2])) </intension>
+    <intension> eq(d[10],sub(x[4],x[2])) </intension>
+    <intension> eq(d[11],sub(x[5],x[2])) </intension>
+    <intension> eq(d[12],sub(x[4],x[3])) </intension>
+    <intension> eq(d[13],sub(x[5],x[3])) </intension>
+    <intension> eq(d[14],sub(x[5],x[4])) </intension>
+    <allDifferent> d[] </allDifferent>
+    <intension> lt(d[0],d[14]) </intension>
+  </constraints>
+</instance>

@@ -1,17 +1,12 @@
 package com.eignex.klause.bench.runner
 
-import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.metric.MINIZINC_SOLUTION_SEPARATOR
 import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.SolverOutput
 import com.eignex.klause.bench.source.CorpusFetcher
-import com.eignex.klause.bench.source.FlatZincObjective
 import com.eignex.klause.bench.source.updateDigest
-import com.eignex.klause.formats.flatzinc.linearObjective
-import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.ir.ObjectiveSense
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -19,40 +14,13 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 
-// The system `minizinc` CLI only compiles to FlatZinc against klause's redefinition library; in-process consumers
-// request parsing lazily through ResolvedProblem.
-internal class MiniZincRunner(
-    private val timeoutSec: Int = System.getProperty("klause.bench.mzn.timeoutSec")?.toIntOrNull() ?: 60,
-    private val exactFloats: Boolean = false,
-) : Runner {
-    override val id = "minizinc"
-
-    override fun supports(ref: ProblemRef): Boolean = ref.format == Format.MINIZINC
-
-    override fun resolve(ref: ProblemRef): ResolvedProblem = resolveCompiled(ref, compileFzn(ref))
-
-    internal fun resolveCompiled(ref: ProblemRef, fzn: File): ResolvedProblem {
-        val sense = FlatZincObjective.read(fzn)
-        val program by lazy { parseFlatZinc(fzn.readText(), exactFloats = exactFloats) }
-        return ResolvedProblem(
-            ref,
-            lazy { program.problem },
-            deferredObjective = lazy { program.linearObjective() },
-            optimizes = sense != null,
-            maximize = sense == ObjectiveSense.MAXIMIZE,
-            deferredSearchParams = lazy {
-                program.searchHints?.toBacktrackParams(
-                    program.problem.numBoolVars,
-                    program.problem.numIntVars,
-                )
-            },
-        )
-    }
+internal object MiniZincRunner {
+    private val timeoutSec get() = System.getProperty("klause.bench.mzn.timeoutSec")?.toIntOrNull() ?: 60
 
     // The cache binds model/data, compiler identity and solver-library contents to paired FlatZinc and `.ozn` output
     // mappings. The output mapping is published before the `.fzn`, which acts as the commit marker.
-    fun compileFzn(ref: ProblemRef, fresh: Boolean = false): File {
-        require(supports(ref)) { "${ref.name}: MiniZincRunner only resolves MINIZINC problems" }
+    fun compileFzn(ref: ProblemRef): File {
+        require(ref.format == Format.MINIZINC) { "${ref.name}: MiniZincRunner only resolves MINIZINC problems" }
         val root = CorpusFetcher.workspaceRoot()
         val mzn = CorpusFetcher.resolve(ref.source)
         val dzn = ref.data?.let { CorpusFetcher.resolve(it) }
@@ -74,11 +42,9 @@ internal class MiniZincRunner(
         val upToDate = fzn.exists() && outputFile(fzn).exists() &&
             fzn.lastModified() >= mzn.lastModified() &&
             (dzn == null || fzn.lastModified() >= dzn.lastModified())
-        if (fresh || !upToDate) compile(root, mzn, dzn, fzn, includes)
+        if (!upToDate) compile(root, mzn, dzn, fzn, includes)
         return fzn
     }
-
-    fun compileOutput(ref: ProblemRef): File = outputFile(compileFzn(ref))
 
     // Evaluate the compiled mapping for model-level names, enums and derived outputs.
     fun modelOutput(ozn: File, expectedHash: String, flatSolution: Sequence<String>, maxChars: Int): String? {

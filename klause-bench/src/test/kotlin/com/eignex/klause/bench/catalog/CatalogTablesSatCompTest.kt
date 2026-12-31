@@ -4,23 +4,23 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class SatCompCompactTest {
+class CatalogTablesSatCompTest {
 
-    private val instances = SatCompCompact.instances
+    private val instances = CatalogTables.sat.getValue("satcomp-compact-v1")
 
     @Test
     fun `instances should be distinct content hashes`() {
-        for (collection in listOf(instances, SatCompMedium.instances, SatCompXor.instances)) {
+        for (collection in CatalogTables.sat.values) {
             assertTrue(collection.all { it.hash.matches(Regex("[0-9a-f]{32}")) })
             assertEquals(collection.size, collection.map { it.hash }.distinct().size)
         }
-        val compactAndXor = (instances + SatCompXor.instances).map { it.hash }.toSet()
-        assertTrue(SatCompMedium.instances.none { it.hash in compactAndXor })
+        val compactAndXor = (instances + CatalogTables.sat.getValue("satcomp-xor-v1")).map { it.hash }.toSet()
+        assertTrue(CatalogTables.sat.getValue("satcomp-medium-v1").none { it.hash in compactAndXor })
     }
 
     @Test
     fun `instances should split evenly between SAT and UNSAT`() {
-        for (collection in listOf(instances, SatCompMedium.instances)) {
+        for (collection in listOf(instances, CatalogTables.sat.getValue("satcomp-medium-v1"))) {
             assertEquals(collection.size / 2, collection.count { it.expected == Expected.Sat })
             assertEquals(collection.size / 2, collection.count { it.expected == Expected.Unsat })
         }
@@ -28,7 +28,7 @@ class SatCompCompactTest {
 
     @Test
     fun `instance paths should be distinct names a set file can hold`() {
-        for (collection in listOf(instances, SatCompMedium.instances, SatCompXor.instances)) {
+        for (collection in CatalogTables.sat.values) {
             assertTrue(collection.all { it.relPath.matches(Regex("[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\.cnf")) })
             assertEquals(collection.size, collection.map { it.relPath }.distinct().size)
         }

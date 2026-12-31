@@ -1,12 +1,7 @@
 package com.eignex.klause.bench.metric
 
-import com.eignex.klause.bench.catalog.Category
-import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
-import com.eignex.klause.bench.catalog.ProblemRef
-import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
@@ -80,10 +75,7 @@ class SolverInvocationTest {
                 setExecutable(true)
             }
             val source = root.resolve("source.cnf")
-            val ref = ProblemRef("source", Format.DIMACS, ProblemSource.Prepared(source), Category.CSP,
-                Expected.Unknown)
-            val entry = ResolvedProblem(ref, lazy { error("command construction must not parse the source") })
-            return SolverInvocation.klauseCommand(entry, settings, Budget(1000), false, source, executable)
+            return SolverInvocation.klauseCommand(Format.DIMACS, settings, Budget(1000), false, source, executable)
         } finally {
             root.deleteRecursively()
         }
@@ -692,25 +684,6 @@ class SolverInvocationTest {
         assertEquals("1", result.stats["smtQueryResponses"])
         assertEquals(SolverOutput.Text("sat\n$model\n"), result.stdout)
         assertEquals(model, SolveEvidence.finalWitness(Format.SMTLIB, result.stdout))
-    }
-
-    @Test
-    fun `competition objectives should parse decimal exponent and large finite fractions`() {
-        val huge = "1" + "0".repeat(400)
-        val cases = listOf("-2.5" to -2.5, "1e2" to 100.0, "+1/-4" to -0.25, "$huge/$huge" to 1.0)
-
-        cases.forEach { (source, expected) ->
-            assertEquals(expected, SolverInvocation.parsePbObjective(source), source)
-        }
-    }
-
-    @Test
-    fun `competition objectives should reject malformed and nonfinite fractions`() {
-        val cases = listOf("1/0", "1//2", "1.0/2", "NaN", "Infinity", "1e999", "1${"0".repeat(400)}/1")
-
-        cases.forEach { source ->
-            assertNull(SolverInvocation.parsePbObjective(source), source)
-        }
     }
 
     @Test

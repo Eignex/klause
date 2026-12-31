@@ -3,7 +3,6 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.catalog.RemoteFile
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.tukaani.xz.LZMAInputStream
 import org.tukaani.xz.XZInputStream
@@ -87,41 +86,14 @@ internal object CorpusFetcher {
     fun knownIndex(collection: ExternalCollection): CorpusIndex? =
         CommittedCorpusIndexes.load(collection.id) ?: indexes.local(collection.id)
 
-    fun declaredPaths(collection: ExternalCollection): List<String>? =
-        knownIndex(collection)?.files?.map { it.path }
-
-    // Listing view for a collection whose index is known (or fetched from the mirror when declared inputs are enabled)
-    // and whose indexed members are absent locally; never fetches the pack itself.
-    fun indexed(collection: ExternalCollection): IndexedCollection? {
-        // A committed index keeps planning offline; the mirror is only a fallback for collections without one.
-        val index = knownIndex(collection) ?: mirrorIndex(collection) ?: return null
-        val local = File(cacheRoot, collection.id)
-        if (local.isDirectory && !File(local, CorpusStore.SELECTIVE).exists() &&
-            index.files.all { stored(File(local, it.path)).isFile }
-        ) {
-            return null
+    fun paths(collection: ExternalCollection): List<String> {
+        knownIndex(collection)?.let { return it.files.map(CorpusIndex.Entry::path) }
+        val root = File(storageRoot, collection.id)
+        require(root.isDirectory && !File(root, CorpusStore.SELECTIVE).exists()) {
+            "missing corpus index for '${collection.id}': refresh it with CommittedCorpusIndexes"
         }
-        return indexes.view(index)
-    }
-
-    private fun mirrorIndex(collection: ExternalCollection): CorpusIndex? {
-        if (!declaredInputs) return null
-        val remote = mirror ?: return null
-        storageRoot.mkdirs()
-        return runCatching { remote.index(collection.id, storageRoot) }.onFailure {
-            System.err.println("corpus index of '${collection.id}' unavailable: ${it.javaClass.simpleName}")
-        }.getOrNull()?.also(indexes::save)
-    }
-
-    fun listing(collection: ExternalCollection): File = indexed(collection)?.root ?: ensure(collection)
-
-    fun selectivePaths(collection: ExternalCollection): List<String>? {
-        if (indexed(collection) != null || present(collection.id)) return null
-        return when (val method = collection.fetch) {
-            is FetchMethod.SelectiveZip -> selectiveZip(collection)?.paths
-            is FetchMethod.HttpFiles -> method.files.map { it.localRelPath + CorpusFiles.SUFFIX }
-            else -> null
-        }
+        return root.walkTopDown().onEnter { it.name != ".plain" }.filter(File::isFile)
+            .map { it.relativeTo(root).invariantSeparatorsPath }.toList()
     }
 
     private fun selectiveZip(collection: ExternalCollection): CorpusZipCollection? {
@@ -145,8 +117,7 @@ internal object CorpusFetcher {
         }
     }
 
-    // An index listing root resolves the same relative path without the collection's bytes.
-    fun resolve(source: ProblemSource, root: ((ExternalCollection) -> File)? = null): File = when (source) {
+    fun resolve(source: ProblemSource): File = when (source) {
         is ProblemSource.Prepared -> source.file.also { require(it.isFile) }
 
         is ProblemSource.Vendored -> File(workspaceRoot(), source.workspaceRelPath).also {
@@ -154,23 +125,17 @@ internal object CorpusFetcher {
         }
 
         is ProblemSource.External -> (
-            if (root == null && selectiveZip(source.collection) != null) {
+            if (selectiveZip(source.collection) != null) {
                 member(source.collection, source.relPath)
-            } else if (root == null && source.collection.fetch is FetchMethod.HttpFiles &&
+            } else if (source.collection.fetch is FetchMethod.HttpMps &&
                 !present(source.collection.id)) {
                 httpMember(source.collection, source.collection.fetch, source.relPath)
             } else {
-                stored(File((root ?: ::ensure)(source.collection), source.relPath))
+                stored(File(ensure(source.collection), source.relPath))
             }
             ).also {
             require(it.isFile) { "instance '${source.relPath}' not found in collection '${source.collection.id}'" }
         }
-
-        is ProblemSource.MpsFeasibility -> MpsFeasibility.resolve(resolve(source.source))
-
-        is ProblemSource.MpsRelaxation -> MpsRelaxation.resolve(resolve(source.source))
-
-        is ProblemSource.InCode -> error("InCode sources have no file")
     }
 
     // The stored member when it is already on disk; never fetches.
@@ -209,7 +174,7 @@ internal object CorpusFetcher {
     // Re-fetches a whole collection directly from its upstream source, bypassing any stale local cache or mirror pack,
     // at most once per storage root in this JVM.
     fun refresh(collection: ExternalCollection): Boolean {
-        if (collection.fetch is FetchMethod.SelectiveZip || collection.fetch is FetchMethod.HttpFiles) return false
+        if (collection.fetch is FetchMethod.SelectiveZip || collection.fetch is FetchMethod.HttpMps) return false
         val key = storageRoot.canonicalPath to collection.id
         if (!refreshedThisRun.add(key)) return false
         val cache = cache()
@@ -286,7 +251,7 @@ internal object CorpusFetcher {
 
             is FetchMethod.ZipArchives -> zipArchives(collection, method, dir)
 
-            is FetchMethod.HttpFiles -> httpFiles(collection, method, dir)
+            is FetchMethod.HttpMps -> httpFiles(collection, method, dir)
 
             is FetchMethod.ZipMember -> {
                 CorpusZipSelection(downloads).fetch(URI(collection.url), method, dir)
@@ -403,34 +368,36 @@ internal object CorpusFetcher {
         compress(dir)
     }
 
-    private fun httpMember(collection: ExternalCollection, method: FetchMethod.HttpFiles, relative: String): File {
+    private fun httpMember(collection: ExternalCollection, method: FetchMethod.HttpMps, relative: String): File {
         val plainPath = CorpusFiles.plainPath(relative)
-        val entry = requireNotNull(method.files.firstOrNull { it.localRelPath == plainPath }) {
+        val index = knownIndex(collection)
+        val packed = plainPath + CorpusFiles.SUFFIX
+        require(plainPath.endsWith(".mps") && (index?.entry(plainPath) != null || index?.entry(packed) != null)) {
             "instance '$relative' absent from HTTP collection '${collection.id}'"
         }
-        return storedMember(collection, plainPath + CorpusFiles.SUFFIX) { directory ->
-            fetchHttpFile(collection, entry, directory)
+        return storedMember(collection, packed) { directory ->
+            fetchHttpFile(collection, method, plainPath, directory)
         }
     }
 
-    // One file at a time so multi-GB LP collections never hold more than one unpacked instance on disk.
-    private fun httpFiles(c: ExternalCollection, m: FetchMethod.HttpFiles, dir: File) {
-        dir.mkdirs()
-        for (entry in m.files) fetchHttpFile(c, entry, dir)
-        log("fetched ${m.files.size} instance(s) into '${dir.name}'")
+    private fun httpFiles(c: ExternalCollection, method: FetchMethod.HttpMps, dir: File) {
+        val files = paths(c).map(CorpusFiles::plainPath).filter { it.endsWith(".mps") }.distinct()
+        for (path in files) fetchHttpFile(c, method, path, dir)
+        log("fetched ${files.size} instance(s) into '${dir.name}'")
     }
 
-    private fun fetchHttpFile(c: ExternalCollection, entry: RemoteFile, dir: File): File {
+    private fun fetchHttpFile(c: ExternalCollection, method: FetchMethod.HttpMps, path: String, dir: File): File {
+        val remote = method.remotePath(path.removeSuffix(".mps"))
         val root = dir.toPath().toAbsolutePath().normalize()
-        val plain = root.resolve(entry.localRelPath).normalize()
-        require(plain.startsWith(root)) { "HTTP file path escapes collection: ${entry.localRelPath}" }
+        val plain = root.resolve(path).normalize()
+        require(plain.startsWith(root)) { "HTTP file path escapes collection: $path" }
         val plainFile = plain.toFile()
         plainFile.parentFile.mkdirs()
-        val url = resolveUrl(c.url, entry.remotePath)
+        val url = resolveUrl(c.url, remote)
         try {
             downloaded(url, dir, ".part") { packed ->
-                openCompressed(packed, entry.remotePath).use { decoded ->
-                    if (entry.emps) {
+                openCompressed(packed, remote).use { decoded ->
+                    if (method.emps) {
                         decoded.bufferedReader().use { reader ->
                             plainFile.bufferedWriter().use { writer -> NetlibEmps.expand(reader, writer) }
                         }
