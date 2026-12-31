@@ -215,12 +215,8 @@ internal class CongruenceClosure {
                 pendingHead++
                 // Congruence explanations need the applications in queue order, independent of union by size.
                 reverseProofPath(u, repA, v, lit, a, b)
-                val membersB = classMembers[repB]
-                for (i in 0 until membersA.size) {
-                    val member = membersA[i]
-                    rep[member] = repB
-                    membersB.add(member)
-                }
+                for (i in 0 until membersA.size) rep[membersA[i]] = repB
+                classMembers[repB].addAll(membersA)
                 trailMerge(repA, repB, u)
                 pendingNotification = undoLevel.size - 1
                 nextUse = 0
