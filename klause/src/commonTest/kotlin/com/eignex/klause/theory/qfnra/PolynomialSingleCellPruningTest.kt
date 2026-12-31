@@ -80,19 +80,22 @@ class PolynomialSingleCellPruningTest {
     }
 
     @Test
-    fun `post reduction integer tightening and exact LP refute conflicts without CAD projections`() {
+    fun `post reduction integer tightening refutes eliminated parity conflict without CAD projections`() {
         val parity = SmtLibPolynomial.parse(
             "(declare-const x0 Real) (declare-const x1 Real) (declare-const x2 Real) " +
                 "(assert (and (or (= x1 (* 2 x0)) (< x2 0)) (= x1 1) (>= x2 0)))",
         )
+        assertEquals(0L, assertIs<QfNraResult.Unsatisfiable>(runQuery(parity, integers = setOf(0, 1, 2)))
+            .stats.projectedPolynomials)
+    }
+
+    @Test
+    fun `post reduction exact LP refutes linearized bilinear conflict without CAD projections`() {
         val bilinear = SmtLibPolynomial.parse(
             "(declare-const x0 Real) (declare-const x1 Real) (declare-const x2 Real) (declare-const x3 Real) " +
                 "(assert (and (or (= x0 1) (< x3 0)) (>= x3 0) " +
                 "(<= (+ (* x0 x1) (* x0 x2)) 1) (>= x1 2) (>= x2 0)))",
         )
-
-        assertEquals(0L, assertIs<QfNraResult.Unsatisfiable>(runQuery(parity, integers = setOf(0, 1, 2)))
-            .stats.projectedPolynomials)
         assertEquals(0L, assertIs<QfNraResult.Unsatisfiable>(runQuery(bilinear, integers = setOf(0, 1, 2, 3)))
             .stats.projectedPolynomials)
     }
@@ -157,7 +160,7 @@ class PolynomialSingleCellPruningTest {
     }
 
     @Test
-    fun `branch and bound with shared clauses decides multi Boolean nonlinear integer unsat and sat`() {
+    fun `branch and bound with shared clauses proves multi Boolean nonlinear integer unsat`() {
         val unsatSource = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const y Int) (declare-const z Int) " +
                 "(assert (and (>= x 1) (<= x 4) (>= y 1) (<= y 4) " +
@@ -166,7 +169,10 @@ class PolynomialSingleCellPruningTest {
         assertIs<OpenTheoryResult.Unsat>(
             OpenTheoryPipeline.execute(unsatSource.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
         )
+    }
 
+    @Test
+    fun `branch and bound with shared clauses finds witness on multi Boolean nonlinear integer sat`() {
         val satSource = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const y Int) (declare-const b Bool) " +
                 "(assert (or (and b (= (* x x) 2)) (and (not b) (= (* x y) 6) (>= x 2) (<= x 3))))",
