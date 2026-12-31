@@ -24,6 +24,20 @@ class ContinuousPresolveTest {
     ))
 
     @Test
+    fun `automatic admission should release small preparations and borrow lanes on larger inputs`() =
+        executionScope(2) { scope ->
+            val config = PresolveConfig.DEFAULT.withPassLanes(4, scope)
+            val small = config.withSolveLanes(source, 4)
+            assertEquals(1, small.passLanes)
+            assertNull(small.passScope)
+            val large = Problem(4096, 0, emptyArray(), source.factors.toList())
+            val borrowed = config.withSolveLanes(large, 4)
+            assertEquals(2, borrowed.passLanes)
+            assertTrue(borrowed.passScope === scope)
+            assertNull(config.withSolveLanes(large, 1).passScope)
+        }
+
+    @Test
     fun `compacting and pinning a fork should leave the live postings and bounds unchanged`() {
         val matrix = assertNotNull(PresolveMatrixCodec.load(source))
         val cursor = matrix.syncedCursor()

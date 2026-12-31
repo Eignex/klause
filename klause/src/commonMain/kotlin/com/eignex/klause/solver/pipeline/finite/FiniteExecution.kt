@@ -58,7 +58,7 @@ internal fun FinitePipeline.solve(
     numericalCompanions: TheoryParams? = null,
     // Limits of the arms the source brings itself, or null to leave them out.
     sourceArmParams: TheoryParams? = null,
-): FiniteSolveResult = request.presolveConfig.withPassLanes(request.cores)
+): FiniteSolveResult = request.presolveConfig.withSolveLanes(request.shape.problem, request.cores)
     .withPassScope(request.presolveCancellation, request.presolveBudget) { scoped ->
         solveScoped(request, callbacks, lpSolveContext, numericalCompanions, sourceArmParams, scoped.passScope)
     }
@@ -318,7 +318,7 @@ private fun FiniteSolveRequest.prepare(
         problem = shape.problem, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
         presolveConfig = (if (weighted) presolveConfig.forWeightedClauses() else presolveConfig)
-            .withPassLanes(cores, scope),
+            .withSolveLanes(shape.problem, cores, scope),
         explicitPresolveConfig = explicitPresolveConfig,
         solutionSetSensitive = solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),

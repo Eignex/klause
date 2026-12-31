@@ -72,7 +72,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val budget = request.presolveBudget
         return withPresolve(
             (request.presolveConfig ?: presolveConfig).withTuning(request.tuning.presolve)
-                .withPassLanes(request.cores),
+                .withSolveLanes(model, request.cores),
             cancellation = presolveCancellation
                 .withAccounting(if (budget != null) request.presolveCancellation else presolveCancellation)
                 .includingStop(request.presolveCancellation)

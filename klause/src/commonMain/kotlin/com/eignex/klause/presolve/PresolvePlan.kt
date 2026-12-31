@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.emphasisOf
 import com.eignex.klause.util.parseEmphasisSpec
@@ -12,6 +13,7 @@ private const val STANDARD_PROBE_BUDGET_PER_VAR = 256
 private const val STANDARD_PROBE_TOTAL_BUDGET = 20_000
 private const val AGGRESSIVE_PROBE_BUDGET_PER_VAR = 4_096
 private const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
+private const val PARALLEL_PRESOLVE_MIN_SIZE = 4_096L
 
 /**
  * Preset effort levels. Each level is a bundle of enabled [PresolveTiming] tiers and a
@@ -128,6 +130,13 @@ class PresolveConfig(
         private set
     internal var passScope: ExecutionScope? = null
         private set
+
+    // On small models a few cheap scans cannot pay for snapshots and concurrent publication.
+    // This limits only preparation. The search portfolio still owns the full solve scope.
+    internal fun withSolveLanes(problem: Problem, cores: Int, scope: ExecutionScope? = passScope): PresolveConfig {
+        val size = problem.numFactors.toLong() + problem.numBoolVars + problem.numIntVars + problem.numRealVars
+        return if (size < PARALLEL_PRESOLVE_MIN_SIZE) withPassLanes(1, null) else withPassLanes(cores, scope)
+    }
 
     internal fun withPassLanes(cores: Int, scope: ExecutionScope? = passScope): PresolveConfig =
         if (cores <= 1 && passLanes == 1) this else copyWith().also {

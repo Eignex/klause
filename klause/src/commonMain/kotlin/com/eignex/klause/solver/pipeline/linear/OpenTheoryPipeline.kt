@@ -109,7 +109,7 @@ internal object OpenTheoryPipeline {
         // must submit to the same lanes even when every other arm is already running.
         fun solve(scope: ExecutionScope?): OpenTheoryExecution {
             val source = if (scope == null) request else request.withPresolve(
-                request.presolveConfig.withPassLanes(cores, scope), request.solutionSetSensitive,
+                request.presolveConfig.withSolveLanes(request.model, cores, scope), request.solutionSetSensitive,
                 request.presolveCancellation, request.presolveBudget,
             )
             val portfolio = OpenPortfolio(source.model, source, params, seed = params.randomSeed, lanes = cores,
