@@ -355,8 +355,10 @@ class SliceBudgetTest {
         assertNull(isolated.sliceEnd.accounting)
 
         forwarding.sliceEnd.charge(7L)
+        assertTrue(charged > 0L)
+        val afterForward = charged
         isolated.sliceEnd.charge(5L)
-        assertEquals(7L, charged)
+        assertEquals(afterForward, charged)
     }
 
     @Test

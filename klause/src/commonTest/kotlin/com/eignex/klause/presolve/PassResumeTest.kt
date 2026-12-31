@@ -1,7 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -13,24 +11,10 @@ import kotlin.test.assertTrue
 
 class PassResumeTest {
 
-    private fun simpleMatrix(): PresolveMatrix = assertNotNull(
-        PresolveMatrixCodec.load(
-            Problem(
-                numBoolVars = 3,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-                ),
-            ),
-            foldSingleVar = false,
-        ),
-    )
-
     @Test
     fun `resumable pass work should pause and resume across turns with fresh controls`() {
-        val matrix = simpleMatrix()
+        val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0), pos(1)), clause(neg(1), pos(2))))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val work = ResumablePassWork<List<Int>>()
         val observed = mutableListOf<Int>()
         var starts = 0
@@ -65,7 +49,8 @@ class PassResumeTest {
 
     @Test
     fun `external matrix mutations should invalidate suspended pass work and restart cleanly`() {
-        val matrix = simpleMatrix()
+        val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0), pos(1)), clause(neg(1), pos(2))))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val work = ResumablePassWork<Int>()
         var starts = 0
         var closedCount = 0
@@ -95,7 +80,8 @@ class PassResumeTest {
 
     @Test
     fun `clearing suspended pass work should unwind its cursor and reset pending state`() {
-        val matrix = simpleMatrix()
+        val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0), pos(1)), clause(neg(1), pos(2))))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val work = ResumablePassWork<Int>()
         var unwound = false
 
