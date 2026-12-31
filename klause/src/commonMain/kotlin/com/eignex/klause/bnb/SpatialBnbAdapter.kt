@@ -1618,16 +1618,17 @@ internal class SpatialBnbAdapter(
                 if (graph.columns[col].kind == BnbColumnKind.REAL) normSq += a * a
             }
             if (normSq <= 0.0) continue
+            val effAbs = row.effectiveRowAbsTolAt(cur)
             val target = when {
                 row.upper.isFinite() && !row.strictUpper -> {
-                    val slack = maxOf(row.rowAbsTol, row.rowRelTol * maxOf(abs(row.upper), mag))
+                    val slack = maxOf(effAbs, row.rowRelTol * maxOf(abs(row.upper), mag))
                     val allowed = row.upper + slackFactor * slack
                     if (act > allowed) allowed else null
                 }
                 else -> null
             } ?: when {
                 row.lower.isFinite() && !row.strictLower -> {
-                    val slack = maxOf(row.rowAbsTol, row.rowRelTol * maxOf(abs(row.lower), mag))
+                    val slack = maxOf(effAbs, row.rowRelTol * maxOf(abs(row.lower), mag))
                     val allowed = row.lower - slackFactor * slack
                     if (act < allowed) allowed else null
                 }

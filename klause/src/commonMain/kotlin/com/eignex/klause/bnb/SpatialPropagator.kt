@@ -345,8 +345,9 @@ internal object SpatialPropagator {
                     }
                 }
             }
-            effLower = row.relaxedLower(maxMag, magFinite)
-            effUpper = row.relaxedUpper(maxMag, magFinite)
+            val effAbs = row.effectiveRowAbsTol(boxes)
+            effLower = row.relaxedLower(effAbs, maxMag, magFinite)
+            effUpper = row.relaxedUpper(effAbs, maxMag, magFinite)
             val belowLower = infHiCount == 0 && effLower.isFinite() &&
                 (totalHi < effLower || (row.strictLower && totalHi == effLower))
             val aboveUpper = infLoCount == 0 && effUpper.isFinite() &&
@@ -568,31 +569,31 @@ internal object SpatialPropagator {
         )
     }
 
-    private val SpatialLinearRow.isRelaxed: Boolean
-        get() = readsSlack && (rowAbsTol > 0.0 || rowRelTol > 0.0)
+    private fun SpatialLinearRow.isRelaxed(effAbs: Double): Boolean =
+        readsSlack && (effAbs > 0.0 || rowRelTol > 0.0)
 
     // A relative tolerance over an unbounded activity leaves only a single term to relax against.
     private fun SpatialLinearRow.slackIsUnbounded(magFinite: Boolean): Boolean =
         rowRelTol >= 1.0 || (rowRelTol > 0.0 && !magFinite && columns.size != 1)
 
-    private fun SpatialLinearRow.relaxedLower(maxMag: Double, magFinite: Boolean): Double = when {
-        !isRelaxed || strictLower -> lower
+    private fun SpatialLinearRow.relaxedLower(effAbs: Double, maxMag: Double, magFinite: Boolean): Double = when {
+        !isRelaxed(effAbs) || strictLower -> lower
         slackIsUnbounded(magFinite) -> Double.NEGATIVE_INFINITY
         !lower.isFinite() -> lower
-        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedLowerDouble(lower, rowAbsTol, rowRelTol)
-        else -> outwardAddLower(lower, -slackAt(lower, maxMag))
+        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedLowerDouble(lower, effAbs, rowRelTol)
+        else -> outwardAddLower(lower, -slackAt(effAbs, lower, maxMag))
     }
 
-    private fun SpatialLinearRow.relaxedUpper(maxMag: Double, magFinite: Boolean): Double = when {
-        !isRelaxed || strictUpper -> upper
+    private fun SpatialLinearRow.relaxedUpper(effAbs: Double, maxMag: Double, magFinite: Boolean): Double = when {
+        !isRelaxed(effAbs) || strictUpper -> upper
         slackIsUnbounded(magFinite) -> Double.POSITIVE_INFINITY
         !upper.isFinite() -> upper
-        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedUpperDouble(upper, rowAbsTol, rowRelTol)
-        else -> outwardAddUpper(upper, slackAt(upper, maxMag))
+        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedUpperDouble(upper, effAbs, rowRelTol)
+        else -> outwardAddUpper(upper, slackAt(effAbs, upper, maxMag))
     }
 
-    private fun SpatialLinearRow.slackAt(bound: Double, maxMag: Double): Double =
-        maxOf(rowAbsTol, if (rowRelTol > 0.0) (rowRelTol * maxOf(abs(bound), maxMag)).nextUp() else 0.0)
+    private fun SpatialLinearRow.slackAt(effAbs: Double, bound: Double, maxMag: Double): Double =
+        maxOf(effAbs, if (rowRelTol > 0.0) (rowRelTol * maxOf(abs(bound), maxMag)).nextUp() else 0.0)
 
     private fun singleTermRelaxedLowerDouble(lo: Double, absTol: Double, relTol: Double): Double {
         val byAbs = outwardAddLower(lo, -absTol)

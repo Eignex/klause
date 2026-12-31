@@ -126,9 +126,11 @@ internal object SpatialNumericalPresolve {
         }
 
         val rows = ArrayList<SpatialLinearRow?>(graph.linearRows)
+        val isQuotientDivisor = BooleanArray(n)
         val rowsByCol = Array(n) { IntArrayList() }
         for (rIdx in rows.indices) {
             val r = rows[rIdx] ?: continue
+            if (r.quotientDivisorCol in isQuotientDivisor.indices) isQuotientDivisor[r.quotientDivisorCol] = true
             for (c in r.columns) rowsByCol[c].add(rIdx)
         }
         val rowVisitStamp = IntArray(rows.size)
@@ -173,6 +175,7 @@ internal object SpatialNumericalPresolve {
                 }
             }
             if (foundIdx < 0) return row
+            if (row.quotientDivisorCol == target) return null
             // Skip rows with relative tolerance slack because term cancellation could tighten the row's slack.
             if (row.readsSlack && row.rowRelTol > 0.0) return null
             // Refuse substitution if this row has non-dyadic exact coefficients to avoid losing source accuracy.
@@ -213,6 +216,7 @@ internal object SpatialNumericalPresolve {
                 if (row.exactUpper != null && !isExactly(row.upper, row.exactUpper)) return null
             }
             val outCols = merged.sortedKeys()
+            if (outCols.isEmpty() && row.quotientDivisorCol >= 0 && (newLo != 0.0 || newHi != 0.0)) return null
             val outCoeffs = DoubleArray(outCols.size) { merged.getOrDefault(outCols[it], 0.0) }
             val nextExactLo = if (constShift == 0.0) {
                 row.exactLower
@@ -237,6 +241,7 @@ internal object SpatialNumericalPresolve {
                 readsSlack = row.readsSlack,
                 exactRowAbsTol = row.exactRowAbsTol,
                 exactRowRelTol = row.exactRowRelTol,
+                quotientDivisorCol = row.quotientDivisorCol,
             )
         }
 
@@ -331,7 +336,7 @@ internal object SpatialNumericalPresolve {
             }
             fun canEliminate(col: Int, into: Int): Boolean {
                 if (col == freeObjCol || into == freeObjCol || colSpecs[col].kind != BnbColumnKind.REAL) return false
-                if (isOpResult[col] || isGuardedActivator[col]) return false
+                if (isOpResult[col] || isGuardedActivator[col] || isQuotientDivisor[col]) return false
                 if (sign < 0.0 && (isInNonEvenOp[col] || isInGuardedRow[col])) return false
                 // Never turn `y = f(x)` into a self-referential op `y = f(y)`.
                 if (isOpResult[into]) {
@@ -473,7 +478,9 @@ internal object SpatialNumericalPresolve {
                 if (abs(row.coefficients[k]) != 1.0) continue
                 val spec = colSpecs[col]
                 if (spec.kind != BnbColumnKind.REAL || spec.lower.isFinite() || spec.upper.isFinite()) continue
-                if (isInAnyOp[col] || isGuardedActivator[col] || isInGuardedRow[col]) continue
+                if (isInAnyOp[col] || isGuardedActivator[col] || isInGuardedRow[col] || isQuotientDivisor[col]) {
+                    continue
+                }
                 if (rowUseCounts[col] > maxSubUses) continue
                 targetPos = k
                 break

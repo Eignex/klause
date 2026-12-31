@@ -186,7 +186,14 @@ internal class SpatialPointPolish(
                 }
             }
             if (expanded) system.mergeRepeatedColumns()
-            finish(system, target - sum)
+            val gap = target - sum
+            val reportedGap = if (row.quotientDivisorCol >= 0) {
+                val div = abs(point[row.quotientDivisorCol])
+                if (div > 0.0 && div < 1.0) gap / div else gap
+            } else {
+                gap
+            }
+            finish(system, gap, reportedGap)
         }
 
         private fun addProduct(system: LinearizedSystem, op: SpatialOpNode, weight: Double) {
@@ -251,9 +258,9 @@ internal class SpatialPointPolish(
         }
 
         // Entries on a repeated column, such as both arguments of `max(x, x)`, are weighed apart in the norm.
-        private fun finish(system: LinearizedSystem, gap: Double) {
+        private fun finish(system: LinearizedSystem, gap: Double, reportedGap: Double = gap) {
             // A repaired start must also satisfy rows with no movable derivative, such as x^2 = -1 at zero.
-            largestGap = max(largestGap, abs(gap))
+            largestGap = max(largestGap, abs(reportedGap))
             val norm = system.rowNorm()
             // Without a movable column that weighs anything the row is for the caller's check to judge.
             if (norm == 0.0) system.dropRow() else system.closeRow(gap, norm)

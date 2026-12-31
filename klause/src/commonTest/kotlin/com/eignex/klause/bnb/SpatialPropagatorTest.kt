@@ -2,6 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,5 +52,28 @@ class SpatialPropagatorTest {
         assertEquals(-9e-7, repaired[0])
         assertTrue(abs(repaired[1] - 1.0) <= 1e-12)
         assertEquals(-9e-7, repaired[2])
+    }
+
+    @Test
+    fun `quotient scaled linear row refutes tiny divisor mismatch`() {
+        val boxes = arrayOf(RealBox(1e-7, 5.0))
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 1e-7, 5.0)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(-0.111),
+                    lower = 0.0,
+                    upper = 0.0,
+                    readsSlack = true,
+                    exactRowAbsTol = BigFraction.of(1L, 10_000_000L),
+                    quotientDivisorCol = 0,
+                ),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+
+        assertIs<SpatialPropagationResult.Conflict>(SpatialPropagator.propagateNumerical(graph, boxes))
     }
 }

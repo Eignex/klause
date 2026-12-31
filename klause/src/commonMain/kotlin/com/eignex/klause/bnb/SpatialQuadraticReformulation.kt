@@ -159,6 +159,7 @@ private fun SpatialLinearRow.rewritten(
         readsSlack = readsSlack,
         exactRowAbsTol = exactRowAbsTol,
         exactRowRelTol = exactRowRelTol,
+        quotientDivisorCol = quotientDivisorCol,
     )
 }
 

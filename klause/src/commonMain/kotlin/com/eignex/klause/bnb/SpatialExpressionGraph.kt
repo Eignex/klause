@@ -64,6 +64,7 @@ internal class SpatialLinearRow(
     val readsSlack: Boolean = false,
     val exactRowAbsTol: BigFraction = BigFraction.ZERO,
     val exactRowRelTol: BigFraction = BigFraction.ZERO,
+    val quotientDivisorCol: Int = -1,
 ) {
     init {
         require(columns.size == coefficients.size)
@@ -72,6 +73,23 @@ internal class SpatialLinearRow(
 
     val rowAbsTol: Double = if (!readsSlack || exactRowAbsTol.isZero) 0.0 else exactRowAbsTol.toOutwardUpperDouble()
     val rowRelTol: Double = if (!readsSlack || exactRowRelTol.isZero) 0.0 else exactRowRelTol.toOutwardUpperDouble()
+
+    fun effectiveRowAbsTol(boxes: Array<RealBox>): Double = when {
+        !readsSlack || rowAbsTol <= 0.0 -> 0.0
+        quotientDivisorCol < 0 -> rowAbsTol
+        else -> scaleAbsTolByDivisorBox(rowAbsTol, boxes[quotientDivisorCol])
+    }
+
+    fun effectiveRowAbsTolAt(point: DoubleArray): Double {
+        if (!readsSlack || rowAbsTol <= 0.0) return 0.0
+        if (quotientDivisorCol < 0) return rowAbsTol
+        val divMag = abs(point[quotientDivisorCol])
+        return when {
+            !divMag.isFinite() || divMag >= 1.0 -> rowAbsTol
+            divMag == 0.0 -> 0.0
+            else -> rowAbsTol * divMag
+        }
+    }
 
     fun exactCoeff(index: Int): BigFraction =
         exactCoefficients?.get(index) ?: requireNotNull(BigFraction.ofDouble(coefficients[index]))
@@ -82,9 +100,10 @@ internal class SpatialLinearRow(
     }
 
     fun rowSlackInBox(boxes: Array<RealBox>): Double {
-        if (!readsSlack || (rowAbsTol <= 0.0 && rowRelTol <= 0.0)) return 0.0
+        val effAbs = effectiveRowAbsTol(boxes)
+        if (!readsSlack || (effAbs <= 0.0 && rowRelTol <= 0.0)) return 0.0
         if (rowRelTol >= 1.0) return Double.POSITIVE_INFINITY
-        if (rowRelTol <= 0.0) return rowAbsTol
+        if (rowRelTol <= 0.0) return effAbs
         var maxMag = 0.0
         for (k in columns.indices) {
             val coeff = coeffBox(k)
@@ -97,7 +116,20 @@ internal class SpatialLinearRow(
             if (lower.isFinite()) abs(lower) else 0.0,
             if (upper.isFinite()) abs(upper) else 0.0,
         )
-        return maxOf(rowAbsTol, (rowRelTol * maxOf(rhsMag, maxMag)).nextUp())
+        return maxOf(effAbs, (rowRelTol * maxOf(rhsMag, maxMag)).nextUp())
+    }
+}
+
+private fun scaleAbsTolByDivisorBox(absTol: Double, divBox: RealBox): Double {
+    val maxDivMag = if (divBox.isBounded) {
+        maxOf(abs(divBox.lower), abs(divBox.upper))
+    } else {
+        Double.POSITIVE_INFINITY
+    }
+    return when {
+        maxDivMag >= 1.0 -> absTol
+        maxDivMag == 0.0 -> 0.0
+        else -> (absTol * maxDivMag).nextUp()
     }
 }
 
@@ -121,20 +153,10 @@ internal class SpatialOpNode(
 
     val quotientResultColumn: Int get() = arguments[1 - quotientDivisorArg]
 
-    fun effectiveOperatorAbsTol(boxes: Array<RealBox>, operatorAbsTol: Double): Double {
-        if (!readsSlack || operatorAbsTol <= 0.0) return 0.0
-        if (quotientDivisorArg < 0) return operatorAbsTol
-        val divBox = boxes[arguments[quotientDivisorArg]]
-        val maxDivMag = if (divBox.isBounded) {
-            maxOf(abs(divBox.lower), abs(divBox.upper))
-        } else {
-            Double.POSITIVE_INFINITY
-        }
-        return when {
-            maxDivMag >= 1.0 -> operatorAbsTol
-            maxDivMag == 0.0 -> 0.0
-            else -> (operatorAbsTol * maxDivMag).nextUp()
-        }
+    fun effectiveOperatorAbsTol(boxes: Array<RealBox>, operatorAbsTol: Double): Double = when {
+        !readsSlack || operatorAbsTol <= 0.0 -> 0.0
+        quotientDivisorArg < 0 -> operatorAbsTol
+        else -> scaleAbsTolByDivisorBox(operatorAbsTol, boxes[arguments[quotientDivisorArg]])
     }
 }
 
@@ -235,6 +257,9 @@ internal class SpatialExpressionGraph(
         for ((idx, row) in linearRows.withIndex()) {
             for (col in row.columns) {
                 if (col in rowLists.indices) rowLists[col].add(idx)
+            }
+            if (row.quotientDivisorCol in rowLists.indices && row.quotientDivisorCol !in row.columns) {
+                rowLists[row.quotientDivisorCol].add(idx)
             }
         }
         rowsByColumn = Array(columns.size) { rowLists[it].toIntArray() }
