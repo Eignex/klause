@@ -1157,14 +1157,8 @@ internal class FloatDeductionCertificate private constructor(
                     }
                     continue
                 }
-                // A sign within rounding prices both sides, and the finite box sides are cited. When citations are
-                // omitted, an exact zero residual on an open-sided column contributes zero regardless of range,
-                // avoiding `RowView` construction.
-                val hasOpen = !lower.isFinite() || !upper.isFinite()
-                if (!retainCitations && hasOpen) {
-                    val arith = openSideArithmetic ?: ExactDoubleArithmetic().also { openSideArithmetic = it }
-                    if (view.residualIsZeroWithoutRounding(j, duals, arith, objectiveScale)) continue
-                }
+                // A sign within rounding prices both sides, and the finite box sides are cited. An unsupported open
+                // side can only pass when the reduced cost is zero without binary64 rounding.
                 val low = if (lower.isFinite()) lower else implied(j, true) ?: Double.NaN
                 val high = if (upper.isFinite()) upper else implied(j, false) ?: Double.NaN
                 if (low.isNaN() || high.isNaN()) {
