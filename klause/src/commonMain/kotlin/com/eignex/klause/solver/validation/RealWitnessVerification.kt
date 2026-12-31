@@ -142,12 +142,15 @@ internal fun checkExactRealRelation(
         return if (img.isPoint && img.lower == target) null
         else Verification.Indeterminate("exact real function verification requires symbolic equality")
     }
-    if (factor is Power && factor.base is Power.Coordinate.Real) {
-        val matches = rationalPowerEquals(reals[factor.base.id.index], factor.exponent,
-            reals[(factor.result as Power.Coordinate.Real).id.index], cancellation)
-            ?: return Verification.Indeterminate("source power check unavailable or cancelled")
-        if (cancellation()) return Verification.Indeterminate("source power check cancelled")
-        return if (matches) null else Verification.Rejected("real factor $id refutes the assignment")
+    if (factor is Power) {
+        val base = factor.base
+        if (base is Power.Coordinate.Real) {
+            val matches = rationalPowerEquals(reals[base.id.index], factor.exponent,
+                reals[(factor.result as Power.Coordinate.Real).id.index], cancellation)
+                ?: return Verification.Indeterminate("source power check unavailable or cancelled")
+            if (cancellation()) return Verification.Indeterminate("source power check cancelled")
+            return if (matches) null else Verification.Rejected("real factor $id refutes the assignment")
+        }
     }
     if (factor is Product && !factor.isInteger) {
         if (point.termValue(factor.aRef) * point.termValue(factor.bRef) != reals[factor.result]) {

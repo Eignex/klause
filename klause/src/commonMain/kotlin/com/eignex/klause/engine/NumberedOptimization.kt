@@ -21,8 +21,9 @@ internal class NumberedOptimization(
         "objective support and private columns exceed the Boolean literal range"
     }
     val scope = NumberedBooleanScope(requireNotNull(bound.problem.sourceLayout), assumptions)
-    val score = if (bound.objective is LinearObjective) bound.objective.compactObjective else {
-        ObjectiveScorer(bound.objective, NumberedScoreLift(scope))
+    val score = when (val boundObjective = bound.objective) {
+        is LinearObjective -> boundObjective.compactObjective
+        else -> ObjectiveScorer(boundObjective, NumberedScoreLift(scope))
     }
     val problem = when {
         bound.problem === original -> original.compactRoot

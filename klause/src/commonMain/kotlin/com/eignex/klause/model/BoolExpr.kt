@@ -554,19 +554,6 @@ data class TableConstraint(
     }
 }
 
-/** Comparison operator for a pseudo-Boolean constraint. */
-@Serializable
-enum class PbOp {
-    /** `≤`. */
-    LE,
-
-    /** `≥`. */
-    GE,
-
-    /** `=`. */
-    EQ,
-}
-
 /** Odd-parity (exclusive-or) over [children]. */
 @Serializable
 @SerialName("xor")

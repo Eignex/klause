@@ -133,9 +133,9 @@ internal fun Problem.withNumericalRealSemantics(
                     changed = true
                 }
 
-                lowerChoices && factor is Product && factor.finiteChoices?.hasGuards == false &&
-                    factor.finiteChoices.size > 1 -> {
-                    val choices = factor.finiteChoices
+                lowerChoices && factor is Product &&
+                    factor.finiteChoices?.let { !it.hasGuards && it.size > 1 } == true -> {
+                    val choices = checkNotNull(factor.finiteChoices)
                     if (!scan.visit(choices.size.toLong())) return null
                     val element = elementByReal[choices.operand]
                     val guardFactors = ArrayList<Factor>()
