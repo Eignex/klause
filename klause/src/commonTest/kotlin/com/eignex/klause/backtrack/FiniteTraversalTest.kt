@@ -108,21 +108,24 @@ class FiniteTraversalTest {
     fun `resumable satisfaction should pause a work-bounded slice when metered component work exceeds it`() {
         val baked = boolProblem(1).bake()
         val solver = BacktrackSolver(baked)
-        val control = ResumableSatisfaction(solver, BacktrackParams())
+        val control = ResumableSatisfaction(
+            solver,
+            BacktrackParams(componentFactory = { listOf(leafCheck { ComponentCheck.Feasible }) }),
+        )
         try {
-            assertIs<SolveResult.Sat>(control.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L))
+            assertIs<SolveResult.Sat>(control.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 4L))
         } finally {
             control.close()
         }
 
-        val metered = FakeMeteredComponent(2L * THEORY_WORK_PER_NODE)
+        val metered = FakeMeteredComponent(5L * THEORY_WORK_PER_NODE)
         val search = ResumableSatisfaction(
             solver,
             BacktrackParams(componentFactory = { listOf(metered) }),
         )
         try {
-            assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L))
-            assertIs<SolveResult.Sat>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 2L))
+            assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 4L))
+            assertIs<SolveResult.Sat>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 4L))
         } finally {
             search.close()
         }
