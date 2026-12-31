@@ -109,10 +109,9 @@ class SourceStrategy internal constructor(
         timeout: ExecutionControl = ExecutionControl.Never,
         cancellation: ExecutionControl = ExecutionControl.Never,
         nodeBudget: NodeBudget? = null,
-    ): QuadraticOptimizationExecution {
-        return optimize(originalObjective(objective), engine, executionOptions, sense, cores, timeout, cancellation,
-            nodeBudget)
-    }
+    ): QuadraticOptimizationExecution = optimize(
+        originalObjective(objective), engine, executionOptions, sense, cores, timeout, cancellation, nodeBudget,
+    )
 
     private fun originalObjective(objective: LinearObjective): QuadraticObjectiveSpec {
         compiledSchema?.let { return it.sourceBinding.originalObjective(objective) }
