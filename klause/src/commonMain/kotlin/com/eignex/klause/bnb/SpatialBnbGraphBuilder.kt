@@ -1079,31 +1079,23 @@ internal object SpatialBnbGraphBuilder {
             val hi = spec.exactUpper ?: return null
             return if (!spec.strictLower && !spec.strictUpper && lo == hi) lo else null
         }
-        val exactA = fixedExact(colA)
-        val exactB = if (exactA == null) fixedExact(colB) else null
-        val fixed = exactA ?: exactB ?: return false
-        val varCol = if (exactA != null) colB else colA
-        val divCol = if (exactA == null && readsSlack) colA else -1
-        val absTol = when {
-            !readsSlack || policyAbs.isZero -> BigFraction.ZERO
-            exactA != null -> {
-                val divMag = exactA.abs()
-                if (divMag < BigFraction.ONE) policyAbs * divMag else policyAbs
-            }
-            else -> policyAbs
-        }
+        // Keep constant-divisor quotient products as ops so their relaxed McCormick band matches the dual bound.
+        if (fixedExact(colA) != null) return false
+        val fixed = fixedExact(colB) ?: return false
+        val divCol = if (readsSlack) colA else -1
+        val absTol = if (readsSlack) policyAbs else BigFraction.ZERO
         val baseRel = if (readsSlack) policyRel else BigFraction.ZERO
         val rowCols: IntArray
         val rowCoeffs: DoubleArray
         val rowExact: List<BigFraction>
         val relTol: BigFraction
         when {
-            varCol == colR -> {
+            colA == colR -> {
                 val merged = fixed - BigFraction.ONE
                 if (merged.isZero) return true
                 val mergedDouble = merged.toDouble()
                 if (!mergedDouble.isFinite()) return false
-                rowCols = intArrayOf(varCol)
+                rowCols = intArrayOf(colA)
                 rowCoeffs = doubleArrayOf(mergedDouble)
                 rowExact = listOf(merged)
                 relTol = if (baseRel.isZero) {
@@ -1121,7 +1113,7 @@ internal object SpatialBnbGraphBuilder {
             else -> {
                 val fixedDouble = fixed.toDouble()
                 if (!fixedDouble.isFinite()) return false
-                rowCols = intArrayOf(varCol, colR)
+                rowCols = intArrayOf(colA, colR)
                 rowCoeffs = doubleArrayOf(fixedDouble, -1.0)
                 rowExact = listOf(fixed, BigFraction.MINUS_ONE)
                 relTol = baseRel
