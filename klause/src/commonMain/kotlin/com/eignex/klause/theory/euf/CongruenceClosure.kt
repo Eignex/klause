@@ -37,8 +37,7 @@ internal class CongruenceClosure {
     private var nestedExplainFrames: ArrayList<ExplainFrame>? = null
     private var nestedExplainDepth = 0
 
-    private val pendingA = IntArrayList()
-    private val pendingB = IntArrayList()
+    private val pendingPairs = LongArrayList()
     private val pendingLit = IntArrayList()
     private var pendingHead = 0
     private var fundedAtHead = 0L
@@ -91,7 +90,7 @@ internal class CongruenceClosure {
     fun find(node: Int): Int = rep[node]
     fun areEqual(a: Int, b: Int): Boolean = rep[a] == rep[b]
     fun classMembersOf(representative: Int): IntArrayList = classMembers[representative]
-    fun hasPendingMerges(): Boolean = pendingNotification >= 0 || pendingHead < pendingA.size
+    fun hasPendingMerges(): Boolean = pendingNotification >= 0 || pendingHead < pendingPairs.size
 
     // Keep head, argument position, and argument ids unboxed on the per-node scan callback.
     fun interface ApplicationArgVisitor {
@@ -131,8 +130,7 @@ internal class CongruenceClosure {
     }
 
     private fun enqueueMerge(a: Int, b: Int, literal: Int) {
-        pendingA.add(a)
-        pendingB.add(b)
+        pendingPairs.add(packPair(a, b))
         pendingLit.add(literal)
     }
 
@@ -168,11 +166,12 @@ internal class CongruenceClosure {
                 val absorbed = undoRepA[index]
                 if (!finishMerge(absorbed, undoRepB[index], useList[absorbed], charge, cancelled, onMerge)) return false
             }
-            while (pendingHead < pendingA.size) {
+            while (pendingHead < pendingPairs.size) {
                 if ((steps and EUF_CANCELLATION_POLL_MASK) == 0 && cancelled()) return false
                 steps++
-                val a = pendingA[pendingHead]
-                val b = pendingB[pendingHead]
+                val pair = pendingPairs[pendingHead]
+                val a = (pair ushr 32).toInt()
+                val b = pair.toInt()
                 val lit = pendingLit[pendingHead]
                 var repA = rep[a]
                 var repB = rep[b]
@@ -554,8 +553,7 @@ internal class CongruenceClosure {
         fundedAtHead = 0L
         nextUse = 0
         pendingNotification = -1
-        pendingA.clear()
-        pendingB.clear()
+        pendingPairs.clear()
         pendingLit.clear()
         pendingHead = 0
     }
