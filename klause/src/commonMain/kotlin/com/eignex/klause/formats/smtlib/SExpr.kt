@@ -28,28 +28,20 @@ class SExprReader(private val reader: CharReader) {
     /** Wrap a streamed [source] directly. */
     constructor(source: CharSource) : this(CharReader(source))
 
-    /** The next top-level form, or `null` at end of input. */
-    fun readCommandOrNull(): SExpr? {
-        skipWs()
-        if (reader.eof()) return null
-        return readExpr()
-    }
-
     /** Parse all top-level forms by draining [readCommandOrNull]. */
     fun readAll(): List<SExpr> {
         val out = ArrayList<SExpr>()
         while (true) out.add(readCommandOrNull() ?: return out)
     }
 
-    // Failures surface through the FormatException supertype every front-end shares.
-    private fun parseError(msg: String): Nothing = throw UnsupportedSmtException(msg)
-
-    private fun readExpr(): SExpr {
+    /** The next top-level form, or `null` at end of input. */
+    fun readCommandOrNull(): SExpr? {
         skipWs()
-        if (reader.eof()) parseError("unexpected end of input")
+        if (reader.eof()) return null
         // `readToken` would return an empty token without advancing on `)`, spinning `readAll` forever.
         if (reader.peek() == ')'.code) parseError("unexpected ')'")
-        if (reader.peek() != '('.code) return SExpr.Atom(readToken())
+        val buffer = StringBuilder()
+        if (reader.peek() != '('.code) return SExpr.Atom(readToken(buffer))
         // Iterative nesting via an explicit stack: SMT-LIB formulas nest thousands of lists deep,
         // which overflows a recursive-descent reader.
         val stack = ArrayDeque<ArrayList<SExpr>>()
@@ -69,37 +61,36 @@ class SExprReader(private val reader: CharReader) {
                     stack.last().add(list)
                 }
 
-                else -> stack.last().add(SExpr.Atom(readToken()))
+                else -> stack.last().add(SExpr.Atom(readToken(buffer)))
             }
         }
     }
 
-    private fun readToken(): String {
-        val sb = StringBuilder()
+    // Failures surface through the FormatException supertype every front-end shares.
+    private fun parseError(msg: String): Nothing = throw UnsupportedSmtException(msg)
+
+    private fun readToken(sb: StringBuilder): String {
+        sb.clear()
         when (reader.peek()) {
             // Quoted symbol |...| — may contain whitespace and parentheses; runs to the next '|'.
             '|'.code -> {
-                sb.append('|')
-                reader.advance()
+                sb.appendCurrent()
                 while (!reader.eof() && reader.peek() != '|'.code) {
                     if (reader.peek() == '\\'.code) parseError("backslash is not allowed in a quoted symbol")
                     sb.appendCurrent()
                 }
                 if (reader.eof()) parseError("unterminated |quoted symbol|")
-                sb.append('|')
-                reader.advance()
+                sb.appendCurrent()
             }
 
             // String literal "..." with "" as an embedded-quote escape.
             '"'.code -> {
-                sb.append('"')
-                reader.advance()
+                sb.appendCurrent()
                 while (!reader.eof()) {
                     if (reader.peek() == '"'.code) {
                         if (reader.peek(1) == '"'.code) {
-                            sb.append("\"\"")
-                            reader.advance()
-                            reader.advance()
+                            sb.appendCurrent()
+                            sb.appendCurrent()
                         } else {
                             break
                         }
@@ -108,8 +99,7 @@ class SExprReader(private val reader: CharReader) {
                     }
                 }
                 if (reader.eof()) parseError("unterminated string literal")
-                sb.append('"')
-                reader.advance()
+                sb.appendCurrent()
             }
 
             else -> while (!reader.eof() && !reader.peek().toChar().isWhitespace() &&
