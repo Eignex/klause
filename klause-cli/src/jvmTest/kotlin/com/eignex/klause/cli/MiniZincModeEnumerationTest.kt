@@ -38,7 +38,16 @@ class MiniZincModeEnumerationTest(
         @JvmStatic
         @Parameterized.Parameters(name = "{0} all={1} cap={2}")
         fun modes(): List<Array<Any?>> = listOf("fixed", "cp", "mixed", "ls", "alns").flatMap { engine ->
-            listOf(true to null, true to 1, true to 2, false to 2).map { (all, cap) ->
+            listOf(
+                false to null,
+                false to 1,
+                true to 1,
+                false to 2,
+                true to 2,
+                false to 6,
+                false to 8,
+                true to null,
+            ).map { (all, cap) ->
                 arrayOf(engine, all, cap)
             }
         }
@@ -61,7 +70,13 @@ class MiniZincModeEnumerationTest(
 
         val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
-        assertEquals(cap ?: 6, out.lines().count { it == "----------" }, out)
-        assertEquals(cap == null, "==========" in out.lines(), out)
+        val expectedSolutions = when {
+            cap != null -> minOf(cap, 6)
+            all -> 6
+            else -> 1
+        }
+        val expectedComplete = (all && cap == null) || (cap != null && cap > 6)
+        assertEquals(expectedSolutions, out.lines().count { it == "----------" }, out)
+        assertEquals(expectedComplete, "==========" in out.lines(), out)
     }
 }

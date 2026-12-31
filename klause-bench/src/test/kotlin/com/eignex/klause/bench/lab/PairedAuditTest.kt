@@ -130,6 +130,23 @@ class PairedAuditTest {
     }
 
     @Test
+    fun `a satisfied row without a proven flag is complete and counted as satisfied`() {
+        val (base, candidate) = row().let { (b, c) ->
+            val satisfy: (JsonObject) -> JsonObject = {
+                it.with("record.kind", "satisfy").with("record.proven", false).with("record.objective", JsonNull)
+            }
+            satisfy(b) to satisfy(c)
+        }
+
+        val report = audit(listOf(base, candidate))
+
+        assertEquals(RowState.COMPLETE, report.rows.single().state)
+        assertEquals(0, report.censored)
+        assertEquals(mapOf("satisfied" to 1), report.outcomes.getValue("base").native)
+        assertEquals(0, report.outcomes.getValue("base").nativeProofsWithoutIndependentProof)
+    }
+
+    @Test
     fun `an optimum proved within the optimality gap is counted apart from an exact one`() {
         val (base, candidate) = row()
 
