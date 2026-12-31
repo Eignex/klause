@@ -666,24 +666,17 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     // The scan starts after retirement compaction and can only shrink this literal's list.
-    fun swapRemoveScanned(lit: Int, index: Int, size: Int, capacity: Int, flat: LongArray?): Long {
+    fun swapRemoveScanned(lit: Int, index: Int, size: Int, capacity: Int, flat: LongArray?, oldLearned: Boolean): Long {
         val last = size - 1
         var work = removalWork(lit, size, capacity) + 4L
-        var removedLearned = false
+        var prefixDelta = 0
         if (index < capacity) {
             val start = seed.start(lit)
             val offset = start + index
             val repPage = replacements[offset ushr NATIVE_REPLACEMENT_SHIFT]
             work += (if (size > capacity || learnedPrefixSize(lit) > 0) 4L else 0L) +
                 if (repPage == null) 1L else 0L
-            val oldLearned = when {
-                flat != null -> isLearned(flat[index])
-                repPage != null -> {
-                    val entry = repPage[offset and NATIVE_REPLACEMENT_MASK]
-                    entry != 0L && isLearned(entry)
-                }
-                else -> false
-            }
+            if (oldLearned) prefixDelta--
             if (index != last) {
                 val moved = when {
                     flat != null -> flat[last]
@@ -695,15 +688,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                     repPage != null -> repPage[offset and NATIVE_REPLACEMENT_MASK] = moved or Long.MIN_VALUE
                     else -> setInitial(lit, offset, moved)
                 }
-                val delta = (if (last >= capacity && isLearned(moved)) 1 else 0) - (if (oldLearned) 1 else 0)
-                if (delta != 0) {
-                    adjustLearnedPrefix(lit, delta)
-                    if (delta < 0) removedLearned = true
-                }
-            } else if (oldLearned) {
-                adjustLearnedPrefix(lit, -1)
-                removedLearned = true
+                if (last >= capacity && isLearned(moved)) prefixDelta++
             }
+            if (prefixDelta != 0) adjustLearnedPrefix(lit, prefixDelta)
         } else if (flat != null) {
             flat[index] = flat[last]
         } else {
@@ -715,7 +702,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             else if (last == capacity) releaseOverflow(lit)
         }
         if (last <= capacity && learnedPrefixSize(lit) == 0) {
-            if (size > capacity || removedLearned) noteTailRemoved(lit)
+            if (size > capacity || prefixDelta < 0) noteTailRemoved(lit)
             clearLearnedRetired(lit)
         }
         resize(lit, last, capacity, size)

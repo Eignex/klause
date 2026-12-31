@@ -1273,7 +1273,9 @@ internal class NativeSatState(
                         state.work += watchRemovalWork(falseLit, wi)
                         removeWatchAt(falseLit, wi)
                     } else {
-                        work += watches.swapRemoveScanned(falseLit, wi, listSize, sourceCapacity, flat)
+                        work += watches.swapRemoveScanned(
+                            falseLit, wi, listSize, sourceCapacity, flat, oldLearned = learnedRow != null,
+                        )
                     }
                     listSize--
                     addWatch(newLit, h, otherLit, pendingWork = work)

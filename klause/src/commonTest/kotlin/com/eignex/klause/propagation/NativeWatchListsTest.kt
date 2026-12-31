@@ -49,7 +49,7 @@ class NativeWatchListsTest {
         val size = watches.sizeForScan(2, capacity)
         assertNull(watches.replacementPage(start))
 
-        watches.swapRemoveScanned(2, 0, size, capacity, watches.borrowContiguous(2))
+        watches.swapRemoveScanned(2, 0, size, capacity, watches.borrowContiguous(2), oldLearned = false)
 
         val page = assertNotNull(watches.replacementPage(start))
         assertEquals(moved, page[start and NATIVE_REPLACEMENT_MASK] and Long.MAX_VALUE)
@@ -63,7 +63,7 @@ class NativeWatchListsTest {
             val entries = LongArray(33) { packNativeWatch(it, 4) }
             for (entry in entries) watches.append(2, entry, budget)
 
-            watches.swapRemoveScanned(2, 1, watches.sizeForScan(2), 0, watches.borrowContiguous(2))
+            watches.swapRemoveScanned(2, 1, watches.sizeForScan(2), 0, watches.borrowContiguous(2), oldLearned = true)
 
             val expected = entries.copyOf(32)
             expected[1] = entries.last()
@@ -249,19 +249,19 @@ class NativeWatchListsTest {
         val flat = watches.borrowContiguous(0)
         assertNull(flat)
 
-        watches.swapRemoveScanned(0, 2, 4, capacity, flat)
+        watches.swapRemoveScanned(0, 2, 4, capacity, flat, oldLearned = true)
         assertEquals(3, watches.size(0))
         assertEquals(secondOverflow, assertNotNull(watches.borrowOverflow(0))[0])
 
         watches.markLearnedRetired(0)
-        watches.swapRemoveScanned(0, 0, 3, capacity, flat)
+        watches.swapRemoveScanned(0, 0, 3, capacity, flat, oldLearned = false)
         assertEquals(2, watches.size(0))
         assertTrue(watches.sizeForScan(0, capacity) < 0)
         assertNull(watches.borrowOverflow(0))
         assertEquals(secondOverflow, watches[0, 0])
         assertEquals(packNativeWatch(1, 4, binary = true), watches[0, 1])
 
-        watches.swapRemoveScanned(0, 0, 2, capacity, flat)
+        watches.swapRemoveScanned(0, 0, 2, capacity, flat, oldLearned = true)
         assertEquals(1, watches.size(0))
         assertEquals(1, watches.sizeForScan(0, capacity))
         assertEquals(packNativeWatch(1, 4, binary = true), watches[0, 0])
@@ -462,7 +462,7 @@ class NativeWatchListsTest {
         watches.append(2, packNativeWatch(count, 0))
 
         for (i in count downTo 1) {
-            watches.swapRemoveScanned(0, 0, i, 0, oversized)
+            watches.swapRemoveScanned(0, 0, i, 0, oversized, oldLearned = true)
         }
         assertNull(watches.borrowOverflow(0))
 
