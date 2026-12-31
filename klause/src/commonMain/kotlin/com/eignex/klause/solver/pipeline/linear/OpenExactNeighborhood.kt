@@ -102,7 +102,7 @@ internal class OpenExactNeighborhood(
         val source = prepare(stop) ?: return null
         if (!source.prepareSource(stop)) return null
         return source.open(maxChecks = params.maxLeaves, cancellation = stop,
-            learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
+            learnedDb = SearchLearnedDbParams(),
             smtStats = state.smt, theorySolveStop = stop).also { planned ->
             if (lpTuning != LpTuning.DEFAULT) {
                 (planned.theory as? ExactLiraSearchComponent)?.solveWith(

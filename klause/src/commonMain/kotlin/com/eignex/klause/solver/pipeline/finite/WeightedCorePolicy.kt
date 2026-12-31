@@ -14,7 +14,6 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -35,8 +34,6 @@ internal fun weightedCoreDefaultScenario(
         scenario.diagnosticWorkLimit != null ||
         scenario.earlyCoreAdmission || scenario.coreRefinement != CoreRefinementMode.AUTO
     ) return scenario
-    val reader = options.bound
-    if (reader[ExecutionOption.coreEarly] != null || reader[ExecutionOption.coreRefinement] != null) return scenario
     if (problem.numBoolVars !in 1..WEIGHTED_CORE_COLUMNS || problem.factors.size > WEIGHTED_CORE_FACTORS ||
         problem.numIntVars != 0 || problem.numRealVars != 0 ||
         objective.boolWeightValues.size > problem.numBoolVars ||

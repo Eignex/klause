@@ -92,13 +92,10 @@ class ContinuousPolish(
         if (parts.isNotEmpty()) sink.addCompound(parts)
     }
 
-    /** Catalog identity and default-tuned factory. */
+    /** Catalog identity. */
     companion object {
         /** Stable catalog identifier (`"continuous-polish"`). */
         val ID: MoveSourceId = MoveSourceId("continuous-polish")
-
-        /** Default-configured continuous polish using `LocalSearchTuning.continuousPolishCadence`. */
-        fun tunedDefault(): ContinuousPolish = ContinuousPolish()
     }
 }
 

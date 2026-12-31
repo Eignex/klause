@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.config.PipelineConfigException
-import com.eignex.klause.localsearch.movesource.MoveSourceCatalog
-import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -15,38 +13,16 @@ import kotlin.test.assertTrue
 
 class EngineParamsTest {
     @Test
-    fun `ineffective numeric settings should retain input order and unknown keys`() {
-        val provided = listOf("smooth-prob", "noise", "unknown", "initial-temp", "cb", "smooth-prob")
-
-        val unused = ineffectiveNumerics("walksat", setOf("sa"), provided)
-
-        assertEquals(listOf("smooth-prob", "unknown", "cb", "smooth-prob"), unused)
-    }
-
-    @Test
-    fun `numeric settings no selected axis consumes should be ineffective`() {
-        assertEquals(listOf("noise"), ineffectiveNumerics("auto", emptySet(), listOf("noise")))
-        assertTrue(ineffectiveNumerics("cbls", emptySet(), listOf("noise", "smooth-prob", "tabu-tenure")).isEmpty())
-        assertTrue(ineffectiveNumerics("auto", setOf("walksat"), listOf("noise")).isEmpty())
-        assertTrue(ineffectiveNumerics("probsat", emptySet(), listOf("cb")).isEmpty())
-        assertTrue(ineffectiveNumerics("sa", emptySet(), listOf("initial-temp", "cooling-rate", "min-temp")).isEmpty())
-        assertEquals(listOf("tabu-tenure"), ineffectiveNumerics("fjump", emptySet(), listOf("tabu-tenure")))
-    }
-
-    @Test
-    fun `learned cleanup controls should reach fixed and portfolio workers`() {
+    fun `learned cleanup controls should reach backtrack workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
         val options = ExecutionOptions().withTuning(
             listOf("backtrack.learned-memory-work=1234", "backtrack.learned-memory-scratch-bytes=789"),
         )
 
-        val fixed = applyFixedBacktrackParams(base, options.reader(), allowSelectors = true, options.tuning.backtrack)
-        val worker = applyFixedBacktrackParams(base, options.reader(), allowSelectors = false, options.tuning.backtrack)
+        val configured = applyFixedBacktrackParams(base, options.reader(), options.tuning.backtrack)
 
-        for (configured in listOf(fixed, worker)) {
-            assertEquals(1234L, configured.learnedMemoryWork)
-            assertEquals(789L, configured.learnedMemoryScratchBytes)
-        }
+        assertEquals(1234L, configured.learnedMemoryWork)
+        assertEquals(789L, configured.learnedMemoryScratchBytes)
     }
 
     @Test
@@ -69,11 +45,10 @@ class EngineParamsTest {
     @Test
     fun `root inprocessing controls should remain opt in and reach backtrack workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
-        assertEquals(false, base.rootSimplification)
         assertEquals(0, base.rootProbeBatch)
         assertEquals(false, base.rootProbeBinaryGate)
         assertEquals(false, base.rootProbeGeneralGate)
-        val options = ExecutionOptions.parse(listOf("root-simplification=true")).withTuning(
+        val options = ExecutionOptions().withTuning(
             listOf(
                 "backtrack.root-simplify-batch=7",
                 "backtrack.root-probe-batch=3",
@@ -83,9 +58,7 @@ class EngineParamsTest {
                 "backtrack.root-probe-general-gate=true",
             ),
         )
-        val configured = applyFixedBacktrackParams(base, options.reader(), allowSelectors = false,
-            options.tuning.backtrack)
-        assertEquals(true, configured.rootSimplification)
+        val configured = applyFixedBacktrackParams(base, options.reader(), options.tuning.backtrack)
         assertEquals(7, configured.rootSimplifyBatch)
         assertEquals(3, configured.rootProbeBatch)
         assertEquals(256L, configured.rootProbeWork)
@@ -111,8 +84,7 @@ class EngineParamsTest {
                 "backtrack.inprocessing-probe-interval=20",
             ),
         )
-        val configured = applyFixedBacktrackParams(base, options.reader(), allowSelectors = false,
-            options.tuning.backtrack)
+        val configured = applyFixedBacktrackParams(base, options.reader(), options.tuning.backtrack)
 
         assertEquals(listOf(100L, 11L, 12L, 13L, 14L, 15L, 17L, 18L), listOf(configured.inprocessingWork,
             configured.inprocessingRootWork, configured.inprocessingProbeWork, configured.inprocessingSubsumeWork,
@@ -120,11 +92,6 @@ class EngineParamsTest {
             configured.inprocessingWarmupWork))
         assertEquals(16, configured.inprocessingGrowth)
         assertEquals(20L, configured.inprocessingProbeInterval)
-    }
-
-    @Test
-    fun `early objective core admission should reject parallel portfolios`() {
-        assertFailsWith<PipelineConfigException> { scenario(2, listOf("core-early=true")) }
     }
 
     private fun scenario(
@@ -168,21 +135,20 @@ class EngineParamsTest {
 
     @Test
     fun `a pinned backtrack arm should accept an override`() {
-        val resolved = pool("bt-arm=$anArm", "lp-branching=false")
+        val resolved = pool("bt-arm=$anArm", "pb-learning=false")
 
         assertEquals(1, resolved.pool?.size)
         val recipe = resolved.pool!!.single()().editing(resolved.edit)
         assertEquals(anArm, recipe.label)
-        assertTrue(!recipe.build(1L, null).lpPlan.branching)
+        assertEquals(false, recipe.build(1L, null).pbLearning)
     }
 
     @Test
-    fun `a pinned local search arm should accept a sources edit`() {
-        val params = ExecutionOptions.parse(listOf("arm=cbls/fixed", "sources=+pair-swap")).reader()
+    fun `a pinned local search arm should be the whole pool`() {
+        val params = ExecutionOptions.parse(listOf("arm=cbls/fixed")).reader()
 
         val recipe = resolveLocalSearchRecipes(params).pool!!.single()()
 
         assertEquals("cbls/fixed", recipe.label)
-        assertTrue(recipe.strategy.sources.any { it.source.id == MoveSourceCatalog.idOf("pair-swap") })
     }
 }

@@ -76,17 +76,6 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `non-positive luby units should exit with a configuration error`() {
-        val fzn = sourceFile(".fzn", "var 1..3: x; solve satisfy;")
-        for (base in listOf("0", "-1", Long.MIN_VALUE.toString())) {
-            val error = refusedCli("-e", "cp", "--param", "luby=$base", fzn.absolutePath)
-
-            assertTrue("luby" in error, error)
-            assertTrue("ArithmeticException" !in error, error)
-        }
-    }
-
-    @Test
     fun `a malformed instance should surface a clean format diagnostic and the cli error code`() {
         val fzn = sourceFile(".fzn", "var 1..3: x;\nconstraint not_a_real_builtin(;\n")
         val err = refusedCli(fzn.absolutePath)
@@ -182,26 +171,12 @@ class CliModeOptionsTest {
     fun `engine params should reach the single-solver engines`() {
         val fzn = sourceFile(".fzn", "var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
         for (engineArgs in listOf(
-            arrayOf("-e", "cp", "--param", "seed=7", "--param", "val-selector=max", "--param", "luby=50"),
-            arrayOf("-e", "ls", "--param", "strategy=cbls", "--param", "tabu-tenure=5", "-t", "5000"),
-            arrayOf("-e", "ls", "--param", "seed=7", "--param", "lambda=2.0", "-t", "5000"),
+            arrayOf("-e", "cp", "--param", "seed=7", "--param", "pb-learning=false"),
+            arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000"),
+            arrayOf("-e", "ls", "--param", "seed=7", "-t", "5000"),
         )) {
             val out = captureStdout { main(engineArgs + fzn.absolutePath) }
             assertMentions(out, "x = ", "----------")
-        }
-    }
-
-    @Test
-    fun `ls bare recipe axes and strategy-base overrides should all be valid`() {
-        val fzn = sourceFile(".fzn", "var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-        for (args in listOf(
-            arrayOf("--param", "sources=violated,argmin", "--param", "acceptance=walksat", "--param", "noise=0.2"),
-            arrayOf("--param", "strategy=feasibilityjump"),
-            arrayOf("--param", "strategy=cbls", "--param", "acceptance=sa"),
-        )) {
-            val out = captureStdout { main(arrayOf("-e", "ls", "-t", "5000") + args + fzn.absolutePath) }
-            assertTrue("x = " in out, "$args -> $out")
-            assertTrue("----------" in out, "$args -> $out")
         }
     }
 
@@ -252,19 +227,6 @@ class CliModeOptionsTest {
             main(arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000", fzn.absolutePath))
         }
         assertMentions(out, "x = ", "----------")
-    }
-
-    @Test
-    fun `fixed should reject selector overrides when a source search annotation exists`() {
-        val fzn = sourceFile(
-            ".fzn",
-            "var 1..3: x;\nconstraint int_lt(x, 3);\n" +
-                "solve :: int_search([x], input_order, indomain_min, complete) satisfy;\n",
-        )
-
-        val err = refusedCli("-e", "fixed", "--param", "var-selector=input-order", fzn.absolutePath)
-
-        assertTrue("var-selector" in err, err)
     }
 
     @Test

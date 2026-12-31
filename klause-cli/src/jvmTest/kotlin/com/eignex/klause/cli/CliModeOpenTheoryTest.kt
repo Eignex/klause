@@ -90,32 +90,6 @@ class CliModeOpenTheoryTest {
     }
 
     @Test
-    fun `open branching policies should reach the same verdict and an unknown one should be refused`() {
-        val smt = sourceFile(
-            ".smt2",
-            """
-            (declare-const x Int)
-            (declare-const p Bool)
-            (declare-const q Bool)
-            (assert (>= x 5))
-            (assert (or p q))
-            (assert (or (not p) (not q)))
-            (check-sat)
-            """.trimIndent(),
-        )
-
-        val activity = acceptedCli("--param", "open-branching=activity", smt.absolutePath)
-        val sourceOrder = acceptedCli("--param", "open-branching=source-order", smt.absolutePath)
-        val automatic = acceptedCli("--param", "open-branching=auto", smt.absolutePath)
-        val err = refusedCli("--param", "open-branching=nope", smt.absolutePath)
-
-        assertEquals("sat", activity.lines().firstOrNull(), activity)
-        assertEquals("sat", sourceOrder.lines().firstOrNull(), sourceOrder)
-        assertEquals("sat", automatic.lines().firstOrNull(), automatic)
-        assertTrue("open-branching" in err, err)
-    }
-
-    @Test
     fun `an open SMT objective over a continuous column should be searched by local search`() {
         val out = solveSource(
             ".smt2",

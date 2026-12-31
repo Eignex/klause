@@ -75,6 +75,3 @@ internal object PortfolioRoster {
 internal class RankedRecipe<T>(val role: ArmRole?, private val create: () -> T) : () -> T {
     override fun invoke(): T = create()
 }
-
-internal fun <T> (() -> T).edited(transform: (T) -> T): RankedRecipe<T> =
-    RankedRecipe((this as? RankedRecipe<*>)?.role) { transform(invoke()) }

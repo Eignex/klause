@@ -323,27 +323,6 @@ public final class com/eignex/klause/backtrack/TieredVariableSelector : com/eign
 	public synthetic fun pick (Ljava/lang/Object;Lkotlin/random/Random;)Lcom/eignex/klause/solver/search/VarRef;
 }
 
-public final class com/eignex/klause/backtrack/selector/Chb : com/eignex/klause/backtrack/selector/VariableSelector {
-	public fun <init> ()V
-	public fun <init> (DDDDD)V
-	public synthetic fun <init> (DDDDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun fresh ()Lcom/eignex/klause/backtrack/selector/Chb;
-	public synthetic fun fresh ()Lcom/eignex/klause/backtrack/selector/VariableSelector;
-	public synthetic fun fresh ()Lcom/eignex/klause/solver/search/VariableBranching;
-	public fun getTracksUnassign ()Z
-	public fun onCommit (Lcom/eignex/klause/solver/search/VarRef;)V
-	public fun onConflict (Lcom/eignex/klause/solver/search/VarRef;)V
-	public fun onConflict (Lcom/eignex/klause/solver/search/VarRef;Lcom/eignex/klause/propagation/PropagationResult$Unsat;)V
-	public fun onConflict (Lcom/eignex/klause/solver/search/VarRef;Lcom/eignex/klause/solver/search/BranchingConflict;)V
-	public fun onPropagation (Lcom/eignex/klause/propagation/PropagationResult$Implied;)V
-	public fun onRestart ()V
-	public fun onSessionCreated (Lcom/eignex/klause/propagation/PropagationSession;)V
-	public fun onSolution (Lcom/eignex/klause/solution/Sample;)V
-	public fun onUnassign (Lcom/eignex/klause/solver/search/VarRef;)V
-	public fun pick (Lcom/eignex/klause/propagation/PropagationSession;Lkotlin/random/Random;)Lcom/eignex/klause/solver/search/VarRef;
-	public synthetic fun pick (Ljava/lang/Object;Lkotlin/random/Random;)Lcom/eignex/klause/solver/search/VarRef;
-}
-
 public final class com/eignex/klause/backtrack/selector/DomainMaxRegret : com/eignex/klause/backtrack/selector/VariableSelector {
 	public static final field INSTANCE Lcom/eignex/klause/backtrack/selector/DomainMaxRegret;
 	public fun fresh ()Lcom/eignex/klause/backtrack/selector/DomainMaxRegret;
@@ -5726,19 +5705,6 @@ public final class com/eignex/klause/localsearch/AcceptanceCriterion$Improving :
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/localsearch/AdaptivePerturbationRestart : com/eignex/klause/localsearch/RestartPolicy {
-	public fun <init> ()V
-	public fun <init> (II)V
-	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getMaxFlipsBeforeRestart ()I
-	public final fun getPerturbationStrength ()I
-	public fun onFeasibleStall (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;D)V
-	public fun onLocalOptimum (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;D)V
-	public fun reset ()V
-	public fun restart (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;)V
-	public fun shouldRestart (I)Z
-}
-
 public abstract interface class com/eignex/klause/localsearch/AspirationCriterion {
 }
 
@@ -6185,18 +6151,6 @@ public final class com/eignex/klause/localsearch/LocalSearchState {
 	public final fun weightedNetDelta (Lcom/eignex/klause/solution/Move;)D
 }
 
-public final class com/eignex/klause/localsearch/LubyRestart : com/eignex/klause/localsearch/RestartPolicy {
-	public fun <init> ()V
-	public fun <init> (I)V
-	public synthetic fun <init> (IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getUnit ()I
-	public fun onFeasibleStall (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;D)V
-	public fun onLocalOptimum (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;D)V
-	public fun reset ()V
-	public fun restart (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;)V
-	public fun shouldRestart (I)Z
-}
-
 public final class com/eignex/klause/localsearch/MoveSink {
 	public static final field Companion Lcom/eignex/klause/localsearch/MoveSink$Companion;
 	public static final field NO_PROPOSER I
@@ -6338,14 +6292,6 @@ public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Greed
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Metropolis : com/eignex/klause/localsearch/acceptance/AcceptanceRule {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$Metropolis;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun steered (D)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule;
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$ProbSat : com/eignex/klause/localsearch/acceptance/AcceptanceRule {
 	public fun <init> ()V
 	public fun <init> (DD)V
@@ -6429,7 +6375,6 @@ public final class com/eignex/klause/localsearch/movesource/ContinuousPolish : c
 
 public final class com/eignex/klause/localsearch/movesource/ContinuousPolish$Companion {
 	public final fun getID-Y89aO88 ()Ljava/lang/String;
-	public final fun tunedDefault ()Lcom/eignex/klause/localsearch/movesource/ContinuousPolish;
 }
 
 public final class com/eignex/klause/localsearch/movesource/Frontier : com/eignex/klause/localsearch/movesource/MoveSource {
@@ -6456,14 +6401,6 @@ public abstract interface class com/eignex/klause/localsearch/movesource/MoveSou
 	public abstract fun getId-Y89aO88 ()Ljava/lang/String;
 	public abstract fun getPhase ()Lcom/eignex/klause/localsearch/movesource/Phase;
 	public abstract fun getPool ()Lcom/eignex/klause/localsearch/movesource/Pool;
-}
-
-public final class com/eignex/klause/localsearch/movesource/MoveSourceCatalog {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/movesource/MoveSourceCatalog;
-	public final fun configured (Ljava/lang/String;)Lcom/eignex/klause/localsearch/movesource/ConfiguredSource;
-	public final fun getLabels ()Ljava/util/List;
-	public final fun idOf-Rst3lpI (Ljava/lang/String;)Ljava/lang/String;
-	public final fun parse (Ljava/lang/String;)Ljava/util/List;
 }
 
 public final class com/eignex/klause/localsearch/movesource/MoveSourceId {
@@ -6536,19 +6473,7 @@ public final class com/eignex/klause/localsearch/movesource/SatisfiedStructured 
 }
 
 public final class com/eignex/klause/localsearch/movesource/SatisfiedStructured$Companion {
-	public final fun all ()Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured;
-	public final fun elected (I)Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured;
 	public final fun getID-Y89aO88 ()Ljava/lang/String;
-	public final fun sampled (I)Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured;
-}
-
-public final class com/eignex/klause/localsearch/movesource/SatisfiedStructured$Scope : java/lang/Enum {
-	public static final field All Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured$Scope;
-	public static final field Elected Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured$Scope;
-	public static final field Sampled Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured$Scope;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured$Scope;
-	public static fun values ()[Lcom/eignex/klause/localsearch/movesource/SatisfiedStructured$Scope;
 }
 
 public final class com/eignex/klause/localsearch/movesource/StallSwaps : com/eignex/klause/localsearch/movesource/MoveSource {
@@ -6578,46 +6503,23 @@ public final class com/eignex/klause/localsearch/movesource/ViolatedRepairs$Comp
 	public final fun getSINGLE ()Lcom/eignex/klause/localsearch/movesource/ViolatedRepairs;
 }
 
-public abstract class com/eignex/klause/localsearch/schedule/AbstractSchedule : com/eignex/klause/localsearch/schedule/Schedule {
-	public fun <init> (DD)V
-	protected final fun getMinTemperature ()D
-	public final fun getTemperature ()D
-	protected final fun setTemperature (D)V
-	protected final fun updateTemperature (D)V
-}
-
-public final class com/eignex/klause/localsearch/schedule/Geometric : com/eignex/klause/localsearch/schedule/AbstractSchedule {
-	public fun <init> ()V
-	public fun <init> (DDD)V
-	public synthetic fun <init> (DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCoolingRate ()D
-	public fun step ()V
-}
-
 public abstract interface class com/eignex/klause/localsearch/schedule/NoiseSchedule {
 	public abstract fun getLevel ()D
 	public abstract fun observe (J)V
 }
 
-public abstract interface class com/eignex/klause/localsearch/schedule/Schedule {
-	public abstract fun getTemperature ()D
-	public abstract fun step ()V
-}
-
 public final class com/eignex/klause/localsearch/schedule/ScheduleBundle {
 	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;)V
-	public synthetic fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lcom/eignex/klause/localsearch/schedule/Schedule;
-	public final fun component2 ()Lcom/eignex/klause/localsearch/schedule/WeightSchedule;
-	public final fun component3 ()Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;
-	public final fun component4 ()Lcom/eignex/klause/localsearch/RestartPolicy;
-	public final fun copy (Lcom/eignex/klause/localsearch/schedule/Schedule;Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;)Lcom/eignex/klause/localsearch/schedule/ScheduleBundle;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/schedule/ScheduleBundle;Lcom/eignex/klause/localsearch/schedule/Schedule;Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/schedule/ScheduleBundle;
+	public fun <init> (Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;)V
+	public synthetic fun <init> (Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/localsearch/schedule/WeightSchedule;
+	public final fun component2 ()Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;
+	public final fun component3 ()Lcom/eignex/klause/localsearch/RestartPolicy;
+	public final fun copy (Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;)Lcom/eignex/klause/localsearch/schedule/ScheduleBundle;
+	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/schedule/ScheduleBundle;Lcom/eignex/klause/localsearch/schedule/WeightSchedule;Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;Lcom/eignex/klause/localsearch/RestartPolicy;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/schedule/ScheduleBundle;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getNoise ()Lcom/eignex/klause/localsearch/schedule/NoiseSchedule;
 	public final fun getRestart ()Lcom/eignex/klause/localsearch/RestartPolicy;
-	public final fun getTemperature ()Lcom/eignex/klause/localsearch/schedule/Schedule;
 	public final fun getWeights ()Lcom/eignex/klause/localsearch/schedule/WeightSchedule;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -6654,29 +6556,6 @@ public final class com/eignex/klause/localsearch/scoring/MoveScoring : java/lang
 	public static fun values ()[Lcom/eignex/klause/localsearch/scoring/MoveScoring;
 }
 
-public final class com/eignex/klause/localsearch/strategy/AxisEdits {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/strategy/AxisEdits;
-	public final fun applySources (Ljava/util/List;Ljava/util/List;)Ljava/util/List;
-	public final fun tokens (Ljava/lang/String;)Ljava/util/List;
-}
-
-public final class com/eignex/klause/localsearch/strategy/AxisToken {
-	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;Ljava/lang/String;)V
-	public final fun appliesTo (Ljava/lang/String;)Z
-	public final fun getOp ()Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;
-	public final fun getSelector ()Ljava/lang/String;
-	public final fun getValue ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/strategy/AxisToken$Op : java/lang/Enum {
-	public static final field ADD Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;
-	public static final field REMOVE Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;
-	public static final field SET Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;
-	public static fun values ()[Lcom/eignex/klause/localsearch/strategy/AxisToken$Op;
-}
-
 public final class com/eignex/klause/localsearch/strategy/CblsKt {
 	public static final fun Cbls (DIDDDDIIIIDIIILcom/eignex/klause/localsearch/TabuFilter;Lcom/eignex/klause/localsearch/scoring/MoveScoring;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public static synthetic fun Cbls$default (DIDDDDIIIIDIIILcom/eignex/klause/localsearch/TabuFilter;Lcom/eignex/klause/localsearch/scoring/MoveScoring;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
@@ -6703,31 +6582,14 @@ public final class com/eignex/klause/localsearch/strategy/LocalSearchRecipe {
 	public final fun getOptimizeStrategy ()Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public final fun getPerMoveInvariants ()Z
 	public final fun getStrategy ()Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public final fun withAcceptance (Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
-	public final fun withRestart (Lcom/eignex/klause/localsearch/RestartPolicy;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
-	public final fun withScoring (Lcom/eignex/klause/localsearch/scoring/MoveScoring;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
-	public final fun withSources (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
-	public final fun withTemperature (Lcom/eignex/klause/localsearch/schedule/Schedule;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
 }
 
 public final class com/eignex/klause/localsearch/strategy/ProbSat {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/strategy/ProbSat;
-	public final fun adaptive (DDLcom/eignex/klause/localsearch/TabuFilter;ID)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun adaptive$default (Lcom/eignex/klause/localsearch/strategy/ProbSat;DDLcom/eignex/klause/localsearch/TabuFilter;IDILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public final fun bandit (DDLcom/eignex/klause/localsearch/TabuFilter;J)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public static synthetic fun bandit$default (Lcom/eignex/klause/localsearch/strategy/ProbSat;DDLcom/eignex/klause/localsearch/TabuFilter;JILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public final fun invoke (DDLcom/eignex/klause/localsearch/TabuFilter;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public static synthetic fun invoke$default (Lcom/eignex/klause/localsearch/strategy/ProbSat;DDLcom/eignex/klause/localsearch/TabuFilter;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-}
-
-public final class com/eignex/klause/localsearch/strategy/SimulatedAnnealing {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/strategy/SimulatedAnnealing;
-	public final fun invoke (DDDLcom/eignex/klause/localsearch/TabuFilter;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun invoke$default (Lcom/eignex/klause/localsearch/strategy/SimulatedAnnealing;DDDLcom/eignex/klause/localsearch/TabuFilter;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public final fun optimizer (Lcom/eignex/klause/localsearch/schedule/Schedule;ILcom/eignex/klause/localsearch/TabuFilter;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun optimizer$default (Lcom/eignex/klause/localsearch/strategy/SimulatedAnnealing;Lcom/eignex/klause/localsearch/schedule/Schedule;ILcom/eignex/klause/localsearch/TabuFilter;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public final fun withSchedule (Lcom/eignex/klause/localsearch/schedule/Schedule;Lcom/eignex/klause/localsearch/TabuFilter;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun withSchedule$default (Lcom/eignex/klause/localsearch/strategy/SimulatedAnnealing;Lcom/eignex/klause/localsearch/schedule/Schedule;Lcom/eignex/klause/localsearch/TabuFilter;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 }
 
 public final class com/eignex/klause/localsearch/strategy/SourceDrivenStrategy {
@@ -6751,14 +6613,6 @@ public final class com/eignex/klause/localsearch/strategy/StallPerturbation : ko
 	public fun <init> (I)V
 	public fun invoke (Lcom/eignex/klause/localsearch/LocalSearchState;)Lcom/eignex/klause/solution/Move;
 	public synthetic fun invoke (Ljava/lang/Object;)Ljava/lang/Object;
-}
-
-public final class com/eignex/klause/localsearch/strategy/WalkSat {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/strategy/WalkSat;
-	public final fun adaptive (DLcom/eignex/klause/localsearch/TabuFilter;ID)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun adaptive$default (Lcom/eignex/klause/localsearch/strategy/WalkSat;DLcom/eignex/klause/localsearch/TabuFilter;IDILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public final fun invoke (DLcom/eignex/klause/localsearch/TabuFilter;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun invoke$default (Lcom/eignex/klause/localsearch/strategy/WalkSat;DLcom/eignex/klause/localsearch/TabuFilter;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 }
 
 public final class com/eignex/klause/lowering/FloatCoordinate {
@@ -9773,7 +9627,6 @@ public final class com/eignex/klause/portfolio/LocalSearchCatalog {
 	public final fun byLabel (Ljava/lang/String;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
 	public final fun diverse (Lcom/eignex/klause/portfolio/Kind;ILcom/eignex/klause/stats/ProblemClass;)Ljava/util/List;
 	public static synthetic fun diverse$default (Lcom/eignex/klause/portfolio/LocalSearchCatalog;Lcom/eignex/klause/portfolio/Kind;ILcom/eignex/klause/stats/ProblemClass;ILjava/lang/Object;)Ljava/util/List;
-	public final fun factories (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
 	public final fun labels ()Ljava/util/List;
 	public final fun labels (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
 	public final fun ranked (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
@@ -9826,49 +9679,44 @@ public final class com/eignex/klause/portfolio/PortfolioScenario {
 	public static final field Companion Lcom/eignex/klause/portfolio/PortfolioScenario$Companion;
 	public static final field DEFAULT_ARMS I
 	public static final field DEFAULT_SLICE_WORK J
-	public fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)V
-	public synthetic fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)V
+	public synthetic fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
-	public final fun component10 ()Ljava/util/List;
-	public final fun component11 ()Lkotlin/jvm/functions/Function1;
-	public final fun component12 ()Lcom/eignex/klause/backtrack/BacktrackParams;
-	public final fun component13 ()Z
-	public final fun component14 ()I
+	public final fun component10 ()Lkotlin/jvm/functions/Function1;
+	public final fun component11 ()Lcom/eignex/klause/backtrack/BacktrackParams;
+	public final fun component12 ()Z
+	public final fun component13 ()J
+	public final fun component14 ()D
 	public final fun component15 ()I
-	public final fun component16 ()J
-	public final fun component17 ()D
-	public final fun component18 ()I
-	public final fun component19 ()Lcom/eignex/klause/solver/resources/NodeBudget;
+	public final fun component16 ()Lcom/eignex/klause/solver/resources/NodeBudget;
+	public final fun component17 ()Z
+	public final fun component18 ()Z
+	public final fun component19 ()J
 	public final fun component2 ()I
-	public final fun component20 ()Z
-	public final fun component21 ()Z
-	public final fun component22 ()J
-	public final fun component23 ()D
-	public final fun component24 ()Ljava/lang/Long;
+	public final fun component20 ()D
+	public final fun component21 ()Ljava/lang/Long;
+	public final fun component22 ()Z
+	public final fun component23 ()Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
+	public final fun component24 ()J
 	public final fun component25 ()Z
-	public final fun component26 ()Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
-	public final fun component27 ()J
-	public final fun component28 ()Z
+	public final fun component26 ()Z
+	public final fun component27 ()Z
+	public final fun component28 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
 	public final fun component29 ()Z
 	public final fun component3 ()Lcom/eignex/klause/portfolio/Kind;
-	public final fun component30 ()Z
-	public final fun component31 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
-	public final fun component32 ()Z
 	public final fun component4 ()Lcom/eignex/klause/portfolio/EngineMix;
 	public final fun component5 ()J
-	public final fun component6 ()D
-	public final fun component7 ()Lcom/eignex/klause/lp/bounding/LpConfig;
-	public final fun component8 ()Lkotlin/jvm/functions/Function1;
+	public final fun component6 ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun component7 ()Lkotlin/jvm/functions/Function1;
+	public final fun component8 ()Ljava/util/List;
 	public final fun component9 ()Ljava/util/List;
-	public final fun copy (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)Lcom/eignex/klause/portfolio/PortfolioScenario;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioScenario;IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;ZILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public final fun copy (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioScenario;IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/lp/bounding/LpConfig;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;ZILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAnnotationArm ()Lcom/eignex/klause/backtrack/BacktrackParams;
 	public final fun getArms ()I
 	public final fun getBtEdit ()Lkotlin/jvm/functions/Function1;
 	public final fun getBtPool ()Ljava/util/List;
-	public final fun getClauseShareMaxLbd ()I
-	public final fun getClauseShareMaxLen ()I
 	public final fun getCompanionActiveMillis ()J
 	public final fun getCoreRefinement ()Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
 	public final fun getCores ()I
@@ -9878,7 +9726,6 @@ public final class com/eignex/klause/portfolio/PortfolioScenario {
 	public final fun getExplicitArms ()Z
 	public final fun getKind ()Lcom/eignex/klause/portfolio/Kind;
 	public final fun getLpCeiling ()Lcom/eignex/klause/lp/bounding/LpConfig;
-	public final fun getLsLambda ()D
 	public final fun getLsPool ()Ljava/util/List;
 	public final fun getMaxSliceWork ()J
 	public final fun getNodeBudget ()Lcom/eignex/klause/solver/resources/NodeBudget;
@@ -12096,21 +11943,6 @@ public final class com/eignex/klause/solver/open/NonlinearIntegerTheoryParams {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/solver/open/OpenBranching : java/lang/Enum {
-	public static final field Activity Lcom/eignex/klause/solver/open/OpenBranching;
-	public static final field Automatic Lcom/eignex/klause/solver/open/OpenBranching;
-	public static final field Companion Lcom/eignex/klause/solver/open/OpenBranching$Companion;
-	public static final field SourceOrder Lcom/eignex/klause/solver/open/OpenBranching;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public final fun getId ()Ljava/lang/String;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/open/OpenBranching;
-	public static fun values ()[Lcom/eignex/klause/solver/open/OpenBranching;
-}
-
-public final class com/eignex/klause/solver/open/OpenBranching$Companion {
-	public final fun of (Ljava/lang/String;)Lcom/eignex/klause/solver/open/OpenBranching;
-}
-
 public final class com/eignex/klause/solver/open/OpenPreparation {
 	public final fun getClosedSides ()I
 	public final fun getInfeasible ()Z
@@ -12486,41 +12318,33 @@ public final class com/eignex/klause/solver/open/SourceIncumbentPublication {
 
 public final class com/eignex/klause/solver/open/TheoryParams {
 	public fun <init> ()V
-	public fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJI)V
-	public synthetic fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JJJLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJI)V
+	public synthetic fun <init> (JJJLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()J
-	public final fun component10 ()Lcom/eignex/klause/solver/resources/NodeBudget;
-	public final fun component11 ()I
+	public final fun component10 ()Ljava/lang/Long;
+	public final fun component11 ()J
 	public final fun component12 ()J
-	public final fun component13 ()J
-	public final fun component14 ()Ljava/lang/Long;
-	public final fun component15 ()J
-	public final fun component16 ()J
-	public final fun component17 ()I
+	public final fun component13 ()I
 	public final fun component2 ()J
 	public final fun component3 ()J
-	public final fun component4 ()Ljava/lang/Long;
-	public final fun component5 ()Ljava/lang/Integer;
-	public final fun component6 ()I
-	public final fun component7 ()Lcom/eignex/klause/solver/open/OpenBranching;
-	public final fun component8 ()Lcom/eignex/klause/util/ExecutionControl;
-	public final fun component9 ()Lcom/eignex/klause/util/ExecutionControl;
-	public final fun copy (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJI)Lcom/eignex/klause/solver/open/TheoryParams;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/TheoryParams;JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJIILjava/lang/Object;)Lcom/eignex/klause/solver/open/TheoryParams;
+	public final fun component4 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun component5 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun component6 ()Lcom/eignex/klause/solver/resources/NodeBudget;
+	public final fun component7 ()I
+	public final fun component8 ()J
+	public final fun component9 ()J
+	public final fun copy (JJJLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJI)Lcom/eignex/klause/solver/open/TheoryParams;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/TheoryParams;JJJLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/resources/NodeBudget;IJJLjava/lang/Long;JJIILjava/lang/Object;)Lcom/eignex/klause/solver/open/TheoryParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlnsIterations ()I
 	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
-	public final fun getLbdGlue ()I
 	public final fun getMaxDecisions ()J
 	public final fun getMaxFlips ()J
 	public final fun getMaxInstructions ()Ljava/lang/Long;
-	public final fun getMaxLearnedClauses ()Ljava/lang/Integer;
 	public final fun getMaxLeaves ()J
 	public final fun getNodeBudget ()Lcom/eignex/klause/solver/resources/NodeBudget;
-	public final fun getOpenBranching ()Lcom/eignex/klause/solver/open/OpenBranching;
 	public final fun getOpenWorkLimit ()J
 	public final fun getRandomSeed ()J
-	public final fun getSharedRestart ()Ljava/lang/Long;
 	public final fun getSourceLpAllocationLimit ()J
 	public final fun getSourceLpOperations ()I
 	public final fun getSourceLpWorkLimit ()J
@@ -14683,78 +14507,38 @@ public final class com/eignex/klause/solver/source/ExecutionOption {
 }
 
 public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
-	public final fun getAcceptance ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getAdaptiveRestart ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getAlnsIterations ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getArms ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getBacktrackArms ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getBacktrackArmsByLabel ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getCb ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getClauseShareLbd ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getClauseShareLen ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getCoolingRate ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getCoreEarly ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getCoreRefinement ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getCostAwarePropagation ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getDryRunPresolve ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getDryRunSolver ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getEmaRestart ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getEntries ()Ljava/util/List;
-	public final fun getInitialTemp ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getIntegerRowLearning ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getLambda ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getLbdGlue ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLocalSearchArm ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLocalSearchArms ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getLpBranching ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getLpRootCuts ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLsPhaseTimes ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLsResiduals ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getLuby ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getMaxDecisions ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getMaxFlips ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getMaxInstructions ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getMaxLearned ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getMidLbd ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getMinTemp ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getNiaCandidates ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getNiaMoves ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getNodeLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getNoise ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getNraDenseCoefficients ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getNraMatrixCells ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getNraWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getObjectiveGuidedValues ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getOpenBoundProof ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getOpenBranching ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getOpenWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getPbLearning ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getPhaseSaving ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getPortfolioProgress ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getPortfolioWork ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getPresolveWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getRephaseInterval ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getReproducible ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getRestart ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getRootSimplification ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getScoring ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSeed ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSharedRestart ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSmoothFactor ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSmoothProb ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSolutionPhasing ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceArm ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpAllocationLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSources ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getStrategy ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSubsumption ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getTabuTenure ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getTargetPhasing ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getTieredDb ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getValueSelector ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getVariableSelector ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getVivification ()Lcom/eignex/klause/solver/source/ExecutionOption;
 }
 
 public final class com/eignex/klause/solver/source/ExecutionOptionCategory : java/lang/Enum {
@@ -14879,51 +14663,6 @@ public final class com/eignex/klause/solver/source/SourceSetupRequest {
 	public final fun getProviders ()Lcom/eignex/klause/projection/FactorProjectionProviders;
 	public final fun getQuadraticObjective ()Lcom/eignex/klause/ir/QuadraticObjectiveSpec;
 	public final fun getSource ()Lcom/eignex/klause/solver/source/SourceAttachment;
-}
-
-public final class com/eignex/klause/solver/source/ValSelectorKind : java/lang/Enum {
-	public static final field Companion Lcom/eignex/klause/solver/source/ValSelectorKind$Companion;
-	public static final field MAX Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field MAX_SD Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field MEDIAN Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field MIDDLE Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field MIN Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field RANDOM Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field SOLUTION_GUIDED Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static final field SPLIT Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public final fun getId ()Ljava/lang/String;
-	public final fun selector ()Lcom/eignex/klause/backtrack/selector/ValueSelector;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public static fun values ()[Lcom/eignex/klause/solver/source/ValSelectorKind;
-}
-
-public final class com/eignex/klause/solver/source/ValSelectorKind$Companion {
-	public final fun fromId (Ljava/lang/String;)Lcom/eignex/klause/solver/source/ValSelectorKind;
-	public final fun ids ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/source/VarSelectorKind : java/lang/Enum {
-	public static final field CHB Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field Companion Lcom/eignex/klause/solver/source/VarSelectorKind$Companion;
-	public static final field DOMAIN_MAX_REGRET Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field INPUT_ORDER Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field LARGEST_DOMAIN Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field LARGEST_UPPER_BOUND Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field RANDOM Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field SMALLEST_DOMAIN Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field SMALLEST_LOWER_BOUND Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static final field VSIDS Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public final fun getId ()Ljava/lang/String;
-	public final fun selector (Ljava/lang/Long;)Lcom/eignex/klause/backtrack/selector/VariableSelector;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public static fun values ()[Lcom/eignex/klause/solver/source/VarSelectorKind;
-}
-
-public final class com/eignex/klause/solver/source/VarSelectorKind$Companion {
-	public final fun fromId (Ljava/lang/String;)Lcom/eignex/klause/solver/source/VarSelectorKind;
-	public final fun ids ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/solver/validation/LinearSourceWitness {

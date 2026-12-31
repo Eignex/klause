@@ -65,10 +65,6 @@ internal const val MAX_PRESERVED_ELEMENT_SELECTIONS: Int = 32
 // covers the remaining variables on subsequent picks.
 internal const val OBJECTIVE_SEED_MAX_PROPOSALS: Int = 64
 
-// Fallback temperature for Metropolis acceptance when no temperature schedule is attached (matches the default
-// initial temperature of Geometric schedules).
-internal const val DEFAULT_METROPOLIS_TEMPERATURE: Double = 1.0
-
 // Every heuristic tuning constant of local search, carried on LocalSearchEngine / LocalSearchState so lab sweeps
 // can override individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")
@@ -101,14 +97,6 @@ internal data class LocalSearchTuning(
     val realMoveOpenReach: Double = 8.0,
     // Ratio between the successive step lengths tried along a line.
     val realMoveStepRatio: Double = 4.0,
-    // Samples and caps of the move-source catalog; exceeding stops generating further candidates for that pick.
-    val defaultViolatedSample: Int = 4,
-    val defaultFrontierCap: Int = 32,
-    val defaultSatisfiedSample: Int = 4,
-    val defaultElectedCap: Int = 8,
-    val defaultArgminVars: Int = 8,
-    val defaultStallSwapCap: Int = 16,
-    val defaultPairSwapCap: Int = 8,
     // Candidate values of an argmin jump on a wide domain; stops scanning/drawing once reached.
     val argminMaxSatisfiedBreakpoints: Int = 8,
     val argminFallbackRandomTries: Int = 6,
@@ -122,7 +110,7 @@ internal data class LocalSearchTuning(
     val partitionRelocationProposals: Int = 4,
     val partitionRelocationAttempts: Int = 24,
     // Continuous polish cadence and Newton/CG/objective-descent budgets:
-    // - `continuousPolishCadence` (16, matching `defaultStallSwapCap`) amortizes sparse CG projection across
+    // - `continuousPolishCadence` (16) amortizes sparse CG projection across
     //   single-variable repair steps while still firing immediately on entering feasibility; skipped picks rely
     //   on the walk's ordinary move sources.
     // - `continuousPolishMaxRounds` (12, matching `realEquationNewtonRounds` and spatial leaf polish) gives
@@ -145,15 +133,15 @@ internal data class LocalSearchTuning(
     val continuousPolishObjectiveSteps: Int = 6,
     val continuousPolishObjectiveBacktracks: Int = 6,
     val continuousPolishObjectiveReprojRounds: Int = 4,
-    // Real columns explored per continuous-manifold descent pick (8, matching `defaultArgminVars` and
-    // `defaultPairSwapCap` to keep per-pick candidate scoring balanced); exceeding rotates the cursor.
+    // Real columns explored per continuous-manifold descent pick (8, to keep per-pick candidate scoring
+    // balanced with the other sources); exceeding rotates the cursor.
     val continuousManifoldVarsPerPick: Int = 8,
     // Refuted infeasible-state completion probe backoff:
-    // - `infeasibleCompletionViolatedStep` (16, matching `defaultStallSwapCap` and `continuousPolishCadence`) keeps
+    // - `infeasibleCompletionViolatedStep` (16, matching `continuousPolishCadence`) keeps
     //   near-feasible starts (< 16 violated factors) at 1x while scaling larger residual states by one repair-move
     //   multiple per 16 violated factors (measured on MIPLIB mixed-integer starts where unscaled probes thrashed
     //   between restarts).
-    // - `infeasibleCompletionMaxMultiplier` (8, matching `defaultArgminVars` and `continuousManifoldVarsPerPick`,
+    // - `infeasibleCompletionMaxMultiplier` (8, matching `continuousManifoldVarsPerPick`,
     //   i.e. three doublings) caps the initial violation multiple before consecutive plateau refutations double
     //   exponentially until violation halves or feasibility is reached; exceeding caps only the base multiple.
     val infeasibleCompletionViolatedStep: Int = 16,
@@ -191,13 +179,6 @@ internal data class LocalSearchTuning(
         require(realMoveStepRatio.isFinite() && realMoveStepRatio > 1.0) {
             "realMoveStepRatio must be greater than 1"
         }
-        require(defaultViolatedSample >= 1) { "defaultViolatedSample must be positive" }
-        require(defaultFrontierCap >= 1) { "defaultFrontierCap must be positive" }
-        require(defaultSatisfiedSample >= 1) { "defaultSatisfiedSample must be positive" }
-        require(defaultElectedCap >= 1) { "defaultElectedCap must be positive" }
-        require(defaultArgminVars >= 1) { "defaultArgminVars must be positive" }
-        require(defaultStallSwapCap >= 1) { "defaultStallSwapCap must be positive" }
-        require(defaultPairSwapCap >= 1) { "defaultPairSwapCap must be positive" }
         require(argminMaxSatisfiedBreakpoints >= 0) { "argminMaxSatisfiedBreakpoints must be non-negative" }
         require(argminFallbackRandomTries >= 0) { "argminFallbackRandomTries must be non-negative" }
         require(greedyInitMaxTries >= 1) { "greedyInitMaxTries must be positive" }

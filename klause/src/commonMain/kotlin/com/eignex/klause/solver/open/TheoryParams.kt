@@ -3,28 +3,6 @@ package com.eignex.klause.solver.open
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 
-/** Which Boolean branching a complete open-model traversal uses. */
-enum class OpenBranching(
-    /** Identifier accepted by the `open-branching` engine param. */
-    val id: String,
-) {
-    /** Static source order, false before true. */
-    SourceOrder("source-order"),
-
-    /** Conflict-activity order over the shared session. */
-    Activity("activity"),
-
-    /** Select branching from the complete traversal and its opening. */
-    Automatic("auto"),
-    ;
-
-    /** Resolution from the identifier the engine param carries. */
-    companion object {
-        /** The branching named [id], or null when no branching carries that name. */
-        fun of(id: String): OpenBranching? = entries.firstOrNull { it.id == id }
-    }
-}
-
 /** Cooperative limits shared by complete open-model theories. */
 data class TheoryParams(
     /** Maximum theory-check allowance; this is not a complete leaf count. */
@@ -33,20 +11,6 @@ data class TheoryParams(
     val openWorkLimit: Long = Long.MAX_VALUE,
     /** Maximum committed shared decisions, independent of open-theory work accounting. */
     val maxDecisions: Long = Long.MAX_VALUE,
-    /** Explicit shared-decision restart cadence, or null to use the traversal's default. */
-    val sharedRestart: Long? = null,
-    /** Retained shared learned-clause cap within each feasibility traversal, or null for no cap. */
-    val maxLearnedClauses: Int? = null,
-    /** LBD at or below which a learned clause is retained across reductions. */
-    val lbdGlue: Int = 2,
-    /**
-     * Boolean branching for each feasibility traversal.
-     *
-     * [OpenBranching.Automatic] selects conflict-activity branching with EMA restarts whenever the model has
-     * Boolean variables, and [OpenBranching.SourceOrder] otherwise. The theory decides the arithmetic residual
-     * at a leaf.
-     */
-    val openBranching: OpenBranching = OpenBranching.Automatic,
     /** Wall-clock timeout token, kept separate from external cancellation for result reporting. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** Cooperative cancellation token. */
@@ -74,8 +38,5 @@ data class TheoryParams(
         require(maxInstructions == null || maxInstructions >= 0) { "heuristic instruction cap must not be negative" }
         require(alnsIterations >= 0) { "ALNS iteration cap must not be negative" }
         require(maxDecisions >= 0) { "maximum decisions must not be negative" }
-        require(sharedRestart == null || sharedRestart > 0) { "shared restart must be positive" }
-        require(maxLearnedClauses == null || maxLearnedClauses >= 0) { "learned clause cap must not be negative" }
-        require(lbdGlue >= 0) { "glue threshold must not be negative" }
     }
 }

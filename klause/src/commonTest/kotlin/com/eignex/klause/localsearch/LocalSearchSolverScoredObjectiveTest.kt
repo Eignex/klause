@@ -14,11 +14,9 @@ import com.eignex.klause.localsearch.movesource.MoveSource
 import com.eignex.klause.localsearch.movesource.MoveSourceId
 import com.eignex.klause.localsearch.movesource.Phase
 import com.eignex.klause.localsearch.movesource.Pool
-import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.ProbSat
-import com.eignex.klause.localsearch.strategy.SimulatedAnnealing
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -74,16 +72,6 @@ class LocalSearchSolverScoredObjectiveTest {
         val objective = Objective { s -> abs(s.intValue(0) - 61_803L).toDouble() }
 
         val result = LocalSearchSolver(line(100_000)).minimize(objective, fromZero(maxFlips = 60))
-
-        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
-    }
-
-    @Test
-    fun `annealing should descend a caller scored curve`() {
-        val objective = Objective { s -> abs(s.intValue(0) - 618L).toDouble() }
-        val solver = LocalSearchSolver(line(1_000), SimulatedAnnealing.optimizer(Geometric(1.0, 0.99, 0.01)))
-
-        val result = solver.minimize(objective, fromZero(maxFlips = 400))
 
         assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
     }
@@ -291,17 +279,6 @@ class LocalSearchSolverScoredObjectiveTest {
         }
 
         for (value in found) assertTrue(value < 1e-8, "reached $found")
-    }
-
-    @Test
-    fun `annealing should descend a real column`() {
-        val objective = Objective { s -> abs(s.approximateRealValue(0) - 3.7) }
-        val solver = LocalSearchSolver(realLine(), SimulatedAnnealing.optimizer(Geometric(1.0, 0.9, 1e-6)))
-            .withContinuousSupport()
-
-        val result = solver.minimize(objective, realStart(400, 0.0))
-
-        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-2)
     }
 
     @Test

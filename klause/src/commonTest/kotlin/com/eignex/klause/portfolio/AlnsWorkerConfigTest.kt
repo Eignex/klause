@@ -88,7 +88,7 @@ class AlnsWorkerConfigTest {
             identity = identity,
         )
         val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.60, 0.80)).materialize(
-            WorkerSite(problem, index = 1, armId = 1, seed = 3L, lsLambda = 1.0, pools = pools),
+            WorkerSite(problem, index = 1, armId = 1, seed = 3L, pools = pools),
             objective,
             lsObjective = null,
         )
@@ -137,7 +137,7 @@ class AlnsWorkerConfigTest {
         solutions.offer(Sample(booleanArrayOf(false, false, true, true), LongArray(0)), 3.0)
         val pools = SharedPools(clauses = pool, cuts = null, solutions = solutions, identity = identity)
         val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.75, 1.0)).materialize(
-            WorkerSite(problem, index = 1, armId = 1, seed = 3L, lsLambda = 1.0, pools = pools),
+            WorkerSite(problem, index = 1, armId = 1, seed = 3L, pools = pools),
             objective,
             lsObjective = null,
         )
@@ -202,7 +202,7 @@ class AlnsWorkerConfigTest {
         solutions.offer(suboptimal, 2.0)
         val pools = SharedPools(clauses = pool, cuts = null, solutions = solutions, identity = identity)
         val worker = AlnsWorkerConfig(AlnsProfile.Default).materialize(
-            WorkerSite(problem, index = 1, armId = 1, seed = 7L, lsLambda = 1.0, pools = pools),
+            WorkerSite(problem, index = 1, armId = 1, seed = 7L, pools = pools),
             objective,
             lsObjective = null,
         )
@@ -276,7 +276,6 @@ class AlnsWorkerConfigTest {
             index = 0,
             armId = 0,
             seed = 1L,
-            lsLambda = 1.0,
             null,
         )
         try {
@@ -326,7 +325,7 @@ class AlnsWorkerConfigTest {
             .withNumericalLp()
             .withToleranceCheck { sample -> sample.ints[0] + sample.ints[1] + sample.reals[0] >= 2.0 - 1e-6 }
             .materialize(
-                WorkerSite(problem, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, pools = pools),
+                WorkerSite(problem, index = 0, armId = 0, seed = 1L, pools = pools),
                 objective,
                 lsObjective = null,
             )

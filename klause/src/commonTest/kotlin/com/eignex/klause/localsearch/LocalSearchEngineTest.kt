@@ -200,7 +200,7 @@ class LocalSearchEngineTest {
         val search = LocalSearchEngine(
             LocalSearchModel.open(problem),
             strategy = strategy,
-            restartPolicy = AdaptivePerturbationRestart(perturbationStrength = 0),
+            restartPolicy = IteratedLocalSearchRestart(initialPerturbationStrength = 0),
         )
         val params = LocalSearchParams(
             maxFlips = 2L,

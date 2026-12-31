@@ -171,8 +171,7 @@ internal class LocalSearchEngine(
         checkpoint: LocalSearchCheckpoint?,
     ) {
         // These reset policies start from an unanchored random draw; scoring before the sweep is redundant.
-        val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is AdaptivePerturbationRestart ||
-            configuredRestart is IteratedLocalSearchRestart || configuredRestart is LubyRestart
+        val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is IteratedLocalSearchRestart
         if (!randomDraw ||
             (!slicedInitialization(checkpoint) && definitionalSweep == null && state.realOperators == null)
         ) {
@@ -182,7 +181,6 @@ internal class LocalSearchEngine(
         prepareSteps(state.initialAssignmentSteps(null, checkpoint), params, checkpoint)
         prepareInitialAssignment(state, params, checkpoint)
         recomputeInitial(state, params, checkpoint)
-        (configuredRestart as? LubyRestart)?.advanceCadence()
     }
 
     private fun slicedInitialization(checkpoint: LocalSearchCheckpoint?): Boolean =

@@ -45,11 +45,10 @@ internal class WeightedClauseWorkers(
         index: Int,
         armId: Int,
         seed: Long,
-        lsLambda: Double,
         onEvent: ((String, SearchEvent) -> Unit)?,
     ): PortfolioWorker {
         fun site(problem: BakedProblem, pools: SharedPools?) =
-            WorkerSite(problem, index, armId, seed, lsLambda, onEvent = onEvent, pools = pools)
+            WorkerSite(problem, index, armId, seed, onEvent = onEvent, pools = pools)
         if (config is LocalSearchWorkerConfig && config.recipe.feasibleDescent != FeasibleDescent.RatchetAsConstraint) {
             val occurrences = scorer ?: return cancelled(config, armId)
             val share = scenario.engine != EngineMix.LOCAL_SEARCH && hasCompletePeers

@@ -30,7 +30,6 @@ import com.eignex.klause.localsearch.movesource.ObjectiveSeed
 import com.eignex.klause.localsearch.movesource.Phase
 import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.movesource.ViolatedRepairs
-import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.schedule.WeightSchedule
@@ -275,27 +274,6 @@ class SourceDrivenStrategyTest {
     )
 
     @Test
-    fun `driver should cool the schedule temperature for a metropolis acceptance`() {
-        // A permanently infeasible problem keeps the noise pool non-empty on every pick.
-        val temperature = Geometric(initialTemperature = 1.0, coolingRate = 0.9)
-        val strategy = SourceDrivenStrategy(
-            sources = listOf(ConfiguredSource(ViolatedRepairs(sampleCount = 4))),
-            scoring = MoveScoring.Break,
-            acceptance = AcceptanceRule.Metropolis,
-            schedule = ScheduleBundle(temperature = temperature),
-            feasibleDescent = FeasibleDescent.RatchetAsConstraint,
-        )
-        val state = LocalSearchState(infeasibleRing().bake(), Random(7))
-        state.recompute()
-        val t0 = temperature.temperature
-        repeat(20) { strategy.pickMove(state)?.let { move -> state.apply(move) } }
-        assertTrue(
-            temperature.temperature < t0,
-            "the driver must step the schedule temperature each Metropolis pick (was $t0)",
-        )
-    }
-
-    @Test
     fun `empty primary infeasible pool should try stall-gated sources before returning null`() {
         val emptyPrimary = object : MoveSource {
             override val id = MoveSourceId("test:empty-primary")
@@ -349,7 +327,7 @@ class SourceDrivenStrategyTest {
     }
 
     private val stochasticRules =
-        listOf(AcceptanceRule.WalkSatNoise(1.0), AcceptanceRule.ProbSat(), AcceptanceRule.Metropolis)
+        listOf(AcceptanceRule.WalkSatNoise(1.0), AcceptanceRule.ProbSat())
     private val pair = Move.Compound(listOf(Move.IntSet(2, 1), Move.IntSet(3, 1)))
 
     @Test

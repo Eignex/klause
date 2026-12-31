@@ -169,10 +169,6 @@ internal fun bindSourceExecutionControls(
         TheoryParams(
             openWorkLimit = reader.defaulted(ExecutionOption.openWorkLimit, defaults.openWorkLimit) ?: Long.MAX_VALUE,
             maxDecisions = decisions,
-            sharedRestart = reader[ExecutionOption.sharedRestart],
-            maxLearnedClauses = reader[ExecutionOption.maxLearned],
-            lbdGlue = reader[ExecutionOption.lbdGlue] ?: defaults.lbdGlue,
-            openBranching = reader[ExecutionOption.openBranching] ?: defaults.openBranching,
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
         ).withSourceLpLimits(reader, options.tuning.lp)

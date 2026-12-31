@@ -60,12 +60,4 @@ sealed interface AcceptanceRule {
         /** A higher level flattens the roulette toward uniform by scaling the break exponent down. */
         override fun steered(level: Double): AcceptanceRule = ProbSat(cb * (1.0 - level * 0.5), eps)
     }
-
-    /**
-     * Metropolis acceptance: sample the noise pool and take the first candidate with `delta <= 0` or
-     * `rng < exp(-delta / temperature)`. The driver owns the cooling schedule. S. Kirkpatrick, C. D. Gelatt,
-     * M. P. Vecchi, "Optimization by simulated annealing", Science 220, 1983,
-     * https://doi.org/10.1126/science.220.4598.671.
-     */
-    data object Metropolis : AcceptanceRule
 }
