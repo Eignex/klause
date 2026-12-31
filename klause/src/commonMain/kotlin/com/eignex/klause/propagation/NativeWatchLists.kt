@@ -182,8 +182,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
 
-    private fun setSizeAndFlags(lit: Int, value: Int) {
-        sizes[lit] = value xor capacity(lit)
+    private fun setSizeAndFlags(lit: Int, capacity: Int, value: Int) {
+        sizes[lit] = value xor capacity
     }
 
     fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
@@ -195,7 +195,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun markRootSourceRetired(lit: Int) {
-        if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)
+        val cap = capacity(lit)
+        val size = sizeAndFlags(lit, cap)
+        if (size != 0) setSizeAndFlags(lit, cap, size or Int.MIN_VALUE)
     }
 
     // A literal can hold a learned posting either in overflow or in a reserved source prefix slot.
@@ -216,18 +218,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun clearRetired(lit: Int) {
-        setSizeAndFlags(lit, size(lit))
+        val cap = capacity(lit)
+        setSizeAndFlags(lit, cap, sizeAndFlags(lit, cap) and Int.MAX_VALUE)
         clearLearnedRetired(lit)
     }
 
-    private fun resize(
-        lit: Int,
-        size: Int,
-        capacity: Int = capacity(lit),
-        previousSizeAndFlags: Int = if (size == 0) 0 else sizeAndFlags(lit, capacity),
-    ) {
+    private fun shrink(lit: Int, size: Int, capacity: Int, previousSizeAndFlags: Int) {
         val flags = if (size == 0) 0 else previousSizeAndFlags and Int.MIN_VALUE
-        sizes[lit] = (size or flags) xor capacity
+        setSizeAndFlags(lit, capacity, size or flags)
     }
 
     private fun learnedPrefixSize(lit: Int): Int =
@@ -367,7 +365,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             entries[overflowIndex] = entry
             overflowEntries = entries
         }
-        resize(lit, index + 1, capacity, previousSizeAndFlags)
+        setSizeAndFlags(lit, capacity, previousSizeAndFlags + 1)
         // Charge the bounded copy on append, outside funded reclamation.
         if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
         if (flat == null && capacity > 0 && overflowEntries != null) {
@@ -661,7 +659,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             if (size > capacity || removedLearned) noteTailRemoved(lit)
             clearLearnedRetired(lit)
         }
-        resize(lit, nextSize, capacity, previousSizeAndFlags)
+        shrink(lit, nextSize, capacity, previousSizeAndFlags)
         if (nextSize == 0) clearContiguous(lit)
     }
 
@@ -718,7 +716,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             if (size > capacity || removedLearned) noteTailRemoved(lit)
             clearLearnedRetired(lit)
         }
-        resize(lit, last, capacity, size)
+        setSizeAndFlags(lit, capacity, last)
         if (last == 0) clearContiguous(lit)
         return work
     }
@@ -785,7 +783,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun truncateTo(lit: Int, count: Int) {
         val capacity = capacity(lit)
-        val oldSize = size(lit)
+        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        val oldSize = previousSizeAndFlags and Int.MAX_VALUE
         val flat = promotedFlat(lit)
         val oldOverflow = maxOf(0, oldSize - capacity)
         val newOverflow = maxOf(0, count - capacity)
@@ -811,7 +810,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             if (hadTail) noteTailRemoved(lit)
             clearLearnedRetired(lit)
         }
-        resize(lit, count, capacity)
+        shrink(lit, count, capacity, previousSizeAndFlags)
         if (count == 0) clearContiguous(lit)
     }
 
