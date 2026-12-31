@@ -112,7 +112,16 @@ internal class PreparedSourceStructure(
     init {
         require(this.integerCoordinates.size == sourceIntCount && this.realCoordinates.size == sourceRealCount)
         execution.model?.let { factorProjections?.requireSource(it) }
-        soleFactorOwner = validateFactorOwnership(this.components, factorCount)
+        soleFactorOwner = validateComponentOwnership(this.components, factorCount, "factor", requireComplete = true) {
+            it.ownedFactors
+        }
+        for (component in this.components) {
+            if (component.participatingFactors !== component.ownedFactors) {
+                require(component.participatingFactors.allInRange(factorCount)) {
+                    "factor participation is outside the canonical model"
+                }
+            }
+        }
         when (execution) {
             is PreparedExecution.NonlinearInteger -> {
                 val projection = execution.projection
@@ -150,166 +159,61 @@ internal class PreparedSourceStructure(
     }
 }
 
-private fun validateFactorOwnership(
+internal inline fun validateComponentOwnership(
     components: List<ExecutionComponentDescriptor>,
-    factorCount: Int,
+    size: Int,
+    kind: String,
+    requireComplete: Boolean = false,
+    indices: (ExecutionComponentDescriptor) -> CompactIntList,
 ): Int {
-    if (factorCount == 0) {
-        validateEmptyModelOwnership(components)
-        return -1
-    }
     var nonEmptyCount = 0
     var singleOwner = -1
-    var allContiguousInRange = true
-    for (owner in components.indices) {
-        val owned = components[owner].ownedFactors
+    var total = 0
+    var allContiguous = true
+    for (i in components.indices) {
+        val owned = indices(components[i])
         if (owned.isEmpty()) continue
         nonEmptyCount++
-        singleOwner = owner
-        if (!owned.isContiguous || !owned.allInRange(factorCount)) {
-            allContiguousInRange = false
-        }
+        singleOwner = i
+        total += owned.size
+        if (!owned.isContiguous || !owned.allInRange(size)) allContiguous = false
     }
-    return when {
-        allContiguousInRange && nonEmptyCount == 1 -> {
-            validateParticipatingFactors(components, factorCount)
-            require(components[singleOwner].ownedFactors.size == factorCount) {
-                "every canonical factor requires a primary owner"
+    if (allContiguous) {
+        if (nonEmptyCount >= 2) {
+            val ranges = LongArray(nonEmptyCount)
+            var count = 0
+            for (i in components.indices) {
+                val owned = indices(components[i])
+                if (owned.isEmpty()) continue
+                ranges[count++] =
+                    (owned.rangeStart.toLong() shl 32) or (owned.rangeEndExclusive.toLong() and 0xFFFF_FFFFL)
             }
-            singleOwner
-        }
-
-        allContiguousInRange && nonEmptyCount >= 2 -> {
-            validateContiguousOwners(components, nonEmptyCount, factorCount)
-            -1
-        }
-
-        allContiguousInRange && nonEmptyCount == 0 -> {
-            validateParticipatingFactors(components, factorCount)
-            throw IllegalArgumentException("every canonical factor requires a primary owner")
-        }
-
-        else -> {
-            validateGeneralOwners(components, factorCount)
-            if (nonEmptyCount == 1) singleOwner else -1
-        }
-    }
-}
-
-private fun validateEmptyModelOwnership(components: List<ExecutionComponentDescriptor>) {
-    for (index in components.indices) {
-        val component = components[index]
-        require(component.ownedFactors.isEmpty()) { "factor ownership is outside the canonical model" }
-        require(component.participatingFactors.isEmpty()) { "factor participation is outside the canonical model" }
-    }
-}
-
-private fun validateParticipatingFactors(
-    components: List<ExecutionComponentDescriptor>,
-    factorCount: Int,
-) {
-    for (index in components.indices) {
-        val component = components[index]
-        if (component.participatingFactors !== component.ownedFactors) {
-            require(component.participatingFactors.allInRange(factorCount)) {
-                "factor participation is outside the canonical model"
+            ranges.sort()
+            var prevEnd = ranges[0].toInt()
+            for (i in 1 until count) {
+                val start = (ranges[i] ushr 32).toInt()
+                require(start >= prevEnd) { "$kind $start has multiple primary owners" }
+                prevEnd = ranges[i].toInt()
             }
         }
+        if (requireComplete) require(total == size) { "every canonical $kind requires a primary owner" }
+        return if (nonEmptyCount == 1) singleOwner else -1
     }
-}
-
-private fun validateContiguousOwners(
-    components: List<ExecutionComponentDescriptor>,
-    nonEmptyCount: Int,
-    factorCount: Int,
-) {
-    val total = if (nonEmptyCount == 2) {
-        validateTwoContiguousOwners(components)
-    } else {
-        validateManyContiguousOwners(components, nonEmptyCount)
-    }
-    validateParticipatingFactors(components, factorCount)
-    require(total == factorCount) { "every canonical factor requires a primary owner" }
-}
-
-private fun validateTwoContiguousOwners(components: List<ExecutionComponentDescriptor>): Int {
-    var firstStart = -1
-    var firstEnd = 0
-    var secondStart = -1
-    var secondEnd = 0
-    for (owner in components.indices) {
-        val owned = components[owner].ownedFactors
-        if (owned.isEmpty()) continue
-        if (firstStart < 0) {
-            firstStart = owned.rangeStart
-            firstEnd = owned.rangeEndExclusive
-        } else {
-            secondStart = owned.rangeStart
-            secondEnd = owned.rangeEndExclusive
-            break
-        }
-    }
-    val earlierEnd = if (firstStart <= secondStart) firstEnd else secondEnd
-    val laterStart = if (firstStart <= secondStart) secondStart else firstStart
-    require(laterStart >= earlierEnd) { "factor $laterStart has multiple primary owners" }
-    return (firstEnd - firstStart) + (secondEnd - secondStart)
-}
-
-private fun validateManyContiguousOwners(
-    components: List<ExecutionComponentDescriptor>,
-    nonEmptyCount: Int,
-): Int {
-    val ranges = LongArray(nonEmptyCount)
-    var count = 0
-    for (owner in components.indices) {
-        val owned = components[owner].ownedFactors
-        if (owned.isEmpty()) continue
-        ranges[count++] = packRange(owned.rangeStart, owned.rangeEndExclusive)
-    }
-    ranges.sort()
-    var prevEnd = rangeEnd(ranges[0])
-    var total = prevEnd - rangeStart(ranges[0])
-    for (index in 1 until count) {
-        val start = rangeStart(ranges[index])
-        val end = rangeEnd(ranges[index])
-        require(start >= prevEnd) { "factor $start has multiple primary owners" }
-        total += end - start
-        prevEnd = end
-    }
-    return total
-}
-
-private fun packRange(start: Int, end: Int): Long = (start.toLong() shl 32) or (end.toLong() and 0xFFFF_FFFFL)
-
-private fun rangeStart(packed: Long): Int = (packed ushr 32).toInt()
-
-private fun rangeEnd(packed: Long): Int = packed.toInt()
-
-private fun validateGeneralOwners(
-    components: List<ExecutionComponentDescriptor>,
-    factorCount: Int,
-) {
-    // Transient bitset avoids retaining an O(factorCount) owner array on every prepared plan.
-    val seen = LongArray(((factorCount - 1) ushr 6) + 1)
+    // Transient bitset avoids retaining an O(size) owner array on every prepared plan.
+    val seen = if (size == 0) LongArray(0) else LongArray(((size - 1) ushr 6) + 1)
     var ownedCount = 0
-    for (owner in components.indices) {
-        val component = components[owner]
-        val owned = component.ownedFactors
-        owned.forEachValue { factor ->
-            require(factor in 0 until factorCount) { "factor ownership is outside the canonical model" }
-            val word = factor ushr 6
-            val bit = 1L shl (factor and 63)
-            require((seen[word] and bit) == 0L) { "factor $factor has multiple primary owners" }
+    for (i in components.indices) {
+        indices(components[i]).forEachValue { index ->
+            require(index in 0 until size) { "$kind ownership is outside the model" }
+            val word = index ushr 6
+            val bit = 1L shl (index and 63)
+            require((seen[word] and bit) == 0L) { "$kind $index has multiple primary owners" }
             seen[word] = seen[word] or bit
             ownedCount++
         }
-        if (component.participatingFactors !== owned) {
-            require(component.participatingFactors.allInRange(factorCount)) {
-                "factor participation is outside the canonical model"
-            }
-        }
     }
-    require(ownedCount == factorCount) { "every canonical factor requires a primary owner" }
+    if (requireComplete) require(ownedCount == size) { "every canonical $kind requires a primary owner" }
+    return if (nonEmptyCount == 1) singleOwner else -1
 }
 
 internal class PreparedOperationBinding(
