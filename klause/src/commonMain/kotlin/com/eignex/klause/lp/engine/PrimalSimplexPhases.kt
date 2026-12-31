@@ -10,8 +10,7 @@ internal class PrimalSimplexPhases(
     private val workspace: SimplexWorkspace,
     private val control: SimplexSolveControl,
     private val observations: SimplexObservations,
-    private val operations: PrimalBasisOperations,
-    private val monitor: SimplexPhaseMonitor,
+    private val kernel: SimplexBasisKernel,
     private val tolerance: Double = SIMPLEX_TOLERANCE,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -22,7 +21,7 @@ internal class PrimalSimplexPhases(
     private val phaseOneGradient = workspace.phaseOneGradient
     private val phaseOneDuals = workspace.phaseOneDuals
     private val work = control.work
-    private val progressTrace: SimplexProgressTrace? get() = monitor.trace
+    private val progressTrace: SimplexProgressTrace? get() = kernel.progressTrace
     private var phaseOneRatio: PrimalPhaseOneRatio? = null
 
     // The improving ray of the last UNBOUNDED stop over all columns, scaled. A basic rate the ratio test read as no
@@ -46,7 +45,7 @@ internal class PrimalSimplexPhases(
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
-        val beta = operations.basicValues(phaseOneBeta)
+        val beta = kernel.basicValues(phaseOneBeta)
         if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
         val gamma = phaseOneGradient
         val pi = phaseOneDuals
@@ -54,7 +53,7 @@ internal class PrimalSimplexPhases(
         var phaseOneDegenerate = 0
         var valueUpdates = 0
         while (control.iterationsRemain(progress)) {
-            monitor.checkpoint(progress)
+            kernel.checkpoint(progress)
             val iteration = progress.primalIterations++
             if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
                 return stopped(LpFloatTermination.CANCELLED)
@@ -68,22 +67,22 @@ internal class PrimalSimplexPhases(
             }
             var w = phaseOneViolation(model, numerical, beta, gamma)
             if (w <= feasibilityTolerance && valueUpdates > 0) {
-                operations.basicValues(beta)
+                kernel.basicValues(beta)
                 valueUpdates = 0
                 if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
                 w = phaseOneViolation(model, numerical, beta, gamma)
             }
-            monitor.sample(SimplexPhase.PRIMAL_FEASIBILITY, beta)
+            kernel.sample(SimplexPhase.PRIMAL_FEASIBILITY, beta)
             if (w <= feasibilityTolerance) return PrimalPhaseResult.COMPLETE // feasible
 
-            operations.transposeGradient(gamma, pi)
-            when (operations.refactorAtSafePoint()) {
+            kernel.transposeGradient(gamma, pi)
+            when (kernel.refactorPrimalAtSafePoint()) {
                 null -> Unit
 
                 // Fresh factors of the same basis after a routine trigger: re-derive β on them and price again,
                 // spending no restart; the iteration it takes keeps a trigger at every safe point bounded.
                 PrimalPhaseRefactor.UNCHANGED -> {
-                    operations.basicValues(beta)
+                    kernel.basicValues(beta)
                     valueUpdates = 0
                     continue
                 }
@@ -98,12 +97,12 @@ internal class PrimalSimplexPhases(
             var q = -1
             var qAtLower = true
             var best = tolerance
-            monitor.profiled(SimplexProfilePhase.PRICING) {
-                val products = operations.columnProducts(pi)
+            kernel.profiled(SimplexProfilePhase.PRICING) {
+                val products = kernel.columnProducts(pi)
                 for (j in 0 until numVars) {
                     if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                     progressTrace?.let { it.pricedColumns++ }
-                    operations.chargeColumn(j)
+                    kernel.chargeColumn(j)
                     val pj = products[j]
                     val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && pj > 0.0)
                     val gain = if (atLower) pj else -pj
@@ -122,7 +121,7 @@ internal class PrimalSimplexPhases(
             }
             if (q == -1) {
                 if (valueUpdates > 0) {
-                    operations.basicValues(beta)
+                    kernel.basicValues(beta)
                     valueUpdates = 0
                     continue
                 }
@@ -130,7 +129,7 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.INFEASIBLE
             }
 
-            val spike = operations.spike(q)
+            val spike = kernel.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0
             val canFlip = status[q] != VarStatus.FREE &&
                 if (qAtLower) model.hasFiniteUpper(q) else model.hasFiniteLower(q)
@@ -200,7 +199,7 @@ internal class PrimalSimplexPhases(
                 if (phaseOneIncrementalValues && tMax.isFinite()) advancePhaseOneValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
                 if (!phaseOneIncrementalValues || !tMax.isFinite() || ++valueUpdates >= tuning.primalRefreshInterval) {
-                    operations.basicValues(beta)
+                    kernel.basicValues(beta)
                     valueUpdates = 0
                 }
                 continue
@@ -218,15 +217,15 @@ internal class PrimalSimplexPhases(
             basicVar[leaving] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
-            when (operations.foldPivot(leaving, q, evicted)) {
+            when (kernel.foldPrimalPivot(leaving, q, evicted)) {
                 PivotFold.UPDATED -> {
                     if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalRefreshInterval) {
-                        operations.basicValues(beta)
+                        kernel.basicValues(beta)
                         valueUpdates = 0
                     }
                 }
                 PivotFold.REBUILT -> {
-                    operations.basicValues(beta)
+                    kernel.basicValues(beta)
                     valueUpdates = 0
                 }
                 PivotFold.RESIDUAL_REBUILT -> return PrimalPhaseResult.RESTART
@@ -246,7 +245,7 @@ internal class PrimalSimplexPhases(
         beta: DoubleArray,
         gradient: DoubleArray,
     ): Double =
-        monitor.profiled(SimplexProfilePhase.FEASIBILITY_SCAN) {
+        kernel.profiled(SimplexProfilePhase.FEASIBILITY_SCAN) {
             var violation = 0.0
             for (i in 0 until model.m) {
                 val column = basicVar[i]
@@ -331,7 +330,7 @@ internal class PrimalSimplexPhases(
         var dualUpdates = 0
         unboundedRay = null
         while (control.iterationsRemain(progress)) {
-            monitor.checkpoint(progress)
+            kernel.checkpoint(progress)
             val iteration = progress.primalIterations++
             if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
                 return stopped(LpFloatTermination.CANCELLED)
@@ -348,12 +347,12 @@ internal class PrimalSimplexPhases(
             progress.primalBlandActive = bland
             val pricedFresh = duals == null
             if (duals == null) {
-                val freshDuals = operations.objectiveDuals()
-                when (operations.refactorAtSafePoint()) {
+                val freshDuals = kernel.objectiveDuals()
+                when (kernel.refactorPrimalAtSafePoint()) {
                     null -> Unit
 
                     PrimalPhaseRefactor.UNCHANGED -> {
-                        operations.basicValues(beta)
+                        kernel.basicValues(beta)
                         valueUpdates = 0
                         continue
                     }
@@ -364,11 +363,11 @@ internal class PrimalSimplexPhases(
 
                     PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
                 }
-                monitor.profiled(SimplexProfilePhase.PRICING) {
-                    val products = operations.columnProducts(freshDuals)
+                kernel.profiled(SimplexProfilePhase.PRICING) {
+                    val products = kernel.columnProducts(freshDuals)
                     for (j in 0 until numVars) {
                         if (status[j] == VarStatus.BASIC || fixed[j]) continue
-                        operations.chargeColumn(j)
+                        kernel.chargeColumn(j)
                         reducedCosts[j] = numerical.costD(j) - products[j]
                     }
                 }
@@ -378,8 +377,8 @@ internal class PrimalSimplexPhases(
             var q = -1
             var qAtLower = true
             var bestScore = 0.0
-            monitor.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
-            monitor.profiled(SimplexProfilePhase.PRICING) {
+            kernel.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
+            kernel.profiled(SimplexProfilePhase.PRICING) {
                 for (j in 0 until numVars) {
                     if (status[j] == VarStatus.BASIC || fixed[j]) continue
                     progressTrace?.let { it.pricedColumns++ }
@@ -405,7 +404,7 @@ internal class PrimalSimplexPhases(
             if (q == -1) {
                 if (dualUpdates > 0 || valueUpdates > 0) {
                     if (valueUpdates > 0) {
-                        operations.basicValues(beta)
+                        kernel.basicValues(beta)
                         valueUpdates = 0
                         if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
                     }
@@ -415,11 +414,11 @@ internal class PrimalSimplexPhases(
                         progress.primalIterations--
                         continue
                     }
-                    when (operations.refactorAtSafePoint()) {
+                    when (kernel.refactorPrimalAtSafePoint()) {
                         null -> Unit
 
                         PrimalPhaseRefactor.UNCHANGED -> {
-                            operations.basicValues(beta)
+                            kernel.basicValues(beta)
                             duals = null
                             dualUpdates = 0
                             progress.primalIterations--
@@ -435,7 +434,7 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.COMPLETE // no improving column ⇒ optimal
             }
 
-            val spike = operations.spike(q)
+            val spike = kernel.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0 // x_q moves by dir·t, t ≥ 0
             val canFlip = status[q] != VarStatus.FREE &&
                 if (qAtLower) model.hasFiniteUpper(q) else model.hasFiniteLower(q)
@@ -520,7 +519,7 @@ internal class PrimalSimplexPhases(
                 }
             }
             if (minTrueStep < -feasibilityTolerance && valueUpdates > 0) {
-                operations.basicValues(beta)
+                kernel.basicValues(beta)
                 valueUpdates = 0
                 progress.primalIterations--
                 continue
@@ -528,7 +527,7 @@ internal class PrimalSimplexPhases(
             if (!canFlip && !minTrueStep.isFinite()) {
                 if (valueUpdates > 0 || dualUpdates > 0) {
                     if (valueUpdates > 0) {
-                        operations.basicValues(beta)
+                        kernel.basicValues(beta)
                         valueUpdates = 0
                     }
                     duals = null
@@ -557,7 +556,7 @@ internal class PrimalSimplexPhases(
                 if (carried) {
                     valueUpdates++
                 } else {
-                    operations.basicValues(beta)
+                    kernel.basicValues(beta)
                     valueUpdates = 0
                 }
                 continue
@@ -566,7 +565,7 @@ internal class PrimalSimplexPhases(
             if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
                 if (valueUpdates > 0 || dualUpdates > 0) {
                     if (valueUpdates > 0) {
-                        operations.basicValues(beta)
+                        kernel.basicValues(beta)
                         valueUpdates = 0
                     }
                     duals = null
@@ -585,7 +584,7 @@ internal class PrimalSimplexPhases(
             var touchedCount = 0
             val currentDuals = duals
             if (carryDuals && dualUpdates < tuning.primalRefreshInterval - 1) {
-                val pivotRow = operations.pivotalRow(leaving)
+                val pivotRow = kernel.pivotalRow(leaving)
                 computedPivotRow = true
                 if (epoch == Int.MAX_VALUE) {
                     workspace.beginDualPass()
@@ -593,7 +592,7 @@ internal class PrimalSimplexPhases(
                 }
                 epoch++
                 touchedCount = formPivotRow(epoch, pivotRow, rowPtr, rowCols, rowVals)
-                val advanced = monitor.profiled(SimplexProfilePhase.PRICING) {
+                val advanced = kernel.profiled(SimplexProfilePhase.PRICING) {
                     advancePhaseTwoDuals(
                         fixed, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
                         spikePivot,
@@ -638,17 +637,17 @@ internal class PrimalSimplexPhases(
             basicVar[leaving] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
-            when (operations.foldPivot(leaving, q, evicted, withPivotEta = computedPivotRow)) {
+            when (kernel.foldPrimalPivot(leaving, q, evicted, withPivotEta = computedPivotRow)) {
                 PivotFold.UPDATED -> {
                     if (carriedValues) {
                         valueUpdates++
                     } else {
-                        operations.basicValues(beta)
+                        kernel.basicValues(beta)
                         valueUpdates = 0
                     }
                 }
                 PivotFold.REBUILT -> {
-                    operations.basicValues(beta)
+                    kernel.basicValues(beta)
                     valueUpdates = 0
                     duals = null
                     dualUpdates = 0
@@ -709,7 +708,7 @@ internal class PrimalSimplexPhases(
         rowPtr: IntArray,
         rowCols: IntArray,
         rowVals: DoubleArray,
-    ): Int = monitor.profiled(SimplexProfilePhase.PRICING) {
+    ): Int = kernel.profiled(SimplexProfilePhase.PRICING) {
         var touchedCount = 0
         val entries = workspace.pivotRowEntries
         val epochs = workspace.columnEpochs

@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -395,8 +394,7 @@ class DualReducedCostPricingTest {
         val perturbation = SimplexCostPerturbation(basis.status, observations, tieSeed = 1L)
         val work = LpWork()
         var dots = 0
-        val operations = object : DualBasisOperations {
-            override val updateCount: Int = 0
+        val operations = object : SimplexPhasePricing {
             override fun objectiveDuals(): DoubleArray = duals
             override fun columnProducts(values: DoubleArray): DoubleArray = DoubleArray(costs.size)
             override fun chargeColumn(column: Int) = Unit
@@ -404,18 +402,7 @@ class DualReducedCostPricingTest {
                 dots++
                 return columnDots(values, column)
             }
-            override fun basicValues(out: DoubleArray): DoubleArray = out
-            override fun pivotalRow(row: Int): IndexedVector = IndexedVector(m)
-            override fun weightFtran(pivotRow: IndexedVector): IndexedVector = IndexedVector(m)
-            override fun spike(column: Int): IndexedVector = IndexedVector(m)
-            override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? = null
-            override fun refactorAtSafePoint(): SimplexBasisRefactor? = null
-            override fun pivotalRowResidualAcceptable(row: Int): Boolean = true
-            override fun recoverNumerically(): SimplexBasisRefactor = SimplexBasisRefactor.UNCHANGED
-            override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold = PivotFold.UPDATED
             override fun columnNnz(column: Int): Int = 1
-            override fun sampleBoundSupport(column: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe =
-                TheoryProbe.ArithmeticDeclined
         }
         val pricing = DualReducedCostPricing(
             basis, workspace, perturbation, operations, observations, work, SIMPLEX_TOLERANCE,

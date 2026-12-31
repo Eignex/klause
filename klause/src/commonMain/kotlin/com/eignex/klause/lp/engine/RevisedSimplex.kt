@@ -76,9 +76,6 @@ internal class RevisedSimplex(
         get() = observations.lastTheoryPricingEstimatedFtranWorkOps
     internal val lastTheoryPricingSelections: Int get() = observations.lastTheoryPricingSelections
     internal val lastTheorySelectedColumn: Int get() = observations.lastTheorySelectedColumn
-    internal var progressTrace: SimplexProgressTrace? =
-        if (pricing.basisEntryLimit != Long.MAX_VALUE) SimplexProgressTrace() else null
-        private set
 
     internal fun enableProgressTrace(profile: Boolean = false) {
         check(activeSolve == null)
@@ -102,37 +99,6 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun traceProgress(phase: SimplexPhase, beta: DoubleArray) {
-        val trace = progressTrace ?: return
-        if (!trace.iteration(phase)) return
-        var scaledObjective = 0.0
-        var violation = 0.0
-        var maximum = 0.0
-        var count = 0
-        for (j in 0 until numVars) {
-            val value = when (status[j]) {
-                VarStatus.AT_LOWER, VarStatus.FIXED -> lowerAt(j)
-                VarStatus.AT_UPPER -> upperAt(j)
-                else -> 0.0
-            }
-            if (cost(j) != 0.0) scaledObjective += cost(j) * value
-        }
-        for (i in 0 until m) {
-            val j = basicVar[i]
-            scaledObjective += cost(j) * beta[i]
-            val below = if (finiteLowerAt(j)) lowerAt(j) - beta[i] else 0.0
-            val above = if (finiteUpperAt(j)) beta[i] - upperAt(j) else 0.0
-            val amount = maxOf(0.0, below, above)
-            if (amount > feasibilityTolerance) {
-                violation += amount
-                maximum = maxOf(maximum, amount)
-                count++
-            }
-        }
-        val objective = model.objConstantD + numerical.sourceObjective(scaledObjective)
-        trace.samples.add(SimplexProgressSample(phase, observations.pivots, work.ops,
-            objective, violation, maximum, count))
-    }
     internal val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
     override val lastTermination: LpFloatTermination? get() = observations.termination
     private var continuationAvailable = false
@@ -147,24 +113,19 @@ internal class RevisedSimplex(
     private var basisCaptureEligible = model.exactState == null
     override var solvedExactState: LpExactState? = null
         private set
-    override val phaseMonitor = object : SimplexPhaseMonitor() {
-        override val trace: SimplexProgressTrace? get() = progressTrace
 
-        override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
-
-        override suspend fun checkpoint(progress: SolveProgress) {
-            if (activeSolve != null) pauseNumerical(progress.iterations)
-        }
+    override suspend fun checkpoint(progress: SolveProgress) {
+        if (activeSolve != null) pauseNumerical(progress.iterations)
     }
 
     private val primalPhases = PrimalSimplexPhases(
-        basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
+        basisLifecycle, workspace, solveControl, observations, this,
         tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
     )
 
     private val dualPhase = DualSimplexPhase(
         basisLifecycle, workspace, pricingState, artificialBounds, costPerturbation, solveControl, observations,
-        dualOperations, phaseMonitor, pricing,
+        this, pricing,
         tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
     )
 
@@ -1228,7 +1189,7 @@ internal class RevisedSimplex(
                 ),
             )
         terminalPricingStop()?.let { return stoppedBound(it) }
-        val y = duals()
+        val y = objectiveDuals()
         terminalPricingStop()?.let { return stoppedBound(it, y) }
         when (refactorAtQualitySafePoint()) {
             null -> Unit
@@ -1533,7 +1494,7 @@ internal class RevisedSimplex(
                 PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
                 PivotFold.FAILED -> return IterationResult.FAILED
             }
-            val products = columnProducts(duals())
+            val products = columnProducts(objectiveDuals())
             for (j in 0 until numVars) {
                 if (j % SIMPLEX_CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
                 work.add(1)
@@ -1552,7 +1513,7 @@ internal class RevisedSimplex(
     }
 
     private fun installArtificialBounds(): Boolean =
-        artificialBounds.install(model, numerical, primalOperations, tolerance) {
+        artificialBounds.install(model, numerical, this, tolerance) {
             if (dualFeasible()) {
                 true
             } else {
@@ -1651,7 +1612,7 @@ internal class RevisedSimplex(
             exactState != null && cachedDualObjective === exactState.model.objective &&
             cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
             observations.pivots == 0 && observations.refactorizations == 0
-        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
+        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else objectiveDuals()
         if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
             dualValuesCached = true
             cachedDualObjective = exactState.model.objective
@@ -1817,7 +1778,7 @@ internal class RevisedSimplex(
         checkedDuals: DoubleArray? = null,
         refresh: Boolean = false,
     ): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
-        if (refresh) dualOperations.basicValues(beta)
+        if (refresh) basicValues(beta)
         solvedExactState = model.exactState
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
@@ -1826,7 +1787,7 @@ internal class RevisedSimplex(
             exactState != null && cachedDualObjective === exactState.model.objective &&
             cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
             observations.pivots == 0 && observations.refactorizations == 0
-        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
+        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else objectiveDuals()
         if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
             dualValuesCached = true
             cachedDualObjective = exactState.model.objective

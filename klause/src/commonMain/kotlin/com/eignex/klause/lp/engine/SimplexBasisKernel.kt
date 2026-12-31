@@ -13,6 +13,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
+import kotlin.time.TimeSource
 
 // The primal and dual phases share a matrix, factorization, pricing weights and work meter.
 // A basis repair can change the headings, invalidating results held by the solve driver.
@@ -33,15 +34,60 @@ internal abstract class SimplexBasisKernel(
     protected var initialFactorCopy: SimplexFactorCopy?,
     internal val tuning: LpEngineTuning,
     protected val numericalMode: Boolean,
-) {
-    protected abstract val phaseMonitor: SimplexPhaseMonitor
+) : SimplexPhasePricing {
+    abstract suspend fun checkpoint(progress: SolveProgress)
     protected abstract val exactBasisCache: ExactBasisCache
     protected abstract fun clearNumericalPublication()
 
     protected val observations = SimplexObservations()
 
-    protected inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T =
-        phaseMonitor.profiled(phase, block)
+    var progressTrace: SimplexProgressTrace? =
+        if (pricing.basisEntryLimit != Long.MAX_VALUE) SimplexProgressTrace() else null
+        protected set
+
+    inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T {
+        val trace = progressTrace?.takeIf { it.profile } ?: return block()
+        val started = TimeSource.Monotonic.markNow()
+        val checkpoints = trace.checkpointNanos
+        try {
+            return block()
+        } finally {
+            val elapsed = started.elapsedNow().inWholeNanoseconds - (trace.checkpointNanos - checkpoints)
+            trace.recordPhase(phase, maxOf(0L, elapsed))
+        }
+    }
+
+    fun sample(phase: SimplexPhase, beta: DoubleArray) {
+        val trace = progressTrace ?: return
+        if (!trace.iteration(phase)) return
+        var scaledObjective = 0.0
+        var violation = 0.0
+        var maximum = 0.0
+        var count = 0
+        for (j in 0 until numVars) {
+            val value = when (status[j]) {
+                VarStatus.AT_LOWER, VarStatus.FIXED -> lowerAt(j)
+                VarStatus.AT_UPPER -> upperAt(j)
+                else -> 0.0
+            }
+            if (cost(j) != 0.0) scaledObjective += cost(j) * value
+        }
+        for (i in 0 until m) {
+            val j = basicVar[i]
+            scaledObjective += cost(j) * beta[i]
+            val below = if (finiteLowerAt(j)) lowerAt(j) - beta[i] else 0.0
+            val above = if (finiteUpperAt(j)) beta[i] - upperAt(j) else 0.0
+            val amount = maxOf(0.0, below, above)
+            if (amount > feasibilityTolerance) {
+                violation += amount
+                maximum = maxOf(maximum, amount)
+                count++
+            }
+        }
+        val objective = model.objConstantD + numerical.sourceObjective(scaledObjective)
+        trace.samples.add(SimplexProgressSample(phase, observations.pivots, work.ops,
+            objective, violation, maximum, count))
+    }
 
     protected var numericalFailure = false
     protected val tolerance = simplexDualTolerance(feasibilityTolerance)
@@ -183,7 +229,7 @@ internal abstract class SimplexBasisKernel(
         maxColNnz = widestCol
     }
 
-    private fun columnNnz(j: Int): Int = colPtr[j + 1] - colPtr[j]
+    override fun columnNnz(column: Int): Int = colPtr[column + 1] - colPtr[column]
 
     // Costs the column's nonzeros rather than m, since an indexed vector clears only what it stored.
     private fun scatterColumn(j: Int, into: IndexedVector) {
@@ -199,24 +245,24 @@ internal abstract class SimplexBasisKernel(
         return sum
     }
 
-    private fun dotColumn(y: DoubleArray, j: Int): Double {
-        chargeColumn(j)
-        return columnDot(y, j)
+    override fun dotColumn(values: DoubleArray, column: Int): Double {
+        chargeColumn(column)
+        return columnDot(values, column)
     }
 
-    protected fun chargeColumn(j: Int) {
-        work.add(columnNnz(j))
+    override fun chargeColumn(column: Int) {
+        work.add(columnNnz(column))
     }
 
     // One transposed pass gives each column the bits `columnDot` would; a logical's unit entry makes it yᵢ.
-    protected fun columnProducts(y: DoubleArray): DoubleArray {
+    override fun columnProducts(values: DoubleArray): DoubleArray {
         val out = columnProductValues
         for (j in 0 until n) {
             var sum = 0.0
-            for (k in colPtr[j] until colPtr[j + 1]) sum += colVal[k] * y[rowIdx[k]]
+            for (k in colPtr[j] until colPtr[j + 1]) sum += colVal[k] * values[rowIdx[k]]
             out[j] = sum
         }
-        for (i in 0 until m) out[n + i] = y[i]
+        for (i in 0 until m) out[n + i] = values[i]
         return out
     }
 
@@ -237,7 +283,7 @@ internal abstract class SimplexBasisKernel(
 
     // A singular factorization goes to basis repair; `SimplexBasisRefactor.FAILED` leaves this engine unable to solve
     // until a later call succeeds.
-    protected fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         invalidateDualCache()
         if (repairStop != null) {
             observations.termination = repairTermination()
@@ -408,7 +454,7 @@ internal abstract class SimplexBasisKernel(
         if (rhs.count == 0) return
         val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
         work.add(charge)
-        phaseMonitor.trace?.basisSolve(operation, charge)
+        progressTrace?.basisSolve(operation, charge)
     }
 
     // Hypersparse FTRAN/BTRAN cost from input/output support, average column density, and folded updates,
@@ -422,7 +468,7 @@ internal abstract class SimplexBasisKernel(
         val dense = nnzB.toLong() + updates * m.toLong()
         val charge = minOf(sparse, dense).coerceAtLeast(1L)
         work.add(charge)
-        phaseMonitor.trace?.basisSolve(operation, charge)
+        progressTrace?.basisSolve(operation, charge)
     }
 
     private fun operationDelta(
@@ -541,7 +587,7 @@ internal abstract class SimplexBasisKernel(
     }
 
     // Left exactly as the solver filled it, so `foldPivot` can hand it back without another solve.
-    protected fun spike(q: Int) {
+    fun spike(q: Int): IndexedVector {
         scatterColumn(q, spikeVec)
         val rhsCount = spikeVec.count
         val solver = solver()
@@ -557,6 +603,7 @@ internal abstract class SimplexBasisKernel(
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
         ftranDensity = spikeVec.density
+        return spikeVec
     }
 
     // Ratio tests choosing by strictly better step, or lowest index under Bland's rule, resolve near-ties in visit
@@ -568,7 +615,7 @@ internal abstract class SimplexBasisKernel(
 
     // Δβ = B⁻¹ Σ_{f flipped} (s_f − s_f') A_f in the pre-pivot factorization.
     @Suppress("ReturnCount")
-    private fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? {
+    fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? {
         rhsVec.clear()
         for (f in 0 until count) {
             val column = columns[f]
@@ -600,7 +647,7 @@ internal abstract class SimplexBasisKernel(
 
     // ρ = B⁻ᵀeᵣ, left as the solver filled it. Defer residual sampling to the following FTRAN where
     // quality verification visits only the spike's support instead of scanning all n columns of B.
-    private fun pivotalRow(r: Int) {
+    fun pivotalRow(r: Int): IndexedVector {
         pivotEtaVec.unit(r)
         val solver = solver()
         val before = operationWork(solver)
@@ -612,25 +659,26 @@ internal abstract class SimplexBasisKernel(
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         if (solver.updateCount > 0 && shouldSampleQuality(transpose = true)) qualitySampleDue = true
         btranDensity = pivotEtaVec.density
+        return pivotEtaVec
     }
 
     // τ = B⁻¹ ρ for exact dual steepest-edge updates, charged by hypersparse support without triggering quality
     // samples.
-    private fun weightFtran(pivotRow: IndexedVector): IndexedVector {
+    fun weightFtran(pivotRow: IndexedVector): IndexedVector {
         val rhsCount = pivotRow.count
         pricingSpikeVec.copyFrom(pivotRow)
         val solver = solver()
         profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, dseFtranDensity) }
         val charge = 2L * (rhsCount + pricingSpikeVec.count) + solver.updateCount.toLong() + 1L
         work.add(charge)
-        phaseMonitor.trace?.basisSolve(SimplexBasisOperation.WEIGHT_FTRAN, charge)
+        progressTrace?.basisSolve(SimplexBasisOperation.WEIGHT_FTRAN, charge)
         dseFtranDensity = pricingSpikeVec.density
         return pricingSpikeVec
     }
 
     // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
     // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
-    protected fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+    fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
         invalidateDualCache()
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
@@ -667,7 +715,7 @@ internal abstract class SimplexBasisKernel(
         }
     }
 
-    protected fun duals(): DoubleArray {
+    override fun objectiveDuals(): DoubleArray {
         if (costPerturbation.active) {
             invalidateDualCache()
             for (i in 0 until m) dualRhs[i] = costPerturbation.costAt(numerical, basicVar[i])
@@ -812,7 +860,7 @@ internal abstract class SimplexBasisKernel(
         }
     }
 
-    private fun pivotalRowResidualAcceptable(row: Int): Boolean {
+    fun pivotalRowResidualAcceptable(row: Int): Boolean {
         val solver = solver()
         if (solver.updateCount == 0) return true
         val rhs = qualityRhs.also {
@@ -828,7 +876,7 @@ internal abstract class SimplexBasisKernel(
         return refactorPolicy.checkPivotalRowResidual(quality, solver.updateCount)
     }
 
-    protected fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
+    fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
         val current = solver()
         val trigger = refactorPolicy.chooseAtSafePoint(
             current.updateCount,
@@ -893,7 +941,7 @@ internal abstract class SimplexBasisKernel(
     }
 
     protected fun dualFeasible(): Boolean =
-        checkDualFeasibility(columnProducts(duals()), 0, numVars, terminalPricing = false)
+        checkDualFeasibility(columnProducts(objectiveDuals()), 0, numVars, terminalPricing = false)
 
     protected fun checkDualFeasibility(products: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
@@ -916,7 +964,7 @@ internal abstract class SimplexBasisKernel(
     protected fun lowerAt(column: Int): Double = artificialBounds.lowerAt(numerical, column)
     protected fun upperAt(column: Int): Double = artificialBounds.upperAt(numerical, column)
 
-    private fun probeTheorySupport(candidate: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe {
+    fun probeTheorySupport(candidate: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe {
         observations.lastTheoryPricingSamples++
         val solveCharge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
         addTheoryPricingWork(solveCharge)
@@ -962,7 +1010,7 @@ internal abstract class SimplexBasisKernel(
 
     protected fun pricingResourceStopped(): Boolean = solveControl.pricingResourceStopped()
 
-    protected fun basicValues(out: DoubleArray): DoubleArray {
+    fun basicValues(out: DoubleArray): DoubleArray {
         adjustedRhs(basicRhs)
         return ftranDense(basicRhs, out, rhsVec)
     }
@@ -976,73 +1024,31 @@ internal abstract class SimplexBasisKernel(
         return true
     }
 
-    protected val primalOperations: PrimalBasisOperations = object : PrimalBasisOperations {
-        override fun basicValues(out: DoubleArray): DoubleArray = this@SimplexBasisKernel.basicValues(out)
-        override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
-            btranDense(gradient, out, dualVec)
-        }
-        override fun objectiveDuals(): DoubleArray = duals()
-        override fun columnProducts(values: DoubleArray): DoubleArray = this@SimplexBasisKernel.columnProducts(values)
-        override fun chargeColumn(column: Int) = this@SimplexBasisKernel.chargeColumn(column)
-        override fun pivotalRow(row: Int): IndexedVector {
-            this@SimplexBasisKernel.pivotalRow(row)
-            return pivotEtaVec
-        }
-        override fun spike(column: Int): IndexedVector {
-            this@SimplexBasisKernel.spike(column)
-            return spikeVec
-        }
-        override fun foldPivot(row: Int, entering: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
-            pricingState.invalidateWeights()
-            return this@SimplexBasisKernel.foldPivot(row, entering, leaving, withPivotEta = withPivotEta).let { fold ->
-                if (fold == PivotFold.REBUILT && lastSafePointTrigger == EngineRefactorTrigger.RESIDUAL) {
-                    PivotFold.RESIDUAL_REBUILT
-                } else {
-                    fold
-                }
-            }
-        }
+    val updateCount: Int get() = solver().updateCount
 
-        override fun refactorAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
-            null -> null
-            SimplexBasisRefactor.UNCHANGED -> if (routineRefactor) {
-                PrimalPhaseRefactor.UNCHANGED
-            } else {
-                PrimalPhaseRefactor.RESTART
-            }
-            SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseRefactor.BASIS_CHANGED
-            SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
+    fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
+        btranDense(gradient, out, dualVec)
+    }
+
+    fun foldPrimalPivot(row: Int, entering: Int, leaving: Int, withPivotEta: Boolean = false): PivotFold {
+        pricingState.invalidateWeights()
+        val fold = foldPivot(row, entering, leaving, withPivotEta)
+        return if (fold == PivotFold.REBUILT && lastSafePointTrigger == EngineRefactorTrigger.RESIDUAL) {
+            PivotFold.RESIDUAL_REBUILT
+        } else {
+            fold
         }
     }
 
-    protected val dualOperations: DualBasisOperations = object : DualBasisOperations {
-        override val updateCount: Int get() = solver().updateCount
-        override fun basicValues(out: DoubleArray): DoubleArray = this@SimplexBasisKernel.basicValues(out)
-        override fun objectiveDuals(): DoubleArray = duals()
-        override fun dotColumn(values: DoubleArray, column: Int): Double =
-            this@SimplexBasisKernel.dotColumn(values, column)
-        override fun columnProducts(values: DoubleArray): DoubleArray = this@SimplexBasisKernel.columnProducts(values)
-        override fun chargeColumn(column: Int) = this@SimplexBasisKernel.chargeColumn(column)
-        override fun pivotalRow(row: Int): IndexedVector {
-            this@SimplexBasisKernel.pivotalRow(row)
-            return pivotEtaVec
+    fun refactorPrimalAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
+        null -> null
+        SimplexBasisRefactor.UNCHANGED -> if (routineRefactor) {
+            PrimalPhaseRefactor.UNCHANGED
+        } else {
+            PrimalPhaseRefactor.RESTART
         }
-        override fun weightFtran(pivotRow: IndexedVector): IndexedVector = this@SimplexBasisKernel.weightFtran(pivotRow)
-        override fun spike(column: Int): IndexedVector {
-            this@SimplexBasisKernel.spike(column)
-            return spikeVec
-        }
-        override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? =
-            this@SimplexBasisKernel.flipDelta(columns, count)
-        override fun refactorAtSafePoint(): SimplexBasisRefactor? = refactorAtQualitySafePoint()
-        override fun pivotalRowResidualAcceptable(row: Int): Boolean =
-            this@SimplexBasisKernel.pivotalRowResidualAcceptable(row)
-        override fun recoverNumerically(): SimplexBasisRefactor = refactorize(LpRefactorReason.NUMERICAL_RECOVERY)
-        override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
-            this@SimplexBasisKernel.foldPivot(row, entering, leaving, withPivotEta = true)
-        override fun columnNnz(column: Int): Int = this@SimplexBasisKernel.columnNnz(column)
-        override fun sampleBoundSupport(column: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe =
-            probeTheorySupport(column, leavingRow, enforced)
+        SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseRefactor.BASIS_CHANGED
+        SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
     }
 
     // Building a scaling view is preparation the next solve reports, apart from the iterations its work limit caps.
