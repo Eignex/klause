@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.solver.search.BooleanRegionResult
 import com.eignex.klause.solver.search.BooleanRegionSearch
 import com.eignex.klause.solver.search.BooleanRegionState
@@ -171,7 +172,21 @@ internal class PolynomialBooleanPropagation(
         assign(root, TRUE)
     }
 
-    fun initialize(atoms: List<PolynomialAtom>): Boolean = initialize() && assignConstantAtoms(atoms)
+    fun initialize(atoms: List<PolynomialAtom>): Boolean = initialize() &&
+        assignConstantAtoms(atoms).also { if (it) preferClosedAtomPhases(atoms) }
+
+    // Prefer the non-strict (<=, >=) or disequality (!=) side of each numeric atom so region search
+    // stays invariant when lowering negates an inequality during canonicalization.
+    fun preferClosedAtomPhases(atoms: List<PolynomialAtom>) {
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            if (node !is FormulaNode.Atom) continue
+            savedPhase[index] = when (atoms[node.atom].relation) {
+                PolynomialRelation.LE, PolynomialRelation.GE, PolynomialRelation.NE -> TRUE
+                PolynomialRelation.LT, PolynomialRelation.GT, PolynomialRelation.EQ -> FALSE
+            }
+        }
+    }
 
     // Constant predicates have the same truth at every point.
     fun assignConstantAtoms(atoms: List<PolynomialAtom>): Boolean {

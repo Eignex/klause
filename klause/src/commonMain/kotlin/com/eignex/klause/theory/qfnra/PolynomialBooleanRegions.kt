@@ -136,6 +136,7 @@ internal class PolynomialBooleanRegions(
 
     private fun initialize(): Boolean {
         if (!state.initialize()) return false
+        state.preferClosedAtomPhases(atoms)
         if (arithmeticPruning && !state.assignConstantAtoms(atoms)) return false
         if (sharedClauses != null && !sharedClauses.importInto(
                 nodes, atoms, fixed, condition, state, arithmetic, eliminatedVariables, substituteForward,
