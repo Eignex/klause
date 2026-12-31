@@ -85,6 +85,8 @@ checks (`statusCheckRollup`) rather than `mergeStateStatus`, which reads `CLEAN`
 - A test of an error message checks only the user's data in it, such as a name, flag, file or line, never
   the sentence around it. When the message carries no such data, assert the exception type and also accept
   the same input with the defect fixed, so that the defect is shown to cause the rejection.
+- A change that deletes or replaces code deletes the tests that covered only the old code. Before adding a
+  test, extend or replace the existing one for the same behavior.
 - Skip tests for trivial constructor guards, data-class boilerplate, flag pass-throughs, and immediate
   pre-cancellation returning `null` or `Unknown`.
 - A test must fail when the mechanism it names is switched off, and a regression test must fail with the
@@ -138,10 +140,12 @@ Read `klause-bench/README.md` before benchmarking. In short:
   on its own line at the top only when the session was created to close that issue.
 - Issues: follow `.github/issue_template.md`. Keep them short, a few plain sentences,
   and link code/PRs instead of pasting.
-- File an issue for every leftover finding unless it is very small. File bug issues for real bugs (wrong
-  verdicts, invalid solutions, wrong optima, crashes, nondeterminism). For portfolio balance or search
-  quality, file an enhancement issue naming the specific mechanism and why it hurts the problem, never a
-  bare complaint that balance or search quality is poor.
+- File a bug issue only for a real bug (wrong verdict, invalid solution, wrong optimum, crash,
+  nondeterminism), with an input that shows it.
+- File an enhancement issue, for speed, memory, search quality, portfolio balance or a missing capability,
+  only when a named corpus model shows the cost. Name the mechanism and the measured effect on that model.
+  Issues that another rule here calls for are exempt.
+- Drop every other finding. A cost or gap found by reading code is neither an issue nor a reason for a change.
 - Comments and KDoc name no external solver products; describe the mechanism. Keep academic citations.
 
 ## Design policy
@@ -149,7 +153,7 @@ Read `klause-bench/README.md` before benchmarking. In short:
 - Never ship a simplified or shortcut implementation as the deliverable. Do the full version or surface the
   real scope.
 - Prefer speeding up the general path over splitting out a parallel fast path. Any `perf:` change that
-  forks a shared path or adds more than ~100-150 net lines of production code — including replacing a
+  forks a shared path or adds more than 100 net lines of production code — including replacing a
   simple path with a bespoke packed data structure — requires a repeatable, broad win in a lab A/B across
   a representative panel, never a single-instance or speculative micro-optimization. Reusable packed or
   unboxed primitive containers belong in `util` rather than hand-rolled copies inside `klause`. A parallel
@@ -158,6 +162,14 @@ Read `klause-bench/README.md` before benchmarking. In short:
 - A deduplication or consolidation `refactor:` change must reduce net production lines or retire a named
   class or path. Do not merge helper extractions that leave every caller alive and make total production
   code larger.
+- Size is judged over the whole PR, whatever its title prefix, as net Kotlin lines outside tests. Do not split
+  a change across PRs to stay under a limit.
+  - A fix that adds more than 100 net lines needs the owner's approval before it merges. Look first for a
+    smaller fix at the broken invariant; machinery for a new case is a feature.
+  - A feature that adds more than 100 net lines names the code it replaces and deletes it in the same PR, or
+    shows a repeatable, broad win in a lab A/B across a representative panel. Otherwise it needs the owner's
+    approval before it merges.
+  - Only the owner gives approval. A session asks for it and never records it on its own.
 - Fix bugs at the broken invariant rather than layering special-case guards, duplicate checks or parallel
   fallback branches on top. Delete any guard, heuristic or path the fix supersedes in the same change.
 - Finish migrations instead of leaving two live implementations of the same layer. When a replacement
