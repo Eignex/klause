@@ -161,11 +161,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         return antecedentsExceptVar(reasonSlice.data, reasonSlice.start, reasonSlice.end - reasonSlice.start, variable)
     }
 
-    fun explainAtomPin(learnedIndex: Int, forcedVar: Int): IntArray? {
-        if (!fillClauseSlice(learnedIndex, reasonSlice)) return null
-        return antecedentsExceptVar(reasonSlice.data, reasonSlice.start, reasonSlice.end - reasonSlice.start, forcedVar)
-    }
-
     fun forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
         val learned = state.learned
         watches.forEachBinaryPartner(

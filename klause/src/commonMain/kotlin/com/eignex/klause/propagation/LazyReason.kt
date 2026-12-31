@@ -6,8 +6,8 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
 // Lazy reasons. A deduction may record, in place of its literal array, a marker array naming the propagator,
-// the trail position and level it was made at, and a propagator-specific payload. Conflict analysis reads every
-// reason through `reasonOf`, which asks the propagator to build that one (`Propagator.explain`) only when the
+// the trail position and level it was made at, and a propagator-specific payload. When a clause slice won't do,
+// `reasonOf` asks the propagator to build the reason (`Propagator.explain`) only when the
 // analysis resolves through it, so a reason that costs O(arity) to build costs nothing on deductions no conflict
 // reaches (I. P. Gent, I. Miguel, N. C. A. Moore, "Lazy Explanations for Constraint Propagators", PADL 2010,
 // https://doi.org/10.1007/978-3-642-11503-5_19). Layout: [LAZY_MARKER, factorId, trail position, level,
@@ -153,10 +153,10 @@ internal fun PropagationState.flatClauseReason(learnedIndex: Int, forcedVar: Int
     return out
 }
 
-internal fun isFlatClauseLazyReason(reason: IntArray?): Boolean =
-    isLazyReason(reason) && requireNotNull(reason)[1] == FLAT_LEARNED_CLAUSE
-
-internal fun flatClauseLazyIndex(reason: IntArray): Int = reason[LAZY_PAYLOAD]
+internal fun flatClauseLazyIndex(reason: IntArray?, pivot: Int): Int {
+    if (reason == null || !isLazyReason(reason) || reason[1] != FLAT_LEARNED_CLAUSE) return -1
+    return if (pivot < 0 || reason[LAZY_PAYLOAD + 1] == pivot) reason[LAZY_PAYLOAD] else -1
+}
 
 internal fun learnedRowIndexOfLazyMarker(reason: IntArray?, baseFactorCount: Int): Int {
     if (!isLazyReason(reason)) return -1
@@ -341,7 +341,8 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray? {
             marker[2], marker[3],
         )
     } else if (fid == FLAT_LEARNED_CLAUSE) {
-        checkNotNull(generalLearnedClauses).explainAtomPin(marker[LAZY_PAYLOAD], marker[LAZY_PAYLOAD + 1])
+        val clause = baseFactorCount + marker[LAZY_PAYLOAD]
+        checkNotNull(generalLearnedClauses).antecedentsForVar(clause, marker[LAZY_PAYLOAD + 1])
     } else {
         // A lazily recorded deduction is never a decision, so a reason with no literals (every premise a root
         // fact) is an empty clause body, not the null that marks a decision.
