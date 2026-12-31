@@ -52,6 +52,33 @@ internal object PresolveRoundEngine {
 
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
 
+    internal class Cooldown(private val tuning: PresolveTuning) {
+        private class Visit(val after: Long, val fraction: Double, val cost: Long)
+
+        private val visits = mutableMapOf<PresolvePass, Visit>()
+
+        fun due(pass: PresolvePass, changed: Long): Boolean {
+            val visit = visits[pass] ?: return true
+            val delta = changed - visit.after
+            return delta > 0 && delta >= visit.fraction && delta >= visit.cost
+        }
+
+        fun record(
+            pass: PresolvePass,
+            outcome: PassOutcome,
+            observation: PresolveInvocationStats?,
+            share: Long,
+            size: Long,
+            after: Long,
+        ) {
+            if (shouldCooldown(pass, outcome, observation, share, tuning.fastPassCooldownDivisor)) {
+                visits[pass] = Visit(after, tuning.rerunChangeFraction * size, observation?.changeForCost(pass) ?: 0L)
+            } else {
+                visits.remove(pass)
+            }
+        }
+    }
+
     // Any change re-enables every `PresolveTiming.FAST` pass. A costlier pass runs again only once the
     // other passes have changed at least `rerunChangeFraction` of the model it last ran over and met its
     // observed work per useful reduction. These are spending heuristics, not search-cost bounds.
@@ -64,17 +91,11 @@ internal object PresolveRoundEngine {
         abortFraction: Double = 0.001,
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): Result {
-        val rerunChangeFraction = tuning.rerunChangeFraction
+        val cooldown = Cooldown(tuning)
         val maxPassSliceDivisor = tuning.maxPassSliceDivisor
         val maxNonShrinkingRounds = tuning.maxNonShrinkingRounds
-        val fastPassCooldownDivisor = tuning.fastPassCooldownDivisor
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
-        // The host's change counter just after an expensive pass last ran, so its own change never counts
-        // toward re-running it, and the model size it ran over.
-        val unitsAfterRun = HashMap<PresolvePass, Long>()
-        val sizeAtRun = HashMap<PresolvePass, Long>()
-        val changeForCost = HashMap<PresolvePass, Long>()
         val fired = LinkedHashSet<PresolvePass>()
         val exhausted = HashMap<PresolvePass, Long?>()
         var infeasible = false
@@ -89,10 +110,7 @@ internal object PresolveRoundEngine {
                 if (revision == null || revision == exhausted[pass]) return false
                 exhausted.remove(pass)
             }
-            val after = unitsAfterRun[pass] ?: return true
-            val changedSince = host.changedUnits() - after
-            return changedSince > 0 && changedSince >= rerunChangeFraction * sizeAtRun.getValue(pass) &&
-                changedSince >= changeForCost.getValue(pass)
+            return cooldown.due(pass, host.changedUnits())
         }
 
         while (round < maxRounds && !cancellation.presolveStopped()) {
@@ -130,15 +148,7 @@ internal object PresolveRoundEngine {
                 }
                 if (infeasible) break
                 val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
-                if (shouldCooldown(pass, outcome, observation, passShare, fastPassCooldownDivisor)) {
-                    unitsAfterRun[pass] = host.changedUnits()
-                    sizeAtRun[pass] = size
-                    changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
-                } else {
-                    unitsAfterRun.remove(pass)
-                    sizeAtRun.remove(pass)
-                    changeForCost.remove(pass)
-                }
+                cooldown.record(pass, outcome, observation, passShare, size, host.changedUnits())
                 host.afterPass(pass)
             }
             if (infeasible || !ranAny) break

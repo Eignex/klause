@@ -26,6 +26,7 @@ internal class ContinuousPresolve(
     private val beforeProbing = mutableSetOf<PresolvePass>()
     private val states = mutableMapOf<PresolvePass, MatrixPassState>()
     private val visits = mutableMapOf<PresolvePass, Int>()
+    private val cooldown = PresolveRoundEngine.Cooldown(tuning)
     private val retries = mutableSetOf<PresolvePass>()
     private var reserved = 0L
     private var deductionEpoch = 0L
@@ -69,7 +70,7 @@ internal class ContinuousPresolve(
 
     // Only the first cheap visits hold back expensive probing. Other passes can still fill the pool.
     private fun mayStart(pass: PresolvePass): Boolean {
-        if (key(pass) in active || !host.isEligible(pass)) return false
+        if (key(pass) in active || !cooldown.due(pass, host.changedUnits()) || !host.isEligible(pass)) return false
         if (pass != PresolvePass.PROBE && pass != PresolvePass.PROBE_OPEN_RANGES) return true
         return beforeProbing.none { it in active || (it in pending && host.isEligible(it)) }
     }
@@ -87,6 +88,8 @@ internal class ContinuousPresolve(
 
     private inner class Trial(val pass: PresolvePass, val share: Long) {
         val input = current
+        val size = host.modelSize()
+        val startUnits = host.changedUnits()
         val epoch = deductionEpoch
         val budget = PresolveBudget(share).also { it.tuning = tuning }
         val state = states.getOrPut(key(pass)) { MatrixPassState(base != null, passes, base) }
@@ -250,6 +253,16 @@ internal class ContinuousPresolve(
                 }
             }
         }
+        if (!publish || refuted) return
+        val outcome = when {
+            current !== previous -> PassOutcome.CHANGED
+            !retained || task.interrupted || result?.interrupted == true -> PassOutcome.INTERRUPTED
+            else -> PassOutcome.UNCHANGED
+        }
+        // Changes made while a discarded trial ran already count toward its next visit.
+        // A successful writer must wait for changes by other passes.
+        val after = if (retained) host.changedUnits() else task.startUnits
+        cooldown.record(pass, outcome, parent.lastInvocation, task.share, task.size, after)
     }
 
     private fun wake(previous: PresolveMatrix, writer: PresolvePass) {
