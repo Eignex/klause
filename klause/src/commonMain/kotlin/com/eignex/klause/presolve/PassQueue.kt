@@ -29,11 +29,15 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
     ) {
         val outstanding = mutableSetOf<T>()
         var initial: T? = null
-        fun fill() {
+        fun fill(starting: Boolean = false) {
             while (outstanding.size < scope.parallelism && !stopped()) {
                 val task = next() ?: break
                 check(outstanding.add(task))
-                if (first(task)) initial = task else lock.withLock { ready.addLast(task) }
+                if (starting && initial == null && first(task)) {
+                    initial = task
+                } else {
+                    lock.withLock { ready.addLast(task) }
+                }
             }
         }
 
@@ -52,15 +56,16 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
         fun coordinate() {
             val inlineStop = ExecutionControl { workerStop() || stopped() }
             try {
-                initial?.let { task ->
-                    analyze(task, inlineStop)
-                    if (!scope.isCancelled && !stopped()) {
-                        outstanding.remove(task)
-                        commit(task)
-                        fill()
-                    }
+                val firstTask = initial
+                if (firstTask != null) {
+                    if (inlineStop()) return
+                    analyze(firstTask, inlineStop)
+                    if (inlineStop()) return
+                    outstanding.remove(firstTask)
+                    commit(firstTask)
+                    fill()
                 }
-                while (outstanding.isNotEmpty() && !scope.isCancelled && !stopped()) {
+                while (outstanding.isNotEmpty() && !inlineStop()) {
                     val result = lock.withLock { done.removeFirstOrNull() }
                     if (result != null) {
                         outstanding.remove(result)
@@ -92,7 +97,7 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
         }
 
         try {
-            fill()
+            fill(starting = true)
             if (outstanding.isNotEmpty()) {
                 scope.forkJoin(minOf(scope.parallelism, outstanding.size)) { lane ->
                     if (lane == 0) coordinate() else worker()

@@ -52,12 +52,55 @@ class ContinuousPresolveTest {
     }
 
     @Test
+    fun `one publication should admit another pass before the second publication`() = executionScope(2) { scope ->
+        val published = mutableListOf<Int>()
+        val admissions = mutableListOf<Int>()
+        val tasks = ArrayDeque(listOf(1, 2, 3))
+        PassQueue<Int>(scope, ExecutionControl.Never).run(
+            stopped = { false },
+            next = { tasks.removeFirstOrNull()?.also { admissions.add(published.size) } },
+            short = { false },
+            analyze = { _, _ -> },
+            commit = { published.add(it) },
+            abandon = { error("abandoned a funded pass") },
+        )
+        assertEquals(listOf(0, 0, 1), admissions)
+        assertEquals(listOf(1, 2, 3), published.sorted())
+    }
+
+    @Test
+    fun `a stale sweep should remove only the redundant row that was left unchanged`() {
+        val model = intProblem(
+            Array(4) { IntDomain(0, 9) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 25),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 25),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 12),
+        )
+        val base = assertNotNull(PresolveMatrixCodec.load(model))
+        base.freeze()
+        val candidate = assertNotNull(base.fork(ExecutionControl.Never))
+        MatrixRowSweep.sweep(candidate, candidate.newCursor())
+        assertFalse(candidate.isLive(0))
+        assertFalse(candidate.isLive(1))
+        val head = assertNotNull(base.fork(ExecutionControl.Never))
+        val replacement = assertNotNull(head.rowOrNull(2))
+        head.replaceRow(0, replacement)
+        head.freeze()
+
+        val edits = MatrixReductions(PresolvePass.STRENGTHEN_COEFFICIENTS, base, candidate)
+        val merged = assertNotNull(edits.replay(head, true, ExecutionControl.Never))
+        assertTrue(merged.rowOrNull(0) === replacement)
+        assertFalse(merged.isLive(1))
+        assertTrue(head.isLive(1))
+    }
+
+    @Test
     fun `a stopped queue should settle all admitted work without publishing`() = executionScope(2) { scope ->
         val grants = ArrayDeque(listOf(1, 2, 3))
         val returned = mutableListOf<Int>()
         var stopped = false
         PassQueue<Int>(scope, ExecutionControl.Never).run(
-            stopped = { stopped },
+            stopped = { stopped.also { stopped = false } },
             next = { grants.removeFirstOrNull() },
             short = { false },
             first = { it == 1 },
