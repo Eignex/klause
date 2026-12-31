@@ -5,7 +5,7 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.execution.LinearSourceConclusion
@@ -115,7 +115,7 @@ class LinearSourcePublicationTest {
         val context = RunContext(CliOptions(engine = "fixed", exact = true))
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
         var retained: SourceExecutionResult? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : OutputProtocol by SmtLibOutput() {
             override fun onLinearSourceResult(result: SourceExecutionResult) {
                 retained = result
             }

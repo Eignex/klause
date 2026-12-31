@@ -27,6 +27,8 @@ internal enum class Verdict {
     UNKNOWN,
     ;
 
+    val label: String = name.lowercase().replace('_', '-')
+
     // A solution stands beside every verdict but a refutation and an unknown one.
     val hasWitness: Boolean get() = this != UNSATISFIABLE && this != UNKNOWN
 }
@@ -81,77 +83,17 @@ internal interface OutputProtocol {
     fun onImprovement(arm: String, objective: BigFraction, elapsedMs: Long) {
         println("%%%klause-arm: label=$arm objective=$objective time=$elapsedMs")
     }
-}
 
-// Arithmetic-capable modes implement this narrower extension for real, linear, and quadratic results.
-internal interface ArithmeticOutput : OutputProtocol {
     fun arithmeticSourceValue(objective: SourceValue): SourceValue? = objective
 
-    fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean
-
-    fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        rendered?.let { onSolution(it, null) }
+    fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
+        onSolution(rendered, null)
+        return true
     }
+
+    fun onQuadraticResult(result: QuadraticOptimizationResult) {}
 
     fun onLinearResult(result: LinearOptimizationResult) {}
 
     fun onLinearSourceResult(result: SourceExecutionResult) {}
 }
-
-// Preserves both core and arithmetic delegation when decorating an `OutputProtocol`.
-internal open class ForwardingOutput(protected val delegate: OutputProtocol) : ArithmeticOutput {
-    override fun begin(optimize: Boolean, maximize: Boolean) = delegate.begin(optimize, maximize)
-
-    override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) =
-        delegate.onSolution(rendered, objective, continuousObjective)
-
-    override fun onExactSolution(rendered: String, objective: BigFraction) =
-        delegate.onExactSolution(rendered, objective)
-
-    override fun onComplete(verdict: Verdict) = delegate.onComplete(verdict)
-
-    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) =
-        delegate.onStatistics(stats, times, solutions)
-
-    override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) =
-        delegate.onAllowanceStatistics(pairs)
-
-    override fun onVerdictContext(context: VerdictContext) = delegate.onVerdictContext(context)
-
-    override fun onImprovement(arm: String, objective: Long, continuousObjective: Double?, elapsedMs: Long) =
-        delegate.onImprovement(arm, objective, continuousObjective, elapsedMs)
-
-    override fun onImprovement(arm: String, objective: BigFraction, elapsedMs: Long) =
-        delegate.onImprovement(arm, objective, elapsedMs)
-
-    override fun arithmeticSourceValue(objective: SourceValue): SourceValue? =
-        if (delegate is ArithmeticOutput) delegate.arithmeticSourceValue(objective) else objective
-
-    override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
-        if (delegate is ArithmeticOutput) {
-            delegate.onArithmeticIncumbent(rendered, objective)
-        } else {
-            delegate.onSolution(rendered, null)
-            true
-        }
-
-    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        val arithmetic = delegate as? ArithmeticOutput
-        if (arithmetic != null) {
-            arithmetic.onQuadraticResult(rendered, result)
-        } else {
-            rendered?.let { delegate.onSolution(it, null) }
-        }
-    }
-
-    override fun onLinearResult(result: LinearOptimizationResult) {
-        (delegate as? ArithmeticOutput)?.onLinearResult(result)
-    }
-
-    override fun onLinearSourceResult(result: SourceExecutionResult) {
-        (delegate as? ArithmeticOutput)?.onLinearSourceResult(result)
-    }
-}
-
-internal fun OutputProtocol.asArithmetic(): ArithmeticOutput =
-    this as? ArithmeticOutput ?: ForwardingOutput(this)

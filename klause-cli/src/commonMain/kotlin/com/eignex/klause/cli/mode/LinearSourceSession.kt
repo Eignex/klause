@@ -239,7 +239,7 @@ internal class LinearSourceOutput(
         linearSource = result.linearSource ?: return
     }
 
-    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+    override fun onQuadraticResult(result: QuadraticOptimizationResult) {
         quadratic = result
     }
 
@@ -333,45 +333,40 @@ internal class LinearSourceOutput(
 
     override fun verdictReason(verdict: Verdict): String? {
         val cause = super.verdictReason(verdict)
-        linearSource?.let { return linearSourceReason(it, cause) }
-        val witness = sourceWitness()?.let(::witnessQualification)
-        val declarationQualification = if (effectiveDeclarations) {
-            "$format source scope=effective declaration defaults"
-        } else null
-        return listOfNotNull(declarationQualification, witness, cause)
-            .joinToString("; ").ifEmpty { null }
+        val declaration = if (effectiveDeclarations) "$format source scope=effective declaration defaults" else null
+        val source = linearSource
+        val witness = if (source == null) sourceWitness() else source.incumbent
+        val numericalStatus = if (source?.numericalClaims == true && source.conclusion in setOf(
+                LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE, LinearSourceConclusion.UNBOUNDED,
+            )) "$format numerical status under configured tolerances" else null
+        return listOfNotNull(
+            declaration, numericalStatus, source?.qualification(), witness?.let(::witnessQualification), cause,
+        ).joinToString("; ").ifEmpty { null }
     }
 
-    private fun linearSourceReason(source: LinearSourceOutcome, cause: String?): String? {
-        val declaration = if (effectiveDeclarations) "$format source scope=effective declaration defaults" else null
-        val witness = source.incumbent?.let(::witnessQualification)
-        val scope = source.byScope("restricted-model", "nominal", "working-model")
-        val qualification = when {
-            !source.nativeClaimsUnrestricted && source.nativeConclusion in setOf(
+    private fun LinearSourceOutcome.qualification(): String? {
+        val scope = byScope("restricted-model", "nominal", "working-model")
+        return when {
+            !nativeClaimsUnrestricted && nativeConclusion in setOf(
                 LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE,
             ) -> "$scope terminal does not cover the unrestricted source"
-            source.numericalClaims && source.nativeConclusion == LinearSourceConclusion.OPTIMAL &&
-                source.conclusion != LinearSourceConclusion.OPTIMAL ->
+            numericalClaims && nativeConclusion == LinearSourceConclusion.OPTIMAL &&
+                conclusion != LinearSourceConclusion.OPTIMAL ->
                 "$scope optimum lacks a checked consistent terminal source point"
-            source.numericalClaims && source.nativeConclusion == LinearSourceConclusion.UNSATISFIABLE &&
-                source.conclusion != LinearSourceConclusion.UNSATISFIABLE ->
+            numericalClaims && nativeConclusion == LinearSourceConclusion.UNSATISFIABLE &&
+                conclusion != LinearSourceConclusion.UNSATISFIABLE ->
                 "$scope refutation conflicts with an accepted source witness"
-            source.nativeConclusion == LinearSourceConclusion.UNSATISFIABLE &&
-                source.conclusion != LinearSourceConclusion.UNSATISFIABLE ->
+            nativeConclusion == LinearSourceConclusion.UNSATISFIABLE &&
+                conclusion != LinearSourceConclusion.UNSATISFIABLE ->
                 "$scope refutation; source infeasibility unproved"
-            source.nativeConclusion == LinearSourceConclusion.OPTIMAL &&
-                source.conclusion != LinearSourceConclusion.OPTIMAL ->
+            nativeConclusion == LinearSourceConclusion.OPTIMAL &&
+                conclusion != LinearSourceConclusion.OPTIMAL ->
                 "$scope optimization result; source optimality unproved"
-            source.nativeConclusion == LinearSourceConclusion.UNBOUNDED &&
-                source.conclusion != LinearSourceConclusion.UNBOUNDED ->
+            nativeConclusion == LinearSourceConclusion.UNBOUNDED &&
+                conclusion != LinearSourceConclusion.UNBOUNDED ->
                 "$scope unboundedness; source recession proof unproved"
             else -> null
         }
-        val numerical = if (source.numericalClaims && source.conclusion in setOf(
-                LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE, LinearSourceConclusion.UNBOUNDED,
-            )) "$format numerical status under configured tolerances" else null
-        return listOfNotNull(declaration, numerical, qualification, witness, cause)
-            .joinToString("; ").ifEmpty { null }
     }
 
     private val sourceScope: String get() = if (effectiveDeclarations) "effective" else "original"
