@@ -577,8 +577,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private fun propagateFalse(falseLit: Int, cancellation: ExecutionControl, startIndex: Int): Boolean {
         val watchLists = watches.lists
         if (falseLit >= watchLists.size) return true
-        val watchSizes = watches.sizes
-        var size = watchSizes[falseLit]
+        var size = watches.sizes[falseLit]
         if (size == 0) return true
         val list = watchLists[falseLit] ?: return true
         val hasRetired = watches.hasRetired(falseLit)
@@ -594,7 +593,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 state.work += localWork
                 localWork = 0L
                 if (stepBudget <= 0 || cancellation()) {
-                    watchSizes[falseLit] = size
+                    watches.sizes[falseLit] = size
                     watches.resetCleanupIfActive(falseLit)
                     resumeLit = falseLit
                     resumeIndex = wi
@@ -620,7 +619,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             if (watchPostingIsBinary(entry)) {
                 state.work += localWork + 1L
                 localWork = 0L
-                watchSizes[falseLit] = size
+                watches.sizes[falseLit] = size
                 if (blockerTruth == LIT_FALSE) {
                     recordConflict(learnedIndex)
                     return false
@@ -662,7 +661,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 if (slot0IsFalse) watch0[learnedIndex] = replacement else watch1[learnedIndex] = replacement
                 val newLit = slab[start + replacement]
                 list[wi] = list[--size]
-                watchSizes[falseLit] = size
+                watches.sizes[falseLit] = size
                 watches.resetCleanupIfActive(falseLit)
                 state.work += localWork
                 localWork = 0L
@@ -671,7 +670,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             }
             state.work += localWork + 1L
             localWork = 0L
-            watchSizes[falseLit] = size
+            watches.sizes[falseLit] = size
             if (otherTruth == LIT_FALSE) {
                 recordConflict(learnedIndex)
                 return false
@@ -680,7 +679,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             if (!pinUnitClause(learnedIndex, otherLit, slab, start, len, level, curLevel)) return false
             wi++
         }
-        watchSizes[falseLit] = size
+        watches.sizes[falseLit] = size
         state.work += localWork
         if (hasRetired && startIndex == 0) watches.clearRetired(falseLit)
         watches.resetCleanupIfActive(falseLit)

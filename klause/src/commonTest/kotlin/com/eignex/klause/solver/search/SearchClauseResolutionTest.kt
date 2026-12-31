@@ -243,11 +243,9 @@ class SearchClauseResolutionTest {
     }
 
     @Test
-    fun `recursive minimization scratch should follow binary antecedents and reject cycles cleanly`() {
+    fun `recursive minimization scratch should follow binary antecedents and clear marks`() {
         val scratch = RecursiveMinimizationScratch()
         val m = scratch.ensureMarks(5)
-        // Clause contains vars 0 (level 1), 1 (level 1), 4 (level 2).
-        // Binary chain: 1 -> 2 -> 0 (redundant), while 3 <-> 3 cycle or leaf rejects.
         m[0] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
         m[1] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
         m[4] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
@@ -293,6 +291,59 @@ class SearchClauseResolutionTest {
         assertTrue(redundant)
         scratch.clearMarks()
         for (v in 0 until 5) assertEquals(0, m[v].toInt())
+    }
+
+    @Test
+    fun `recursive minimization scratch should reject cyclic antecedents and clear marks`() {
+        val scratch = RecursiveMinimizationScratch()
+        val m = scratch.ensureMarks(4)
+        m[0] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
+        m[3] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
+        scratch.touched.add(0)
+        scratch.touched.add(3)
+        val levels = intArrayOf(1, 1, 1, 2)
+        val abstractLevels = (1L shl 1) or (1L shl 2)
+
+        val redundant = scratch.isRedundant(
+            rootVar = 0,
+            rootLit = Lit.make(0, false),
+            rootPos = 0,
+            bindingTop = 0,
+            abstractLevels = abstractLevels,
+            denseLimit = 4,
+            allowSparse = false,
+            trackPositions = false,
+            maxAllowedLevel = Int.MAX_VALUE,
+            onFrame = {},
+            onLiteral = { true },
+            levelOf = { levels[it] },
+            binaryAntecedentOf = { -1 },
+            positionOf = { 0 },
+            isClauseAnchor = { u, _, mask -> u != 0 && (mask and RecursiveMinimizationScratch.MARK_IN_CLAUSE) != 0 },
+            isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
+            isExtraSubsumed = { _, _ -> false },
+            markRedundant = { v, vm ->
+                m[v] = ((vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
+                    RecursiveMinimizationScratch.MARK_REDUNDANT).toByte()
+            },
+            fillReason = { u, _, _, out ->
+                when (u) {
+                    0 -> out.cover(intArrayOf(Lit.make(1, false)))
+                    1 -> out.cover(intArrayOf(Lit.make(2, false)))
+                    2 -> out.cover(intArrayOf(Lit.make(1, false)))
+                    else -> false
+                }
+            },
+            isStopped = { false },
+        )
+
+        assertFalse(redundant)
+        assertTrue((m[0].toInt() and RecursiveMinimizationScratch.MARK_POISON) != 0)
+        assertTrue((m[1].toInt() and RecursiveMinimizationScratch.MARK_POISON) != 0)
+        assertTrue((m[2].toInt() and RecursiveMinimizationScratch.MARK_POISON) != 0)
+        assertEquals(0, m[1].toInt() and RecursiveMinimizationScratch.MARK_ON_PATH)
+        scratch.clearMarks()
+        for (v in 0 until 4) assertEquals(0, m[v].toInt())
     }
 
     @Test
