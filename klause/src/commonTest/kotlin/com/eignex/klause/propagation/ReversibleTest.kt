@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.boolProblem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 class ReversibleTest {
     private fun freshState(): PropagationState = recordingState(boolProblem(0))
@@ -44,11 +45,13 @@ class ReversibleTest {
     @Test
     fun `RevRef should restore its reference across levels`() {
         val s = freshState()
-        val r = RevRef(s, "a")
+        val original = mutableListOf(1)
+        val replacement = mutableListOf(1)
+        val r = RevRef(s, original)
         val m0 = s.mark()
-        r.set("b")
-        r.set("c")
+        r.set(replacement)
+        assertSame(replacement, r.value)
         s.undoTo(m0)
-        assertEquals("a", r.value)
+        assertSame(original, r.value)
     }
 }

@@ -52,10 +52,7 @@ internal fun reginIncremental(
             (tryFastPreservedDelta(state, cache, existing) ||
                 (fixedExcluded && tryFastFreeReachable(state, cache, existing)))
         ) {
-            for (i in vars.indices) {
-                val cur = state.intDomains[vars[i]]
-                if (existing.domRef[i].value !== cur) existing.domRef[i].set(cur)
-            }
+            for (i in vars.indices) existing.domRef[i].set(state.intDomains[vars[i]])
             cache.recordFixpoint(state, vars)
             cache.finish()
             return null

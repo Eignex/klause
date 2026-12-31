@@ -60,7 +60,7 @@ internal class RevRef<T>(private val state: PropagationState, initial: T) : Trai
     private val prior = ArrayList<T>()
 
     fun set(v: T) {
-        if (v == value) return
+        if (v === value) return
         if (state.undoLogging) {
             prior.add(value)
             state.logReversible(this)
