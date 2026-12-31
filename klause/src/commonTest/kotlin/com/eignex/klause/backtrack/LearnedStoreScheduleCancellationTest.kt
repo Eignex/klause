@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.propagation.clauseSession
+import com.eignex.klause.propagation.maintainCapWindow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
 import kotlin.test.Test

@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.ir.floatAccepts
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.LpTuning
@@ -22,7 +21,6 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.closeSourceLpOwners
 import com.eignex.klause.lp.engine.ExactBasisMetrics
-import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
@@ -88,7 +86,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import kotlin.math.abs
-import kotlin.math.round
 
 /** An exact integer/rational witness for an open QF_LIRA or QF_LIA model. */
 class ExactLiraAssignment(
@@ -216,17 +213,11 @@ class ExactLiraSearchComponent internal constructor(
     private var assignment: ExactLiraAssignment? = null
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
-    private var retainedLpPoint: List<BigFraction>? = null
-    private var retainedFloatPoint: DoubleArray? = null
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
-    private var sourceCheckedPoint: List<BigFraction>? = null
-    private var sourceCheckedTrailPrefix = 0
-    private var floatSourceCheckedPoint: DoubleArray? = null
-    private var floatSourceCheckedTrailPrefix = 0
     private var candidate: List<BigFraction>? = null
         set(value) {
             field = value
@@ -339,6 +330,13 @@ class ExactLiraSearchComponent internal constructor(
     private var systemDelegate = newSystem()
 
     private val system get() = systemDelegate.value
+    private val retainedPoints = RetainedLiraPoints(
+        preparedSource, rowIndex, bools, isTrue, boolTrail, lpStop,
+        operationStop = { operationStop() },
+        currentNode = { node },
+        currentSystem = { system },
+        observeCompleteStage = ::observeCompleteStage,
+    )
 
     private fun newSystem() = lazy {
         IncrementalLiraCore(
@@ -714,12 +712,7 @@ class ExactLiraSearchComponent internal constructor(
         integerDifference = null
         realDifference = null
         partialLinear.release()
-        retainedLpPoint = null
-        retainedFloatPoint = null
-        sourceCheckedPoint = null
-        sourceCheckedTrailPrefix = 0
-        floatSourceCheckedPoint = null
-        floatSourceCheckedTrailPrefix = 0
+        retainedPoints.clear()
         rowIndex.releaseRecheckBuffers()
         if (systemDelegate.isInitialized()) system.releasePoint()
         pointHints.release()
@@ -810,8 +803,7 @@ class ExactLiraSearchComponent internal constructor(
                         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
                     }
                 } else if (priorValue != value) {
-                    sourceCheckedPoint = null
-                    floatSourceCheckedPoint = null
+                    retainedPoints.invalidate()
                 }
                 bools[variable] = value
                 if (priorValue != LIRA_UNASSIGNED && priorValue != value) {
@@ -840,8 +832,7 @@ class ExactLiraSearchComponent internal constructor(
                     if (disjunct != null && disjunct.owner === disjunctions.owner) {
                         if (context.atomLiteral(decision) == null) return ComponentResult.Indeterminate
                         if (incrementalSourceRows) rowIndex.markPendingAddress(disjunct.address)
-                        sourceCheckedPoint = null
-                        floatSourceCheckedPoint = null
+                        retainedPoints.invalidate()
                         node = node.copy(
                             rowAssertions = node.rowAssertions + (disjunct.address to payload),
                             retainedReduction = null,
@@ -853,8 +844,7 @@ class ExactLiraSearchComponent internal constructor(
                     if (privateDirection != null && privateDirection.owner === disjunctions.owner) {
                         if (context.atomLiteral(decision) == null) return ComponentResult.Indeterminate
                         if (incrementalSourceRows) rowIndex.markPendingAddress(privateDirection.address)
-                        sourceCheckedPoint = null
-                        floatSourceCheckedPoint = null
+                        retainedPoints.invalidate()
                         node = node.withDirection(privateDirection.address, privateDirection.direction).copy(
                             directionPremises = node.directionPremises +
                                 (privateDirection.address to SearchAtomPremise.Asserted(decision)),
@@ -997,12 +987,7 @@ class ExactLiraSearchComponent internal constructor(
         assertedRootFixings = null
         partialLinear.release()
         partialLinear.markAll()
-        retainedLpPoint = null
-        retainedFloatPoint = null
-        sourceCheckedPoint = null
-        sourceCheckedTrailPrefix = 0
-        floatSourceCheckedPoint = null
-        floatSourceCheckedTrailPrefix = 0
+        retainedPoints.clear()
         return lp.initialize(context) is ComponentResult.Consistent
     }
 
@@ -1337,20 +1322,20 @@ class ExactLiraSearchComponent internal constructor(
         val partialConflictOnly = completeTraversalObserved && unassignedBooleans > 0 &&
             context.decisionLevel > 0 && hasNumericVars &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
-        if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
+        if (completeTraversalObserved && retainedPoints.acceptsSourcePoint(solveContext)) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
-            candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
+            candidate = checkNotNull(retainedPoints.exact).take(model.numRealVars)
             dirty = false
             observeCompleteStage("LP_SOURCE_POINT_RECHECK")
             if (unassignedBooleans > 0) pointHints.captureExact(checkNotNull(candidate), context, smtStats)
             else captureCompleteWitness(candidate)
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
-        if (partialConflictOnly && acceptsRetainedFloatPoint(context)) {
+        if (partialConflictOnly && retainedPoints.acceptsFloatPoint(context)) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
             dirty = false
             observeCompleteStage("LP_SOURCE_POINT_RECHECK")
-            pointHints.captureFloat(checkNotNull(retainedFloatPoint), context, smtStats)
+            pointHints.captureFloat(checkNotNull(retainedPoints.floating), context, smtStats)
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
@@ -1393,7 +1378,7 @@ class ExactLiraSearchComponent internal constructor(
             return ComponentResult.Consistent
         }
         if (!context.consumeCheck()) return ComponentResult.Indeterminate
-        val retained = retainedLpPoint
+        val retained = retainedPoints.exact
         if (retained != null &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
             system.points.acceptsPoint(retained, lpStop)
@@ -1407,7 +1392,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (operationStop()) return ComponentResult.Indeterminate
         if (deferPartialNumericalChecks && unassignedBooleans > 0 &&
-            (retained != null || retainedFloatPoint != null) &&
+            (retained != null || retainedPoints.floating != null) &&
             lp.state?.let { it.conflict == null } == true && !partialNumericalCheckDeferred &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         ) {
@@ -1494,9 +1479,7 @@ class ExactLiraSearchComponent internal constructor(
             ?.primal
             ?.take(model.numRealVars + model.numIntVars)
         if (candidate != null) {
-            retainedLpPoint = system.points.retainCertifiedPoint(checkNotNull(result.witness))
-            retainedFloatPoint = null
-            floatSourceCheckedPoint = null
+            retainedPoints.retainExact(system.points.retainCertifiedPoint(checkNotNull(result.witness)))
             pointHints.useSourcePolarityForRetainedPoint = sourcePolarity
         }
         unconsumedLpPoint = candidate
@@ -1505,7 +1488,8 @@ class ExactLiraSearchComponent internal constructor(
             if (candidate != null) {
                 pointHints.captureExact(candidate!!, context, smtStats)
             } else if (partialConflictOnly) {
-                retainPartialFloatPoint(result.float, context)?.let { point ->
+                retainedPoints.retainPartialFloatPoint(result.float, context)?.let { point ->
+                    pointHints.useSourcePolarityForRetainedPoint = false
                     pointHints.captureFloat(point, context, smtStats)
                 }
             }
@@ -1614,151 +1598,6 @@ class ExactLiraSearchComponent internal constructor(
         dirty = false
         observeCompleteStage("REAL_DIFFERENCE_POINT_ACCEPTED")
         return result
-    }
-
-    private fun acceptsRetainedSourcePoint(): Boolean {
-        val point = retainedLpPoint ?: return false
-        if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.points.acceptsPoint(point, lpStop)
-        ) return false
-        val starts = rowIndex.sourceRowBoolStarts
-        // With the checked point unchanged, only rows reading Booleans assigned past the retained trail
-        // prefix need a new comparison check. Disequality and disjunction choices can change independently.
-        val includeRecurring = node.rowAssertions.isNotEmpty()
-        val selected = if (sourceCheckedPoint === point && starts != null) {
-            val changed = rowIndex.changedSourceRows(
-                sourceCheckedTrailPrefix, boolTrail, starts, operationAccounting, lpStop, includeRecurring,
-            ) ?: return false
-            operationAccounting?.charge(
-                (if (includeRecurring) rowIndex.recurringSourceRows.size.toLong() else 0L) +
-                    rowIndex.pendingDisequalityRows.size + 1L,
-            )
-            if (lpStop.poll()) return false
-            changed
-        } else {
-            null
-        }
-        var asserted = 0L
-        val accepted = activeRowsAccept(selected) { index, prepared ->
-            if (rowIndex.sourceAssertionLevels[index] >= 0) {
-                asserted++
-                return@activeRowsAccept true
-            }
-            val truth = node.rowTruth(prepared, bools) ?: return@activeRowsAccept true
-            val comparison = prepared.form.comparison(truth, isTrue)
-            val direction = node.disequalityDirections[prepared.address]
-            (comparison.op != LinearOp.NE || direction != null) &&
-                system.points.checkedPointSatisfies(comparison, direction, lpStop)
-        }
-        if (!accepted) return false
-        operationAccounting?.charge(1L)
-        if (operationStop()) return false
-        sourceCheckedPoint = point
-        sourceCheckedTrailPrefix = boolTrail.size
-        observeCompleteStage("LP_SOURCE_POINT_ROWS", (selected?.size ?: preparedRows.size).toLong())
-        observeCompleteStage("LP_SOURCE_POINT_ASSERTED_REUSE", asserted)
-        return true
-    }
-
-    // Whether [accepts] holds for every row that the node activates, among the [selected] indices or, without them,
-    // among all rows. A stop counts as a rejection.
-    private inline fun activeRowsAccept(
-        selected: IntArrayList?,
-        accepts: (index: Int, prepared: PreparedSourceRow) -> Boolean,
-    ): Boolean {
-        for (position in 0 until (selected?.size ?: preparedRows.size)) {
-            val index = selected?.get(position) ?: position
-            val prepared = preparedRows[index]
-            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            if (!rowIndex.selects(index, node, bools)) continue
-            if (!accepts(index, prepared)) return false
-        }
-        return true
-    }
-
-    private fun retainPartialFloatPoint(floatRes: FloatLpResult?, context: SearchContext): DoubleArray? {
-        if (floatRes == null || !floatRes.optimal) return null
-        val coordinates = model.numRealVars + model.numIntVars
-        if (floatRes.primal.size < coordinates) return null
-        if (system.usesStrictMargin && system.activeStrictCount > 0) {
-            val marginCol = system.marginColumnIndex
-            if (marginCol !in floatRes.primal.indices || floatRes.primal[marginCol] <= FLOAT_HINT_MIN_STRICT_MARGIN) {
-                return null
-            }
-        }
-        val point = DoubleArray(coordinates) { floatRes.primal[it] }
-        if (!point.all { it.isFinite() } ||
-            (!system.usesStrictMargin && !validatesPartialFloatPoint(point, context))
-        ) return null
-        retainedFloatPoint = point
-        retainedLpPoint = null
-        sourceCheckedPoint = null
-        pointHints.useSourcePolarityForRetainedPoint = false
-        if (node.sourceBranches.isEmpty() && node.rowAssertions.isEmpty()) {
-            floatSourceCheckedPoint = point
-            floatSourceCheckedTrailPrefix = boolTrail.size
-        } else {
-            floatSourceCheckedPoint = null
-        }
-        return point
-    }
-
-    private fun validatesPartialFloatPoint(point: DoubleArray, context: SearchContext): Boolean =
-        floatPointMatchesIntegers(point, context) && floatPointSatisfiesSourceRows(point) && !operationStop()
-
-    private fun floatPointMatchesIntegers(point: DoubleArray, context: SearchContext): Boolean {
-        for (v in 0 until model.numIntVars) {
-            val value = point[model.numRealVars + v]
-            val withinBounds =
-                (context.intLowerBound(v)?.let { value >= it.toDouble() - FLOAT_HINT_INTEGER_TOLERANCE } ?: true) &&
-                    (context.intUpperBound(v)?.let { value <= it.toDouble() + FLOAT_HINT_INTEGER_TOLERANCE } ?: true)
-            if (abs(value - round(value)) > FLOAT_HINT_INTEGER_TOLERANCE || !withinBounds) return false
-        }
-        return rowIndex.indexGuardedDisjunctions.all { guarded ->
-            if (context.intLowerBound(guarded.intVar) != guarded.value ||
-                context.intUpperBound(guarded.intVar) != guarded.value
-            ) {
-                true
-            } else {
-                preparedRows[guarded.preparedIndex].form.floatAccepts(true, point, isTrue)
-            }
-        }
-    }
-
-    private fun floatPointSatisfiesSourceRows(point: DoubleArray, selected: IntArrayList? = null): Boolean =
-        activeRowsAccept(selected) { _, prepared ->
-            val truth = node.rowTruth(prepared, bools) ?: return@activeRowsAccept true
-            val direction = node.disequalityDirections[prepared.address]
-            prepared.form.floatAccepts(truth, point, isTrue, direction)
-        }
-
-    // Partial-node fast path only: skips optional simplex queries when the last float primal still
-    // satisfies every asserted row within tolerance; complete leaves always certify exactly.
-    private fun acceptsRetainedFloatPoint(context: SearchContext): Boolean {
-        val point = retainedFloatPoint ?: return false
-        if (node.sourceBranches.isNotEmpty() || node.rowAssertions.isNotEmpty()) return false
-        if (model.numIntVars > 0 && !floatPointMatchesIntegers(point, context)) return false
-        val starts = rowIndex.sourceRowBoolStarts
-        val selected = if (floatSourceCheckedPoint === point && starts != null) {
-            rowIndex.changedSourceRows(
-                floatSourceCheckedTrailPrefix,
-                boolTrail,
-                starts,
-                operationAccounting,
-                lpStop,
-                includeRecurring = false,
-            ) ?: return false
-        } else {
-            null
-        }
-        if (!floatPointSatisfiesSourceRows(point, selected)) return false
-        operationAccounting?.charge(1L)
-        if (operationStop()) return false
-        floatSourceCheckedPoint = point
-        floatSourceCheckedTrailPrefix = boolTrail.size
-        observeCompleteStage("LP_SOURCE_POINT_ROWS", (selected?.size ?: preparedRows.size).toLong())
-        return true
     }
 
     private fun observeCompleteStage(stage: String, count: Long = 1L) {
@@ -2129,8 +1968,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         integerDifference?.retract(decisionLevel, boolTrail.size)
         realDifference?.retract(decisionLevel, boolTrail.size)
-        if (sourceCheckedTrailPrefix > boolTrail.size) sourceCheckedTrailPrefix = boolTrail.size
-        if (floatSourceCheckedTrailPrefix > boolTrail.size) floatSourceCheckedTrailPrefix = boolTrail.size
+        retainedPoints.retract()
         if (rowIndex.indexGuardedDisjunctions.isNotEmpty()) partialLinear.markGuardedAll()
         assignment = null
         outcome = null
