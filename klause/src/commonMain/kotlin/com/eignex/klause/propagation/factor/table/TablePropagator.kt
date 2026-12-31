@@ -227,8 +227,8 @@ internal class TablePropagator(
         val out = LitSet()
         val order = ColumnOrder(xs, snapshot, skipCol = col, hasAliases = hasAliases)
         citeColumn(state, col, snapshot, order, out)
-        val colMin = snapshot.minima[col]
-        val colMax = snapshot.maxima[col]
+        val colMin = snapshot.domains[col].min
+        val colMax = snapshot.domains[col].max
         val span = colMax - colMin
         val useMask = span in 0L..63L
         val fullMask = if (useMask) bitRangeMask(0, span.toInt()) else 0L
@@ -412,8 +412,8 @@ internal class TablePropagator(
         state.checkFiniteWork()
         val lo = cellLo(row, c)
         val hiC = cellHi(row, c)
-        val min = snapshot.minima[c]
-        val max = snapshot.maxima[c]
+        val min = snapshot.domains[c].min
+        val max = snapshot.domains[c].max
         if (hiC < min) {
             if (order.lowerCited[c] || hiC < state.rootDomains[xs[c]].min) return CELL_COVERED
             into?.add(snapshot.lowerLiteral(c))
@@ -463,8 +463,8 @@ internal class TablePropagator(
         state.checkFiniteWork()
         val lo = cellLo(row, c)
         val hiC = hi?.get(row * arity + c) ?: lo
-        val min = snapshot.minima[c]
-        val max = snapshot.maxima[c]
+        val min = snapshot.domains[c].min
+        val max = snapshot.domains[c].max
         if (hiC < min || lo > max) return true
         // A cell covering either endpoint or a contiguous domain has a witness even in a sparse domain.
         if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return false
@@ -507,33 +507,25 @@ internal class TablePropagator(
         val points: PointHistory
             get() = pointCache ?: PointHistory(state, xs, atTrail).also { pointCache = it }
 
-        val minima = LongArray(xs.size)
-        val maxima = LongArray(xs.size)
         val hasHoles = BooleanArray(xs.size)
-        val narrowed = BooleanArray(xs.size)
-        val fixed = BooleanArray(xs.size)
         val domains = Array(xs.size) { col ->
             state.checkFiniteWork()
-            val v = xs[col]
-            val root = state.rootDomains[v]
-            val domain = state.domainAt(v, atTrail)
-            minima[col] = domain.min
-            maxima[col] = domain.max
+            val domain = state.domainAt(xs[col], atTrail)
             hasHoles[col] = domain.holeCount != 0L
-            narrowed[col] = domain !== root
-            fixed[col] = domain.min == domain.max
             domain
         }
         private val lower = IntArray(xs.size) { -1 }
         private val upper = IntArray(xs.size) { -1 }
 
+        fun narrowed(col: Int): Boolean = domains[col] !== state.rootDomains[xs[col]]
+
         fun lowerLiteral(col: Int): Int {
-            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
+            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], domains[col].min), false)
             return lower[col]
         }
 
         fun upperLiteral(col: Int): Int {
-            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
+            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], domains[col].max), false)
             return upper[col]
         }
     }
@@ -554,10 +546,11 @@ internal class TablePropagator(
             private set
 
         init {
+            val domains = snapshot.domains
             var w = 0
-            for (c in xs.indices) if (c != skipCol && snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
-            for (c in xs.indices) if (c != skipCol && !snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
-            for (c in xs.indices) if (c != skipCol && !snapshot.narrowed[c]) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && snapshot.narrowed(c) && domains[c].isFixed) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && snapshot.narrowed(c) && !domains[c].isFixed) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && !snapshot.narrowed(c)) place(c, w++)
         }
 
         inline fun forEachUncited(knownKiller: Int, visit: (Int) -> Unit) {
