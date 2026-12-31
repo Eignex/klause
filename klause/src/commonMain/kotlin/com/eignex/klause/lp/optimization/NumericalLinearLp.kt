@@ -160,7 +160,6 @@ internal class NumericalLinearLp(
             ?: budget.lpTuning.cut.rootCutWorkLimit
         return retained.solver.separateRootCuts(
             initial = rootCutPoint(initial),
-            maxRounds = budget.lpTuning.cut.defaultRootCutRounds,
             numericalMode = true,
             feasibilityTolerance = budget.context.feasibilityTolerance,
             stop = cancellation,
@@ -168,7 +167,7 @@ internal class NumericalLinearLp(
             onModelCutWork = { units -> budget.observe(floatWork = units) },
             tuning = budget.lpTuning.cut,
             workLimit = workLimit,
-            resolve = { round, point -> resolveRootCuts(retained, round.rows, point.basis, cancellation) },
+            resolve = { cuts, point -> resolveRootCuts(retained, cuts, point.basis, cancellation) },
         )
     }
 

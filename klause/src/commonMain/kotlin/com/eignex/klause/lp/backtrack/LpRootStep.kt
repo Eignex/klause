@@ -2,7 +2,6 @@ package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.bnb.BnbBoundChange
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
-import com.eignex.klause.lp.bnb.bnbObjectiveClosureTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
@@ -11,22 +10,19 @@ import com.eignex.klause.lp.cut.RootCutDeferred
 import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
 import com.eignex.klause.lp.cut.RootCutProgress
-import com.eignex.klause.lp.cut.RootCutRound
 import com.eignex.klause.lp.cut.RootCutStep
 import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.lp.primal.LpPrimalScope
-import com.eignex.klause.lp.primal.LpPrimalTuning
-import com.eignex.klause.lp.primal.allDiscreteFixed
-import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.lp.primal.runLpDiving
 import com.eignex.klause.lp.primal.runLpRens
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -55,7 +51,6 @@ internal class LpRootStep private constructor(
 
     private val solver get() = driver.solver
     private val tolerance = engine.solveContext.feasibilityTolerance
-    private val tuning = LpPrimalTuning.DEFAULT
     private val cutTuning = engine.cutTuning
     private val progress = RootCutProgress()
     private val rows = ArrayList<LpGlobalRow>()
@@ -142,10 +137,10 @@ internal class LpRootStep private constructor(
             }
             point = solver.separateRootCuts(
                 initial = cutPoint(checkNotNull(point)),
-                maxRounds = cutTuning.defaultRootCutRounds, numericalMode = numericalMode,
+                numericalMode = numericalMode,
                 feasibilityTolerance = tolerance, stop = stop, nextRowId = { nextRowId++ },
                 onModelCutWork = engine::noteRootOverhead, tuning = cutTuning, progress = progress,
-                resolve = { round, previous -> append(round, previous, stop) },
+                resolve = { cuts, previous -> append(cuts, previous, stop) },
             )
             if (resolving || !progress.completed) return null
         }
@@ -159,12 +154,12 @@ internal class LpRootStep private constructor(
     }
 
     private fun append(
-        round: RootCutRound,
+        cuts: List<LpScopedRow>,
         previous: RootCutPoint<FloatLpResult>,
         stop: ExecutionControl,
     ): RootCutStep<FloatLpResult>? {
-        if (!solver.append(emptyList(), round.rows, scoped = false, token = lifetime)) return null
-        round.rows.mapNotNullTo(rows) {
+        if (!solver.append(emptyList(), cuts, scoped = false, token = lifetime)) return null
+        cuts.mapNotNullTo(rows) {
             LpGlobalRow.of(it.terms, it.rhs, relaxation, !numericalMode, cutTuning.modelCutMaxIntCoeff)
         }
         val next = solve(previous.basis?.adaptedTo(solver.state.model), stop)
@@ -184,30 +179,30 @@ internal class LpRootStep private constructor(
     // First among the points that keep the integral values of the cut optimum, then by a dive from it.
     private fun dive(stop: ExecutionControl, guide: Sample?, accept: (Sample) -> Sample?): Sample? {
         val root = checkNotNull(point)
-        return probe(root, stop, accept) { runLpRens(root.primal, guide, Double.POSITIVE_INFINITY) }
-            ?: probe(root, stop, accept) { runLpDiving(root.primal, guide, tuning.divingMaxSteps) }
+        return probe(root, stop, accept) { runLpRens(root.primal, guide) }
+            ?: probe(root, stop, accept) { runLpDiving(root.primal, guide) }
     }
 
     private fun probe(
         root: FloatLpResult,
         stop: ExecutionControl,
         accept: (Sample) -> Sample?,
-        search: LpPrimalScope<Sample>.() -> Sample?,
+        search: LpPrimalScope.() -> Sample?,
     ): Sample? {
         if (stop() || session.fixpointCancelled) return null
         return try {
             session.withProbeInvocation(stop) {
                 driver.withPrimalScope(root.basis, stop) { lpScope ->
-                    fun resolve(iterationLimit: Int, step: ExecutionControl): LpDiveStep = lpScope.assertBoundsAndSolve(
-                        sessionBounds(), engine.effectiveRootWorkLimit(), iterationLimit, step,
+                    fun resolve(iterationLimit: Int): LpDiveStep = lpScope.assertBoundsAndSolve(
+                        sessionBounds(), engine.effectiveRootWorkLimit(), iterationLimit, stop,
                     ).also { engine.observeRootWork(solver.lastMetrics) }
                     LpPrimalScope(
-                        problem = engine.problem, session = session, relaxation = relaxation,
-                        objectiveConstant = relaxation.objectiveConstant.toDouble(),
-                        objectiveClosureTolerance = bnbObjectiveClosureTolerance(tolerance),
+                        session = session,
+                        relaxation = relaxation,
                         integralityTolerance = lpIntegralityTolerance(tolerance),
-                        tuning = tuning, stop = stop, resolveLp = ::resolve,
-                        completeLeaf = { leafStop -> complete(::resolve, leafStop)?.let(accept) },
+                        stop = stop,
+                        resolveLp = ::resolve,
+                        completeLeaf = { leaf -> complete(leaf, ::resolve)?.let(accept) },
                     ).search()
                 }
             }
@@ -217,11 +212,10 @@ internal class LpRootStep private constructor(
     }
 
     // The fixed leaf with the continuous values its own LP gives, which spares the acceptance a second LP.
-    private fun complete(resolve: (Int, ExecutionControl) -> LpDiveStep, stop: ExecutionControl): Sample? {
+    private fun complete(leaf: Sample, resolve: (Int) -> LpDiveStep): Sample? {
         val problem = engine.problem
-        val leaf = pinnedDiscreteLeaf(session)?.takeIf { allDiscreteFixed(problem, session) } ?: return null
         if (problem.numRealVars == 0 || !numericalMode) return leaf
-        return when (val step = resolve(Int.MAX_VALUE, stop)) {
+        return when (val step = resolve(Int.MAX_VALUE)) {
             is LpDiveStep.Optimal -> leaf.copy(reals = relaxation.floatReals(step.result.primal, problem))
             LpDiveStep.Infeasible, LpDiveStep.Stopped -> null
         }

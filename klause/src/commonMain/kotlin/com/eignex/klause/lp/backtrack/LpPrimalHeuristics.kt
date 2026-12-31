@@ -24,11 +24,11 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpRoundingMode
-import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.buildPumpDistanceObjective
+import com.eignex.klause.lp.primal.finitePumpRounds
 import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pumpColTarget
 import com.eignex.klause.lp.primal.pumpTargetKey
-import com.eignex.klause.lp.primal.runFeasibilityPump
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
@@ -189,7 +189,7 @@ internal fun LpEngine.lpRoundingProbe(
             }
             if (sample == null) return null
             outcome = "PROPOSED"
-            if (!seen.add(pumpKey(sample.ints, sample.bools))) {
+            if (!seen.add(pumpTargetKey(sample.ints, sample.bools))) {
                 completeStage(stage)
                 return null
             }
@@ -314,65 +314,44 @@ private fun LpEngine.feasibilityPump(
     var preparedRoot = if (sourcePreparation == LpSourcePreparation.ADMITTED) {
         admitPumpPreparation(initialSolved.first, cancellation, tuning)
     } else null
-    return runFeasibilityPump(
-        problem = problem,
-        initialRelaxation = initialSolved.first,
-        initialPrimal = initialSolved.second,
-        initialSeed = initial,
-        rounds = tuning.pumpRounds,
-        maxRestarts = tuning.pumpMaxRestarts,
-        minFlip = tuning.pumpMinFlip,
-        randomSeed = params.randomSeed ?: 0L,
-        integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
-        stop = cancellation,
-        solveDistanceLp = { distance, stop ->
-            val next = solveRelaxation(distance, stop, preparedRoot, components)
-            if (preparedRoot?.valid == false) preparedRoot = null
-            next
-        },
-        tryPinAndAccept = { relaxation, intTarget, boolTarget, stop ->
-            val started = TimeSource.Monotonic.markNow()
-            val session = PropagationSession(problem, stop)
-            var outcome = "PINNING_DECLINED"
-            var failedPinning = false
-            var acceptedSample: Sample? = null
-            var cancelled = false
+    finitePumpRounds(
+        problem, initialSolved, initial, tuning.pumpRounds, tuning.pumpMaxRestarts, tuning.pumpMinFlip,
+        params.randomSeed ?: 0L, lpIntegralityTolerance(solveContext.feasibilityTolerance), cancellation,
+    ) { relaxation, intTarget, boolTarget ->
+        val started = TimeSource.Monotonic.markNow()
+        val session = PropagationSession(problem, cancellation)
+        var outcome = "PINNING_DECLINED"
+        var failedPinning = false
+        try {
             try {
-                try {
-                    if (!session.isUnsatAtRoot) {
-                        val sample = pinToward(session, relaxation) { col ->
-                            pumpColTarget(relaxation, intTarget, boolTarget, col)
-                        }
-                        if (session.probeCancelled) {
-                            cancelled = true
-                        } else {
-                            if (sample != null && !session.fixpointCancelled && !stop()) {
-                                outcome = "PROPOSED"
-                                acceptedSample = accept(sample)
-                            }
-                            failedPinning = sample == null && !session.fixpointCancelled
-                        }
+                if (!session.isUnsatAtRoot) {
+                    val sample = pinToward(session, relaxation) { col ->
+                        pumpColTarget(relaxation, intTarget, boolTarget, col)
                     }
-                } finally {
-                    primalPropagationWork += session.work
-                    if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
-                    sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
-                }
-                when {
-                    cancelled -> PumpPinOutcome.Stop
-                    acceptedSample != null -> PumpPinOutcome.Accepted(acceptedSample)
-                    failedPinning && components?.continueAfterFailedPinning(session, stop) == false ->
-                        PumpPinOutcome.Stop
-                    else -> PumpPinOutcome.Continue
+                    if (session.probeCancelled) return null
+                    if (sample != null && !session.fixpointCancelled && !cancellation()) {
+                        outcome = "PROPOSED"
+                        accept(sample)?.let { return it }
+                    }
+                    failedPinning = sample == null && !session.fixpointCancelled
                 }
             } finally {
-                session.releaseRetainedState()
+                primalPropagationWork += session.work
+                if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
+                sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
             }
-        },
-    )
+            if (failedPinning && components?.continueAfterFailedPinning(session, cancellation) == false) return null
+        } finally {
+            session.releaseRetainedState()
+        }
+        if (cancellation()) return null
+        val distance = buildPumpDistanceObjective(problem, relaxation, intTarget, boolTarget) ?: return null
+        val next = solveRelaxation(distance, cancellation, preparedRoot, components)
+        if (preparedRoot?.valid == false) preparedRoot = null
+        next
+    }
+    return null
 }
-
-private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String = pumpTargetKey(intTarget, boolTarget)
 
 private fun LpEngine.solveRelaxation(
     obj: LinearObjective,

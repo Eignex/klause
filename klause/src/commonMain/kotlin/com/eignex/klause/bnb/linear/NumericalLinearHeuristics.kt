@@ -9,7 +9,6 @@ import com.eignex.klause.lp.optimization.NumericalLinearLp
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
 import com.eignex.klause.lp.optimization.NumericalPrimalLpScope
 import com.eignex.klause.lp.primal.LpDiveStep
-import com.eignex.klause.lp.primal.LpHeuristicSchedule
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.binaryValue
@@ -57,9 +56,14 @@ internal class NumericalLinearHeuristics(
     private val rinsTol = rinsAgreementTolerance(feasibilityTolerance)
     private val nReal = source.problem.numRealVars
     private val nInt = source.problem.numIntVars
-    private val schedule = LpHeuristicSchedule(tuning)
+    private var rensAttempts = 0L
+    private var divingAttempts = 0L
+    private var rinsAttempts = 0L
+    private var localBranchingAttempts = 0L
+    private var pumpAttempts = 0L
+    private var rootPumpAttempted = false
 
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "CyclomaticComplexMethod")
     fun runNodeHeuristics(
         depth: Int,
         condition: SourceCondition,
@@ -74,28 +78,45 @@ internal class NumericalLinearHeuristics(
         val standingVal = incumbent?.second
         val node = Node(ctx, primal, stop) { point -> tryAccept(point, condition, ctx.box, ctx.rows, stop) }
 
-        fun guideNear(point: NumericalLinearWitness?): Sample = checkNotNull(point?.sample ?: guide)
-        fun cutoff(point: NumericalLinearWitness?): Double = minOf(
-            point?.value?.toDouble() ?: Double.POSITIVE_INFINITY,
+        var best = node.roundDirected(guide)
+
+        fun adopt(candidate: NumericalLinearWitness?) {
+            val standing = best
+            if (candidate != null && (standing == null || candidate.value < standing.value)) best = candidate
+        }
+
+        fun needsPoint(): Boolean = best?.let { standingVal != null && it.value >= standingVal } ?: true
+        fun guideNear(): Sample = checkNotNull(best?.sample ?: guide)
+        fun cutoff(): Double = minOf(
+            best?.value?.toDouble() ?: Double.POSITIVE_INFINITY,
             standingVal?.toDouble() ?: Double.POSITIVE_INFINITY,
         )
-        return schedule.run(
-            depth = depth,
-            found = node.roundDirected(guide),
-            guided = guide != null,
-            anyPoint = false,
-            stop = stop,
-            better = { a, b -> a.value < b.value },
-            trails = { standingVal != null && it.value >= standingVal },
-            rens = { node.runRens(guide, cutoff(it)) },
-            dive = {
-                if (tuning.divingMaxSteps <= 0 || stop()) null
-                else node.inScope { scope -> node.dive(scope, primal, guide, tuning.divingMaxSteps) }
-            },
-            rins = { node.runRins(guideNear(it), cutoff(it)) },
-            localBranching = { node.runLocalBranching(guideNear(it), cutoff(it)) },
-            pump = node::runFeasibilityPump,
-        )
+
+        if (needsPoint() && !stop() && (depth == 0 || rensAttempts++ % tuning.rensCadence == 0L)) {
+            adopt(node.runRens(guide, cutoff()))
+        }
+        if (needsPoint() && !stop() && (depth == 0 || divingAttempts++ % tuning.divingCadence == 0L) &&
+            tuning.divingMaxSteps > 0 && !stop()
+        ) {
+            adopt(node.inScope { scope -> node.dive(scope, primal, guide, tuning.divingMaxSteps) })
+        }
+        if ((guide != null || best != null) && !stop()) {
+            val beforeRins = best
+            if (depth == 0 || rinsAttempts++ % tuning.rinsCadence == 0L) adopt(node.runRins(guideNear(), cutoff()))
+            if (best === beforeRins && !stop() && localBranchingAttempts++ % tuning.localBranchingCadence == 0L) {
+                adopt(node.runLocalBranching(guideNear(), cutoff()))
+            }
+        }
+        val runPump = best == null && guide == null && !stop() && if (depth == 0) {
+            !rootPumpAttempted
+        } else {
+            ++pumpAttempts % tuning.pumpPeriodicCadence == 0L
+        }
+        if (runPump) {
+            if (depth == 0) rootPumpAttempted = true
+            return node.runFeasibilityPump(pumpAttempts)
+        }
+        return best
     }
 
     // One node the heuristics search from: its relaxation, the relaxation's point and how to offer a candidate.

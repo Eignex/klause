@@ -50,13 +50,17 @@ internal fun nearestInteger(value: Double, guide: Long?, integralityTolerance: D
     }
 }
 
-internal fun snapshotDiscreteAssignment(session: PropagationSession): Sample = Sample.fromOwned(
-    BooleanArray(session.problem.numBoolVars) { session.boolValue(it) ?: false },
-    LongArray(session.problem.numIntVars) { session.intDomain(it).min },
-)
-
-internal fun pinnedDiscreteLeaf(session: PropagationSession): Sample? =
-    if (session.checkSelectedProjection() == ComponentCheck.Feasible) snapshotDiscreteAssignment(session) else null
+internal fun pinnedDiscreteLeaf(session: PropagationSession): Sample? {
+    if (session.checkSelectedProjection() != ComponentCheck.Feasible) return null
+    return Sample.fromOwned(
+        BooleanArray(session.problem.numBoolVars) { session.boolValue(it) ?: return null },
+        LongArray(session.problem.numIntVars) {
+            val domain = session.intDomain(it)
+            if (!domain.isFixed) return null
+            domain.min
+        },
+    )
+}
 
 // Pins most-confident discrete variables first with two-sided fallback through `probeInt`/`probeBool`, so a
 // non-null result is a discrete search leaf. Continuous completion remains the caller's duty.
@@ -70,89 +74,61 @@ internal fun pinTowardLp(
     targetOf: (col: Int) -> Double?,
 ): Sample? {
     if (session.fixpointCancelled || session.probeCancelled) return null
-    if (!pinUnfixedIntsTowardLp(problem, session, relaxation, rounding, guide, integralityTolerance, targetOf)) {
-        return null
+    pinInOrder(problem.numIntVars, relaxation.intColOf, targetOf,
+        unfixed = { !session.intDomain(it).isFixed },
+        score = { abs(it - round(it)) },
+        missing = Double.MAX_VALUE,
+        descending = false,
+    ) { v, target ->
+        val domain = session.intDomain(v)
+        val preferred = guide?.takeIf { v < it.numIntVars }?.intValue(v)
+        if (!pinIntTowardLp(session, v, target, domain.min, domain.max, rounding, preferred, integralityTolerance) ||
+            session.fixpointCancelled
+        ) return null
     }
-    if (!pinUnfixedBoolsTowardLp(problem, session, relaxation, rounding, guide, integralityTolerance, targetOf)) {
-        return null
+    pinInOrder(problem.numBoolVars, relaxation.boolColOf, targetOf,
+        unfixed = { session.boolValue(it) == null },
+        score = { abs(it - 0.5) },
+        missing = -1.0,
+        descending = true,
+    ) { b, target ->
+        val preferred = guide?.takeIf { b < it.numBoolVars }?.boolValue(b)
+        val first = preferredBoolForRounding(target, rounding, preferred, integralityTolerance)
+        if (!probeBoolWithFallback(session, b, first)) return null
     }
     return pinnedDiscreteLeaf(session)
 }
 
 @Suppress("LongParameterList")
-private fun pinUnfixedIntsTowardLp(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    rounding: LpRoundingMode,
-    guide: Sample?,
-    integralityTolerance: Double,
-    targetOf: (col: Int) -> Double?,
-): Boolean {
-    val unfixed = IntArrayList()
-    val targets = DoubleArray(problem.numIntVars) { Double.NaN }
-    val scores = DoubleArray(problem.numIntVars)
-    for (v in 0 until problem.numIntVars) {
-        val d = session.intDomain(v)
-        if (d.min == d.max) continue
-        val t = targetOf(relaxation.intColOf[v])
-        if (t != null) {
-            targets[v] = t
-            scores[v] = abs(t - round(t))
-        } else {
-            scores[v] = Double.MAX_VALUE
-        }
-        unfixed.add(v)
+private inline fun pinInOrder(
+    count: Int,
+    columns: IntArray,
+    targetOf: (Int) -> Double?,
+    unfixed: (Int) -> Boolean,
+    score: (Double) -> Double,
+    missing: Double,
+    descending: Boolean,
+    pin: (Int, Double?) -> Unit,
+) {
+    val variables = IntArrayList()
+    val targets = DoubleArray(count) { Double.NaN }
+    val scores = DoubleArray(count)
+    for (v in 0 until count) {
+        if (!unfixed(v)) continue
+        val target = targetOf(columns[v])
+        if (target != null) targets[v] = target
+        scores[v] = target?.let(score) ?: missing
+        variables.add(v)
     }
-    val guideIntCount = guide?.numIntVars ?: 0
-    val order = argsortBy(unfixed.size) { a, b -> scores[unfixed[a]].compareTo(scores[unfixed[b]]) }
+    val order = argsortBy(variables.size) { a, b ->
+        val left = scores[variables[a]]
+        val right = scores[variables[b]]
+        if (descending) right.compareTo(left) else left.compareTo(right)
+    }
     for (pos in order) {
-        val v = unfixed[pos]
-        val d = session.intDomain(v)
-        if (d.min == d.max) continue
-        val t = targets[v].takeUnless { it.isNaN() }
-        val guideVal = if (guide != null && v in 0 until guideIntCount) guide.intValue(v) else null
-        if (!pinIntTowardLp(session, v, t, d.min, d.max, rounding, guideVal, integralityTolerance)) return false
-        if (session.fixpointCancelled) return false
+        val v = variables[pos]
+        if (unfixed(v)) pin(v, targets[v].takeUnless { it.isNaN() })
     }
-    return true
-}
-
-@Suppress("LongParameterList")
-private fun pinUnfixedBoolsTowardLp(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    rounding: LpRoundingMode,
-    guide: Sample?,
-    integralityTolerance: Double,
-    targetOf: (col: Int) -> Double?,
-): Boolean {
-    val unfixed = IntArrayList()
-    val targets = DoubleArray(problem.numBoolVars) { Double.NaN }
-    val scores = DoubleArray(problem.numBoolVars)
-    for (b in 0 until problem.numBoolVars) {
-        if (session.boolValue(b) != null) continue
-        val t = targetOf(relaxation.boolColOf[b])
-        if (t != null) {
-            targets[b] = t
-            scores[b] = abs(t - 0.5)
-        } else {
-            scores[b] = -1.0
-        }
-        unfixed.add(b)
-    }
-    val guideBoolCount = guide?.numBoolVars ?: 0
-    val order = argsortBy(unfixed.size) { a, b -> scores[unfixed[b]].compareTo(scores[unfixed[a]]) }
-    for (pos in order) {
-        val b = unfixed[pos]
-        if (session.boolValue(b) != null) continue
-        val t = targets[b].takeUnless { it.isNaN() }
-        val guideVal = if (guide != null && b in 0 until guideBoolCount) guide.boolValue(b) else null
-        val first = preferredBoolForRounding(t, rounding, guideVal, integralityTolerance)
-        if (!probeBoolWithFallback(session, b, first)) return false
-    }
-    return true
 }
 
 private fun preferredBoolForRounding(
@@ -323,12 +299,6 @@ internal fun pumpFlips(
     (0 until fractional.size).sortedByDescending { fractions[it] }.take(count).map { fractional[it] }
 }
 
-internal sealed interface PumpPinOutcome<out T> {
-    data class Accepted<T>(val value: T) : PumpPinOutcome<T>
-    data object Continue : PumpPinOutcome<Nothing>
-    data object Stop : PumpPinOutcome<Nothing>
-}
-
 // Feasibility pump rounds (Fischetti, Glover and Lodi, Math. Program. 104, 2005): alternate between an LP iterate and
 // its integer rounding, perturbing a rounding seen before. `advance` leaves the caller with an accepted witness, or
 // returns the iterate closest to the targets; a null from either step ends the pump.
@@ -364,13 +334,11 @@ internal inline fun <P : Any, R : Any> pumpRounds(
     }
 }
 
-// The pump over a finite relaxation, re-solving under the L1-distance objective toward the rounding. Callers supply the
-// distance re-solve and the pinning, so each keeps its own work accounting, components and witness checks.
+// The finite pump shares the rounding and perturbation loop with numerical tree search.
 @Suppress("LongParameterList")
-internal fun <T> runFeasibilityPump(
+internal inline fun finitePumpRounds(
     problem: Problem,
-    initialRelaxation: LpRelaxation,
-    initialPrimal: DoubleArray,
+    initial: Pair<LpRelaxation, DoubleArray>,
     initialSeed: Sample? = null,
     rounds: Int,
     maxRestarts: Int,
@@ -378,14 +346,13 @@ internal fun <T> runFeasibilityPump(
     randomSeed: Long = 0L,
     integralityTolerance: Double = lpIntegralityTolerance(),
     stop: ExecutionControl,
-    solveDistanceLp: (LinearObjective, ExecutionControl) -> Pair<LpRelaxation, DoubleArray>?,
-    tryPinAndAccept: (LpRelaxation, LongArray, BooleanArray, ExecutionControl) -> PumpPinOutcome<T>,
-): T? {
+    advance: (LpRelaxation, LongArray, BooleanArray) -> Pair<LpRelaxation, DoubleArray>?,
+) {
     val seed = initialSeed?.takeIf {
         it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars
     }
     pumpRounds(
-        initialRelaxation to initialPrimal, rounds, maxRestarts, minFlip, randomSeed, stop,
+        initial, rounds, maxRestarts, minFlip, randomSeed, stop,
         roundedTargets = { step, (relaxation, primal) ->
             val intTarget = LongArray(problem.numIntVars) { v ->
                 val col = relaxation.intColOf[v]
@@ -413,16 +380,8 @@ internal fun <T> runFeasibilityPump(
             perturbPumpRounding(problem, relaxation, primal, ints, bools, flips, rng, integralityTolerance)
         },
     ) { (relaxation, _), (ints, bools) ->
-        when (val pin = tryPinAndAccept(relaxation, ints, bools, stop)) {
-            is PumpPinOutcome.Accepted -> return pin.value
-            PumpPinOutcome.Stop -> return null
-            PumpPinOutcome.Continue -> Unit
-        }
-        if (stop()) return null
-        val distance = buildPumpDistanceObjective(problem, relaxation, ints, bools) ?: return null
-        solveDistanceLp(distance, stop)
+        advance(relaxation, ints, bools)
     }
-    return null
 }
 
 internal sealed interface LpDiveStep {
@@ -433,18 +392,21 @@ internal sealed interface LpDiveStep {
 
 // The CP session and restricted LP one scoped primal heuristic tightens, how it re-solves that LP and how it
 // completes a discrete leaf. The caller owns pushing/popping `session` and the scoped LP around it.
-internal class LpPrimalScope<T>(
-    val problem: Problem,
+internal class LpPrimalScope(
     val session: PropagationSession,
     val relaxation: LpRelaxation,
-    val objectiveConstant: Double,
-    val objectiveClosureTolerance: Double,
     val integralityTolerance: Double,
-    val tuning: LpPrimalTuning,
     val stop: ExecutionControl,
-    val resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    val completeLeaf: (stop: ExecutionControl) -> T?,
-)
+    val resolveLp: (iterationLimit: Int) -> LpDiveStep,
+    val completeLeaf: (Sample) -> Sample?,
+) {
+    val problem get() = session.problem
+    val tuning = LpPrimalTuning.DEFAULT
+
+    fun halted(): Boolean = stop() || session.fixpointCancelled || session.probeCancelled
+
+    fun completePinnedLeaf(): Sample? = pinnedDiscreteLeaf(session)?.let(completeLeaf)
+}
 
 // The rounds of a fractionality-guided dive: pin the coordinate closest to integral among those further than
 // `integralityTolerance` from it, re-solve and repeat. `valueOf` answers NaN for a coordinate the dive must not pin.
@@ -488,11 +450,12 @@ internal inline fun diveRounds(
 // forwards all CP-propagated bounds to the caller's scoped LP via `resolveLp`, and re-solves warm-started for a
 // bounded number of steps before finishing any remaining discrete columns with `pinTowardLp`.
 @Suppress("ReturnCount")
-internal fun <T> LpPrimalScope<T>.runLpDiving(initialPrimal: DoubleArray, guide: Sample?, maxSteps: Int): T? {
+internal fun LpPrimalScope.runLpDiving(initialPrimal: DoubleArray, guide: Sample?): Sample? {
+    val maxSteps = tuning.divingMaxSteps
     if (stop() || maxSteps <= 0) return null
     val last = diveRounds(
         initialPrimal, maxSteps, relaxation.colVarId.size, integralityTolerance,
-        halted = { stop() || session.fixpointCancelled || session.probeCancelled },
+        halted = ::halted,
         valueOf = { point, col ->
             val searched = col < point.size && relaxation.colVarId[col] >= 0 && relaxation.colRealId[col] < 0 &&
                 relaxation.isUnfixed(col, session)
@@ -502,13 +465,13 @@ internal fun <T> LpPrimalScope<T>.runLpDiving(initialPrimal: DoubleArray, guide:
         val pinned = pinColumnForDive(session, relaxation, col, value, guide, integralityTolerance)
         if (!pinned || session.fixpointCancelled || session.probeCancelled) return null
         if (allDiscreteFixed(problem, session)) return completePinnedLeaf()
-        val step = resolveLp(tuning.divingStepIterations, stop)
+        val step = resolveLp(tuning.divingStepIterations)
         if (step is LpDiveStep.Optimal && step.result.primal.isEmpty()) LpDiveStep.Stopped else step
     } ?: return null
     val leaf = pinTowardLp(problem, session, relaxation, LpRoundingMode.NEAREST, guide, integralityTolerance) { col ->
         last.getOrNull(col)?.takeIf { it.isFinite() }
     } ?: return null
-    return if (leaf.numIntVars == problem.numIntVars) completeLeaf(stop) else null
+    return completeLeaf(leaf)
 }
 
 private fun pinColumnForDive(
@@ -539,24 +502,42 @@ internal fun LpDiveStep.resultBelow(cutoff: Double, objectiveConstant: Double, t
     return if (pruned) null else result
 }
 
-private fun <T> LpPrimalScope<T>.diveBelow(cutoff: Double, step: LpDiveStep, guide: Sample?, maxSteps: Int): T? {
-    val restricted = step.resultBelow(cutoff, objectiveConstant, objectiveClosureTolerance) ?: return null
-    return runLpDiving(restricted.primal, guide, maxSteps)
-}
-
-// Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014):
-// fixes unfixed discrete LP columns already integral in the node LP relaxation when at least
-// `tuning.rensMinIntegralFraction` qualify, re-solves the restricted sub-LP, prunes if the restricted
-// bound cannot beat `cutoff`, and dives on the remaining fractional columns.
+// Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014).
+// Keep the integral coordinates of the root optimum and dive from the restricted optimum.
 @Suppress("ReturnCount")
-internal fun <T> LpPrimalScope<T>.runLpRens(primal: DoubleArray, guide: Sample?, cutoff: Double): T? {
-    if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-    val integral = discreteNeighborhood(primal, tuning.rensMinIntegralFraction) { col, _, x ->
-        if (relaxation.isUnfixed(col, session)) abs(x - round(x)) <= integralityTolerance else null
+internal fun LpPrimalScope.runLpRens(primal: DoubleArray, guide: Sample?): Sample? {
+    if (halted()) return null
+    val count = minOf(primal.size, relaxation.colVarId.size)
+    val columns = neighborhood(count, tuning.rensMinIntegralFraction) { col ->
+        val x = primal[col]
+        if (relaxation.colVarId[col] < 0 || relaxation.colRealId[col] >= 0 ||
+            !x.isFinite() || !relaxation.isUnfixed(col, session)
+        ) null else abs(x - round(x)) <= integralityTolerance
     } ?: return null
-    return fixAndDive(integral, guide, cutoff, tuning.rensMaxSubLpIterations) { col, _ ->
-        round(primal[col]).toLong()
+    for (i in 0 until columns.size) {
+        if (halted()) return null
+        val col = columns[i]
+        val v = relaxation.colVarId[col]
+        val target = round(primal[col]).toLong()
+        val holds = if (relaxation.colIsBool[col]) {
+            val want = target != 0L
+            when (val current = session.boolValue(v)) {
+                null -> session.probeBool(v, want).holds()
+                else -> current == want
+            }
+        } else {
+            val dom = session.intDomain(v)
+            when {
+                !dom.contains(target) -> false
+                dom.isFixed -> true
+                else -> session.probeInt(v, target).holds()
+            }
+        }
+        if (!holds) return null
     }
+    if (allDiscreteFixed(problem, session)) return completePinnedLeaf()
+    val restricted = resolveLp(tuning.rensMaxSubLpIterations) as? LpDiveStep.Optimal ?: return null
+    return runLpDiving(restricted.result.primal, guide)
 }
 
 internal fun binaryValue(value: Long): Boolean? = when (value) {
@@ -603,52 +584,6 @@ internal inline fun neighborhood(count: Int, minFraction: Double, joins: (Int) -
     return if (joined.size.toDouble() / unfixedCount.toDouble() < minFraction) null else joined
 }
 
-private inline fun LpPrimalScope<*>.discreteNeighborhood(
-    primal: DoubleArray,
-    minFraction: Double,
-    joins: (col: Int, varId: Int, value: Double) -> Boolean?,
-): IntArrayList? = neighborhood(minOf(primal.size, relaxation.colVarId.size), minFraction) { col ->
-    val v = relaxation.colVarId[col]
-    if (v < 0 || relaxation.colRealId[col] >= 0 || !primal[col].isFinite()) null else joins(col, v, primal[col])
-}
-
-// A Boolean column's target is 0 for false and anything else for true.
-@Suppress("ReturnCount")
-private inline fun <T> LpPrimalScope<T>.fixAndDive(
-    columns: IntArrayList,
-    guide: Sample?,
-    cutoff: Double,
-    subLpIterations: Int,
-    targetOf: (col: Int, varId: Int) -> Long,
-): T? {
-    for (i in 0 until columns.size) {
-        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-        val col = columns[i]
-        val v = relaxation.colVarId[col]
-        val target = targetOf(col, v)
-        val holds = if (relaxation.colIsBool[col]) {
-            val want = target != 0L
-            when (val current = session.boolValue(v)) {
-                null -> session.probeBool(v, want).holds()
-                else -> current == want
-            }
-        } else {
-            val dom = session.intDomain(v)
-            when {
-                !dom.contains(target) -> false
-                dom.isFixed -> true
-                else -> session.probeInt(v, target).holds()
-            }
-        }
-        if (!holds) return null
-    }
-    if (allDiscreteFixed(problem, session)) return completePinnedLeaf()
-    return diveBelow(cutoff, resolveLp(subLpIterations, stop), guide, tuning.divingMaxSteps)
-}
-
-private fun <T> LpPrimalScope<T>.completePinnedLeaf(): T? =
-    if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
-
 private fun probeBoolWithFallback(session: PropagationSession, v: Int, pref: Boolean): Boolean {
     val first = session.probeBool(v, pref) ?: return false
     if (first !is PropagationResult.Unsat) return true
@@ -662,7 +597,7 @@ private fun LpRelaxation.isUnfixed(col: Int, session: PropagationSession): Boole
     return if (colIsBool[col]) session.boolValue(v) == null else !session.intDomain(v).isFixed
 }
 
-internal fun allDiscreteFixed(problem: Problem, session: PropagationSession): Boolean {
+private fun allDiscreteFixed(problem: Problem, session: PropagationSession): Boolean {
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) == null) return false
     }
