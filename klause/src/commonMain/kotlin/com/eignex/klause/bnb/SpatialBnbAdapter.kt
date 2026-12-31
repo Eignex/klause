@@ -535,7 +535,13 @@ internal class SpatialBnbAdapter(
                 outcome.termination == LpFloatTermination.NUMERICAL)
         }
         return interpretNumericalLpResult(
-            node, outcome.termination, outcome.result, outcome.pivots, stop, outcome.infeasibleCheck,
+            node,
+            outcome.termination,
+            outcome.result,
+            outcome.pivots,
+            stop,
+            outcome.infeasibleCheck,
+            outcome.basisDiscarded,
         )
     }
 
@@ -562,6 +568,7 @@ internal class SpatialBnbAdapter(
         iters: Int,
         stop: ExecutionControl,
         infeasibleCheck: NodeInfeasibleCheck? = null,
+        basisDiscarded: Boolean = false,
     ): BnbNodeLpResult {
         val workingModel = driver.solver.state.ownerWorkingModel()
         return when (term) {
@@ -582,7 +589,7 @@ internal class SpatialBnbAdapter(
                         iters,
                         stop,
                         boxMidpointPrimal(),
-                        retainWarmBasis = check == NodeInfeasibleCheck.UNWIDENED_REFUTED,
+                        retainWarmBasis = check == NodeInfeasibleCheck.UNWIDENED_REFUTED && !basisDiscarded,
                     )
                 }
             }
@@ -1249,7 +1256,13 @@ internal class SpatialBnbAdapter(
         )
         if (outcome.paused) return BnbIncumbentCheck.Paused
         val solved = interpretNumericalLpResult(
-            node, outcome.termination, outcome.result, outcome.pivots, stop, outcome.infeasibleCheck,
+            node,
+            outcome.termination,
+            outcome.result,
+            outcome.pivots,
+            stop,
+            outcome.infeasibleCheck,
+            outcome.basisDiscarded,
         )
         val optimum = solved as? BnbNodeLpResult.Optimal
         if (optimum?.isFallback == true) return unresolvedLeaf(node, optimum)

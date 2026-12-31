@@ -43,6 +43,7 @@ internal data class NodeLpSolveOutcome(
     val pivots: Int,
     val paused: Boolean = false,
     val infeasibleCheck: NodeInfeasibleCheck? = null,
+    val basisDiscarded: Boolean = false,
 )
 
 internal interface BnbPrimalLpScope {
@@ -75,6 +76,7 @@ internal class BnbNodeLpDriver(
 ) : AutoCloseable {
     private val compactRetiredRows = tuning.nodeLpCompactRetiredRows
     private val liveReuseMaxPopDepth = tuning.nodeLpLiveReuseMaxPopDepth
+    private val unwidenedInfeasibleStreakLimit = tuning.nodeLpUnwidenedInfeasibleStreakLimit
     private val active = BnbPath()
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
@@ -83,6 +85,7 @@ internal class BnbNodeLpDriver(
     private var lastSolveUsedLive = false
     private var lastSolveUsedWarm = false
     private var shallowBacktrackReusable = false
+    private var consecutiveUnwidenedRefuted = 0
     private var pendingFloatNode: BnbNode? = null
     private var pendingFloatUsedLive = false
     private var pendingFloatUsedWarm = false
@@ -333,8 +336,17 @@ internal class BnbNodeLpDriver(
                 null
             }
 
-        fun needsRetry(term: LpFloatTermination?, infeasibleCheck: NodeInfeasibleCheck?): Boolean =
-            (term == LpFloatTermination.INFEASIBLE_CANDIDATE && infeasibleCheck == NodeInfeasibleCheck.UNREFUTED) ||
+        val unwidenedEscalated = consecutiveUnwidenedRefuted >= unwidenedInfeasibleStreakLimit
+
+        fun needsRetry(
+            term: LpFloatTermination?,
+            infeasibleCheck: NodeInfeasibleCheck?,
+            escalateUnwidened: Boolean,
+        ): Boolean =
+            (term == LpFloatTermination.INFEASIBLE_CANDIDATE && (
+                infeasibleCheck == NodeInfeasibleCheck.UNREFUTED ||
+                    (escalateUnwidened && infeasibleCheck == NodeInfeasibleCheck.UNWIDENED_REFUTED)
+                )) ||
                 when (term) {
                     LpFloatTermination.OPTIMAL_CANDIDATE,
                     LpFloatTermination.INFEASIBLE_CANDIDATE,
@@ -352,7 +364,9 @@ internal class BnbNodeLpDriver(
         if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
         var infeasibleCheck = classifyInfeasible(solved.first)
 
-        if (lastUsedLive && warm != null && canRetry() && needsRetry(solved.first, infeasibleCheck)) {
+        if (lastUsedLive && warm != null && canRetry() &&
+            needsRetry(solved.first, infeasibleCheck, escalateUnwidened = false)
+        ) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
             solved = attempt(warm)
@@ -360,7 +374,9 @@ internal class BnbNodeLpDriver(
             infeasibleCheck = classifyInfeasible(solved.first)
         }
 
-        if (lastUsedWarm && canRetry() && needsRetry(solved.first, infeasibleCheck)) {
+        if (lastUsedWarm && canRetry() &&
+            needsRetry(solved.first, infeasibleCheck, escalateUnwidened = unwidenedEscalated)
+        ) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
             solved = attempt(null)
@@ -368,13 +384,36 @@ internal class BnbNodeLpDriver(
             infeasibleCheck = classifyInfeasible(solved.first)
         }
 
-        if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE &&
-            infeasibleCheck == NodeInfeasibleCheck.UNREFUTED
+        var basisDiscarded = false
+        if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE) {
+            when (infeasibleCheck) {
+                NodeInfeasibleCheck.REFUTED -> consecutiveUnwidenedRefuted = 0
+                NodeInfeasibleCheck.UNWIDENED_REFUTED -> if (unwidenedEscalated) {
+                    forgetLiveBasis()
+                    solver.discardRetainedBasis()
+                    basisDiscarded = true
+                } else {
+                    consecutiveUnwidenedRefuted++
+                }
+                NodeInfeasibleCheck.UNREFUTED -> {
+                    forgetLiveBasis()
+                    solver.discardRetainedBasis()
+                    basisDiscarded = true
+                }
+                null -> Unit
+            }
+        } else if (solved.first == LpFloatTermination.OPTIMAL_CANDIDATE ||
+            solved.first == LpFloatTermination.UNBOUNDED_CANDIDATE
         ) {
-            forgetLiveBasis()
-            solver.discardRetainedBasis()
+            consecutiveUnwidenedRefuted = 0
         }
-        return NodeLpSolveOutcome(solved.first, solved.second, pivots, infeasibleCheck = infeasibleCheck)
+        return NodeLpSolveOutcome(
+            solved.first,
+            solved.second,
+            pivots,
+            infeasibleCheck = infeasibleCheck,
+            basisDiscarded = basisDiscarded,
+        )
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
@@ -542,6 +581,7 @@ internal class BnbNodeLpDriver(
         }
         clearPendingFloat()
         forgetLiveBasis()
+        consecutiveUnwidenedRefuted = 0
         stats.observeSolve()
         val attempt = solver.solveFloat(warm = null, token = stop)
         val metrics = solver.lastMetrics
@@ -562,6 +602,7 @@ internal class BnbNodeLpDriver(
         }
         active.retainRoot()
         forgetLiveBasis()
+        consecutiveUnwidenedRefuted = 0
         clearPendingFloat()
         return true
     }
@@ -588,12 +629,14 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         active.clear()
         forgetLiveBasis()
+        consecutiveUnwidenedRefuted = 0
         clearPendingFloat()
     }
 
     // Invalidate live-plunge basis reuse without clearing the held path (e.g., after probing another objective).
     fun clearLastSolved() {
         forgetLiveBasis()
+        consecutiveUnwidenedRefuted = 0
         clearPendingFloat()
     }
 
@@ -601,6 +644,7 @@ internal class BnbNodeLpDriver(
         onCompacted = null
         active.clear()
         lastSolvedNode = null
+        consecutiveUnwidenedRefuted = 0
         clearPendingFloat()
         localRowOrigins.clear()
         scopedOriginDepths.clear()
