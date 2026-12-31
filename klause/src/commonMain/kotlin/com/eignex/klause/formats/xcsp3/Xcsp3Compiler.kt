@@ -89,7 +89,7 @@ internal data class ElementSelectionKey(
     val idx: Int,
     val arrIsVars: Boolean,
     val indexOffset: Int,
-    val arr: List<Long>,
+    val arr: List<Int>,
 )
 
 internal class ArrayShape(val dims: IntArray, val startIndex: Int)
@@ -1010,7 +1010,7 @@ internal object Compiler {
         }
 
         internal fun domainMin(vars: IntArray) = vars.minOf { domains[it].min }
-        internal fun domainSpan(vars: IntArray) = vars.maxOf { domains[it].max } - domainMin(vars) + 1
+        internal fun domainMax(vars: IntArray) = vars.maxOf { domains[it].max }
 
         internal fun condition(text: String): Pair<LinearOp, Long> {
             val (opTok, rhs) = splitCondition(text)
