@@ -130,12 +130,21 @@ class PresolveConfig(
         private set
     internal var passScope: ExecutionScope? = null
         private set
+    private var rootProbesOnly = false
+    internal val matrixScope: ExecutionScope? get() = if (rootProbesOnly) null else passScope
 
     // On small models a few cheap scans cannot pay for snapshots and concurrent publication.
     // This limits only preparation. The search portfolio still owns the full solve scope.
     internal fun withSolveLanes(problem: Problem, cores: Int, scope: ExecutionScope? = passScope): PresolveConfig {
         val size = problem.numFactors.toLong() + problem.numBoolVars + problem.numIntVars + problem.numRealVars
-        return if (size < PARALLEL_PRESOLVE_MIN_SIZE) withPassLanes(1, null) else withPassLanes(cores, scope)
+        if (cores <= 1) return withPassLanes(1, null)
+        val small = size < PARALLEL_PRESOLVE_MIN_SIZE
+        // Even a small model can spend its entire budget probing bounds before reaching holes.
+        // These tiers use the same baked root and do not need private matrix snapshots.
+        if (small && (problem.numIntVars == 0 || !BakeConfig.from(this).probeIntHoles)) {
+            return withPassLanes(1, null)
+        }
+        return withPassLanes(cores, scope).also { it.rootProbesOnly = small }
     }
 
     internal fun withPassLanes(cores: Int, scope: ExecutionScope? = passScope): PresolveConfig =
@@ -200,6 +209,7 @@ class PresolveConfig(
     ).also {
         it.passLanes = passLanes
         it.passScope = passScope
+        it.rootProbesOnly = rootProbesOnly
         it.tuningValue = tuning
         it.maxRoundsExplicit = maxRoundsExplicit
         it.abortFractionExplicit = abortFractionExplicit

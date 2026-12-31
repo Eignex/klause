@@ -339,8 +339,10 @@ class ContinuousPresolveTest {
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(token)
-        val config = PresolveConfig.parse("off,+probe-int-holes").withPassLanes(2)
+        val config = PresolveConfig.parse("off,+probe-int-holes").withSolveLanes(model, 2)
         val result = config.withPassScope(token, budget) { scoped ->
+            assertNull(scoped.matrixScope)
+            assertNotNull(scoped.passScope)
             RootBaker.reseed(model, BakeConfig.from(scoped), token, scope = scoped.passScope)
         }
         assertTrue(budget.invocations.any { it.matrixAnalysis.isNotEmpty() })
