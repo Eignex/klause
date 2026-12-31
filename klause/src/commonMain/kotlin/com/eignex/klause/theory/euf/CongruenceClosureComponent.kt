@@ -692,7 +692,7 @@ class CongruenceClosureComponent : SearchComponent {
     private fun handleMerge(repA: Int, repB: Int, context: SearchContext): MergeResult {
         val level = context.decisionLevel
         val groupsA = distinctGroupsByRep[repA]
-        if (groupsA.size > 0 && mergeGroups.next < groupsA.size) {
+        if (mergeGroups.next < groupsA.size) {
             val groups = mergeGroups.transfer(groupsA, context) { group ->
                 moveDistinctGroup(group, repA, repB, level)
             }
@@ -700,12 +700,12 @@ class CongruenceClosureComponent : SearchComponent {
         }
 
         val diseqsA = diseqsByRep[repA]
-        if (diseqsA.size > 0 && mergeDiseqs.next < diseqsA.size) {
+        if (mergeDiseqs.next < diseqsA.size) {
             val diseqs = transferDisequalities(diseqsA, repB, level, context)
             if (diseqs != MergeResult.Complete) return diseqs
         }
         val watchesA = eqWatchesByRep[repA]
-        if (watchesA.size > 0 && mergeWatches.next < watchesA.size) {
+        if (mergeWatches.next < watchesA.size) {
             val watches = transferEqualityWatches(watchesA, repB, level, context)
             if (watches != MergeResult.Complete) return watches
         }
@@ -745,35 +745,21 @@ class CongruenceClosureComponent : SearchComponent {
     ): MergeResult {
         val watchesB = eqWatchesByRep[repB]
         val oldSizeB = watchesB.size
-        var cursor = mergeWatches.next
-        val sizeA = watchesA.size
-        var paused = false
-        while (cursor < sizeA) {
-            val end = cursor + minOf(sizeA - cursor, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
-            for (i in cursor until end) {
-                val idx = watchesA[i]
-                val watch = eqWatches[idx]
-                if (!cc.areEqual(watch.lhs, watch.rhs)) {
-                    watchesB.add(idx)
-                } else if (context.litTruth(watch.literal) != true) {
-                    queuePropagation(watch.literal, watch.lhs, watch.rhs)
-                }
+        val result = mergeWatches.transfer(watchesA, context) { idx ->
+            val watch = eqWatches[idx]
+            if (!cc.areEqual(watch.lhs, watch.rhs)) {
+                watchesB.add(idx)
+            } else if (context.litTruth(watch.literal) != true) {
+                queuePropagation(watch.literal, watch.lhs, watch.rhs)
             }
-            val count = end - cursor
-            cursor = end
-            mergeWatches.next = end
-            chargeContext(count.toLong())
-            if (context.cancelled()) {
-                paused = true
-                break
-            }
+            null
         }
         // Record each survivor's pre-level length at most once per decision level;
         // late registrations between interrupted slices append in order and unwind with the same cutoff.
         if (watchesB.size > oldSizeB && level > 0 && eqWatchTrailedLevel[repB] != level) {
             trailEqWatchList(repB, oldSizeB, level)
         }
-        return if (paused) MergeResult.Paused else MergeResult.Complete
+        return result
     }
 
     private fun trailEqWatchList(rep: Int, oldSize: Int, level: Int) {
