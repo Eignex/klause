@@ -131,8 +131,8 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
         val rMin = intMinReason[v]
         if (rMin >= 0) scratch.add(rMin)
         val rMax = intMaxReason[v]
-        if (rMax >= 0) scratch.add(rMax)
-        boundHistory.forEachNarrowingFactor(v) { scratch.add(it) }
+        if (rMax >= 0 && rMax != rMin) scratch.add(rMax)
+        boundHistory.forEachNarrowingFactor(v) { if (it != rMin && it != rMax) scratch.add(it) }
     }
     fun addVarReasons(v: Int) {
         if (v < numBoolVars) {
