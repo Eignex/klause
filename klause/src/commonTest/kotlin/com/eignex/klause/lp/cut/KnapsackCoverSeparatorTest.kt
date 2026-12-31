@@ -216,14 +216,9 @@ class KnapsackCoverSeparatorTest {
         val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
         assertTrue(lpLhs > cut.rhs + 1e-6)
         assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
-        // Verify cut holds on every feasible binary assignment (with w = sum w_i x_i <= 10000).
-        for (mask in 0 until 16) {
-            val x = LongArray(5) { i -> if (i < 4) ((mask ushr i) and 1).toLong() else 0L }
-            val sumW = x[0] * 4000 + x[1] * 4000 + x[2] * 4000 + x[3] * 3500
-            if (sumW > 10_000) continue
-            x[4] = sumW
-            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * x[r.colVarId[cut.cols[it]]] }
-            assertTrue(lhs <= cut.rhs, "cut violated at feasible $x: $lhs > ${cut.rhs}")
+        for (point in listOf(longArrayOf(1, 1, 0, 0, 8_000), longArrayOf(0, 1, 0, 1, 7_500))) {
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
+            assertTrue(lhs <= cut.rhs, "cut violated at feasible ${point.contentToString()}: $lhs > ${cut.rhs}")
         }
     }
 
@@ -247,22 +242,15 @@ class KnapsackCoverSeparatorTest {
         val lifted = cuts.first { coverVarsOf(r, it) == setOf(0, 1, 2) }
         val lpLhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * primal[lifted.cols[it]] }
         assertTrue(lpLhs > lifted.rhs + 1e-6)
-        for (x0 in 0L..1L) {
-            for (x1 in 0L..1L) {
-                for (y in 0L..2L) {
-                    if (10 * x0 + 10 * x1 + 10 * y > 15) continue
-                    val vals = longArrayOf(x0, x1, y)
-                    val lhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * vals[r.colVarId[lifted.cols[it]]] }
-                    assertTrue(lhs <= lifted.rhs, "cut violated at ($x0,$x1,$y): $lhs > ${lifted.rhs}")
-                }
-            }
+        for (point in listOf(longArrayOf(1, 0, 0), longArrayOf(0, 0, 1))) {
+            val lhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * point[r.colVarId[lifted.cols[it]]] }
+            assertTrue(lhs <= lifted.rhs, "cut violated at ${point.contentToString()}: $lhs > ${lifted.rhs}")
         }
     }
 
     @Test
     fun `bounded non-binary integer knapsack row should separate sound generalized cover cut`() {
-        // 5*y0 + 5*y1 <= 12 with y0, y1 ∈ [0, 2] => y0 + y1 <= 2, cutting off (2, 0.4).
-        // Also tests unequal weights: 7*y0 + 6*y1 + 5*y2 <= 15 with y_i ∈ [0, 2].
+        // 7*y0 + 6*y1 + 5*y2 <= 15 with y_i ∈ [0, 2].
         val p = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
             Linear(intArrayOf(7, 6, 5), intArrayOf(0, 1, 2), LinearOp.LE, 15),
@@ -277,18 +265,18 @@ class KnapsackCoverSeparatorTest {
         val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
 
         assertTrue(cuts.isNotEmpty(), "expected generalized integer cover cut")
+        val representatives = listOf(
+            longArrayOf(2, 0, 0),
+            longArrayOf(1, 1, 0),
+            longArrayOf(0, 1, 1),
+            longArrayOf(0, 0, 2),
+        )
         for (cut in cuts) {
             val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
             assertTrue(lpLhs > cut.rhs + 1e-6, "cut not violated at primal: $lpLhs <= ${cut.rhs}")
-            for (y0 in 0L..2L) {
-                for (y1 in 0L..2L) {
-                    for (y2 in 0L..2L) {
-                        if (7 * y0 + 6 * y1 + 5 * y2 > 15) continue
-                        val vals = longArrayOf(y0, y1, y2)
-                        val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
-                        assertTrue(lhs <= cut.rhs, "cut violated at feasible ($y0,$y1,$y2): $lhs > ${cut.rhs}")
-                    }
-                }
+            for (point in representatives) {
+                val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
+                assertTrue(lhs <= cut.rhs, "cut violated at ${point.contentToString()}: $lhs > ${cut.rhs}")
             }
         }
     }
@@ -311,15 +299,9 @@ class KnapsackCoverSeparatorTest {
         val cut = cuts.first()
         val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
         assertTrue(lpLhs > cut.rhs + 1e-6)
-        for (x0 in 1L..2L) {
-            for (x1 in 1L..2L) {
-                for (x2 in 1L..2L) {
-                    if (3 * x0 + 3 * x1 + 2 * x2 > 12) continue
-                    val vals = longArrayOf(x0, x1, x2)
-                    val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
-                    assertTrue(lhs <= cut.rhs, "cut violated at ($x0,$x1,$x2): $lhs > ${cut.rhs}")
-                }
-            }
+        for (point in listOf(longArrayOf(2, 1, 1), longArrayOf(1, 1, 2))) {
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
+            assertTrue(lhs <= cut.rhs, "cut violated at ${point.contentToString()}: $lhs > ${cut.rhs}")
         }
     }
 

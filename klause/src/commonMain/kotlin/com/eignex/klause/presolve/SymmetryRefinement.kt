@@ -835,6 +835,7 @@ internal class RefinementPartition private constructor(
     // produces the identical hash for every member with the same `portKey` (coefficient / literal polarity).
     private fun portSignature(g: Int, oldColour: Int, cancellation: ExecutionControl): RefineKey? {
         cancellation.charge(1L)
+        if (cancellation()) return null
         val incident = incidence.incident[g]
         val portKeys = incidence.incidentPortKey[g]
         val portHashes = LongArray(incident.size)
@@ -848,6 +849,7 @@ internal class RefinementPartition private constructor(
                     val existing = portHashCache[fi]
                     if (existing != null && existing.containsKey(key)) {
                         cancellation.charge(1L)
+                        if (cancellation()) return null
                         portHashes[i] = existing.getOrDefault(key, 0).toLong()
                         continue
                     }
