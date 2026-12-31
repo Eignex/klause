@@ -37,7 +37,6 @@ internal object BlockedClauseElimination {
 
         val removed = ArrayList<Blocked>()
         val marks = GenerationMarks(2 * matrix.numBoolVars)
-        val postings = IntArrayList()
         val work = ClauseWork(control, pollEveryMeteredVisit = true)
         val batch = MatrixReadBatch(matrix)
         val completed = sweep.visitRanges { start, end ->
@@ -49,8 +48,7 @@ internal object BlockedClauseElimination {
                     val literals = clauseLiterals(slot) ?: return@scan null
                     // The coordinator prepares only postings actually requested, in literal order.
                     val blocking = blockingLiteral(slot, literals, scope.eligible, marks, work) { variable ->
-                        matrix.occurrences.collectLiveBoolSlotsInto(variable, matrix, control, postings)
-                        postings
+                        matrix.liveBoolSlots(variable, control)
                     }
                     if (blocking != null && work.canCommit()) Blocked(literals, blocking) else null
                 },
@@ -74,7 +72,7 @@ internal object BlockedClauseElimination {
         eligible: BooleanArray,
         marks: GenerationMarks,
         work: ClauseWork,
-        postings: (Int) -> IntArrayList,
+        postings: (Int) -> IntArray,
     ): Int? {
         if (!work.visit()) return null
         val eligibleLits = IntArrayList()
@@ -108,29 +106,33 @@ internal object BlockedClauseElimination {
         l: Int,
         marks: GenerationMarks,
         work: ClauseWork,
-        slots: IntArrayList,
+        slots: IntArray,
     ): Boolean {
         val v = Lit.variable(l)
         val negL = Lit.negate(l)
-        // The coordinator lends this buffer for one literal. Keep opposite slots in its prefix.
-        var opposite = 0
-        for (i in 0 until slots.size) {
+        val opposite = ArrayList<IntArray>()
+        for (slot in slots) {
             if (!work.visit()) return false
-            val slot = slots[i]
             if (slot == selfSlot) continue
             val lits = clauseLiterals(slot) ?: return false
-            if (negL in lits) slots[opposite++] = slot
+            var hasNeg = false
+            for (dl in lits) {
+                if (dl == negL) {
+                    hasNeg = true
+                    break
+                }
+            }
+            if (hasNeg) opposite.add(lits)
         }
-        if (opposite == 0) return true
+        if (opposite.isEmpty()) return true
         marks.clear()
         for (k in c) {
             if (!work.visit()) return false
             if (Lit.variable(k) != v) marks.add(k)
         }
-        for (i in 0 until opposite) {
+        for (i in opposite.indices) {
             if (!work.visit()) return false
-            val other = clauseLiterals(slots[i]) ?: return false
-            if (!clashesElsewhere(marks, other, v, work)) return false
+            if (!clashesElsewhere(marks, opposite[i], v, work)) return false
         }
         return true
     }
