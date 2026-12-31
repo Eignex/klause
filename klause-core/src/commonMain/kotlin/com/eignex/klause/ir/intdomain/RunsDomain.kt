@@ -76,10 +76,8 @@ class RunsDomain(
 
     fun copyRuns(): LongArray = runs.copyOf()
 
-    @InternalKlauseApi
     fun hasSameRuns(other: RunsDomain): Boolean = runs.contentEquals(other.runs)
 
-    @InternalKlauseApi
     fun runEqualsAt(index: Int, lo: Long, hi: Long): Boolean =
         index + 1 < runs.size && runs[index] == lo && runs[index + 1] == hi
 
@@ -238,7 +236,6 @@ class RunsDomain(
 
     override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
 
-    @InternalKlauseApi
     inline fun walkValues(visit: (Long) -> Unit) {
         var k = 0
         while (k < runs.size) {

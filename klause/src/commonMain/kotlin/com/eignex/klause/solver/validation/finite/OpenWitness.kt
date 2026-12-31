@@ -12,7 +12,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.fitsLong
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -75,8 +74,9 @@ internal fun verifyOpenWitness(
     }
     if (checkClausesDirectly) return checkOpenWitnessClauses(model, sample, retained, cancellation)
     val discrete = model.withFactors(Array(retained.size) { model.factors[retained[it]] })
-    cancellation.charge(model.numIntVars.toLong())
-    if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
+    if (cancellation.stoppedAfter(model.numIntVars.toLong())) {
+        return Verification.Indeterminate("open witness check cancelled")
+    }
     val point = discrete.withIntDomains(Array(model.numIntVars) { IntDomain(sample.intValue(it), sample.intValue(it)) })
     return try {
         val checkedPoint = projection.bakeRetainedView(point, retained.toIntArray(), cancellation)

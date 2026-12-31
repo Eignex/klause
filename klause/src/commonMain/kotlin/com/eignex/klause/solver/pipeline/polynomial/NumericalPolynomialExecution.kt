@@ -130,7 +130,6 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex

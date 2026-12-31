@@ -5,7 +5,6 @@ import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 

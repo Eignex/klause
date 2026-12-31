@@ -12,7 +12,6 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.euf.CongruenceClosure.MergeResult
 import com.eignex.klause.theory.retractLate
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet

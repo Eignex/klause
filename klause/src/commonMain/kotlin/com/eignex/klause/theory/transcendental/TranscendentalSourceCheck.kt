@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.transcendentalDistinctEncoding
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.graph.postOrder
@@ -46,7 +45,7 @@ internal class TranscendentalSourceCheck(
                 is TranscendentalExpression.Variable -> coordinates[node.id.index]
                 TranscendentalExpression.Pi -> arithmetic.pi()
                 is TranscendentalExpression.Function ->
-                    arithmetic.function(node.function.exactFunction, operands.single())
+                    arithmetic.function(node.function, operands.single())
                 is TranscendentalExpression.Sum -> arithmetic.add(operands)
                 is TranscendentalExpression.Product -> arithmetic.multiply(operands)
                 is TranscendentalExpression.Power -> arithmetic.power(operands.single(), node.exponent)

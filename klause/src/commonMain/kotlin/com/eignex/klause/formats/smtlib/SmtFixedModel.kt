@@ -9,7 +9,6 @@ import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.graph.foldTree
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

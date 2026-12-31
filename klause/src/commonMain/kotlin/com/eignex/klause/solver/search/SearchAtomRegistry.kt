@@ -134,18 +134,35 @@ sealed interface SearchAtomPremise {
 
     /** All premises of an independently justified intermediate deduction. Empty means a root axiom. */
     class All private constructor(
-        internal val premises: List<SearchAtomPremise>,
-        internal val replay: DeferredSearchPremise?,
+        premises: List<SearchAtomPremise>?,
+        internal val prefix: SearchTrail.PremisePrefix?,
+        private var rebuild: ((SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?)?,
     ) : SearchAtomPremise {
-        constructor(premises: List<SearchAtomPremise>) : this(premises.toList(), null)
+        internal var retained = premises
+            private set
 
-        internal constructor(first: SearchAtomPremise, second: SearchAtomPremise) : this(listOf(first, second), null)
+        constructor(premises: List<SearchAtomPremise>) : this(premises.toList(), null, null)
 
-        internal companion object {
-            fun deferred(
-                prefix: SearchTrail.PremisePrefix,
-                rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
-            ): All = All(emptyList(), DeferredSearchPremise(prefix, rebuild))
+        internal constructor(first: SearchAtomPremise, second: SearchAtomPremise) :
+            this(listOf(first, second), null, null)
+
+        internal constructor(
+            prefix: SearchTrail.PremisePrefix,
+            rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
+        ) : this(null, prefix, rebuild)
+
+        internal val premises: List<SearchAtomPremise> get() = retained.orEmpty()
+
+        internal fun build(session: SearchSession, budget: SearchPremiseReplayBudget): List<SearchAtomPremise>? {
+            if (budget.remaining <= 0) return null
+            val proof = rebuild?.invoke(session, budget) ?: return null
+            if (proof === Unavailable) return null
+            return if (proof is All && proof.prefix == null) proof.premises else listOf(proof)
+        }
+
+        internal fun retain(resolved: List<SearchAtomPremise>) {
+            retained = resolved
+            rebuild = null
         }
     }
 
@@ -173,27 +190,6 @@ internal class SearchPremiseReplayBudget(var remaining: Int) {
     fun lostHistory(): Nothing? {
         historyLost = true
         return null
-    }
-}
-
-internal class DeferredSearchPremise(
-    val prefix: SearchTrail.PremisePrefix,
-    rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
-) {
-    private var rebuild: ((SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?)? = rebuild
-    var terms: List<SearchAtomPremise>? = null
-        private set
-
-    fun build(session: SearchSession, budget: SearchPremiseReplayBudget): List<SearchAtomPremise>? {
-        if (budget.remaining <= 0) return null
-        val proof = rebuild?.invoke(session, budget) ?: return null
-        if (proof === SearchAtomPremise.Unavailable) return null
-        return if (proof is SearchAtomPremise.All && proof.replay == null) proof.premises else listOf(proof)
-    }
-
-    fun retain(resolved: List<SearchAtomPremise>) {
-        terms = resolved
-        rebuild = null
     }
 }
 
@@ -257,7 +253,7 @@ private inline fun SearchContext.visitAtomPremises(
             return AtomPremiseVisit.Complete
         }
 
-        is SearchAtomPremise.All -> if (premise.replay == null && premise.premises.isEmpty()) {
+        is SearchAtomPremise.All -> if (premise.prefix == null && premise.premises.isEmpty()) {
             return AtomPremiseVisit.Complete
         }
         SearchAtomPremise.Unavailable -> return AtomPremiseVisit.Unavailable
@@ -265,7 +261,7 @@ private inline fun SearchContext.visitAtomPremises(
     val pending = ArrayDeque<SearchAtomPremise>()
     pending.add(premise)
     var pendingOrigins: ArrayDeque<SearchTrail.PremisePrefix?>? = null
-    var reconstructed: MutableMap<DeferredSearchPremise, List<SearchAtomPremise>>? = null
+    var reconstructed: MutableMap<SearchAtomPremise.All, List<SearchAtomPremise>>? = null
     val search = this as? SearchSession
     val expanded = HashSet<SearchAtomPremise.All>()
     var expandedUnder: HashSet<Pair<SearchAtomPremise.All, SearchTrail.PremisePrefix>>? = null
@@ -290,27 +286,27 @@ private inline fun SearchContext.visitAtomPremises(
                         .also { expandedUnder = it }
                     if (!seen.add(current to origin)) continue
                 }
-                val replay = current.replay
-                val childOrigin = replay?.prefix ?: origin
-                val children = if (replay == null) current.premises else {
+                val prefix = current.prefix
+                val childOrigin = prefix ?: origin
+                val children = if (prefix == null) current.premises else {
                     if (search == null) return AtomPremiseVisit.ReplayOwner
                     if (search.cancelled()) return AtomPremiseVisit.Cancelled
-                    if (!search.retainsPremise(replay.prefix)) return AtomPremiseVisit.ReplayOwner
+                    if (!search.retainsPremise(prefix)) return AtomPremiseVisit.ReplayOwner
                     // A replay can use earlier publications, including on the same Boolean prefix.
-                    if (origin != null && (replay.prefix.serial >= origin.serial || replay.prefix.pins > origin.pins)) {
+                    if (origin != null && (prefix.serial >= origin.serial || prefix.pins > origin.pins)) {
                         return AtomPremiseVisit.ReplayOrder
                     }
                     val budget = SearchPremiseReplayBudget(PREMISE_REPLAY_VISITS)
-                    val rebuilt = replay.terms ?: reconstructed?.get(replay) ?: run {
-                        val terms = replay.build(search, budget)
+                    val rebuilt = current.retained ?: reconstructed?.get(current) ?: run {
+                        val terms = current.build(search, budget)
                             ?: return when {
                                 budget.remaining <= 0 -> AtomPremiseVisit.Limit
                                 budget.historyLost -> AtomPremiseVisit.ReplayHistory
                                 else -> AtomPremiseVisit.ReplayBuild
                             }
-                        val unsettled = reconstructed ?: HashMap<DeferredSearchPremise, List<SearchAtomPremise>>()
+                        val unsettled = reconstructed ?: HashMap<SearchAtomPremise.All, List<SearchAtomPremise>>()
                             .also { reconstructed = it }
-                        unsettled[replay] = terms
+                        unsettled[current] = terms
                         terms
                     }
                     if (pendingOrigins == null) {

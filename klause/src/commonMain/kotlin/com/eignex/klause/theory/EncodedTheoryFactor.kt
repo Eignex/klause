@@ -17,8 +17,7 @@ import com.eignex.klause.lowering.LinearEncodingInterrupted
 import com.eignex.klause.lowering.LinearFormulaLowering
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -63,7 +62,7 @@ internal fun PreparedFactorProjections.linearTheoryModel(
 ): Problem? {
     require(request.selection === this) { "encoder request belongs to a different canonical source" }
     require(request.target != EncodingTarget.POLYNOMIAL)
-    val stop = request.cancellation.bindStopControl()
+    val stop = request.cancellation.withBoundedPolling()
     if (stop()) {
         request.reportFailure(EncoderDecline.RESOURCE)
         onDecline(EncoderDecline.RESOURCE)

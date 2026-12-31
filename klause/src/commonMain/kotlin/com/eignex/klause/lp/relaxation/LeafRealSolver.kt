@@ -35,7 +35,6 @@ import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd

@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.defaultIrSemantics
-import com.eignex.klause.ir.withStorage
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
@@ -94,8 +93,6 @@ class BakedProblem internal constructor(
 ) {
     override val isBakedFiniteProjection: Boolean get() = true
 
-    override val attachedProjections: Any? get() = factorProjections
-
     // Only public calls use document ids. Nested searches, including counting cells, share the compact root.
     internal val compactRoot: BakedProblem by lazy {
         if (sourceLayout == null) this else overSameColumns(
@@ -105,6 +102,9 @@ class BakedProblem internal constructor(
             projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
         )
     }
+
+    /** The projection selection retained by this finite model, when present. */
+    override val attachedProjections: Any? get() = factorProjections
 
     internal val factorProjections: PreparedFactorProjections? by lazy {
         projectionSelection?.invoke(this) ?: projectionProviders?.prepare(this)
@@ -299,3 +299,6 @@ internal fun objectiveBoundOverlay(
     val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
     return BakedProblem.withObjectiveBound(problem, factor) to bound
 }
+
+internal fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
+    (this as? BakedProblem)?.factorProjections

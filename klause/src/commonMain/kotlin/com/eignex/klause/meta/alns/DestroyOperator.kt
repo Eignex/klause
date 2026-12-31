@@ -9,7 +9,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque

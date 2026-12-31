@@ -10,7 +10,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 

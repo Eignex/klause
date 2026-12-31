@@ -34,7 +34,6 @@ import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toLongOrNull
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble

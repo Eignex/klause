@@ -2,8 +2,8 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.suppressing
 
 // A region owns both the frontier slot and the relaxation. One node per turn leaves
 // room for algebraic completion even when the relaxation cannot decide the region.
@@ -29,7 +29,7 @@ internal class ExactSpatialSearch private constructor(
             val adapter = ExactSpatialBnbAdapter.open(
                 graph, config, witnessChecker, exactArithmetic = arithmetic, stop = stop,
             ) ?: return null
-            return try {
+            return cleanupOnFailure({ adapter.close() }) {
                 val worker = BnbEngine(
                     adapter,
                     BnbConfig(
@@ -39,9 +39,6 @@ internal class ExactSpatialSearch private constructor(
                     ),
                 )
                 ExactSpatialSearch(adapter, worker, stop)
-            } catch (failure: Throwable) {
-                failure.suppressing(adapter::close)
-                throw failure
             }
         }
     }

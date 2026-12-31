@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.LpVerdict

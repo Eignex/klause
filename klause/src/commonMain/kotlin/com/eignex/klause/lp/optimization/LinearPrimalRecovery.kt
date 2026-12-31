@@ -286,8 +286,7 @@ private class LinearPrimalMeter(
         if (reason != null) throw LinearPrimalStop(reason)
         progress.work += units
         progress.allocation += bytes
-        token.charge(units)
-        if (token()) throw LinearPrimalStop("Stopped")
+        if (token.stoppedAfter(units)) throw LinearPrimalStop("Stopped")
     }
 
     fun number(value: BigFraction): BigFraction {

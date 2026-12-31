@@ -2,11 +2,9 @@ package com.eignex.klause.evidence
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
-@InternalKlauseApi
-fun scalarWork(left: BigFraction, right: BigFraction): Long =
+internal fun scalarWork(left: BigFraction, right: BigFraction): Long =
     1L + (left.maxBitLength().toLong() + right.maxBitLength().toLong()) / Long.SIZE_BITS
 
 @InternalKlauseApi

@@ -9,7 +9,6 @@ import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.restrictTo
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.saturatedAdd

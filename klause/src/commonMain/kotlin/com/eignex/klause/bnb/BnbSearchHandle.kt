@@ -14,7 +14,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 
 // The life cycle of one resumable search over a `BnbEngine`. The first slice opens the tree, every slice advances it
 // under the slice and node budgets, and the first terminal becomes the verdict later slices repeat. A search

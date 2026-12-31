@@ -10,7 +10,6 @@ import com.eignex.klause.InternalKlauseApi
 class ProjectionTable<out T> @InternalKlauseApi constructor(
     private val values: Array<out T>,
     private val codes: ByteArray?,
-    @InternalKlauseApi
     val isCompact: Boolean,
     val size: Int,
     private val uniformPrefix: Int = 0,
@@ -31,7 +30,7 @@ class ProjectionTable<out T> @InternalKlauseApi constructor(
 
     fun all(predicate: (T) -> Boolean): Boolean = values.all(predicate)
 
-    inline fun <reified U> reselect(size: Int, select: (Int) -> U): ProjectionTable<U> =
+    internal inline fun <reified U> reselect(size: Int, select: (Int) -> U): ProjectionTable<U> =
         capture(size, isCompact, select)
 
     @InternalKlauseApi
@@ -43,7 +42,7 @@ class ProjectionTable<out T> @InternalKlauseApi constructor(
                 ProjectionTable(arrayOf(value), null, compact, size)
             }
 
-        inline fun <reified T> prefixed(
+        internal inline fun <reified T> prefixed(
             size: Int,
             compact: Boolean,
             prefix: Int,
@@ -81,7 +80,9 @@ class ProjectionTable<out T> @InternalKlauseApi constructor(
             return uniform(size, compact, first)
         }
 
-        inline fun <reified T> captureDiverse(
+        @PublishedApi
+        @InternalKlauseApi
+        internal inline fun <reified T> captureDiverse(
             size: Int,
             first: T,
             differingIndex: Int,
@@ -119,8 +120,7 @@ class ProjectionTable<out T> @InternalKlauseApi constructor(
     }
 }
 
-@InternalKlauseApi
-inline fun <reified T> ProjectionTable<T>.keepingPrefix(
+internal inline fun <reified T> ProjectionTable<T>.keepingPrefix(
     kept: Int,
     newSize: Int,
     selectTail: (Int) -> T,
@@ -136,15 +136,13 @@ inline fun <reified T> ProjectionTable<T>.keepingPrefix(
     }
 }
 
-@InternalKlauseApi
-inline fun <reified T, reified U> ProjectionTable<T>.projectUniformOrReselect(
-    newSize: Int,
-    transformUniform: (T) -> U,
-    select: (Int) -> U,
-): ProjectionTable<U> = when {
-    newSize == 0 -> ProjectionTable.capture(0, isCompact, select)
-    isUniform -> ProjectionTable.uniform(newSize, isCompact, transformUniform(get(0)))
-    else -> reselect(newSize, select)
+internal inline fun <reified T> ProjectionTable<T>.projected(
+    indices: IntArray,
+    transform: (T) -> T,
+): ProjectionTable<T> = if (indices.isNotEmpty() && isUniform) {
+    ProjectionTable.uniform(indices.size, isCompact, transform(get(0)))
+} else {
+    reselect(indices.size) { transform(get(indices[it])) }
 }
 
 @InternalKlauseApi

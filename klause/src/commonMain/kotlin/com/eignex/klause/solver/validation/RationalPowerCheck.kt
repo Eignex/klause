@@ -9,7 +9,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -136,8 +135,7 @@ private class PowerEndpointComparison(
         return try {
             var terms = RATIONAL_POWER_INITIAL_TERMS
             while (true) {
-                stop.charge(terms.toLong())
-                if (stop()) break
+                if (stop.stoppedAfter(terms.toLong())) break
                 val logPower = logarithms.getOrPut(terms) {
                     arithmetic.multiply(arithmetic.log(RationalEnclosure.point(base), terms),
                         RationalEnclosure.point(exponent))

@@ -807,8 +807,7 @@ class SmtLibSession private constructor(
         objectiveTerm = null
     }
     private fun checkpoint() {
-        cancellation.charge(1)
-        if (cancellation()) throw CancellationException("SMT session interrupted")
+        if (cancellation.stoppedAfter()) throw CancellationException("SMT session interrupted")
     }
     override fun close() {
         incremental?.close()

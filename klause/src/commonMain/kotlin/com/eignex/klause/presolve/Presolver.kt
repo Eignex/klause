@@ -12,7 +12,6 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
@@ -86,8 +85,7 @@ private fun isUnconditionalIntegralRow(row: MatrixRow): Boolean =
 
 private fun hasBinaryCandidate(problem: BakedProblem, cancellation: ExecutionControl): Boolean {
     for (v in 0 until problem.numIntVars) {
-        cancellation.charge(1L)
-        if (cancellation()) return false
+        if (cancellation.stoppedAfter()) return false
         val domain = problem.rootIntDomain(v)
         if (domain.min == 0L && domain.max == 1L) return true
     }
@@ -531,7 +529,7 @@ object Presolver {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.SOURCE)
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
         if (cancellation()) return SourcePresolved(problem)
-        val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+        val stop = cancellation.ensureBoundedPolling()
         val ctx = context.withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
         val tuning = config.tuning
@@ -661,7 +659,7 @@ object Presolver {
                 it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
             }
         }
-        val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+        val stop = cancellation.ensureBoundedPolling()
         val tuning = config.tuning
         // Derive the underdetermined flag once from the original problem — later rounds shrink the factor
         // set, so a per-round ratio would spuriously read as underdetermined.

@@ -1,7 +1,5 @@
 package com.eignex.klause.stats
 
-import com.eignex.klause.InternalKlauseApi
-
 /** Inclusive elapsed time and engine work for an LP phase on one consumer route. Nested phase times overlap. */
 data class LpPhaseStats(
     /** Completed invocations, including declines. */
@@ -28,8 +26,7 @@ data class LpPhaseStats(
     )
 }
 
-@InternalKlauseApi
-fun mergePhaseStats(first: Map<String, LpPhaseStats>, second: Map<String, LpPhaseStats>) =
+internal fun mergePhaseStats(first: Map<String, LpPhaseStats>, second: Map<String, LpPhaseStats>) =
     (first.keys + second.keys).associateWith {
         (first[it] ?: LpPhaseStats()).mergedWith(second[it] ?: LpPhaseStats())
     }

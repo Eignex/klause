@@ -7,7 +7,6 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal data class QuadraticSourceTerm(val first: Int, val second: Int, val coefficient: SemanticRational)

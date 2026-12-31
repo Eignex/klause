@@ -64,10 +64,10 @@ class ProjectionRoleBinding<D : Any>(
     val uniformFastPath: UniformFactorFastPath? = null,
     val createPreparationState: (() -> RolePreparationState)? = null,
 ) {
-    fun selectValue(factor: Factor): Any? = select(factor)
+    internal fun selectValue(factor: Factor): Any? = select(factor)
 
     @Suppress("UNCHECKED_CAST")
-    fun contribute(descriptor: Any?, builder: FactorCapabilityBuilder) {
+    internal fun contribute(descriptor: Any?, builder: FactorCapabilityBuilder) {
         contributeCapabilities?.invoke(descriptor as D?, builder)
     }
 }
@@ -83,10 +83,10 @@ class ProjectionKeyedRoleBinding<K : Any, D : Any>(
     val uniformFastPath: UniformFactorFastPath? = null,
 ) {
     @Suppress("UNCHECKED_CAST")
-    fun selectValue(factor: Factor, subKey: Any): Any = select(factor, subKey as K)
+    internal fun selectValue(factor: Factor, subKey: Any): Any = select(factor, subKey as K)
 
     @Suppress("UNCHECKED_CAST")
-    fun remapValue(descriptor: Any?, mapping: VarRemap): Any? {
+    internal fun remapValue(descriptor: Any?, mapping: VarRemap): Any? {
         val mapper = remap ?: return descriptor
         return mapper(descriptor as D, mapping)
     }
@@ -95,8 +95,7 @@ class ProjectionKeyedRoleBinding<K : Any, D : Any>(
 @InternalKlauseApi
 class ProjectionSlotKey<T>(val name: String)
 
-@InternalKlauseApi
-class ProjectionSlotMap {
+internal class ProjectionSlotMap {
     private val entries = AtomicReference<Array<SlotEntry>>(emptyArray())
 
     @Suppress("UNCHECKED_CAST")

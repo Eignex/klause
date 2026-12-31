@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.SourceCoordinateWitness
 import com.eignex.klause.solver.open.SourceRealCoordinate

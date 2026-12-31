@@ -25,7 +25,7 @@ class ExecutionControlTest {
         val observations = ArrayList<Int>()
         val first = observedStop(observations, 1)
         val second = observedStop(observations, 2)
-        val containing = (first or second).bindStopControl()
+        val containing = (first or second).withBoundedPolling()
 
         assertFalse(containing.includingStop(first or second)())
 

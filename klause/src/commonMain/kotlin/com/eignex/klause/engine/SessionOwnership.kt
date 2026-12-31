@@ -3,7 +3,7 @@ package com.eignex.klause.engine
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 
 @Suppress("TooGenericExceptionCaught") // The search failure remains primary when releasing ownership also fails.
 private class HandleOwnership<T : Any>(private val source: AutoCloseable, private val release: () -> Unit) {
@@ -13,14 +13,11 @@ private class HandleOwnership<T : Any>(private val source: AutoCloseable, privat
     fun advance(action: () -> T?): T? {
         terminal?.let { return it }
         check(!closed) { "search handle is closed" }
-        try {
+        cleanupOnFailure({ close() }) {
             return action()?.also {
                 terminal = it
                 close()
             }
-        } catch (failure: Throwable) {
-            failure.suppressing { close() }
-            throw failure
         }
     }
 

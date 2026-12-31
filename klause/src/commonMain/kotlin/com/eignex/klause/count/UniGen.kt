@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt

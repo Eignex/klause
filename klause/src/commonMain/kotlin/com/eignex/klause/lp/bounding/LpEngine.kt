@@ -81,10 +81,10 @@ import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -101,9 +101,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -264,11 +264,8 @@ internal class LpEngine(
     ): PendingRootSolve {
         val allowance = LpFloatAllowance(rootPrimalWorkBudget(), 0)
         (solver as? RevisedSimplex)?.enableProgressTrace()
-        val cursor = try {
+        val cursor = cleanupOnFailure({ solver.close() }) {
             solver.openSolve(allowance)
-        } catch (failure: Throwable) {
-            failure.suppressing { solver.close() }
-            throw failure
         }
         return PendingRootSolve(
             relaxation, sourceProblem, solver, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),

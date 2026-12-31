@@ -6,7 +6,9 @@ import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.immediateWork
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.withFinalizer
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
@@ -295,20 +297,14 @@ class ComponentLpSolver(
         for (solver in solvers) {
             val persistent = solver as? PersistentLpSolver ?: return null
             activeChild = solver
-            var preparationFailure: Throwable? = null
-            val basis = try {
-                persistent.prepareLogicals(stop)
-            } catch (primary: Throwable) {
-                preparationFailure = primary
-                throw primary
-            } finally {
+            val basis = runFinally({
                 activeChild = null
-                preparationFailure.suppressing {
-                    val reported = persistent.lastMetrics
-                    metrics += reported
-                    if (reported.preparationOps > 0L) constructionReports++
-                    constructionReportComplete = constructionReports == solvers.size
-                }
+                val reported = persistent.lastMetrics
+                metrics += reported
+                if (reported.preparationOps > 0L) constructionReports++
+                constructionReportComplete = constructionReports == solvers.size
+            }) {
+                persistent.prepareLogicals(stop)
             }
             if (basis == null || stop()) return null
         }
@@ -421,8 +417,13 @@ class ComponentLpSolver(
                         else -> LpSolveMetrics(componentRowStages = 1L)
                     }
                     var child: PersistentLpSolver? = null
-                    var preparationFailure: Throwable? = null
-                    val basis = try {
+                    val basis = runFinally({
+                        activeChild = null
+                        val reported = child?.lastMetrics?.let {
+                            if (copied != null) it.copy(preparationOps = 0L) else it
+                        }
+                        staging.recordConstruction(reported)
+                    }) {
                         val created = if (copied != null) copied.create() else engine(nextModel, token, remaining)
                         created.also { candidate ->
                             child = candidate
@@ -431,17 +432,6 @@ class ComponentLpSolver(
                             activeChild = candidate
                         }.let { candidate ->
                             if (warm == null) candidate.prepareLogicals(stop) else candidate.prepareBasis(warm, stop)
-                        }
-                    } catch (primary: Throwable) {
-                        preparationFailure = primary
-                        throw primary
-                    } finally {
-                        activeChild = null
-                        preparationFailure.suppressing {
-                            val reported = child?.lastMetrics?.let {
-                                if (copied != null) it.copy(preparationOps = 0L) else it
-                            }
-                            staging.recordConstruction(reported)
                         }
                     }
                     if (basis == null || !basis.validFor(checkNotNull(plan.parts[index].model.exactState).model) ||
@@ -978,8 +968,7 @@ fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
         ?: return null
     val solvers = ArrayList<LpSolver>(parts.size)
     var published = false
-    var failure: Throwable? = null
-    try {
+    withFinalizer({ failure -> if (!published) closeComponentSolvers(solvers, failure) }) {
         for (part in parts) {
             if (cancellation()) return null
             solvers += engine(part.model, cancellation, rowOnlyRows)
@@ -988,11 +977,6 @@ fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
         val owner = component(model, parts, solvers, isolated.toIntArray())
         published = true
         return owner
-    } catch (primary: Throwable) {
-        failure = primary
-        throw primary
-    } finally {
-        if (!published) closeComponentSolvers(solvers, failure)
     }
 }
 

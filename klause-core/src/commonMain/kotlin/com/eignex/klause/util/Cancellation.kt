@@ -1,6 +1,5 @@
 package com.eignex.klause.util
 
-import com.eignex.klause.InternalKlauseApi
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -51,8 +50,7 @@ fun interface Cancellation {
     }
 }
 
-@InternalKlauseApi
-class MonotonicDeadline(private val end: ComparableTimeMark, nanos: Long) : Cancellation {
+internal class MonotonicDeadline(private val end: ComparableTimeMark, nanos: Long) : Cancellation {
     private val atNanos = monotonicNanos() + nanos
     override fun deadline(): ComparableTimeMark = end
     override fun isCancelled(): Boolean = monotonicNanos() - atNanos >= 0L

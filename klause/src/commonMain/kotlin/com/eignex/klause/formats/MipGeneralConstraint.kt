@@ -3,7 +3,6 @@ package com.eignex.klause.formats
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal enum class MipGeneralType {

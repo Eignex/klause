@@ -23,31 +23,25 @@ class NodeAllowance private constructor(
 
     val spent: Long get() = saturatedAdd(used.value, pricedInstructions(moves.value))
 
-    @InternalKlauseApi
     fun spend() {
         record(nodes = 1L, instructions = 0L)
     }
 
-    @InternalKlauseApi
     fun spendWork(work: Long) {
         if (work > 0L) record(nodes = work, instructions = 0L)
     }
 
-    @InternalKlauseApi
     fun trackedChild(limit: Long = Long.MAX_VALUE): NodeAllowance = NodeAllowance(limit, this)
 
-    @InternalKlauseApi
     fun spendMoves(count: Long) {
         if (count > 0L) record(nodes = 0L, instructions = count)
     }
 
-    @InternalKlauseApi
     fun decisionsLeft(): Long {
         val remaining = (limit - spent).coerceAtLeast(0L)
         return parent?.let { minOf(remaining, it.decisionsLeft()) } ?: remaining
     }
 
-    @InternalKlauseApi
     fun movesLeft(): Long {
         val capacity = instructionsFor((limit - used.value).coerceAtLeast(0L))
         val remaining = (capacity - moves.value).coerceAtLeast(0L)
@@ -63,17 +57,19 @@ class NodeAllowance private constructor(
     }
 }
 
+// Four moves cost five nodes. Inspection and repair visits are charged separately through spendWork.
+private const val MOVES = 4L
+private const val NODES = 5L
+
+@InternalKlauseApi
+const val LS_INSTRUCTIONS_PER_WORK: Double = 1.0 * MOVES / NODES
+
 @InternalKlauseApi
 fun pricedInstructions(instructions: Long): Long =
-    saturatedAdd(saturatedMul(instructions / 4L, 5L), instructions % 4L * 5L / 4L)
+    saturatedAdd(saturatedMul(instructions / MOVES, NODES), instructions % MOVES * NODES / MOVES)
 
-@InternalKlauseApi
-fun instructionsFor(work: Long): Long = work / 5L * 4L + (work % 5L * 4L + 3L) / 5L
-
-// Base exchange rate between local-search moves and backtrack search nodes (4 moves per 5 nodes, i.e. 1.25 nodes per
-// move). Per-move inspection and repair visits are billed separately through spendWork as auxiliary work.
-@InternalKlauseApi
-const val LS_INSTRUCTIONS_PER_WORK: Double = 0.8
+// Largest count whose rounded-down price fits. Split off complete groups before multiplying to avoid overflow.
+private fun instructionsFor(work: Long): Long = work / NODES * MOVES + (work % NODES * MOVES + MOVES - 1) / NODES
 
 // Converts simplex and node-LP work to approximate CP-node cost for slice accounting.
 @InternalKlauseApi

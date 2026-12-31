@@ -2,8 +2,6 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.pollStop
 
 @InternalKlauseApi
 class RetainedFactors private constructor(
@@ -25,7 +23,7 @@ class RetainedFactors private constructor(
                 source.semantics !== target.semantics || source.hasSymmetryBreaking != target.hasSymmetryBreaking
             ) return null
             val indices = IntArray(target.numFactors)
-            val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+            val stop = cancellation.ensureBoundedPolling()
             val meter = stop.accounting
             val sourceQuota = stop.admission
             var next = 0

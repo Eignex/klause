@@ -5,7 +5,6 @@ import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayDeque

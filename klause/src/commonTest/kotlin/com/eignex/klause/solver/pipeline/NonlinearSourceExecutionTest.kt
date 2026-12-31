@@ -25,7 +25,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
@@ -63,6 +62,7 @@ import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceQuadraticObjective
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -346,7 +346,7 @@ class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
     fun `an unsupported embedded function objective should retain its original operation and sense`() {
         val source = trueFormula(
             objective = TranscendentalExpression.Function(
-                TranscendentalFunction.EXP,
+                ExactRealFunction.EXP,
                 TranscendentalExpression.Constant(PolynomialExpression.Constant.of(bigIntOf(7))),
             ),
             sense = ObjectiveSense.MAXIMIZE,

@@ -13,7 +13,6 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.children
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialConditional

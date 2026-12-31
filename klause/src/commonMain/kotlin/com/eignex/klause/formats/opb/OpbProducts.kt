@@ -2,7 +2,6 @@ package com.eignex.klause.formats.opb
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.plus

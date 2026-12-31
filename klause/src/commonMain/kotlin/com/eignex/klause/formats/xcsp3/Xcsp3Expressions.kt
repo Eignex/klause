@@ -11,7 +11,6 @@ import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation

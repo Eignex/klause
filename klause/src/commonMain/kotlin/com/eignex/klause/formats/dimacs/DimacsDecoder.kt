@@ -16,7 +16,6 @@ import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 
 @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
 internal fun lowerDimacsDocument(

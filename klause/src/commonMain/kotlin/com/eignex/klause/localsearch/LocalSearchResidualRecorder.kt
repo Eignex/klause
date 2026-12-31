@@ -10,6 +10,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.factor.arithmetic.ExactLinearInvariant
 import com.eignex.klause.localsearch.factor.arithmetic.LinearInvariant
+import com.eignex.klause.localsearch.factor.scheduling.demand
+import com.eignex.klause.localsearch.factor.scheduling.duration
+import com.eignex.klause.localsearch.factor.scheduling.present
 import com.eignex.klause.stats.LocalSearchResidual
 import com.eignex.klause.stats.LocalSearchResidualFactor
 import com.eignex.util.numbers.BigInt
@@ -196,18 +199,10 @@ internal class LocalSearchResidualRecorder {
         val coordinates = ArrayList<Int>()
         if (factor.capacityVar >= 0) coordinates.add(factor.capacityVar)
         for (i in factor.starts.indices) {
-            if (!OptionalPresence.isPresentInAssignment(factor.presents, i, state)) continue
+            if (!factor.present(state, i)) continue
             val start = state.assignment.intValue(factor.starts[i])
-            val duration = if (factor.durationVars.isEmpty()) {
-                factor.durations[i]
-            } else {
-                state.assignment.intValue(factor.durationVars[i])
-            }
-            val demand = if (factor.resourceVars.isEmpty()) {
-                factor.resources[i]
-            } else {
-                state.assignment.intValue(factor.resourceVars[i])
-            }
+            val duration = factor.duration(state, i)
+            val demand = factor.demand(state, i)
             if (duration <= 0L || demand <= 0L || start > time || time >= start + duration) continue
             coordinates.add(factor.starts[i])
             if (factor.durationVars.isNotEmpty()) coordinates.add(factor.durationVars[i])

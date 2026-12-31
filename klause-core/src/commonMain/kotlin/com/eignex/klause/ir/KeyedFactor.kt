@@ -7,7 +7,7 @@ abstract class KeyedFactor @InternalKlauseApi constructor(private val keyKind: F
     @InternalKlauseApi
     abstract fun buildKey(sink: KeySink)
 
-    final override fun structuralKey(): StructuralKey = materializeKey(keyKind, ::buildKey)
+    final override fun structuralKey(): StructuralKey = materializeKey(keyKind, build = ::buildKey)
 
     final override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(keyKind, mapping, ::buildKey)
 }

@@ -170,6 +170,18 @@ internal class RecursiveMinimizationScratch {
         sparse.put(variable, value)
     }
 
+    fun readMark(variable: Int, denseLimit: Int, allowSparse: Boolean): Int =
+        if (allowSparse) getMark(variable, denseLimit) else marks[variable].toInt()
+
+    fun writeMark(variable: Int, denseLimit: Int, allowSparse: Boolean, current: Int, value: Int) {
+        if (allowSparse) {
+            setMark(variable, denseLimit, value)
+        } else {
+            if (current == 0 && value != 0) touched.add(variable)
+            marks[variable] = value.toByte()
+        }
+    }
+
     fun clearStacks() {
         varStack.clear()
         idxStack.clear()
@@ -208,18 +220,11 @@ internal class RecursiveMinimizationScratch {
         endStack.add(BINARY_OPEN)
     }
 
-    fun rejectPathDense(m: ByteArray) {
+    fun rejectPath(denseLimit: Int, allowSparse: Boolean) {
         for (k in 0 until varStack.size) {
             val v = varStack[k]
-            m[v] = ((m[v].toInt() and MARK_ON_PATH.inv()) or MARK_POISON).toByte()
-        }
-    }
-
-    fun rejectPath(denseLimit: Int) {
-        for (k in 0 until varStack.size) {
-            val v = varStack[k]
-            val cur = getMark(v, denseLimit)
-            setMark(v, denseLimit, (cur and MARK_ON_PATH.inv()) or MARK_POISON)
+            val cur = readMark(v, denseLimit, allowSparse)
+            writeMark(v, denseLimit, allowSparse, cur, (cur and MARK_ON_PATH.inv()) or MARK_POISON)
         }
     }
 
@@ -249,7 +254,7 @@ internal class RecursiveMinimizationScratch {
         fillReason: (variable: Int, literal: Int, pos: Int, out: ClauseLiteralSlice) -> Boolean,
         isStopped: () -> Boolean,
     ): Boolean {
-        val rootMask = if (allowSparse) getMark(rootVar, denseLimit) else marks[rootVar].toInt()
+        val rootMask = readMark(rootVar, denseLimit, allowSparse)
         if (isAlreadyRedundant(rootVar, rootMask)) return true
         if ((rootMask and MARK_POISON) != 0) return false
         val rootBin = binaryAntecedentOf(rootVar)
@@ -258,16 +263,12 @@ internal class RecursiveMinimizationScratch {
             pushBinaryFrame(rootVar, rootBin)
         } else {
             if (!fillReason(rootVar, rootLit, rootPos, slice)) {
-                if (!isStopped()) {
-                    if (allowSparse) setMark(rootVar, denseLimit, rootMask or MARK_POISON)
-                    else marks[rootVar] = (rootMask or MARK_POISON).toByte()
-                }
+                if (!isStopped()) writeMark(rootVar, denseLimit, allowSparse, rootMask, rootMask or MARK_POISON)
                 return false
             }
             pushSliceFrame(rootVar, rootPos, trackPositions, slice)
         }
-        if (allowSparse) setMark(rootVar, denseLimit, rootMask or MARK_ON_PATH)
-        else marks[rootVar] = (rootMask or MARK_ON_PATH).toByte()
+        writeMark(rootVar, denseLimit, allowSparse, rootMask, rootMask or MARK_ON_PATH)
 
         while (!varStack.isEmpty()) {
             onFrame()
@@ -302,30 +303,24 @@ internal class RecursiveMinimizationScratch {
                 }
                 val uLvl = levelOf(u)
                 if (uLvl <= bindingTop) continue
-                val inDense = u < denseLimit
-                if (!allowSparse && !inDense) {
+                if (!allowSparse && u >= denseLimit) {
                     if (isExtraSubsumed(u, antLit)) continue
                     failed = true
                     break
                 }
-                val um = if (allowSparse) getMark(u, denseLimit) else marks[u].toInt()
+                val um = readMark(u, denseLimit, allowSparse)
                 if ((um and MARK_ON_PATH) != 0) {
                     failed = true
                     break
                 }
-                if (isClauseAnchor(u, antLit, um)) continue
-                if (isAlreadyRedundant(u, um)) continue
-                if (isExtraSubsumed(u, antLit)) continue
+                if (isClauseAnchor(u, antLit, um) || isAlreadyRedundant(u, um) || isExtraSubsumed(u, antLit)) continue
                 if ((um and MARK_POISON) != 0) {
                     failed = true
                     break
                 }
                 if (uLvl >= maxAllowedLevel || (abstractLevels and (1L shl (uLvl and 63))) == 0L) {
-                    if (allowSparse) {
-                        if (uLvl < maxAllowedLevel) setMark(u, denseLimit, um or MARK_POISON)
-                    } else {
-                        if (um == 0) touched.add(u)
-                        marks[u] = (um or MARK_POISON).toByte()
+                    if (!allowSparse || uLvl < maxAllowedLevel) {
+                        writeMark(u, denseLimit, allowSparse, um, um or MARK_POISON)
                     }
                     failed = true
                     break
@@ -342,12 +337,7 @@ internal class RecursiveMinimizationScratch {
                 }
                 val uBin = binaryAntecedentOf(u)
                 if (uBin >= 0) {
-                    if (!allowSparse) {
-                        if (um == 0) touched.add(u)
-                        marks[u] = (um or MARK_ON_PATH).toByte()
-                    } else {
-                        setMark(u, denseLimit, um or MARK_ON_PATH)
-                    }
+                    writeMark(u, denseLimit, allowSparse, um, um or MARK_ON_PATH)
                     if (end >= 0) idxStack[top] = i
                     pushBinaryFrame(u, uBin)
                     pushed = true
@@ -358,21 +348,11 @@ internal class RecursiveMinimizationScratch {
                         clearStacks()
                         return false
                     }
-                    if (allowSparse) {
-                        setMark(u, denseLimit, um or MARK_POISON)
-                    } else {
-                        if (um == 0) touched.add(u)
-                        marks[u] = (um or MARK_POISON).toByte()
-                    }
+                    writeMark(u, denseLimit, allowSparse, um, um or MARK_POISON)
                     failed = true
                     break
                 }
-                if (allowSparse) {
-                    setMark(u, denseLimit, um or MARK_ON_PATH)
-                } else {
-                    if (um == 0) touched.add(u)
-                    marks[u] = (um or MARK_ON_PATH).toByte()
-                }
+                writeMark(u, denseLimit, allowSparse, um, um or MARK_ON_PATH)
                 if (end >= 0) idxStack[top] = i
                 pushSliceFrame(u, uPos, trackPositions, slice)
                 pushed = true
@@ -380,12 +360,11 @@ internal class RecursiveMinimizationScratch {
             }
             if (pushed) continue
             if (failed) {
-                if (allowSparse) rejectPath(denseLimit) else rejectPathDense(marks)
+                rejectPath(denseLimit, allowSparse)
                 clearStacks()
                 return false
             }
-            val vm = if (allowSparse) getMark(v, denseLimit) else marks[v].toInt()
-            markRedundant(v, vm)
+            markRedundant(v, readMark(v, denseLimit, allowSparse))
             varStack.truncateTo(top)
             litStack.removeAt(top)
             idxStack.truncateTo(top)
@@ -768,20 +747,20 @@ internal class SearchConflictAnalyzer(
     }
 
     private fun materializeClause(): IntArray {
-        if (stopped) return EMPTY_INT_ARRAY
+        if (stopped) return emptyIntArray()
         var liveCurrent = 0
         for (i in 0 until currentLevelLiterals.size) {
-            if (!advance()) return EMPTY_INT_ARRAY
+            if (!advance()) return emptyIntArray()
             if (contains(currentLevelLiterals[i] ushr 1)) liveCurrent++
         }
         val out = IntArray(lowerLevelLiterals.size + liveCurrent)
         var write = 0
         for (i in 0 until lowerLevelLiterals.size) {
-            if (!advance()) return EMPTY_INT_ARRAY
+            if (!advance()) return emptyIntArray()
             out[write++] = lowerLevelLiterals[i]
         }
         for (i in 0 until currentLevelLiterals.size) {
-            if (!advance()) return EMPTY_INT_ARRAY
+            if (!advance()) return emptyIntArray()
             val literal = currentLevelLiterals[i]
             if (contains(literal ushr 1)) out[write++] = literal
         }
@@ -799,7 +778,6 @@ internal class SearchConflictAnalyzer(
     }
 
     private companion object {
-        val EMPTY_INT_ARRAY = IntArray(0)
         val NO_STEP: () -> Unit = {}
     }
 }

@@ -6,7 +6,6 @@ import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -131,7 +130,7 @@ private class ExactDualMeter(val limits: ExactDualLimits, private val cancellati
     private var allocation = 0L
     var steps = 0
 
-    private val unboundedTime = cancellation.workScheduled()
+    private val unboundedTime = cancellation.workScheduled
 
     fun poll() {
         if (cancellation() || (!unboundedTime && started.elapsedNow() >= limits.time)) {

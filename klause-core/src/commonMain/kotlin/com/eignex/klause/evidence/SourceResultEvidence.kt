@@ -2,7 +2,6 @@ package com.eignex.klause.evidence
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.latched
-import com.eignex.klause.util.stoppedAfter
 
 /** Optional immutable evidence retained by a completed solver result. */
 class SourceResultEvidence(

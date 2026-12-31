@@ -10,8 +10,6 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.holds
-import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.addExactOrNull

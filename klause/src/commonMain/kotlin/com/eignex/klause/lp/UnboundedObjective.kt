@@ -16,7 +16,6 @@ import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.exactRow
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExactRationalInequality

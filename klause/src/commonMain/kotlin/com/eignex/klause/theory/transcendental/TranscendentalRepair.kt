@@ -6,7 +6,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
@@ -150,26 +149,26 @@ internal inline fun visitTranscendental(root: Any, step: () -> Unit, visit: (Any
 }
 
 internal fun inverse(
-    function: TranscendentalFunction,
+    function: ExactRealFunction,
     desired: ExactRealValue,
     arithmetic: ExactRealArithmetic,
 ): ExactRealValue? = when (function) {
-    TranscendentalFunction.EXP -> arithmetic.function(ExactRealFunction.LOG, desired)
-    TranscendentalFunction.LOG -> arithmetic.function(ExactRealFunction.EXP, desired)
-    TranscendentalFunction.ATAN -> desired.takeIf { it.rational?.isZero == true }
-    TranscendentalFunction.ASIN -> arithmetic.function(ExactRealFunction.SIN, desired)
-    TranscendentalFunction.ACOS -> arithmetic.function(ExactRealFunction.COS, desired)
-    TranscendentalFunction.LOGISTIC -> {
+    ExactRealFunction.EXP -> arithmetic.function(ExactRealFunction.LOG, desired)
+    ExactRealFunction.LOG -> arithmetic.function(ExactRealFunction.EXP, desired)
+    ExactRealFunction.ATAN -> desired.takeIf { it.rational?.isZero == true }
+    ExactRealFunction.ASIN -> arithmetic.function(ExactRealFunction.SIN, desired)
+    ExactRealFunction.ACOS -> arithmetic.function(ExactRealFunction.COS, desired)
+    ExactRealFunction.LOGISTIC -> {
         val application = desired.expression as? ExactRealExpression.Function
         if (application?.function == ExactRealFunction.LOGISTIC) ExactRealValue(application.argument)
         else desired.rational?.let(arithmetic::logisticArgument)
     }
-    TranscendentalFunction.SIN, TranscendentalFunction.COS -> {
+    ExactRealFunction.SIN, ExactRealFunction.COS -> {
         val rational = desired.rational
         val zero = BigFraction.ZERO
         val one = BigFraction.ONE
         val minusOne = BigFraction.MINUS_ONE
-        val multiple = if (function == TranscendentalFunction.SIN) {
+        val multiple = if (function == ExactRealFunction.SIN) {
             when (rational) {
                 zero -> zero
                 one -> one * BigFraction.ofLong(2).reciprocal()

@@ -103,9 +103,11 @@ internal class LpPreparationCache private constructor(
         val paid = old?.paidUnits ?: 0L
         val nextPaid = paid + minOf(completedUnits, Long.MAX_VALUE - paid)
         val next = try {
-            token.charge(LpPreparationAdmission.STORAGE_UNITS)
-            if (token()) null else if (old == null) LpPreparationAdmission(namespace, problem, nextPaid)
-            else LpPreparationAdmission(namespace, problem, nextPaid, old.requiredUnits)
+            when {
+                token.stoppedAfter(LpPreparationAdmission.STORAGE_UNITS) -> null
+                old == null -> LpPreparationAdmission(namespace, problem, nextPaid)
+                else -> LpPreparationAdmission(namespace, problem, nextPaid, old.requiredUnits)
+            }
         } finally {
             onWork(LpPreparationAdmission.STORAGE_UNITS)
         }

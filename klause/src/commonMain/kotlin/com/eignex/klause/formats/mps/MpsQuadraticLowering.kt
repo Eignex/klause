@@ -11,7 +11,6 @@ import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 
 internal fun MpsModel.compileQuadratics(
     sections: MpsQuadraticSections,

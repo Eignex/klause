@@ -3,7 +3,6 @@ package com.eignex.klause.formats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test

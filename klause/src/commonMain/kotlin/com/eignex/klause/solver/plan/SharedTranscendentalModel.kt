@@ -12,12 +12,11 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.lowering.functionFormula
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.hasCompleteFiniteCheck
@@ -29,8 +28,8 @@ import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -189,8 +188,9 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                     bound(id, source.realLower[id], PolynomialRelation.GE)
                     bound(id, source.realUpper[id], PolynomialRelation.LE)
                 }
-                val formula = TranscendentalFormula.And(functionFormulas +
-                    lowering.formula(formulas).functionFormula(stop))
+                val embedding = FunctionSourceLowering(lowering, lowering.realCount, boolCount, stop)
+                val embedded = embedding.formula(lowering.formula(formulas))
+                val formula = TranscendentalFormula.And(functionFormulas + embedded)
                 val mapping = if (openIntegers.isEmpty()) null else {
                     val sourceToFinite = IntArray(source.numIntVars) { -1 }
                     finiteIntegers.forEachIndexed { local, original ->
@@ -268,12 +268,12 @@ private fun encodeRealFunction(
     val resVar = TranscendentalExpression.Variable(SourceRealId(realCoordinates[factor.result]))
     val out = ArrayList<TranscendentalFormula>(3)
     when (fn) {
-        TranscendentalFunction.LOG -> out += TranscendentalFormula.Atom(
+        ExactRealFunction.LOG -> out += TranscendentalFormula.Atom(
             argVar,
             PolynomialRelation.GT,
             TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ZERO)),
         )
-        TranscendentalFunction.ASIN, TranscendentalFunction.ACOS -> {
+        ExactRealFunction.ASIN, ExactRealFunction.ACOS -> {
             out += TranscendentalFormula.Atom(
                 argVar,
                 PolynomialRelation.GE,
@@ -291,14 +291,14 @@ private fun encodeRealFunction(
     return out
 }
 
-private fun RealFunction.Kind.toExactTranscendentalFunction(): TranscendentalFunction? = when (this) {
-    RealFunction.Kind.EXP -> TranscendentalFunction.EXP
-    RealFunction.Kind.LN -> TranscendentalFunction.LOG
-    RealFunction.Kind.SIN -> TranscendentalFunction.SIN
-    RealFunction.Kind.COS -> TranscendentalFunction.COS
-    RealFunction.Kind.ATAN -> TranscendentalFunction.ATAN
-    RealFunction.Kind.ASIN -> TranscendentalFunction.ASIN
-    RealFunction.Kind.ACOS -> TranscendentalFunction.ACOS
+private fun RealFunction.Kind.toExactTranscendentalFunction(): ExactRealFunction? = when (this) {
+    RealFunction.Kind.EXP -> ExactRealFunction.EXP
+    RealFunction.Kind.LN -> ExactRealFunction.LOG
+    RealFunction.Kind.SIN -> ExactRealFunction.SIN
+    RealFunction.Kind.COS -> ExactRealFunction.COS
+    RealFunction.Kind.ATAN -> ExactRealFunction.ATAN
+    RealFunction.Kind.ASIN -> ExactRealFunction.ASIN
+    RealFunction.Kind.ACOS -> ExactRealFunction.ACOS
     else -> null
 }
 

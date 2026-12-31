@@ -20,7 +20,6 @@ import com.eignex.klause.solver.evidence.checkIntegerDomains
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import kotlin.uuid.Uuid
 
 internal fun OpenTheoryRequest.linearAuthorityContext(cancellation: ExecutionControl): SourceProofContext? {

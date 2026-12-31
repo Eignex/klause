@@ -8,7 +8,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
@@ -88,14 +87,13 @@ internal class LocalSearchProbe(
     internal fun recordEvalWork(units: Int) {
         if (units <= 0) return
         if (active) currentEvalWork = saturatedAdd(currentEvalWork, units.toLong())
-        else recordPickWork(units)
+        else recordPickWork(units.toLong())
     }
 
-    internal fun recordPickWork(units: Int) {
-        if (units <= 0) return
-        val amount = units.toLong()
-        pickEvalWork = saturatedAdd(pickEvalWork, amount)
-        if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(amount)
+    internal fun recordPickWork(units: Long) {
+        if (units <= 0L) return
+        pickEvalWork = saturatedAdd(pickEvalWork, units)
+        if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(units)
     }
 
     internal fun shouldStopPick(limit: Long): Boolean =
@@ -395,10 +393,7 @@ internal class LocalSearchProbe(
             phase = Phase.IDLE
             val work = currentEvalWork
             currentEvalWork = 0L
-            if (work > 0L) {
-                pickEvalWork = saturatedAdd(pickEvalWork, work)
-                if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(work)
-            }
+            recordPickWork(work)
         }
     }
 

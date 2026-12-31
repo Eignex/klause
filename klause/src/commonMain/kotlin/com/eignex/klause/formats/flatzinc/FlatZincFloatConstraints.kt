@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.klause.util.toDoubleExactOrNull

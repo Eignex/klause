@@ -24,8 +24,7 @@ internal fun SmtDatatypes.modelPoint(sort: SmtSort, second: Boolean, values: Smt
 
 internal fun SmtDatatypes.cardinality(sort: SmtSort, cap: Int, cancellation: ExecutionControl): Int? {
     fun checkpoint(units: Long = 1) {
-        cancellation.charge(units)
-        if (cancellation()) throw CancellationException("datatype cardinality check interrupted")
+        if (cancellation.stoppedAfter(units)) throw CancellationException("datatype cardinality check interrupted")
     }
     val current = snapshot(cancellation, ::checkpoint)
     if (current.instance(sort) == null) return null

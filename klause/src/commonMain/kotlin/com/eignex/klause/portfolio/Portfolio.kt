@@ -46,9 +46,10 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.orFailureOf
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressSafely
+import com.eignex.klause.util.withFinalizer
 import com.eignex.klause.util.withStopFlag
-import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.saturatedAdd
@@ -962,8 +963,7 @@ class Portfolio(
             }
         }
         var faultToReport: ArmFault? = null
-        var lockFailure: Throwable? = null
-        try {
+        runFinally({ pendingDisposals?.let(run::disposeDetached) }) {
             run.locked {
                 segment.settling(outcome)
                 val stats = handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats
@@ -1000,22 +1000,6 @@ class Portfolio(
                 ) {
                     segment.retiring()
                     deferDispose(run.retire(arm, retirementCause(failure)))
-                }
-            }
-        } catch (caught: Throwable) {
-            lockFailure = caught
-            throw caught
-        } finally {
-            val disposals = pendingDisposals
-            if (disposals != null) {
-                if (lockFailure != null) {
-                    try {
-                        run.disposeDetached(disposals)
-                    } catch (disposalFailure: Throwable) {
-                        lockFailure.suppressSafely(disposalFailure)
-                    }
-                } else {
-                    run.disposeDetached(disposals)
                 }
             }
         }
@@ -1134,7 +1118,7 @@ class Portfolio(
         private val lock = Mutex(concurrent = lanes > 1)
         private val stopped = AtomicBoolean(false)
 
-        val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled()
+        val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled
         private val turnExecution = execution ?: PortfolioExecution()
         private var sliceGlobal: ExecutionControl = ExecutionControl.Never
         private val external = object : ExecutionControl() {
@@ -1379,9 +1363,15 @@ class Portfolio(
         private fun claim(lane: Int): PortfolioClaim? {
             var pending: MutableList<DetachedHandle<H>>? = null
             var claimed: PortfolioClaim? = null
-            var primaryFailure: Throwable? = null
-            var disposalFailure: Throwable? = null
-            try {
+            withFinalizer({ primary ->
+                pending?.let { disposals ->
+                    val failure = primary.orFailureOf { disposeDetached(disposals) }
+                    if (primary == null && failure != null) {
+                        claimed?.let { claim -> locked { busy[claim.arm] = false } }
+                        throw failure
+                    }
+                }
+            }) {
                 claimed = locked {
                     if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
                     for (decision in scheduler.retirements()) {
@@ -1399,25 +1389,7 @@ class Portfolio(
                     )
                     claim
                 }
-            } catch (caught: Throwable) {
-                primaryFailure = caught
-                throw caught
-            } finally {
-                val disposals = pending
-                if (disposals != null) {
-                    try {
-                        disposeDetached(disposals)
-                    } catch (caught: Throwable) {
-                        if (primaryFailure != null) {
-                            primaryFailure.suppressSafely(caught)
-                        } else {
-                            if (claimed != null) locked { busy[claimed.arm] = false }
-                            disposalFailure = caught
-                        }
-                    }
-                }
             }
-            disposalFailure?.let { throw it }
             return claimed
         }
 
@@ -1663,7 +1635,7 @@ class Portfolio(
         claim: PortfolioClaim,
         turn: ActiveTurn? = null,
     ): ExecutionControl {
-        if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
+        if (diagnostics != null || reproducible || cancellation.workScheduled) return cancellation
         if (claim.whole) {
             val left = turn?.millisLeft() ?: Long.MAX_VALUE
             return if (left == Long.MAX_VALUE) cancellation else until(left.coerceAtLeast(1L)) or cancellation

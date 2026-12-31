@@ -3,6 +3,7 @@ package com.eignex.klause.formats.minizinc
 import com.eignex.klause.util.ExecutionControl
 
 internal data class ResolvedOverload(
+    val declaration: OznItem.FunDecl,
     val score: Int,
     val paramTypes: List<OznType>,
     val returnType: OznType,
@@ -118,7 +119,29 @@ private fun valueNeedsCoercion(value: OznValue, type: OznType): Boolean = when (
     else -> false
 }
 
-internal fun resolveOverload(
+internal fun bestOverload(
+    overloads: List<OznItem.FunDecl>,
+    argTypes: List<OznType>,
+    onAmbiguous: () -> Unit = {},
+    resolveType: (OznType) -> OznType,
+): ResolvedOverload? {
+    var chosen: ResolvedOverload? = null
+    var ambiguous = false
+    for (decl in overloads) {
+        val resolved = resolveOverload(decl, argTypes, resolveType) ?: continue
+        if (chosen == null || resolved.score > chosen.score) {
+            chosen = resolved
+            ambiguous = false
+        } else if (resolved.score == chosen.score) {
+            ambiguous = true
+        }
+    }
+    if (!ambiguous) return chosen
+    onAmbiguous()
+    return null
+}
+
+private fun resolveOverload(
     decl: OznItem.FunDecl,
     argTypes: List<OznType>,
     resolveType: (OznType) -> OznType,
@@ -134,7 +157,8 @@ internal fun resolveOverload(
     val verified = bound && instantiated.indices.all { matchStaticTypeScore(instantiated[it], argTypes[it]) != null }
     val score = if (verified) matchTypeListScore(resolvedParams, argTypes) else null
     return score?.let {
-        ResolvedOverload(it, instantiated, substituteTypeVars(resolveType(decl.returnType), bindings, rankBindings))
+        val result = substituteTypeVars(resolveType(decl.returnType), bindings, rankBindings)
+        ResolvedOverload(decl, it, instantiated, result)
     }
 }
 
@@ -501,20 +525,9 @@ internal class OznTypeInferrer(
         scope: TypeScope,
     ): OznType {
         val topScope = TypeScope(emptyMap(), emptyMap(), scope.resolveBinding, scope.resolving)
-        var chosen: ResolvedOverload? = null
-        var ambiguous = false
-        for (decl in overloads) {
-            val resolved = resolveOverload(decl, argTypes) { resolveType(it, topScope) } ?: continue
-            if (chosen == null || resolved.score > chosen.score) {
-                chosen = resolved
-                ambiguous = false
-            } else if (resolved.score == chosen.score) {
-                ambiguous = true
-            }
-        }
+        bestOverload(overloads, argTypes) { resolveType(it, topScope) }?.let { return it.returnType }
         val arityMatched = overloads.filter { it.params.size == argTypes.size }
         return when {
-            !ambiguous && chosen != null -> chosen.returnType
             arityMatched.isNotEmpty() && arityMatched.all { it.returnType == arityMatched[0].returnType } ->
                 resolveType(arityMatched[0].returnType, topScope)
             else -> OznType.Any
@@ -536,7 +549,7 @@ internal fun iterableElementType(sourceType: OznType): OznType = when (val raw =
 
 private fun liftOptType(type: OznType): OznType = if (type is OznType.Opt) type else OznType.Opt(type)
 
-private val STRING_BUILTINS: Set<String> = setOf(
+internal val STRING_BUILTINS: Set<String> = setOf(
     "show", "showInt", "showFloat", "show_int", "show_float", "format", "format_justify_string",
     "showDzn", "show_dzn", "showDznId", "show2dDzn", "show_indexed", "show2d_indexed",
     "showJSON", "show_json", "show2d", "show3d", "concat", "join",

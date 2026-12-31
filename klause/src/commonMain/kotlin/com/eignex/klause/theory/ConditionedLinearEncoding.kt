@@ -31,8 +31,7 @@ private fun PreparedFactorProjections.conditionedLinearDomains(
     var cases = 1L
     return conditions.map { id ->
         if (cancellation()) return null
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         if (id.index !in 0 until problem.numIntVars || !problem.intBounds.hasLower(id.index) ||
             !problem.intBounds.hasUpper(id.index)
         ) return null

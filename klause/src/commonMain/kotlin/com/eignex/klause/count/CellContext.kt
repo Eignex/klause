@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 
 // One family of XOR-hash cells over a fixed projection: the problem the solver enumerates, the variable ids the
 // hashes range over, and how to project and decode a model. A purely Boolean projection runs over the original

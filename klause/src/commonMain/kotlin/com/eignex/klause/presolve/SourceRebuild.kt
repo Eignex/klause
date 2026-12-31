@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.util.ceilDivOrNull

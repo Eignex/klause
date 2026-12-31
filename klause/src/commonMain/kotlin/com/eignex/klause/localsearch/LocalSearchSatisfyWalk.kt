@@ -5,7 +5,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random
 

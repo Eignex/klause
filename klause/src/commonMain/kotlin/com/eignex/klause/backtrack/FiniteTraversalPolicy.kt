@@ -12,7 +12,6 @@ import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchTraversalPolicy
 import com.eignex.klause.stats.SearchStatsSink
-import com.eignex.klause.util.pollStop
 
 internal abstract class FiniteTraversalPolicy(
     private val finite: CpSearchComponent,

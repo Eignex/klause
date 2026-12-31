@@ -105,8 +105,7 @@ fun sumUp(a: Double, b: Double): Double {
     return if (sumTail(a, b, sum) <= 0.0) sum else sum.nextUp()
 }
 
-@InternalKlauseApi
-fun productDown(a: Double, b: Double): Double {
+internal fun productDown(a: Double, b: Double): Double {
     val product = a * b
     return if (productTail(a, b, product) >= 0.0) product else product.nextDown()
 }

@@ -40,7 +40,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.withFinalizer
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -194,8 +194,7 @@ internal class RetainedLinearQueries(
             return null
         }
         var retained = false
-        var failure: Throwable? = null
-        try {
+        withFinalizer({ failure -> if (!retained) created.closeAfter(failure) }) {
             created.session.bindOpenTheoryWork(state.work)
             when (created.session.initialize()) {
                 ComponentResult.Consistent -> if (!scope.stop()) {
@@ -209,11 +208,6 @@ internal class RetainedLinearQueries(
                     created.session.executionControls.stopCause == SearchStopCause.RepresentationDecline
             }
             return null
-        } catch (primary: Throwable) {
-            failure = primary
-            throw primary
-        } finally {
-            if (!retained) created.closeAfter(failure)
         }
     }
 

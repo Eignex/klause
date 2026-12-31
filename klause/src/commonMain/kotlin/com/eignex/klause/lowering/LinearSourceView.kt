@@ -28,7 +28,6 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.SIGNIFICAND_BITS
 import com.eignex.klause.util.SIGNIFICAND_MASK
 import com.eignex.klause.util.powerOfTwo
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray

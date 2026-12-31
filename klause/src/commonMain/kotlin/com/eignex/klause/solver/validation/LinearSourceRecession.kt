@@ -177,8 +177,7 @@ private class ExactTrajectoryLane(
     override fun times(a: BigFraction, b: BigFraction): BigFraction? {
         if (a.isZero || b.isZero) return BigFraction.ZERO
         val words = maxOf(1L, (a.maxBitLength().toLong() + b.maxBitLength().toLong() + 63L) / 64L)
-        stop.charge(words)
-        if (stop()) return null
+        if (stop.stoppedAfter(words)) return null
         return a * b
     }
 

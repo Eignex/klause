@@ -11,7 +11,8 @@ import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.treeHash
-import com.eignex.klause.util.treesEqual
+import com.eignex.util.graph.foldTree
+import com.eignex.util.graph.graphsEqual
 import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -51,7 +52,7 @@ private class CertifiedApplicationKey(private val constructor: String, private v
     override fun hashCode(): Int = hash
 
     override fun equals(other: Any?): Boolean = other is CertifiedApplicationKey &&
-        treesEqual<Any>(this, other, {}, { (it as? CertifiedApplicationKey)?.arguments.orEmpty() }) { a, b ->
+        graphsEqual<Any>(this, other, { (it as? CertifiedApplicationKey)?.arguments.orEmpty() }) { a, b ->
             if (a is CertifiedApplicationKey && b is CertifiedApplicationKey) {
                 a.hash == b.hash && a.constructor == b.constructor
             } else {
@@ -65,9 +66,15 @@ private class SmtValueComparison(private val values: SmtModelValues) {
 
     fun equal(left: SmtValue, right: SmtValue): Boolean? {
         var unavailable = false
-        val equal = treesEqual(left, right, { values.checkpoint() }, { it.arguments() }) { a, b ->
+        values.checkpoint()
+        // The graph walk pops the last child first and skips identical pairs. Charge every edge at expansion.
+        val equal = graphsEqual(left, right, { it.arguments().asReversed() }) { a, b ->
             val same: Boolean? = when {
-                a is SmtValue.Application && b is SmtValue.Application -> a.constructor == b.constructor
+                a is SmtValue.Application && b is SmtValue.Application -> {
+                    val matches = a.constructor == b.constructor && a.arguments.size == b.arguments.size
+                    if (matches && a.arguments.isNotEmpty()) values.checkpoint(a.arguments.size.toLong())
+                    matches
+                }
                 a is SmtValue.Boolean && b is SmtValue.Boolean -> a.value == b.value
                 a is SmtValue.Integer && b is SmtValue.Integer -> parseBigInt(a.value) == parseBigInt(b.value)
                 a is SmtValue.BitVector && b is SmtValue.BitVector -> a.bits == b.bits
@@ -98,8 +105,7 @@ private class SmtValueComparison(private val values: SmtModelValues) {
 internal fun smtRationalValue(term: String, cancellation: ExecutionControl): ExactRealValue? = smtEqualityAttempt {
     val arithmetic = smtExactArithmetic(cancellation)
     fun checkpoint(units: Long = 1) {
-        cancellation.charge(units)
-        if (cancellation()) throw CancellationException("SMT semantic comparison interrupted")
+        if (cancellation.stoppedAfter(units)) throw CancellationException("SMT semantic comparison interrupted")
     }
     checkpoint(term.length.toLong())
     val roots = SExprReader(term).readAll()
@@ -125,32 +131,27 @@ internal inline fun smtRationalTerm(
     checkpoint: (Long) -> Unit,
     atom: (String) -> BigFraction?,
 ): BigFraction? {
-    val work = ArrayDeque<Pair<SExpr, Boolean>>()
-    val values = ArrayDeque<BigFraction>()
-    work.addLast(root to false)
-    while (work.isNotEmpty()) {
-        checkpoint(1)
-        val (node, combine) = work.removeLast()
+    return foldTree<SExpr, BigFraction>(root, { checkpoint(1) }, { node ->
         when (node) {
-            is SExpr.Atom -> values.addLast(atom(node.text) ?: return null)
+            is SExpr.Atom -> emptyList()
             is SExpr.SList -> {
-                val head = node.headText
-                if (node.items.size != (if (head == "-") 2 else 3) || (head != "-" && head != "/")) return null
-                if (!combine) {
-                    work.addLast(node to true)
-                    for (index in node.items.lastIndex downTo 1) work.addLast(node.items[index] to false)
-                    continue
+                val arity = when (node.headText) {
+                    "-" -> 1
+                    "/" -> 2
+                    else -> return null
                 }
-                val last = values.removeLast()
-                values.addLast(when {
-                    head == "-" -> last.negated()
-                    last.isZero -> return null
-                    else -> arithmetic.divide(values.removeLast(), last)
-                })
+                if (node.items.size != arity + 1) return null
+                node.items.drop(1)
             }
         }
+    }) { node, values ->
+        when {
+            node is SExpr.Atom -> atom(node.text) ?: return null
+            values.size == 1 -> values.single().negated()
+            values.last().isZero -> return null
+            else -> arithmetic.divide(values.first(), values.last())
+        }
     }
-    return values.single()
 }
 
 // An unsigned numeral or decimal, or null for any other text.

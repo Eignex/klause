@@ -40,10 +40,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.lowerBoundDouble
-import com.eignex.klause.util.withLifetime
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -190,7 +187,7 @@ internal class CoreGuidedSearch(
     private var transitionPreparation: Iterator<Unit>? = null
     private var preparationToken: ExecutionControl = ExecutionControl.Never
     private var outerToken: ExecutionControl = ExecutionControl.Never
-    private val queryStop = cancelledWhen({ outerToken.deadline() }, { outerToken.workScheduled() }) {
+    private val queryStop = cancelledWhen({ outerToken.deadline() }, { outerToken.workScheduled }) {
         outerToken() || allowanceExhausted
     }
     private val coreProjection = if (params.componentFactory == null && params.relaxation?.isActive != true) {
@@ -199,7 +196,7 @@ internal class CoreGuidedSearch(
 
     // The delegate meters slice work; reading outer work constructs a live query-statistics snapshot.
     private var querySegment: ExecutionControl = ExecutionControl.Never
-    private val querySlice = cancelledWhen({ querySegment.deadline() }, { querySegment.workScheduled() }) {
+    private val querySlice = cancelledWhen({ querySegment.deadline() }, { querySegment.workScheduled }) {
         querySegment()
     }
     private var preparationVisits = factors.size.toLong() + objectiveTerms
@@ -277,7 +274,7 @@ internal class CoreGuidedSearch(
             saturatedAdd(preparationVisits / PROPAGATION_WORK_PER_NODE, carried))
     }
     private val allowanceExhausted: Boolean get() = activeWorkLimit?.let { work >= it } == true ||
-        (!lifetime.workScheduled() &&
+        (!lifetime.workScheduled &&
             activeMillisLimit?.let { activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO) >= it.milliseconds } ==
             true)
     override val initialWork: Long = work
@@ -312,7 +309,7 @@ internal class CoreGuidedSearch(
             return finish(MinimizeResult.Infeasible(stats = stats))
         }
         if (allowanceExhausted) return finish(stopped(TerminationReason.BudgetExhausted))
-        val workOnly = token.workScheduled() || sliceMillis == Long.MAX_VALUE
+        val workOnly = token.workScheduled || sliceMillis == Long.MAX_VALUE
         val remainingMillis = if (workOnly) Long.MAX_VALUE else activeMillisLimit?.let {
             val remaining = (it.milliseconds - activeTime).inWholeMilliseconds
             if (remaining <= 0L) return finish(stopped(TerminationReason.BudgetExhausted))
@@ -335,12 +332,12 @@ internal class CoreGuidedSearch(
         val sliceStart = timeSource.markNow()
         val deadline = if (workOnly || sliceDuration.isInfinite()) null else sliceStart + sliceDuration
         val segment = object : ExecutionControl() {
-            override val workScheduled: Boolean get() = token.workScheduled()
+            override val workScheduled: Boolean get() = token.workScheduled
             override fun isCancelled(): Boolean = deadline != null && deadline.hasPassedNow()
             override fun deadline() = deadline
         }
         val preparation = object : ExecutionControl() {
-            override val workScheduled: Boolean get() = token.workScheduled()
+            override val workScheduled: Boolean get() = token.workScheduled
             private val meter = object : RootWorkMeter {
                 override fun construction(entries: Long) = charge(entries)
                 override fun propagation(units: Long) = charge(units)
@@ -802,7 +799,7 @@ internal class CoreGuidedSearch(
         val budget = continuation ?: return
         if (continuationCaller()) return
         val incumbent = bestValue?.toDouble() ?: params.objectiveBoundSupplier?.invoke()
-        if (continuationCaller.workScheduled() || lifetime.workScheduled() || activeWorkLimit != null) {
+        if (continuationCaller.workScheduled || lifetime.workScheduled || activeWorkLimit != null) {
             budget.fundWork(completedCores, lower, coreWeight, incumbent, work)
         } else {
             val remaining = continuationCaller.deadline()?.let { -it.elapsedNow() }?.takeIf { it.isFinite() }

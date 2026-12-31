@@ -4,7 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.util.numbers.saturatedAdd
 
 @InternalKlauseApi
@@ -103,13 +103,10 @@ class LpWorkingScope internal constructor(
         check(!closed) { "working scope is closed" }
         owner.requireAvailable()
         require(next.source === model.source) { "working revision belongs to another source" }
-        return try {
+        return cleanupOnFailure({ close() }) {
             if (!owner.resetRoot(next.state, cancellation)) return false
             model = next
             true
-        } catch (primary: Throwable) {
-            primary.suppressing { close() }
-            throw primary
         }
     }
 

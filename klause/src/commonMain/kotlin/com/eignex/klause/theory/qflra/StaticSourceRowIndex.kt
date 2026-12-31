@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.holds
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList

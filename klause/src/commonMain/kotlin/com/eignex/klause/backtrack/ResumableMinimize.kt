@@ -62,7 +62,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.floorDouble
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.toLongOrNull
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -788,7 +787,7 @@ internal class ResumableMinimize(
         val primal = ensureClausePrimal() ?: return false
         val allowance = clausePrimalAllowance()
         if (allowance <= 0L) return false
-        val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
+        val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled }?.let {
             (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
         } ?: Long.MAX_VALUE
         val sliceNodes = if (pausable) slice.remainingNodes() else -1L

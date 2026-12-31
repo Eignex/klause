@@ -15,7 +15,6 @@ import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.addTerm
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntDisjointSet

@@ -23,7 +23,7 @@ import com.eignex.klause.lp.engine.withTuning
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.projection.attachedFactorProjections
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -52,8 +52,7 @@ internal fun Problem.admitsPresolveComponentProof(
     if (upperEstimate <= maximumRows && largeEnough(minimumRows)) return true
     var emitted = 0L
     for (factor in factors) {
-        token.charge(1L)
-        if (token()) return false
+        if (token.stoppedAfter()) return false
         emitted += factor.proofRowCount()
         if (emitted > maximumRows) return false
     }

@@ -174,10 +174,8 @@ class SearchStatsSink {
 
     private val nativeCounts = LinkedHashMap<String, Long>()
 
-    @InternalKlauseApi
     fun noteInprocessing(metric: String, count: Long) = noteNativeCount(metric, count)
 
-    @InternalKlauseApi
     fun noteNativeCount(metric: String, count: Long) {
         nativeCounts[metric] = (nativeCounts[metric] ?: 0L) + count
     }
