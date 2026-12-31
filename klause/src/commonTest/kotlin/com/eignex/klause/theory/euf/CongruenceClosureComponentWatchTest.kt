@@ -14,31 +14,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CongruenceClosureComponentWatchTest {
-    private fun SearchSession.pushOk(lit: Int) = assertIs<ComponentResult.Consistent>(push(SearchDecision.Bool(lit)))
-
-    private fun SearchSession.publishAll(vararg lits: Int) {
-        for (lit in lits) assertIs<ComponentResult.Consistent>(publish(lit))
-        assertIs<ComponentResult.Consistent>(propagate())
-    }
-
-    private fun budgetedSession(
-        cc: CongruenceClosureComponent,
-        bools: Int,
-        initial: Long,
-        extraCancel: () -> Boolean = { false },
-    ): Pair<SearchSession, (Long) -> Unit> {
-        var remaining = initial
-        val session = SearchSession(
-            listOf(cc),
-            cancellation = ExecutionControl(
-                cancellationPredicate = { remaining <= 0 || extraCancel() },
-                accounting = WorkMeter { remaining -= it },
-            ),
-            atoms = SearchAtomRegistry(bools),
-        )
-        return session to { remaining = it }
-    }
-
     @Test
     fun `small work slices should finish a watch transfer before the next queued merge`() {
         val cc = CongruenceClosureComponent()
@@ -49,14 +24,16 @@ class CongruenceClosureComponentWatchTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(count + 1, true), a, d))
         assertTrue(cc.addUnconditionalEquality(a, b) && cc.addUnconditionalEquality(c, d) &&
             cc.addUnconditionalEquality(b, d))
-        val (session, setBudget) = budgetedSession(cc, count + 2, initial = 100L)
+        var remaining = 100L
+        val control = ExecutionControl({ remaining <= 0 }, accounting = WorkMeter { remaining -= it })
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 2))
 
         assertIs<ComponentResult.Indeterminate>(session.initialize())
         assertTrue(cc.areEqual(a, b) && !cc.areEqual(c, d))
         var result: ComponentResult = ComponentResult.Indeterminate
         repeat(32) {
             if (result is ComponentResult.Indeterminate) {
-                setBudget(100L)
+                remaining = 100L
                 result = session.propagate()
             }
         }
@@ -76,19 +53,22 @@ class CongruenceClosureComponentWatchTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(3, true), a, c))
         repeat(count) { i -> assertTrue(cc.addEqualityLiteral(Lit.make(i + 4, true), a, cc.addConstant())) }
         var polls = 0
-        val (session, setBudget) = budgetedSession(cc, count + 4, initial = Long.MAX_VALUE) {
-            cc.areEqual(a, b) && ++polls >= 3
-        }
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 || (cc.areEqual(a, b) && ++polls >= 3) },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 4))
         assertIs<ComponentResult.Consistent>(session.initialize())
 
         assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         session.popTo(0)
-        setBudget(100L)
-        session.pushOk(Lit.make(1, true))
+        remaining = 100L
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
         assertFalse(cc.areEqual(a, c))
         session.popTo(0)
-        setBudget(Long.MAX_VALUE)
-        session.pushOk(Lit.make(2, true))
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
         assertEquals(true, session.boolValue(3))
     }
 
@@ -176,13 +156,13 @@ class CongruenceClosureComponentWatchTest {
 
         interruptOnFirst = false
         stopRequested = false
-        session.pushOk(shared)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(shared)))
         assertTrue(cc.areEqual(pairs.first().first, pairs.first().second))
         assertTrue(cc.areEqual(pairs.last().first, pairs.last().second))
 
         session.popTo(0)
         delivered = 0
-        session.pushOk(shared xor 1)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(shared xor 1)))
         assertEquals(count, delivered)
         assertTrue(cc.areDisequal(pairs.last().first, pairs.last().second))
     }
@@ -234,7 +214,9 @@ class CongruenceClosureComponentWatchTest {
         assertTrue(cc.addEqualityLiteral(mergeAE, a, e, reified = false))
         repeat(count) { i -> assertTrue(cc.addEqualityLiteral(Lit.make(i + 4, true), a, cc.addConstant())) }
         assertTrue(cc.addEqualityLiteral(Lit.make(endWatchVar, true), a, c))
-        val (session, setBudget) = budgetedSession(cc, count + 7, initial = 80L)
+        var remaining = 80L
+        val control = ExecutionControl({ remaining <= 0 }, accounting = WorkMeter { remaining -= it })
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 7))
         assertIs<ComponentResult.Consistent>(session.initialize())
 
         assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(mergeAB)))
@@ -244,26 +226,26 @@ class CongruenceClosureComponentWatchTest {
         var result: ComponentResult = ComponentResult.Indeterminate
         repeat(16) {
             if (result is ComponentResult.Indeterminate) {
-                setBudget(80L)
+                remaining = 80L
                 result = session.propagate()
             }
         }
         assertIs<ComponentResult.Consistent>(result)
-        setBudget(Long.MAX_VALUE)
-        session.pushOk(mergeBD)
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBD)))
         assertEquals(true, session.boolValue(lateBVar))
-        session.pushOk(mergeBC)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
         assertEquals(true, session.boolValue(endWatchVar))
-        session.pushOk(mergeAE)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAE)))
         assertEquals(true, session.boolValue(lateAVar))
 
         session.popTo(0)
-        session.pushOk(mergeBC)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
         assertEquals(null, session.boolValue(endWatchVar))
-        session.pushOk(mergeBD)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBD)))
         assertEquals(true, session.boolValue(lateBVar))
         session.popTo(0)
-        session.pushOk(mergeAE)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAE)))
         assertEquals(true, session.boolValue(lateAVar))
     }
 
@@ -282,20 +264,22 @@ class CongruenceClosureComponentWatchTest {
         assertTrue(cc.addEqualityLiteral(mergeBD, b, d, reified = false))
         assertTrue(cc.addEqualityLiteral(Lit.make(firstWatchVar, true), a, c))
         repeat(count) { i -> assertTrue(cc.addEqualityLiteral(Lit.make(i + 4, true), a, cc.addConstant())) }
-        val (session, setBudget) = budgetedSession(cc, count + 5, initial = 80L)
+        var remaining = 80L
+        val control = ExecutionControl({ remaining <= 0 }, accounting = WorkMeter { remaining -= it })
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 5))
         assertIs<ComponentResult.Consistent>(session.initialize())
 
         assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(mergeAB)))
         assertTrue(cc.areEqual(a, b))
         assertTrue(cc.addEqualityLiteral(Lit.make(lateWatchVar, true), b, d))
-        setBudget(80L)
+        remaining = 80L
         assertIs<ComponentResult.Indeterminate>(session.propagate())
 
         session.popTo(0)
-        setBudget(Long.MAX_VALUE)
-        session.pushOk(mergeBC)
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
         assertEquals(null, session.boolValue(firstWatchVar))
-        session.pushOk(mergeBD)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBD)))
         assertEquals(true, session.boolValue(lateWatchVar))
     }
 
@@ -321,29 +305,40 @@ class CongruenceClosureComponentWatchTest {
         val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(14))
         assertIs<ComponentResult.Consistent>(session.initialize())
 
-        session.pushOk(mergeL[0])
-        session.publishAll(mergeL[1])
-        session.pushOk(mergeL[2])
-        session.pushOk(mergeR[0])
-        session.publishAll(mergeR[1], mergeR[2])
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeL[0])))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeL[1]))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeL[2])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeR[0])))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeR[1]))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeR[2]))
+        assertIs<ComponentResult.Consistent>(session.propagate())
         for (i in 0..2) assertEquals(true, session.boolValue(watchVars[i]))
 
         session.popTo(1)
-        session.publishAll(mergeL[3])
-        session.pushOk(mergeR[2])
+        assertIs<ComponentResult.Consistent>(session.publish(mergeL[3]))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeR[2])))
         assertEquals(null, session.boolValue(watchVars[2]))
-        session.publishAll(mergeR[0], mergeR[1], mergeR[3])
+        for (lit in intArrayOf(mergeR[0], mergeR[1], mergeR[3])) {
+            assertIs<ComponentResult.Consistent>(session.publish(lit))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
         assertEquals(true, session.boolValue(watchVars[0]))
         assertEquals(true, session.boolValue(watchVars[1]))
         assertEquals(true, session.boolValue(watchVars[3]))
 
         session.popTo(0)
-        session.pushOk(mergeR[0])
-        session.publishAll(mergeR[1], mergeR[2], mergeR[3])
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeR[0])))
+        for (lit in intArrayOf(mergeR[1], mergeR[2], mergeR[3])) {
+            assertIs<ComponentResult.Consistent>(session.publish(lit))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
         for (v in watchVars) assertEquals(null, session.boolValue(v))
         session.popTo(0)
-        session.pushOk(mergeAX)
-        session.publishAll(mergeDW)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAX)))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeDW))
+        assertIs<ComponentResult.Consistent>(session.propagate())
         assertEquals(true, session.boolValue(watchVars[0]))
         assertEquals(true, session.boolValue(watchVars[3]))
     }
