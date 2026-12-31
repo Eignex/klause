@@ -3,6 +3,7 @@ package com.eignex.klause.ir.intdomain
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachRemovedValue
 import com.eignex.klause.ir.forEachValue
 import com.eignex.util.collections.LongArrayList
 
@@ -122,11 +123,7 @@ abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain
         other is RunsDomain -> matchesRuns(other)
         this is RunsDomain -> other.matchesRuns(this)
         other is SurvivorsDomain && this !is SurvivorsDomain -> other.sameRunsAs(this)
-        else -> {
-            // Both are BitsetDomain or SurvivorsDomain: bounds and exact valueCount already matched.
-            requireNotNull(spanOrNull()).forEachValue { if (it !in other) return false }
-            true
-        }
+        else -> forEachRemovedValue(other) { false }
     }
 
     private fun matchesRuns(other: RunsDomain): Boolean {
