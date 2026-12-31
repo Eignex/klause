@@ -1068,7 +1068,7 @@ internal class NativeSatState(
         val cleaning = size < 0 || (resume?.cleanupRead ?: -1) >= 0
         val initialSize = if (cleaning) dropRetiredPostings(falseLit, cancellation, polling) else size
         if (initialSize < 0) return false
-        val cursor = if (cleaning) null else resume
+        var cursor = if (cleaning) null else resume
         val cleaned = cleaning || cursor?.trim == true
         resume = null
         if (initialSize == 0) return true
@@ -1083,7 +1083,6 @@ internal class NativeSatState(
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
         var listSize = initialSize
         var wi = cursor?.index ?: 0
-        var pendingScan = cursor?.remaining ?: 0
         val falseLitLevel = reasons.levelAt(Lit.variable(falseLit))
         var pollLeft = NATIVE_WATCH_POLL_STRIDE
         while (wi < listSize) {
@@ -1118,8 +1117,6 @@ internal class NativeSatState(
             }
             var chunk = chunkStart
             postings@ while (chunk > 0) {
-                var remaining = pendingScan
-                pendingScan = 0
                 var raw = 0
                 var blocker = 0
                 var blockerTruth = 0
@@ -1137,7 +1134,6 @@ internal class NativeSatState(
                         work += 2L
                         blockerTruth = watchTruth(blocker, truthPage)
                         if (blockerTruth != 2 - (blocker and 1)) break
-                        remaining = 0
                         wi++
                         if (chunk == 0) break@postings
                     }
@@ -1150,7 +1146,6 @@ internal class NativeSatState(
                         work += 2L
                         blockerTruth = watchTruth(blocker, truthPage)
                         if (blockerTruth != 2 - (blocker and 1)) break
-                        remaining = 0
                         wi++
                         if (chunk == 0) break@postings
                     }
@@ -1169,11 +1164,12 @@ internal class NativeSatState(
                             baseRow = row
                             break
                         }
-                        remaining = 0
                         wi++
                         if (chunk == 0) break@postings
                     }
                 }
+                val remaining = if (cursor?.index == wi) cursor.remaining else 0
+                cursor = null
                 // Binary-clause inline fast path: the other literal is carried directly in the blocker word.
                 if (raw < 0) {
                     val h = raw and Int.MAX_VALUE
