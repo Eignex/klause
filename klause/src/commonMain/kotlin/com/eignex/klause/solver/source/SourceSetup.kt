@@ -197,82 +197,63 @@ class SourceSetupRequest private constructor(
 /** Captures one source route and retains its operation binding for execution. */
 object SourceSetup {
     /** Prepare from neutral source data without allocating heuristic worker state. */
-    fun prepare(request: SourceSetupRequest): PreparedSourceInvocation = PreparedSourceInvocation(selectRoute(request))
+    fun prepare(request: SourceSetupRequest): PreparedSourceInvocation = selectPreparedRoute(request)
 
     /** Prepare the same source binding while observing bound-probing LP work. */
     fun prepare(request: SourceSetupRequest, onLpStats: (LpStats) -> Unit): PreparedSourceInvocation =
-        PreparedSourceInvocation(selectRoute(request, onLpStats))
+        selectPreparedRoute(request, onLpStats = onLpStats)
 
     internal fun prepare(request: SourceSetupRequest,
         polynomialCancellation: ExecutionControl): PreparedSourceInvocation =
-        PreparedSourceInvocation(selectRoute(request, null, polynomialCancellation))
-
-    internal fun selectRoute(
-        request: SourceSetupRequest,
-        onLpStats: ((LpStats) -> Unit)? = null,
-        polynomialCancellation: ExecutionControl = request.cancellation,
-    ): SourceRouteSelection = selectPreparedRoute(
-        request,
-        request.cancellation.encodingPreparationScope(),
-        onLpStats,
-        polynomialCancellation,
-    )
+        selectPreparedRoute(request, polynomialCancellation = polynomialCancellation)
 
     private fun selectPreparedRoute(
         request: SourceSetupRequest,
-        stop: ExecutionControl,
-        onLpStats: ((LpStats) -> Unit)?,
-        polynomialCancellation: ExecutionControl,
-    ): SourceRouteSelection {
+        stop: ExecutionControl = request.cancellation.encodingPreparationScope(),
+        onLpStats: ((LpStats) -> Unit)? = null,
+        polynomialCancellation: ExecutionControl = request.cancellation,
+    ): PreparedSourceInvocation {
         request.source.deferredSource?.let { deferred ->
-            if (stop()) {
-                return SourceRouteSelection(request, request.declined(stopReason(stop)), stop)
-            }
+            if (stop()) return request.declinedInvocation(stop, stopReason(stop))
             return when (val prepared = deferred.prepare(request.source.settings, stop, request.boundCancellation)) {
                 is DeferredSourceOutcome.Declined -> {
                     val reason = if (stop()) stopReason(stop) else prepared.reason
-                    SourceRouteSelection(request, request.declined(reason, prepared.detail), stop)
+                    request.declinedInvocation(stop, reason, prepared.detail)
                 }
 
-                is DeferredSourceOutcome.Refuted -> SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
+                is DeferredSourceOutcome.Refuted -> PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
 
                 is DeferredSourceOutcome.Ready -> {
-                    if (stop()) {
-                        return SourceRouteSelection(
-                            request, request.declined(stopReason(stop)), stop,
-                        )
-                    }
+                    if (stop()) return request.declinedInvocation(stop, stopReason(stop))
                     val attached = request.source.witnessValidators.fold(prepared.attachment) { acc, validator ->
                         acc.withWitnessValidator(validator)
                     }
                     val resolvedRequest = resolveDeferredRequest(request, attached, prepared, stop)
                     selectPreparedRoute(resolvedRequest, stop, onLpStats, polynomialCancellation)
-                        .withDeferred(prepared.metadata, prepared.exactObjectiveValue)
+                        .withDeferred(prepared)
                 }
             }
         }
         request.source.formula?.let { formula ->
             if (request.callerObjective != null) {
-                return SourceRouteSelection(request, request.unscoredRoute(TerminationReason.Unsupported), stop)
+                return PreparedSourceInvocation(request, request.unscoredRoute(TerminationReason.Unsupported), stop)
             }
             if (formula is AttachedSourceFormula.Linear) {
                 formula.quadratic?.let { return prepareNumericalQuadraticSource(request, it, stop, onLpStats) }
                 return prepareLinearSource(request, formula.problem, stop, onLpStats)
             }
             val route = prepareNativeSource(request, formula, stop)
-            return SourceRouteSelection(request, route, stop)
+            return PreparedSourceInvocation(request, route, stop)
         }
         val numbered = request.withNumberedSupport(stop)
-            ?: return SourceRouteSelection(request, request.declined(TerminationReason.RepresentationDeclined), stop)
+            ?: return request.declinedInvocation(stop, TerminationReason.RepresentationDeclined)
         val rawProblem = numbered.source.problem
         val problem = when (val certified = certifyExactRealEqualities(rawProblem, stop)) {
             is ExactRealCertificationOutcome.Certified -> certified.problem
             ExactRealCertificationOutcome.InvalidDomain ->
-                return SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
+                return PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
             is ExactRealCertificationOutcome.Declined ->
-                return SourceRouteSelection(
-                    request, request.declined(certified.reason, certified.detail), stop,
-                )
+                return request.declinedInvocation(stop, certified.reason, certified.detail)
         }
         val activeRequest = if (problem === rawProblem) numbered else numbered.withCertifiedProblem(problem)
         if (problem.numRealVars != 0 && problem.factors.any {
@@ -283,7 +264,7 @@ object SourceSetup {
             } else {
                 prepareExactRealSource(activeRequest, stop)
             }
-            return SourceRouteSelection(activeRequest, exact, stop)
+            return PreparedSourceInvocation(activeRequest, exact, stop)
         }
         val projections = (problem as? BakedProblem)?.factorProjections
             ?.takeIf { it.providers === activeRequest.providers } ?: activeRequest.providers.prepare(problem)
@@ -328,7 +309,7 @@ object SourceSetup {
                 route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
             else -> route
         }
-        return SourceRouteSelection(activeRequest, selected, stop)
+        return PreparedSourceInvocation(activeRequest, selected, stop)
     }
 
     private fun resolveDeferredRequest(
