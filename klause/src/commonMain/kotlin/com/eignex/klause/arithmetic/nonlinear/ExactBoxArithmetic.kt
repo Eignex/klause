@@ -1,32 +1,58 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalRelaxation
-import com.eignex.klause.arithmetic.transcendental.atanRelaxation
-import com.eignex.klause.arithmetic.transcendental.expRelaxation
-import com.eignex.klause.arithmetic.transcendental.logRelaxation
-import com.eignex.klause.arithmetic.transcendental.trigRelaxation
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 
 private val HALF = BigFraction.of(1L, 2L)
 private val TWO = BigFraction.ofLong(2L)
+private val LOGISTIC_RANGE = ExactBox(BigFraction.ZERO, BigFraction.ONE)
+private val COSH_RANGE = ExactBox(BigFraction.ONE, null)
 
-// Certified rational boxes. Its enclosures of transcendental values hold `terms` series terms.
-internal class ExactBoxArithmetic(private val arithmetic: TranscendentalArithmetic, private val terms: Int) :
-    BoxArithmetic<BigFraction, ExactBox, ExactLinearCut>() {
+// Exact rational operator dispatch over ExactRationalArithmetic.
+// Algebraic and piecewise-linear operators run directly on ExactBoxArithmetic; transcendental
+// operators delegate to TranscendentalBoxArithmetic when the caller supplies TranscendentalArithmetic.
+internal object ExactNonlinearTable {
+    fun forward(
+        op: NonlinearOperator,
+        args: List<ExactBox>,
+        arithmetic: ExactRationalArithmetic,
+        terms: Int = DEFAULT_EXACT_TERMS,
+    ): ExactBox = with(NonlinearFunctionTable) { arithmetic.boxArithmetic(terms).forward(op, args) }
+
+    // Null signals an empty operand.
+    fun backward(
+        op: NonlinearOperator,
+        args: List<ExactBox>,
+        image: ExactBox,
+        arithmetic: ExactRationalArithmetic,
+        terms: Int = DEFAULT_EXACT_TERMS,
+    ): List<ExactBox>? = with(NonlinearFunctionTable) { arithmetic.boxArithmetic(terms).backward(op, args, image) }
+
+    fun estimators(
+        op: NonlinearOperator,
+        args: List<ExactBox>,
+        image: ExactBox,
+        anchor: List<BigFraction>? = null,
+        arithmetic: ExactRationalArithmetic,
+        terms: Int = DEFAULT_EXACT_TERMS,
+    ): List<ExactLinearCut> =
+        with(NonlinearFunctionTable) { arithmetic.boxArithmetic(terms).estimators(op, args, image, anchor) }
+}
+
+// Certified rational boxes for algebraic operators; subclasses add transcendental enclosures.
+internal open class ExactBoxArithmetic(
+    protected val arithmetic: ExactRationalArithmetic,
+    protected val terms: Int,
+) : BoxArithmetic<BigFraction, ExactBox, ExactLinearCut>() {
     override val empty: ExactBox get() = ExactBox.EMPTY
     override val entire: ExactBox get() = ExactBox.ENTIRE
     override val zero: ExactBox get() = ExactBox.ZERO
     override val one: ExactBox get() = ExactBox.ONE
     override val unit: ExactBox get() = ExactBox.UNIT
     override val nonnegative: ExactBox get() = ExactBox.NONNEGATIVE
-    override val pi: ExactBox by lazy(LazyThreadSafetyMode.NONE) { ExactBox.fromEnclosure(arithmetic.pi(terms)) }
-    override val halfPi: ExactBox by lazy(LazyThreadSafetyMode.NONE) {
-        multiply(pi, ExactBox.point(HALF))
-    }
+    override val pi: ExactBox get() = ExactBox.ENTIRE
+    override val halfPi: ExactBox get() = ExactBox.ENTIRE
 
     override fun step() = arithmetic.step()
     override fun point(value: BigFraction): ExactBox = ExactBox.point(value)
@@ -58,46 +84,46 @@ internal class ExactBoxArithmetic(private val arithmetic: TranscendentalArithmet
         return ExactBox(lower, upper).let { if (it.isEmpty) ExactBox.EMPTY else it }
     }
 
-    override fun exp(box: ExactBox): ExactBox =
-        increasing(box, infimum = BigFraction.ZERO) { arithmetic.exp(RationalEnclosure.point(it), terms) }
+    override fun exp(box: ExactBox): ExactBox = if (box.isEmpty) ExactBox.EMPTY else ExactBox.NONNEGATIVE
 
-    override fun log(box: ExactBox): ExactBox = arithmetic.exactLogBox(box, terms)
+    override fun log(box: ExactBox): ExactBox = when {
+        box.isEmpty -> ExactBox.EMPTY
+        box.upper != null && box.upper.signum() <= 0 -> ExactBox.EMPTY
+        else -> ExactBox.ENTIRE
+    }
 
-    override fun logistic(box: ExactBox): ExactBox =
-        increasing(box, BigFraction.ZERO, BigFraction.ONE) { arithmetic.logistic(RationalEnclosure.point(it), terms) }
+    override fun logistic(box: ExactBox): ExactBox = if (box.isEmpty) ExactBox.EMPTY else LOGISTIC_RANGE
 
-    override fun logisticInverse(image: ExactBox): ExactBox = arithmetic.exactLogisticInverse(image, terms)
-    override fun sinh(box: ExactBox): ExactBox = increasing(box) { arithmetic.exactSinhPoint(it, terms) }
-    override fun cosh(box: ExactBox): ExactBox =
-        increasing(box.magnitude()) { arithmetic.exactCoshPoint(it, terms) }
+    override fun logisticInverse(image: ExactBox): ExactBox = when {
+        image.isEmpty -> ExactBox.EMPTY
+        image.upper != null && image.upper.signum() <= 0 -> ExactBox.EMPTY
+        image.lower != null && image.lower >= BigFraction.ONE -> ExactBox.EMPTY
+        else -> ExactBox.ENTIRE
+    }
 
-    override fun tanh(box: ExactBox): ExactBox =
-        increasing(box, BigFraction.MINUS_ONE, BigFraction.ONE) { arithmetic.exactTanhPoint(it, terms) }
+    override fun sinh(box: ExactBox): ExactBox = if (box.isEmpty) ExactBox.EMPTY else ExactBox.ENTIRE
+    override fun cosh(box: ExactBox): ExactBox = if (box.isEmpty) ExactBox.EMPTY else COSH_RANGE
+    override fun tanh(box: ExactBox): ExactBox = if (box.isEmpty) ExactBox.EMPTY else ExactBox.UNIT
+    override fun asinh(box: ExactBox): ExactBox = if (box.isEmpty) ExactBox.EMPTY else ExactBox.ENTIRE
 
-    override fun asinh(box: ExactBox): ExactBox = increasing(box) { arithmetic.exactAsinhPoint(it, terms) }
-    override fun acosh(box: ExactBox): ExactBox = arithmetic.exactAcoshBox(box, terms)
-    override fun atanh(box: ExactBox): ExactBox = arithmetic.exactAtanhBox(box, terms)
+    override fun acosh(box: ExactBox): ExactBox =
+        if (box.intersect(COSH_RANGE).isEmpty) ExactBox.EMPTY else ExactBox.NONNEGATIVE
 
-    override fun circular(function: CircularFunction, box: ExactBox): ExactBox {
-        if (box.isEmpty) return ExactBox.EMPTY
-        fun over(whole: ExactBox, image: (RationalEnclosure) -> RationalEnclosure): ExactBox =
-            box.toEnclosure()?.let { ExactBox.fromEnclosure(image(it)) } ?: whole
-        return when (function) {
-            CircularFunction.SIN -> over(ExactBox.UNIT) { arithmetic.sin(it, terms) }
-            CircularFunction.COS -> over(ExactBox.UNIT) { arithmetic.cos(it, terms) }
-            CircularFunction.TAN -> arithmetic.exactTanBox(box, terms)
-            CircularFunction.ASIN -> over(halfPi.hull(halfPi.negate())) { arithmetic.asin(it, terms) }
-            CircularFunction.ACOS -> over(ExactBox.ZERO.hull(pi)) { arithmetic.acos(it, terms) }
-            CircularFunction.ATAN -> {
-                // The limit is needed only on an open side; a bounded box skips the series for pi.
-                val limit = if (box.isBounded) null else halfPi.upper
-                increasing(box, limit?.negated(), limit) { arithmetic.atan(RationalEnclosure.point(it), terms) }
-            }
-        }
+    override fun atanh(box: ExactBox): ExactBox = when {
+        box.isEmpty -> ExactBox.EMPTY
+        box.upper != null && box.upper <= BigFraction.MINUS_ONE -> ExactBox.EMPTY
+        box.lower != null && box.lower >= BigFraction.ONE -> ExactBox.EMPTY
+        else -> ExactBox.ENTIRE
+    }
+
+    override fun circular(function: CircularFunction, box: ExactBox): ExactBox = when {
+        box.isEmpty -> ExactBox.EMPTY
+        function == CircularFunction.SIN || function == CircularFunction.COS -> ExactBox.UNIT
+        else -> ExactBox.ENTIRE
     }
 
     override fun atan2(op: NonlinearOperator.Atan2, ordinate: ExactBox, abscissa: ExactBox): ExactBox =
-        arithmetic.exactAtan2Box(ordinate, abscissa, terms)
+        if (ordinate.isEmpty || abscissa.isEmpty) ExactBox.EMPTY else ExactBox.ENTIRE
 
     // Only an image outside the function's range rules out an argument.
     override fun periodicPreimage(function: CircularFunction, arg: ExactBox, image: ExactBox): ExactBox =
@@ -105,7 +131,7 @@ internal class ExactBoxArithmetic(private val arithmetic: TranscendentalArithmet
 
     // The image under an increasing function. `infimum` and `supremum` are its limits on the open sides of the box,
     // null where it is unbounded.
-    private inline fun increasing(
+    protected inline fun increasing(
         box: ExactBox,
         infimum: BigFraction? = null,
         supremum: BigFraction? = null,
@@ -155,63 +181,16 @@ internal class ExactBoxArithmetic(private val arithmetic: TranscendentalArithmet
     override fun quotientCuts(numerator: ExactBox, denominator: ExactBox, image: ExactBox): List<ExactLinearCut> =
         arithmetic.exactQuotientEstimators(numerator, denominator, image)
 
-    override fun expCuts(box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> {
-        val tangentAtZero = cut(intArrayOf(0), intArrayOf(1), -1, -1)
-        if (!box.isBounded) return listOfNotNull(tangentAtZero, anchor?.let(::unboundedExpTangent))
-        return relaxationCuts(box, anchor, tangentAtZero) { domain, at -> expRelaxation(domain, at, terms) }
-    }
+    override fun expCuts(box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> =
+        listOf(cut(intArrayOf(0), intArrayOf(1), -1, -1))
 
-    override fun logCuts(box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> {
-        val tangentAtOne = cut(intArrayOf(0), intArrayOf(-1), 1, -1)
-        if (!box.isBounded || !box.isPositive) {
-            return listOfNotNull(tangentAtOne, anchor?.takeIf { it.signum() > 0 }?.let(::unboundedLogTangent))
-        }
-        return relaxationCuts(box, anchor, tangentAtOne) { domain, at -> logRelaxation(domain, at, terms) }
-    }
+    override fun logCuts(box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> =
+        listOf(cut(intArrayOf(0), intArrayOf(-1), 1, -1))
 
     override fun waveCuts(function: CircularFunction, box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> =
-        relaxationCuts(box, anchor) { domain, at ->
-            trigRelaxation(domain, at, terms, cosine = function == CircularFunction.COS)
-        }
+        emptyList()
 
-    override fun atanCuts(box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> =
-        relaxationCuts(box, anchor) { domain, at -> atanRelaxation(domain, at, terms) }
-
-    private inline fun relaxationCuts(
-        box: ExactBox,
-        anchor: BigFraction?,
-        first: ExactLinearCut? = null,
-        relax: TranscendentalArithmetic.(RationalEnclosure, BigFraction) -> TranscendentalRelaxation,
-    ): List<ExactLinearCut> {
-        val domain = box.toEnclosure()?.takeUnless { it.isPoint } ?: return listOfNotNull(first)
-        val relaxation = arithmetic.relax(domain, arithmetic.anchorOrMidpoint(domain, anchor))
-        return listOfNotNull(
-            first,
-            arithmetic.exactBoundedLine(domain, relaxation.lowerSlope, relaxation.lowerIntercept, upper = false),
-            arithmetic.exactBoundedLine(domain, relaxation.upperSlope, relaxation.upperIntercept, upper = true),
-        )
-    }
-
-    private fun unboundedExpTangent(anchor: BigFraction): ExactLinearCut? {
-        val rounded = arithmetic.roundOutward(anchor, upper = false)
-        val rawSlope = arithmetic.exp(RationalEnclosure.point(rounded), terms).lower
-        val slope = arithmetic.roundOutward(rawSlope, upper = true)
-        if (slope.signum() <= 0 || !slope.fitsExactLp()) return null
-        val atSlope = arithmetic.log(RationalEnclosure.point(slope), terms)
-        val rawIntercept = arithmetic.multiply(slope, arithmetic.add(BigFraction.ONE, atSlope.upper.negated()))
-        val intercept = arithmetic.roundOutward(rawIntercept, upper = false)
-        if (!intercept.fitsExactLp()) return null
-        return ExactLinearCut(intArrayOf(0), listOf(slope), BigFraction.MINUS_ONE, intercept.negated())
-    }
-
-    private fun unboundedLogTangent(anchor: BigFraction): ExactLinearCut? {
-        val rounded = arithmetic.roundOutward(anchor, upper = true)
-        val slope = arithmetic.divide(BigFraction.ONE, rounded)
-        val value = arithmetic.log(RationalEnclosure.point(rounded), terms).upper
-        val intercept = arithmetic.roundOutward(arithmetic.add(value, BigFraction.MINUS_ONE), upper = true)
-        if (!slope.fitsExactLp() || !intercept.fitsExactLp()) return null
-        return ExactLinearCut(intArrayOf(0), listOf(slope.negated()), BigFraction.ONE, intercept)
-    }
+    override fun atanCuts(box: ExactBox, anchor: BigFraction?): List<ExactLinearCut> = emptyList()
 
     override fun secantAbove(box: ExactBox, eval: (ExactBox) -> ExactBox): ExactLinearCut? {
         val domain = box.toEnclosure()?.takeUnless { it.isPoint } ?: return null

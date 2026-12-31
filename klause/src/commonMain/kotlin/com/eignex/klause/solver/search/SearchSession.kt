@@ -703,9 +703,7 @@ class SearchSession(
         while (remaining != 0L) {
             val index = remaining.countTrailingZeroBits()
             val component = recipients[index]
-            activeComponent = component
-            val result = component.assertBoolean(literal, this)
-            activeComponent = null
+            val result = callComponent(component) { it.assertBoolean(literal, this) }
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             val next = index + 1
             if (next >= recipientCount) break
@@ -721,9 +719,7 @@ class SearchSession(
         for (index in recipients.indices) {
             if (!watches.isWatchedByWide(index, variable)) continue
             val component = recipients[index]
-            activeComponent = component
-            val result = component.assertBoolean(literal, this)
-            activeComponent = null
+            val result = callComponent(component) { it.assertBoolean(literal, this) }
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
         }
         return ComponentResult.Consistent
@@ -782,7 +778,8 @@ class SearchSession(
                         else -> deliverIndexedWideRange(queue, watches)
                     }
                 } else {
-                    deliverBooleanToRecipients(trail.boolTrail[pos], queue.headSource)
+                    val literal = trail.boolTrail[pos]
+                    deliverToRecipients(queue.headSource) { it.assertBoolean(literal, this) }
                 }
             } else {
                 deliverExplicitDecision(queue.headDecision, queue.headSource)
@@ -859,13 +856,8 @@ class SearchSession(
             val index = remaining.countTrailingZeroBits()
             val component = recipients[index]
             queue.headNextComponent = index
-            activeComponent = component
-            val result = component.assertBoolean(literal, this)
-            activeComponent = null
-            if (result !is ComponentResult.Consistent) {
-                if (result is ComponentResult.Conflict) queue.removeFirst()
-                return noteRootConflict(recordConflict(component, result))
-            }
+            val result = callComponent(component) { it.assertBoolean(literal, this) }
+            if (result !is ComponentResult.Consistent) return recordQueuedConflict(queue, component, result)
             next = index + 1
             queue.headNextComponent = next
             if (next >= recipientCount) break
@@ -920,13 +912,8 @@ class SearchSession(
             val index = queue.headNextComponent
             if (index != sourceIndex && watches.isWatchedByWide(index, variable)) {
                 val component = recipients[index]
-                activeComponent = component
-                val result = component.assertBoolean(literal, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) {
-                    if (result is ComponentResult.Conflict) queue.removeFirst()
-                    return noteRootConflict(recordConflict(component, result))
-                }
+                val result = callComponent(component) { it.assertBoolean(literal, this) }
+                if (result !is ComponentResult.Consistent) return recordQueuedConflict(queue, component, result)
             }
             queue.headNextComponent = index + 1
         }
@@ -955,41 +942,20 @@ class SearchSession(
         } else {
             decision
         }
-        return deliverToRecipients(asserted, source)
+        return deliverToRecipients(source) { it.assert(asserted, this) }
     }
 
-    private fun deliverToRecipients(asserted: SearchDecision, source: SearchComponent?): ComponentResult {
+    private inline fun deliverToRecipients(
+        source: SearchComponent?,
+        call: (SearchComponent) -> ComponentResult,
+    ): ComponentResult {
         val queue = trail.pendingAssertions
         val recipients = assertionRecipients
         while (queue.headNextComponent < recipients.size) {
             val component = recipients[queue.headNextComponent]
             if (component !== source) {
-                activeComponent = component
-                val result = component.assert(asserted, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) {
-                    if (result is ComponentResult.Conflict) queue.removeFirst()
-                    return noteRootConflict(recordConflict(component, result))
-                }
-            }
-            queue.headNextComponent++
-        }
-        return ComponentResult.Consistent
-    }
-
-    private fun deliverBooleanToRecipients(literal: Int, source: SearchComponent?): ComponentResult {
-        val queue = trail.pendingAssertions
-        val recipients = assertionRecipients
-        while (queue.headNextComponent < recipients.size) {
-            val component = recipients[queue.headNextComponent]
-            if (component !== source) {
-                activeComponent = component
-                val result = component.assertBoolean(literal, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) {
-                    if (result is ComponentResult.Conflict) queue.removeFirst()
-                    return noteRootConflict(recordConflict(component, result))
-                }
+                val result = callComponent(component, call)
+                if (result !is ComponentResult.Consistent) return recordQueuedConflict(queue, component, result)
             }
             queue.headNextComponent++
         }
@@ -1512,15 +1478,32 @@ class SearchSession(
         }
     }
 
+    private inline fun callComponent(
+        component: SearchComponent,
+        call: (SearchComponent) -> ComponentResult,
+    ): ComponentResult {
+        activeComponent = component
+        val result = call(component)
+        activeComponent = null
+        return result
+    }
+
+    private fun recordQueuedConflict(
+        queue: SearchAssertionQueue,
+        component: SearchComponent,
+        result: ComponentResult,
+    ): ComponentResult {
+        if (result is ComponentResult.Conflict) queue.removeFirst()
+        return noteRootConflict(recordConflict(component, result))
+    }
+
     private inline fun runComponents(
         targets: List<SearchComponent>,
         stopOnPublication: Boolean = false,
         call: (SearchComponent) -> ComponentResult,
     ): ComponentResult {
         forEachComponent(targets) { component ->
-            activeComponent = component
-            val result = call(component)
-            activeComponent = null
+            val result = callComponent(component, call)
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             if (stopOnPublication && (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending)) {
                 return ComponentResult.Consistent

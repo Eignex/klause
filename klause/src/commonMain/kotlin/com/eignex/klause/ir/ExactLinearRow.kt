@@ -3,10 +3,6 @@ package com.eignex.klause.ir
 import com.eignex.klause.util.heapSort
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.signum
 import kotlin.concurrent.Volatile
 
 internal interface ExactColumnValues {
@@ -183,10 +179,10 @@ internal class ExactRowForm(
             val literal = booleanLiterals[k]
             val coefficient = booleanCoefficients[k]
             if (Lit.isPositive(literal)) {
-                terms.addTerm(column(Lit.variable(literal)), coefficient)
+                terms.add(column(Lit.variable(literal)), coefficient)
             } else {
                 bound -= coefficient
-                terms.addTerm(column(Lit.variable(literal)), coefficient.negated())
+                terms.add(column(Lit.variable(literal)), coefficient.negated())
             }
         }
         return ExactComparison(
@@ -202,9 +198,9 @@ internal class ExactRowForm(
 internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = null): ExactRowForm {
     val c = constants
     val rhs = when (c) {
-        is IntegerConstants -> c.bound.toFraction()
-        is IntegralConstants -> c.exactBound.toFraction()
-        is RealConstants -> requireNotNull(BigFraction.ofDouble(c.bound))
+        is IntegerConstants -> c.bound.asFraction()
+        is IntegralConstants -> c.exactBound.asFraction()
+        is RealConstants -> c.bound.asFraction()
     }
     var numericCount = 0
     var booleanCount = 0
@@ -232,8 +228,8 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
     var previousColumn = -1
     for (k in 0 until size) {
         val coefficient = when (c) {
-            is IntegerConstants -> c.coeff(k).toFraction()
-            is IntegralConstants -> c.exactCoeff(k).toFraction()
+            is IntegerConstants -> c.coeff(k).asFraction()
+            is IntegralConstants -> c.exactCoeff(k).asFraction()
             is RealConstants -> checkNotNull(c.exactCoeff(k))
         }
         val reference = ref(k)
@@ -421,26 +417,15 @@ internal class ExactOrderedTerms private constructor(
 
 private val EMPTY_INT_ARRAY = IntArray(0)
 
-private fun Long.toFraction(): BigFraction = when (this) {
+private fun Long.asFraction(): BigFraction = when (this) {
     0L -> BigFraction.ZERO
     1L -> BigFraction.ONE
     -1L -> BigFraction.MINUS_ONE
     else -> BigFraction.ofLong(this)
 }
 
-private fun BigInt.toFraction(): BigFraction = when {
-    isZero() -> BigFraction.ZERO
-    magnitudeBitLength() == 1 -> if (signum() > 0) BigFraction.ONE else BigFraction.MINUS_ONE
-    else -> BigFraction.ofInteger(this)
-}
-
 private fun BigFraction.fastNegated(): BigFraction = when {
     this === BigFraction.ONE -> BigFraction.MINUS_ONE
     this === BigFraction.MINUS_ONE -> BigFraction.ONE
     else -> negated()
-}
-
-private fun MutableMap<Int, BigFraction>.addTerm(column: Int, value: BigFraction) {
-    val sum = (this[column] ?: BigFraction.ZERO) + value
-    if (sum.isZero) remove(column) else this[column] = sum
 }

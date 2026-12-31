@@ -1,4 +1,4 @@
-package com.eignex.klause.arithmetic.transcendental
+package com.eignex.klause.arithmetic.nonlinear
 
 import kotlin.math.abs
 import kotlin.math.ln

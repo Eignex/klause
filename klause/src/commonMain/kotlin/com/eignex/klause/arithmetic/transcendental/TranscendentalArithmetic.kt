@@ -1,10 +1,12 @@
 package com.eignex.klause.arithmetic.transcendental
 
-import com.eignex.klause.util.ArithmeticExecution
+import com.eignex.klause.arithmetic.nonlinear.ExactBoxArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.powerBySquaring
+import com.eignex.klause.util.machinPi
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
@@ -18,119 +20,15 @@ internal class TranscendentalResourceLimit : ArithmeticResourceLimit()
 internal class TranscendentalArithmetic(
     cancellation: ExecutionControl = ExecutionControl.Never,
     // Uncapped by default; caller work budget bounds wide values while explicit callers may still set a bit cap.
-    private val maximumBits: Int? = null,
-    private val maximumWork: Long? = null,
+    maximumBits: Int? = null,
+    maximumWork: Long? = null,
     private val compactArctangentEnclosure: Boolean = false,
-) {
-    val execution = ArithmeticExecution(cancellation) { throw TranscendentalInterrupted() }
-    var work: Long = 0
-        private set
+) : ExactRationalArithmetic(cancellation, maximumBits, maximumWork) {
+    override fun onInterrupted(): Nothing = throw TranscendentalInterrupted()
 
-    init {
-        require((maximumBits == null || maximumBits > 0) && (maximumWork == null || maximumWork >= 0))
-    }
+    override fun onResourceLimit(): Nothing = throw TranscendentalResourceLimit()
 
-    fun step() {
-        execution.step {
-            if ((maximumWork != null && work >= maximumWork) || work == Long.MAX_VALUE) {
-                throw TranscendentalResourceLimit()
-            }
-            work++
-        }
-    }
-
-    private fun bits(value: BigFraction): Long = value.maxBitLength().toLong()
-
-    private fun admitBits(bits: Long) {
-        if (bits <= TRANSCENDENTAL_CHECKPOINT_BITS) return
-        execution.boundary()
-        var remaining = bits / Long.SIZE_BITS
-        while (remaining > 0L) {
-            val chunk = minOf(remaining, Int.MAX_VALUE.toLong()).toInt()
-            val admitted = minOf(
-                chunk.toLong(),
-                maximumWork?.let { (it - work).coerceAtLeast(0L) } ?: Long.MAX_VALUE,
-                Long.MAX_VALUE - work,
-            ).toInt()
-            execution.advance(admitted) { count -> work += count.toLong() }
-            if (admitted < chunk) throw TranscendentalResourceLimit()
-            remaining -= chunk.toLong()
-        }
-    }
-
-    private fun prepare(left: BigFraction, right: BigFraction) {
-        step()
-        // Cross products are bounded before allocation, even when later cancellation would reduce them.
-        val productBits = bits(left) + bits(right) + 1
-        if (productBits > Int.MAX_VALUE || (maximumBits != null && productBits > maximumBits)) {
-            throw TranscendentalResourceLimit()
-        }
-        if (productBits > TRANSCENDENTAL_CHECKPOINT_BITS) {
-            admitBits(productBits)
-        } else {
-            execution.pollingCost((productBits / Long.SIZE_BITS).toInt())
-        }
-    }
-
-    fun add(left: BigFraction, right: BigFraction): BigFraction = execution.operation {
-        prepare(left, right)
-        return@operation left + right
-    }
-
-    fun multiply(left: BigFraction, right: BigFraction): BigFraction = execution.operation {
-        prepare(left, right)
-        return@operation left * right
-    }
-
-    fun divide(left: BigFraction, right: BigFraction): BigFraction = execution.operation {
-        prepare(left, right)
-        if (right == BigFraction.ONE) return@operation left
-        return@operation left * right.reciprocal()
-    }
-
-    fun dyadicGrid(shift: Long): BigFraction = execution.operation {
-        step()
-        val bitLimit = maximumBits?.toLong() ?: Int.MAX_VALUE.toLong()
-        if (shift >= bitLimit || shift <= -bitLimit) throw TranscendentalResourceLimit()
-        admitBits(if (shift < 0L) -shift else shift)
-        return@operation if (shift >= 0L) BigFraction.ofInteger(BIG_ONE shl shift.toInt())
-        else BigFraction.of(BIG_ONE, BIG_ONE shl -shift.toInt())
-    }
-
-    fun add(left: RationalEnclosure, right: RationalEnclosure): RationalEnclosure = execution.operation {
-        RationalEnclosure(
-            add(left.lower, right.lower), add(left.upper, right.upper),
-        )
-    }
-
-    fun negate(value: RationalEnclosure): RationalEnclosure = execution.operation {
-        step()
-        return@operation RationalEnclosure(value.upper.negated(), value.lower.negated())
-    }
-
-    fun multiply(left: RationalEnclosure, right: RationalEnclosure): RationalEnclosure = execution.operation {
-        val products = listOf(
-            multiply(left.lower, right.lower), multiply(left.lower, right.upper),
-            multiply(left.upper, right.lower), multiply(left.upper, right.upper),
-        )
-        return@operation RationalEnclosure(
-            products.reduce { a, b -> minimum(a, b) }, products.reduce { a, b -> maximum(a, b) },
-        )
-    }
-
-    fun reciprocal(value: RationalEnclosure): RationalEnclosure = execution.operation {
-        step()
-        require(!value.contains(BigFraction.ZERO))
-        return@operation RationalEnclosure(divide(BigFraction.ONE, value.upper), divide(BigFraction.ONE, value.lower))
-    }
-
-    fun power(value: RationalEnclosure, exponent: Int): RationalEnclosure = execution.operation {
-        require(exponent >= 0)
-        step()
-        return@operation powerBySquaring(value, RationalEnclosure.point(BigFraction.ONE), exponent, {}) { a, b ->
-            multiply(a, b)
-        }
-    }
+    override fun boxArithmetic(terms: Int): ExactBoxArithmetic = TranscendentalBoxArithmetic(this, terms)
 
     fun exp(
         value: RationalEnclosure,
@@ -418,7 +316,4 @@ internal class TranscendentalArithmetic(
     }
 
     private fun q(value: Long): BigFraction = BigFraction.ofLong(value)
-
-    private fun minimum(a: BigFraction, b: BigFraction): BigFraction = if (a <= b) a else b
-    private fun maximum(a: BigFraction, b: BigFraction): BigFraction = if (a >= b) a else b
 }

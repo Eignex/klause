@@ -8,13 +8,13 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.exactInteger
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
@@ -1206,8 +1206,8 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         val result = bounded({ envelopeParentStopped }, release = { envelopeEnd = null }) {
             try {
                 block()
-            } catch (_: TranscendentalInterrupted) {
-                throw PolynomialInterrupted()
+            } catch (stop: ArithmeticInterrupted) {
+                throw if (stop is PolynomialInterrupted) stop else PolynomialInterrupted()
             } catch (_: ArithmeticResourceLimit) {
                 null
             }

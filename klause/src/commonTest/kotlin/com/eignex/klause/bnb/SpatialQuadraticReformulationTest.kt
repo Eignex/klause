@@ -398,7 +398,6 @@ class SpatialQuadraticReformulationTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
@@ -421,7 +420,7 @@ class SpatialQuadraticReformulationTest {
             }
         }
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = checker,

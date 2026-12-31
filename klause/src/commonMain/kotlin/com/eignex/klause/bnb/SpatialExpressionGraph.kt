@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.affineValue
@@ -47,8 +46,6 @@ internal data class SpatialColumnSpec(
                 exactLower >= BigFraction.ZERO && exactUpper <= BigFraction.ONE)
 
     fun numericalBox(): RealBox = RealBox(lower, upper)
-
-    fun exactBox(): ExactBox = ExactBox(exactLower, exactUpper)
 }
 
 internal class SpatialLinearRow(

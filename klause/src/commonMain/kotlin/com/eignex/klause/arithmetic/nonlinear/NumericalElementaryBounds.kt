@@ -1,9 +1,5 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.circularImage
-import com.eignex.klause.arithmetic.transcendental.halfPiBounds
-import com.eignex.klause.arithmetic.transcendental.numericalExponential
-import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.enclosedBy
 import com.eignex.util.numbers.BigFraction

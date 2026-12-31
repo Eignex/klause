@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.transcendental.numericalExponential
+import com.eignex.klause.arithmetic.nonlinear.numericalExponential
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
