@@ -200,7 +200,7 @@ private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt
     return if (relaxed == scaled.ceilInteger()) this else SemanticRational.of(if (upper) -relaxed else relaxed, scale)
 }
 
-internal fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSourceVariable {
+private fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSourceVariable {
     if (!binary) return this
     return copy(
         lower = maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),

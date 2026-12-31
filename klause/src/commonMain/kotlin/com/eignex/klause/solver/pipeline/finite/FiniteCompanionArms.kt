@@ -13,10 +13,10 @@ import com.eignex.klause.portfolio.WorkerEligibility
 import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.neighborhood.NumericalJointRepair
-import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
@@ -29,12 +29,12 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal class FiniteNumericalOptions(
     val params: TheoryParams = TheoryParams(),
-    val numericalRepairCheck: NumericalRepairValidation? = null,
+    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
 )
 
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
-    val numericalRepairCheck: NumericalRepairValidation? = null,
+    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
     val tuning: EngineTuning = EngineTuning.DEFAULT,
 )
 
@@ -121,7 +121,7 @@ internal class FiniteCompanionArms private constructor(
 
         private fun prepareNumericalRepair(problem: BakedProblem, scenario: PortfolioScenario,
             objective: LinearObjective?, controls: FiniteCompanionControls, cancellation: ExecutionControl,
-            validation: NumericalRepairValidation, onEvent: ((String, SearchEvent) -> Unit)?,
+            accept: (Sample, ExecutionControl) -> Boolean, onEvent: ((String, SearchEvent) -> Unit)?,
         ): NumericalRepairArm? {
             val params = requireNotNull(controls.params)
             val eligibility = numericalJointRepairEligibility(problem, scenario, objective, params)
@@ -132,7 +132,7 @@ internal class FiniteCompanionArms private constructor(
             if (declines.isNotEmpty()) return null
             val maximumSliceInstructions = (scenario.maxSliceWork * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
             return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                validation, maximumSliceInstructions, controls, scenario.reproducible)
+                accept, maximumSliceInstructions, controls, scenario.reproducible)
         }
 
         private fun reportAdmission(
@@ -159,7 +159,7 @@ private class NumericalRepairArm(
     private val params: TheoryParams,
     private val cancellation: ExecutionControl,
     private val requirements: com.eignex.klause.portfolio.WorkerRequirements,
-    private val validation: NumericalRepairValidation,
+    private val accept: (Sample, ExecutionControl) -> Boolean,
     private val maximumSliceInstructions: Long,
     private val controls: FiniteCompanionControls,
     private val reproducible: Boolean = false,
@@ -173,9 +173,8 @@ private class NumericalRepairArm(
             binding = { SourceWorkerBinding(binding, sharingInvocation = binding, provesResults = false) }) { slot ->
             val cost = requirements.construction
             val limits = params.withinCost(cost, slot, cancellation)
-            val repair = NumericalJointRepair(model, objective, limits, validation.accept,
+            val repair = NumericalJointRepair(model, objective, limits, accept,
                 maximumSliceInstructions = maximumSliceInstructions,
-                leafToleranceModel = validation.leafToleranceModel,
                 tuning = controls.tuning) {
                 incumbents.exchange.current()?.assignment
             }

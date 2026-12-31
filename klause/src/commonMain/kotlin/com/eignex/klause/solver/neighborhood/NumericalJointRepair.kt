@@ -25,19 +25,12 @@ import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
 import kotlin.math.abs
 import kotlin.math.round
-
-internal class NumericalRepairValidation(
-    val accept: (Sample, ExecutionControl) -> Boolean,
-    val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)?,
-)
 
 internal class NumericalJointRepair(
     private val model: Problem,
@@ -45,7 +38,6 @@ internal class NumericalJointRepair(
     private val params: TheoryParams,
     private val accept: (Sample, ExecutionControl) -> Boolean,
     maximumSliceInstructions: Long = COMPANION_SLICE_WORK,
-    private val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val external: () -> Sample?,
 ) {
@@ -56,13 +48,6 @@ internal class NumericalJointRepair(
         UNPINNED_DOWN(rens = false, direction = NumericalDiveDirection.DOWN),
         RENS_UP(rens = true, direction = NumericalDiveDirection.UP),
     }
-
-    private class BandAttempt(val pose: Sample) {
-        var pins: Sample? = null
-        var condition: SourceCondition? = null
-    }
-
-    private class BandModel(val leaf: LeafToleranceModel, val search: NumericalLinearSearch)
 
     private val lifetime = params.cancellation or params.timeout
 
@@ -98,10 +83,6 @@ internal class NumericalJointRepair(
     private var stalledCaptures = 0
     private val diveNodeLimit =
         minOf(maxOf(REPAIR_DIVE_MIN_NODES, integerCount + REPAIR_DIVE_NODE_SLACK), REPAIR_DIVE_MAX_NODES)
-    private var band: BandAttempt? = null
-    private var bandLeaf: LeafToleranceModel? = null
-    private var bandModel: BandModel? = null
-    private var bandsUnavailable = false
     private val frontier = ArrayDeque<SourceCondition>()
     private var declined = false
     private var preIncumbentFailedProposals = 0
@@ -109,7 +90,6 @@ internal class NumericalJointRepair(
     private var proposals = 0L
     private var sourceChecks = 0L
     private var accepted = 0L
-    private var toleranceAttempts = 0L
     private var lpInfeasible = 0L
     private var lpStopped = 0L
     private var prepareDeclined = 0L
@@ -119,12 +99,6 @@ internal class NumericalJointRepair(
     private var cutoffDominated = 0L
     private var diveProposals = 0L
     private var diveAborted = 0L
-    private var toleranceCaptureFailed = 0L
-    private var tolerancePinFailed = 0L
-    private var toleranceLpInfeasible = 0L
-    private var toleranceLpStopped = 0L
-    private var toleranceRestoreFailed = 0L
-    private var toleranceSourceRejected = 0L
     val exhausted: Boolean get() = maximumQueryWork == 0L || declined || funding.exhausted || budget.operationDenied ||
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
@@ -142,13 +116,7 @@ internal class NumericalJointRepair(
         maximumImprovementMoves = null,
         nativeWork = { work },
         completionStats = ::stats,
-        onClose = {
-            try {
-                bandModel?.search?.close()
-            } finally {
-                search?.close()
-            }
-        },
+        onClose = { search?.close() },
         prepareCenterWithinWork = ::prepare,
         rootCoordinateValue = { rootCenter?.get(it) },
         completionExhausted = { exhausted },
@@ -256,7 +224,9 @@ internal class NumericalJointRepair(
             return false
         }
         root = numerical.context.scope.condition
-        search = newSearch(numerical, columns)
+        search = NumericalLinearSearch(numerical, budget, tolerance = null, accept = { sample, stop ->
+            checkSource(columns?.sourceSample(sample) ?: sample, spending(stop))
+        }, checkRay = { _, _, _ -> false }, publish = { _, _ -> })
         return true
     }
 
@@ -267,9 +237,12 @@ internal class NumericalJointRepair(
         if (proposal !== condition) startProposal(condition)
         val frame = frontier.last()
         val step = funding.withinWorkAllowance(quantum) {
-            if (band != null) completeBand(slice, condition.cutoff)
-            else advanceNominal(frame, slice, quantum, condition)
+            requireNotNull(search).repair(
+                frame, lifetime, slice, quantum, quantum < maximumQueryWork,
+                cutoff = condition.cutoff, diveDirection = proposalDirection,
+            )
         }
+        recordExit(step)
         if (step == NumericalRepairStep.Paused) return NeighborhoodResult.Paused
         return settleFrontierStep(frame, step)
     }
@@ -289,32 +262,6 @@ internal class NumericalJointRepair(
         proposal = condition
     }
 
-    private fun advanceNominal(
-        frame: SourceCondition,
-        slice: ExecutionControl,
-        quantum: Long,
-        condition: NeighborhoodCondition,
-    ): NumericalRepairStep {
-        val nominal = requireNotNull(search).repair(
-            frame, lifetime, slice, quantum, quantum < maximumQueryWork,
-            cutoff = condition.cutoff, diveDirection = proposalDirection,
-        ).inSourceCoordinates()
-        recordNominalExit(nominal)
-        return if (nominal is NumericalRepairStep.FixedPose && leafToleranceModel != null && !bandsUnavailable) {
-            band = BandAttempt(nominal.sample)
-            completeBand(slice, condition.cutoff)
-        } else nominal
-    }
-
-    private fun NumericalRepairStep.inSourceCoordinates(): NumericalRepairStep {
-        val columns = columnModel ?: return this
-        return when (this) {
-            is NumericalRepairStep.Witness -> NumericalRepairStep.Witness(columns.sourceSample(sample))
-            is NumericalRepairStep.FixedPose -> copy(sample = columns.sourceSample(sample))
-            else -> this
-        }
-    }
-
     private fun settleFrontierStep(frame: SourceCondition, step: NumericalRepairStep): NeighborhoodResult {
         frontier.removeLast()
         proposalNodes++
@@ -322,7 +269,7 @@ internal class NumericalJointRepair(
             accepted++
             preIncumbentFailedProposals = 0
             frontier.clear()
-            return NeighborhoodResult.Witness(step.sample)
+            return NeighborhoodResult.Witness(columnModel?.sourceSample(step.sample) ?: step.sample)
         }
         if (step is NumericalRepairStep.Branch) {
             if (!isDiveProposal || (proposalNodes < diveNodeLimit && proposalBacktracks < REPAIR_DIVE_MAX_BACKTRACKS)) {
@@ -386,14 +333,11 @@ internal class NumericalJointRepair(
         }
     }
 
-    private fun recordNominalExit(step: NumericalRepairStep) {
+    private fun recordExit(step: NumericalRepairStep) {
         when (step) {
             NumericalRepairStep.Paused, is NumericalRepairStep.RelaxedPoint -> Unit
             is NumericalRepairStep.Branch -> branches++
             is NumericalRepairStep.Witness -> integralProposals++
-            is NumericalRepairStep.FixedPose -> {
-                if (step.fromInfeasible) lpInfeasible++ else integralProposals++
-            }
             is NumericalRepairStep.Finished -> when (step.exit) {
                 NumericalRepairExit.PREPARE_DECLINED -> prepareDeclined++
                 NumericalRepairExit.LP_INFEASIBLE -> lpInfeasible++
@@ -402,116 +346,11 @@ internal class NumericalJointRepair(
                 NumericalRepairExit.SPLIT_STOPPED,
                 NumericalRepairExit.SAMPLE_DECLINED,
                 NumericalRepairExit.BUDGET_PAUSED,
-                NumericalRepairExit.BAND_FAILED,
                 -> sampleDeclined++
+                NumericalRepairExit.SOURCE_REJECTED -> integralProposals++
             }
         }
     }
-
-    private fun completeBand(slice: ExecutionControl, cutoff: BigFraction?): NumericalRepairStep {
-        if (slice()) return NumericalRepairStep.Paused
-        val attempt = requireNotNull(band)
-        val checking = spending(lifetime or slice)
-        val freshCaptureOfferPossible = funding.availableWork < maximumQueryWork
-        val leafWasReady = bandLeaf != null
-        val bands = bandModel ?: captureBands(checking) ?: run {
-            val leafReady = !leafWasReady && bandLeaf != null
-            if (retryBand(slice, freshCaptureOfferPossible || leafReady)) return NumericalRepairStep.Paused
-            bandsUnavailable = true
-            toleranceCaptureFailed++
-            return finishBand()
-        }
-        val freshPinOfferPossible = funding.availableWork < maximumQueryWork
-        val condition = attempt.condition ?: pinBand(attempt, bands.leaf, checking) ?: run {
-            if (retryBand(slice, freshPinOfferPossible)) return NumericalRepairStep.Paused
-            tolerancePinFailed++
-            return finishBand()
-        }
-        val remaining = funding.availableWork
-        if (remaining == 0L) return NumericalRepairStep.Paused
-        val result = bands.search.repairPoint(condition, lifetime, slice, remaining, remaining < maximumQueryWork)
-        if (result == NumericalRepairStep.Paused || slice()) return NumericalRepairStep.Paused
-        val point = (result as? NumericalRepairStep.RelaxedPoint)?.point ?: run {
-            if ((result as? NumericalRepairStep.Finished)?.exit == NumericalRepairExit.LP_INFEASIBLE) {
-                toleranceLpInfeasible++
-            } else {
-                toleranceLpStopped++
-            }
-            return finishBand()
-        }
-        return validateBandPoint(attempt, bands.leaf, point, cutoff, slice, checking)
-    }
-
-    private fun validateBandPoint(
-        attempt: BandAttempt,
-        leaf: LeafToleranceModel,
-        point: DoubleArray,
-        cutoff: BigFraction?,
-        slice: ExecutionControl,
-        checking: ExecutionControl,
-    ): NumericalRepairStep {
-        val freshValidationOfferPossible = funding.availableWork < maximumQueryWork
-        val reals = leaf.restoreReals(requireNotNull(attempt.pins), point.copyOf(leaf.problem.numRealVars), checking)
-        val sample = reals?.takeIf { it.size == model.numRealVars }?.let {
-            attempt.pose.copy(reals = it, exactReals = null)
-        }
-        val withinCutoff = sample != null && (cutoff == null || objective.evaluateExact(sample) < cutoff)
-        val sourceAccepted = sample != null && withinCutoff && !checking() && checkSource(sample, checking)
-        return when {
-            sourceAccepted && !checking() -> {
-                band = null
-                NumericalRepairStep.Witness(requireNotNull(sample))
-            }
-            retryBand(slice, freshValidationOfferPossible) -> NumericalRepairStep.Paused
-            else -> {
-                if (sample == null) toleranceRestoreFailed++
-                else if (withinCutoff) toleranceSourceRejected++
-                else cutoffDominated++
-                finishBand()
-            }
-        }
-    }
-
-    private fun retryBand(slice: ExecutionControl, freshOfferPossible: Boolean): Boolean =
-        slice() || (freshOfferPossible && funding.paused && !funding.exhausted)
-
-    private fun captureBands(checking: ExecutionControl): BandModel? {
-        val leaf = bandLeaf ?: requireNotNull(leafToleranceModel)(checking)?.also { bandLeaf = it } ?: return null
-        val numerical = NumericalLinearModel.capture(leaf.problem, leaf.objective, funding, checking,
-            rangedIndicators = true)
-            ?: return null
-        // A side choice is not a coordinate of the pose, so nothing here can pin it.
-        if (numerical.context.coordinates.any {
-                it.kind == SourceCoordinate.Kind.Boolean && it.id >= leaf.problem.numBoolVars
-            }) return null
-        return BandModel(leaf, newSearch(numerical, columns = null)).also { bandModel = it }
-    }
-
-    private fun pinBand(attempt: BandAttempt, leaf: LeafToleranceModel, checking: ExecutionControl): SourceCondition? {
-        val pose = attempt.pins ?: leaf.reconstruct(attempt.pose).also { attempt.pins = it }
-        if (pose.numIntVars != leaf.problem.numIntVars || pose.exactInts?.any { !it.fitsLong() } == true) return null
-        val pins = buildMap {
-            for (id in 0 until pose.numIntVars) {
-                if (checking()) return null
-                checking.charge(1L)
-                put(SourceCoordinate(SourceCoordinate.Kind.Integer, id), BigFraction.ofLong(pose.intValue(id)))
-            }
-        }
-        toleranceAttempts++
-        val bools = (0 until pose.numBoolVars).associateWith(pose::boolValue)
-        return SourceCondition(bools, lower = pins, upper = pins).also { attempt.condition = it }
-    }
-
-    private fun finishBand(): NumericalRepairStep {
-        band = null
-        return NumericalRepairStep.Finished(NumericalRepairExit.BAND_FAILED)
-    }
-
-    // `columns` maps the search's points back to the source; a band already searches source variables.
-    private fun newSearch(numerical: NumericalLinearModel, columns: BooleanColumnModel?) =
-        NumericalLinearSearch(numerical, budget, tolerance = null, accept = { sample, stop ->
-            checkSource(columns?.sourceSample(sample) ?: sample, spending(stop))
-        }, checkRay = { _, _, _ -> false }, publish = { _, _ -> })
 
     private fun checkSource(sample: Sample, checking: ExecutionControl): Boolean {
         sourceChecks++
@@ -525,13 +364,11 @@ internal class NumericalJointRepair(
     }
 
     private fun stats(): SolveStats {
-        val bands = bandModel?.search
         val stages = mapOf(
             "numericalJointRepairGuidedIntegers" to guidedIntegers,
             "numericalJointRepairProposals" to proposals,
             "numericalJointRepairSourceChecks" to sourceChecks,
             "numericalJointRepairAccepted" to accepted,
-            "numericalJointRepairToleranceAttempts" to toleranceAttempts,
             "numericalJointRepairLpInfeasible" to lpInfeasible,
             "numericalJointRepairLpStopped" to lpStopped,
             "numericalJointRepairPrepareDeclined" to prepareDeclined,
@@ -541,14 +378,8 @@ internal class NumericalJointRepair(
             "numericalJointRepairCutoffDominated" to cutoffDominated,
             "numericalJointRepairDiveProposals" to diveProposals,
             "numericalJointRepairDiveAborted" to diveAborted,
-            "numericalJointRepairToleranceCaptureFailed" to toleranceCaptureFailed,
-            "numericalJointRepairTolerancePinFailed" to tolerancePinFailed,
-            "numericalJointRepairToleranceLpInfeasible" to toleranceLpInfeasible,
-            "numericalJointRepairToleranceLpStopped" to toleranceLpStopped,
-            "numericalJointRepairToleranceRestoreFailed" to toleranceRestoreFailed,
-            "numericalJointRepairToleranceSourceRejected" to toleranceSourceRejected,
-            "numericalJointRepairLpPreparations" to ((search?.preparations ?: 0L) + (bands?.preparations ?: 0L)),
-            "numericalJointRepairLpReuses" to ((search?.reuses ?: 0L) + (bands?.reuses ?: 0L)),
+            "numericalJointRepairLpPreparations" to (search?.preparations ?: 0L),
+            "numericalJointRepairLpReuses" to (search?.reuses ?: 0L),
             "numericalJointRepairFundedWork" to funding.spent,
             "numericalJointRepairFundedAllocation" to funding.allocated,
         )

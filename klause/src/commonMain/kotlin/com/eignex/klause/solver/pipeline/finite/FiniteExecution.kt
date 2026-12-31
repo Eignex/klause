@@ -249,9 +249,6 @@ internal fun FinitePipeline.solve(
                     { check(preparation.reconstruct(it)) },
                     check.permitsToleranceOptimum(),
                     acceptance?.objective?.let { score -> { sample -> score(preparation.reconstruct(sample)) } },
-                    leafToleranceModel = if (numerical) {
-                        linearSource?.leafToleranceModel(preparation)
-                    } else null,
                     leafInteriorModel = if (numerical && !request.shape.optimize) {
                         linearSource?.leafInteriorModel(preparation)
                     } else null,

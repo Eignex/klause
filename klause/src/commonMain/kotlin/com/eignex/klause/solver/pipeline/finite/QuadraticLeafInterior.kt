@@ -90,3 +90,18 @@ private fun LinearSourceProblem.withInteriorResidual(
         rows, objective, semantics, binaryColumns, extensions,
     )
 }
+
+private fun MutableList<LinearSourceRow>.addToleranceResidual(
+    row: LinearSourceRow,
+    residual: Int,
+    unit: SemanticRational,
+) {
+    row.lower?.let {
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, unit), lower = it, indicator = row.indicator))
+    }
+    row.upper?.let {
+        val negative = unit.negated()
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
+            upper = it, indicator = row.indicator))
+    }
+}
