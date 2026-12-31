@@ -362,12 +362,9 @@ class SourceDrivenStrategy(
     ): Move? {
         val rng = state.rng
         return when (rule) {
-            AcceptanceRule.Greedy -> bestFromSinks(
-                state, noisePool, scorePool, altPool, useFeasibleObjective, false, preselected, preselectedKey,
-            )
-
-            AcceptanceRule.GreedyDescent -> bestFromSinks(
-                state, noisePool, scorePool, altPool, useFeasibleObjective, true, preselected, preselectedKey,
+            AcceptanceRule.Greedy, AcceptanceRule.GreedyDescent -> bestFromSinks(
+                state, noisePool, scorePool, altPool, useFeasibleObjective,
+                strictDescent = rule == AcceptanceRule.GreedyDescent, preselected, preselectedKey,
             )
 
             is AcceptanceRule.WalkSatNoise -> {
@@ -499,12 +496,9 @@ class SourceDrivenStrategy(
                     bestIdx = idx
                     bestKey = k
                     tieCount = 1
-                } else if (k == bestKey) {
-                    tieCount++
-                    if (rng.nextInt(tieCount) == 0) {
-                        bestSink = sink
-                        bestIdx = idx
-                    }
+                } else if (k == bestKey && rng.nextInt(++tieCount) == 0) {
+                    bestSink = sink
+                    bestIdx = idx
                 }
             }
         }
