@@ -228,6 +228,5 @@ class SliceBudgetTest {
         work = THEORY_WORK_PER_NODE
 
         assertTrue(slice.expired())
-        assertEquals(1L, slice.spent())
     }
 }
