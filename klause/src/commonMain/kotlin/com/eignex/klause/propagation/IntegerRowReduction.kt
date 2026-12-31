@@ -8,6 +8,8 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
+import com.eignex.util.numbers.checkedAdd
+import com.eignex.util.numbers.checkedMul
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
@@ -29,10 +31,10 @@ internal fun IntegerConflictRow.reduced(
     require(divisor > BIG_ZERO)
     if (budget == null) state.checkIntegerScalarWork(bound) else budget.scalar(bound)
     var wide = -bound
-    var narrow = 0L
     var promoted = !wide.fitsLong()
-    if (!promoted) narrow = wide.toLongExact()
-    var largestWeight = BIG_ZERO
+    var narrow = if (promoted) 0L else wide.toLongExact()
+    var smallest = BIG_ZERO
+    var largest = BIG_ZERO
     for (index in variables.indices) {
         if (budget == null) state.checkFiniteWork() else budget.spend()
         // Only declared domains are unconditional premises; live branch bounds cannot enter a retained cut.
@@ -40,16 +42,13 @@ internal fun IntegerConflictRow.reduced(
         val coefficient = coefficients[index]
         val origin = if (coefficient > BIG_ZERO) declared.max else declared.min
         if (budget == null) state.checkIntegerScalarWork(coefficient, BIG_ONE) else budget.scalar(coefficient, BIG_ONE)
-        val weight = coefficient.abs()
-        if (weight > largestWeight) largestWeight = weight
-        if (!promoted && coefficient.fitsLong()) {
+        if (coefficient < smallest) smallest = coefficient
+        if (coefficient > largest) largest = coefficient
+        if (!promoted && coefficient.fitsLong()) run {
             state.checkIntegerWordWork(budget)
-            val contribution = mulExactOrNull(coefficient.toLongExact(), origin)
-            val next = contribution?.let { addExactOrNull(narrow, it) }
-            if (next != null) {
-                narrow = next
-                continue
-            }
+            val contribution = checkedMul(coefficient.toLongExact(), origin) { return@run }
+            narrow = checkedAdd(narrow, contribution) { return@run }
+            continue
         }
         if (!promoted) {
             budget?.spend(bytes = 48)
@@ -71,7 +70,7 @@ internal fun IntegerConflictRow.reduced(
         degree.fitsLong() -> bigIntOf(degree.toLongExact() % divisor.toLongExact())
         else -> degree % divisor
     }
-    if (remainder == BIG_ZERO && largestWeight <= degree) return this
+    if (remainder == BIG_ZERO && largest <= degree && smallest.abs() <= degree) return this
     budget?.spend(bytes = variables.size.toLong() * 64)
     val quotient = when {
         divisor == BIG_ONE -> degree
