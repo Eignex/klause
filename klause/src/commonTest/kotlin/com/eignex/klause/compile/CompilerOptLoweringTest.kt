@@ -60,21 +60,27 @@ class CompilerOptLoweringTest {
         )
     }
 
-    private fun assertAbsentIntPin(min: Int, max: Int, expected: Long) {
+    @Test
+    fun `an absent int should pin to zero when zero is in its domain`() {
         val compiled = object : VariableSchema() {
-            val x by optIntVar(min = min, max = max)
+            val x by optIntVar(min = 0, max = 5)
             init {
                 constraint(Not(x.present.toExpr()))
             }
         }.compile()
-        assertEquals(expected, firstFeasible(compiled).ints[compiled.intVarIdByName.getValue("x")])
+        assertEquals(0L, firstFeasible(compiled).ints[compiled.intVarIdByName.getValue("x")])
     }
 
     @Test
-    fun `an absent int should pin to zero when zero is in its domain`() = assertAbsentIntPin(0, 5, 0L)
-
-    @Test
-    fun `an absent int should clamp zero into its domain`() = assertAbsentIntPin(2, 7, 2L)
+    fun `an absent int should clamp zero into its domain`() {
+        val compiled = object : VariableSchema() {
+            val x by optIntVar(min = 2, max = 7)
+            init {
+                constraint(Not(x.present.toExpr()))
+            }
+        }.compile()
+        assertEquals(2L, firstFeasible(compiled).ints[compiled.intVarIdByName.getValue("x")])
+    }
 
     @Test
     fun `an absent bool should pin to false`() {
@@ -87,24 +93,33 @@ class CompilerOptLoweringTest {
         assertEquals(false, firstFeasible(compiled).bools[compiled.boolVarIdByName.getValue("b")])
     }
 
-    private fun assertAbsentFloatPin(min: Double, max: Double, expected: Double) {
+    @Test
+    fun `an absent float should pin to the canonical real default`() {
         val s = object : VariableSchema() {
-            val f by optFloatVar(min = min, max = max)
+            val f by optFloatVar(min = -1.0, max = 1.0)
             init {
                 constraint(Not(f.present.toExpr()))
             }
         }
         val compiled = s.compile()
         val sample = firstFeasible(compiled)
-        assertEquals(expected, compiled.decode(s.f.value, sample))
+        assertEquals(0.0, compiled.decode(s.f.value, sample))
         assertEquals(null, compiled.decode(s.f, sample))
     }
 
     @Test
-    fun `an absent float should pin to the canonical real default`() = assertAbsentFloatPin(-1.0, 1.0, 0.0)
-
-    @Test
-    fun `an absent float should clamp its default into the domain`() = assertAbsentFloatPin(2.0, 7.0, 2.0)
+    fun `an absent float should clamp its default into the domain`() {
+        val s = object : VariableSchema() {
+            val f by optFloatVar(min = 2.0, max = 7.0)
+            init {
+                constraint(Not(f.present.toExpr()))
+            }
+        }
+        val compiled = s.compile()
+        val sample = firstFeasible(compiled)
+        assertEquals(2.0, compiled.decode(s.f.value, sample))
+        assertEquals(null, compiled.decode(s.f, sample))
+    }
 
     @Test
     fun `a present float should decode to its real value`() {
@@ -118,30 +133,38 @@ class CompilerOptLoweringTest {
         assertEquals(0.0, compiled.decode(s.f, firstFeasible(compiled)))
     }
 
-    private fun solveAbsentFloatWithNonDefaultValue(pinAbsentOptionalValues: Boolean): SolveResult {
+    @Test
+    fun `the float pin should accept a non-default real value when disabled`() {
         val compiled = object : VariableSchema() {
             val f by optFloatVar(min = -1.0, max = 1.0)
             init {
                 constraint(Not(f.present.toExpr()))
             }
-        }.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = pinAbsentOptionalValues))
+        }.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = false))
         val restricted = compiled.problem.withFactors(
             compiled.problem.factors + Linear(
                 intArrayOf(), doubleArrayOf(), intArrayOf(compiled.realVarIdByName.getValue("f")),
                 doubleArrayOf(1.0), LinearOp.EQ, 0.5,
             ),
         )
-        return BacktrackSolver.withLp(restricted.bake()).solve(BacktrackParams(randomSeed = 0L))
-    }
-
-    @Test
-    fun `the float pin should accept a non-default real value when disabled`() {
-        assertIs<SolveResult.Sat>(solveAbsentFloatWithNonDefaultValue(pinAbsentOptionalValues = false))
+        assertIs<SolveResult.Sat>(BacktrackSolver.withLp(restricted.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
     fun `the float pin should reject a non-default real value when enabled`() {
-        assertIs<SolveResult.Unsat>(solveAbsentFloatWithNonDefaultValue(pinAbsentOptionalValues = true))
+        val compiled = object : VariableSchema() {
+            val f by optFloatVar(min = -1.0, max = 1.0)
+            init {
+                constraint(Not(f.present.toExpr()))
+            }
+        }.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = true))
+        val restricted = compiled.problem.withFactors(
+            compiled.problem.factors + Linear(
+                intArrayOf(), doubleArrayOf(), intArrayOf(compiled.realVarIdByName.getValue("f")),
+                doubleArrayOf(1.0), LinearOp.EQ, 0.5,
+            ),
+        )
+        assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(restricted.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -325,7 +348,8 @@ class CompilerOptLoweringTest {
         )
     }
 
-    private fun assertReifiedCumulativePresolveBudget(budget: Long, expectedReified: Int) {
+    @Test
+    fun `tight presolve budget should keep reified global intact rather than dropping equivalence clauses`() {
         val problem = intProblem(
             arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
             Reified(0, Cumulative(intArrayOf(0, 1, 2), longArrayOf(2L, 2L, 2L), longArrayOf(2L, 2L, 2L), 3L)),
@@ -334,20 +358,29 @@ class CompilerOptLoweringTest {
         val overloaded = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
         val res = PresolvePipeline.run(
             problem, null, PresolveConfig.parse("off,+structural"),
-            solutionSetSensitive = true, presolveBudget = PresolveBudget(budget),
+            solutionSetSensitive = true, presolveBudget = PresolveBudget(150L),
         )
-        assertEquals(expectedReified, res.problem.factors.filterIsInstance<Reified>().size)
+        assertEquals(1, res.problem.factors.filterIsInstance<Reified>().size)
         assertIs<SolveResult.Unsat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to true)))
         assertIs<SolveResult.Sat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to false)))
     }
 
     @Test
-    fun `tight presolve budget should keep reified global intact rather than dropping equivalence clauses`() =
-        assertReifiedCumulativePresolveBudget(budget = 150L, expectedReified = 1)
-
-    @Test
-    fun `ample presolve budget should expand reified global while preserving equivalence`() =
-        assertReifiedCumulativePresolveBudget(budget = 50_000L, expectedReified = 0)
+    fun `ample presolve budget should expand reified global while preserving equivalence`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
+            Reified(0, Cumulative(intArrayOf(0, 1, 2), longArrayOf(2L, 2L, 2L), longArrayOf(2L, 2L, 2L), 3L)),
+            numBoolVars = 1,
+        )
+        val overloaded = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
+        val res = PresolvePipeline.run(
+            problem, null, PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true, presolveBudget = PresolveBudget(50_000L),
+        )
+        assertEquals(0, res.problem.factors.filterIsInstance<Reified>().size)
+        assertIs<SolveResult.Unsat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to true)))
+        assertIs<SolveResult.Sat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to false)))
+    }
 
     @Test
     fun `pinned true reified cumulative with overflowing integrated overage should preserve overload scoring`() {

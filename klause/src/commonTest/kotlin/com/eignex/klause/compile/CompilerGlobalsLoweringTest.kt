@@ -41,25 +41,34 @@ class CompilerGlobalsLoweringTest {
         assertEquals(4L, sat.assignment.intValue(compiled.intVarIdByName.getValue("c")))
     }
 
-    private fun solveWideOffsetCostRegular(value: Long): SolveResult = object : VariableSchema() {
-        val x by intVar(min = value, max = value)
-        val c by intVar(min = 5, max = 5)
-        val r by constraint {
-            costRegular(
-                listOf(x), 2, 3, listOf(0, 0, 2, 0, 0, 2), listOf(0, 0, 5, 0, 0, 5), 1, listOf(2), c,
-                Int.MAX_VALUE,
-            )
-        }
-    }.compile().problem.let { solveUnder(it.bake()) }
-
     @Test
     fun `cost regular should reject a wrapped negative symbol for a large offset`() {
-        assertIs<SolveResult.Unsat>(solveWideOffsetCostRegular(-2147483647L))
+        val compiled = object : VariableSchema() {
+            val x by intVar(min = -2147483647L, max = -2147483647L)
+            val c by intVar(min = 5, max = 5)
+            val r by constraint {
+                costRegular(
+                    listOf(x), 2, 3, listOf(0, 0, 2, 0, 0, 2), listOf(0, 0, 5, 0, 0, 5), 1, listOf(2), c,
+                    Int.MAX_VALUE,
+                )
+            }
+        }.compile()
+        assertIs<SolveResult.Unsat>(solveUnder(compiled.problem.bake()))
     }
 
     @Test
     fun `cost regular should accept the widened symbol above signed int range`() {
-        assertIs<SolveResult.Sat>(solveWideOffsetCostRegular(2147483649L))
+        val compiled = object : VariableSchema() {
+            val x by intVar(min = 2147483649L, max = 2147483649L)
+            val c by intVar(min = 5, max = 5)
+            val r by constraint {
+                costRegular(
+                    listOf(x), 2, 3, listOf(0, 0, 2, 0, 0, 2), listOf(0, 0, 5, 0, 0, 5), 1, listOf(2), c,
+                    Int.MAX_VALUE,
+                )
+            }
+        }.compile()
+        assertIs<SolveResult.Sat>(solveUnder(compiled.problem.bake()))
     }
 
     @Test
