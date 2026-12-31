@@ -2,6 +2,7 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.IntBitSlice
@@ -24,6 +25,7 @@ import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.rawBoolValue
 import com.eignex.klause.solver.search.rawLiteralTruth
+import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.euf.ArrayTheoryComponent
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.CongruenceModel
@@ -69,6 +71,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * @param datatypeLayout Lays out the datatype sorts that the terms of a recording session reach.
  * @param learnedClauseLimit Retained non-permanent learned-clause cap applied at restart boundaries.
  * @param lowConflictClauseGrowth Clause-count growth within one run that triggers a low-conflict restart.
+ * @param realTolerance Slack of the relations between reals that a recording session states.
  */
 class SmtTermSession internal constructor(
     cancellation: ExecutionControl,
@@ -77,6 +80,7 @@ class SmtTermSession internal constructor(
     datatypeLayout: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)? = null,
     private val learnedClauseLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
     lowConflictClauseGrowth: Int = SmtTuning.LOW_CONFLICT_RESTART_CLAUSE_GROWTH,
+    private val realTolerance: SourceTolerance? = null,
 ) : AutoCloseable {
     /** Open a session with the standard search configuration. */
     constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
@@ -630,10 +634,30 @@ class SmtTermSession internal constructor(
         if (rootUnsat) return
         val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
         if (diff.terms.isEmpty()) {
-            if (!op.holds(diff.constant.signum(), strict)) rootUnsat = true
+            if (!constantHolds(lhs.sort, diff.constant, op, strict)) rootUnsat = true
             return
         }
         stateRow(diff, op, strict)
+    }
+
+    internal val relaxesReals: Boolean get() = realTolerance?.isExact == false
+
+    // Whether `constant op 0` holds, with the slack and the strict margin that a row over reals has.
+    private fun constantHolds(
+        sort: SmtTermSort,
+        constant: BigFraction,
+        op: LinearOp,
+        strict: Boolean = false,
+    ): Boolean {
+        if (sort != SmtTermSort.Real || !relaxesReals) return op.holds(constant.signum(), strict)
+        val slack = checkNotNull(realTolerance).absolute.fraction()
+        val margin = realTolerance.strictMargin()
+        return when (op) {
+            LinearOp.EQ -> constant.abs() <= slack
+            LinearOp.NE -> constant.abs() >= margin
+            LinearOp.LE -> constant <= if (strict) margin.negated() else slack
+            LinearOp.GE -> constant >= if (strict) margin else slack.negated()
+        }
     }
 
     // Whether both terms are numbers, or in a recording session values of a free sort, which are columns there.
@@ -843,7 +867,7 @@ class SmtTermSession internal constructor(
                 first >= 0 && second >= 0 && first != second
             } else {
                 val difference = requireNotNull(termAffine[left.id]) - requireNotNull(termAffine[right.id])
-                difference.terms.isEmpty() && difference.constant != BigFraction.ZERO
+                difference.terms.isEmpty() && constantHolds(left.sort, difference.constant, LinearOp.NE)
             }
         }
     }
@@ -1064,7 +1088,9 @@ class SmtTermSession internal constructor(
         if (recorder != null && recordedDatatypes.nodeOrNull(lhs) != null) return recordedEquality(lhs, rhs)
         if (recorder != null && haveLinearForms(lhs, rhs)) {
             val difference = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
-            if (difference.terms.isEmpty()) return boolConst(difference.constant == BigFraction.ZERO)
+            if (difference.terms.isEmpty()) {
+                return boolConst(constantHolds(lhs.sort, difference.constant, LinearOp.EQ))
+            }
             return boolTerm(recordedAtom(recorder, difference, LinearOp.EQ))
         }
         val lit = when (lhs.sort) {
@@ -2062,8 +2088,7 @@ class SmtTermSession internal constructor(
         }
         val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
         if (diff.terms.isEmpty()) {
-            val holds = if (strict) diff.constant < BigFraction.ZERO else diff.constant <= BigFraction.ZERO
-            return boolConst(holds)
+            return boolConst(constantHolds(lhs.sort, diff.constant, LinearOp.LE, strict))
         }
         if (recorder != null) return boolTerm(recordedAtom(recorder, diff, LinearOp.LE, strict))
         val lit = allocateBoolLit()

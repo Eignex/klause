@@ -160,12 +160,14 @@ settled the problem before they start.
 arithmetic](08-numbers.md). It is the thing to try when a numerical solve ends undecided
 or when the last digit matters. `--numerical` is the opposite choice for a format that is
 exact by default, such as SMT-LIB: its real constraints may then be missed by the usual
-tolerance, and strict ones keep a [small margin](03-formats.md). Other flags replace the
-format's tolerance and the ranges of undeclared variables. Every output labels an answer
-obtained that way with the interpretation used, so a program reading the result can tell
-it from an answer to the file as written. In the default output, a conclusion that need
-not hold for the format's own ranges is also stated in a comment instead of the usual
-closing line. The `json`, `human` and `status` outputs give the verdict beside the label.
+tolerance, and strict ones keep a [small margin](03-formats.md). It refuses a file that
+combines real numbers with functions, arrays, datatypes or bit-vectors, whose rules need
+exact values. Other flags replace the format's tolerance and the ranges of undeclared
+variables. Every output labels an answer obtained that way with the interpretation used,
+so a program reading the result can tell it from an answer to the file as written. In the
+default output, a conclusion that need not hold for the format's own ranges is also stated
+in a comment instead of the usual closing line. The `json`, `human` and `status` outputs
+give the verdict beside the label.
 
 **Limits.** `-t` sets a time limit. It counts from before the file is read, so a long parse
 leaves less time to solve. The parse itself is not interrupted, and a run whose limit passes

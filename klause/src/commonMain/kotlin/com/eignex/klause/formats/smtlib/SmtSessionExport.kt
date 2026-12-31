@@ -76,7 +76,8 @@ internal fun exportSmtProblem(
     var functionCost: TranscendentalExpression? = null
     val guardsDomains = script.original?.hasPartialLog == true
     SmtLibIncrementalBackend(
-        cancellation, recorder = recorder, guardsDomains = guardsDomains, relaxesReals = semantics.relaxesFeasibility,
+        cancellation, recorder = recorder, guardsDomains = guardsDomains,
+        realTolerance = semantics.effective.feasibilityTolerance,
     ).use { backend ->
         for (command in commands) {
             if (scalarObjective != null && (command.headText == "minimize" || command.headText == "maximize")) continue
@@ -109,6 +110,11 @@ internal fun exportSmtProblem(
         }
         for ((name, term) in scalars) constants.bind(name, term, session)
         val applications = session.recordedApplications()
+        val beyondArithmetic = holdsTheories || hasBitVector || usedOpenPowers || applications.isNotEmpty()
+        if (beyondArithmetic && semantics.relaxesRows(recorder.realCount)) {
+            // Congruence and the checks of a word or an array read each real exactly.
+            smtUnsupported("a tolerance on reals beside functions, arrays, datatypes, bit-vectors or open powers")
+        }
         if (holdsTheories || applications.isNotEmpty()) {
             val elements = composites.map { it.value }.filter { it.sort is SmtTermSort.Uninterpreted }
             SmtCongruenceExport(session, recorder, backend::equality, backend::choice, cancellation).state(elements)

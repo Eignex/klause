@@ -190,14 +190,28 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `a numerical run should not claim a point that the mixed theory check refuses`() {
-        fun script(upper: String) = "(declare-const x Real) (declare-const y Real) (declare-const b (_ BitVec 1)) " +
-            "(assert (= b #b1)) (assert (>= (+ x y) 1.0)) (assert (<= (+ x y) $upper)) (check-sat)"
+    fun `a numerical run should compare real constants within the tolerance`() {
+        val base = "(declare-const x Real) (assert (= (- x x) 0.00000001)) "
 
-        for ((upper, verdict) in listOf("2.0" to "sat", "0.99999995" to "unknown")) {
-            val replies = solveSource(".smt2", script(upper), "--numerical").trim().lines()
+        for ((rest, verdict) in listOf("" to "sat", "(assert (< (- x x) 0.00000001))" to "unsat")) {
+            val replies = solveSource(".smt2", "$base$rest (check-sat)", "--numerical").trim().lines()
 
             assertEquals(listOf(verdict), replies.filterNot { it.startsWith(";") })
+        }
+    }
+
+    @Test
+    fun `a numerical run should decline reals beside theories that need them exact`() {
+        val scripts = listOf(
+            "(declare-const x Real) (declare-const y Real) (declare-fun f (Real) Bool) " +
+                "(assert (= x y)) (assert (f x)) (assert (not (f y))) (check-sat)",
+            "(declare-const x Real) (declare-const b (_ BitVec 1)) (assert (= b #b1)) (assert (= x 1.0)) (check-sat)",
+        )
+
+        for (script in scripts) {
+            val replies = solveSource(".smt2", script, "--numerical").trim().lines()
+
+            assertTrue(replies.none { it == "sat" || it == "unsat" }, "$replies")
         }
     }
 
