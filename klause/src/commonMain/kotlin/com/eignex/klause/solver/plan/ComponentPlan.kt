@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.plan
 
+import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
@@ -39,6 +41,7 @@ import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.CompactIntList
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.times
 
 /** Ownership of an integer column selected once before a search begins. */
 enum class IntVariableOwner {
@@ -266,18 +269,9 @@ class ComponentPlan internal constructor(
         if (appended) {
             val selected = source.factors.last()
             val replacement = spec.factors.last()
-            val selectedConstants = (selected as? Linear)?.constants
-            val replacementConstants = (replacement as? Linear)?.constants
-            require(selected is Linear &&
-                replacement is Linear &&
-                selected.isPlainIntegerRow && replacement.isPlainIntegerRow &&
-                selected.op == replacement.op && selected.vars.contentEquals(replacement.vars) &&
-                selectedConstants is IntegralConstants &&
-                replacementConstants is IntegralConstants &&
-                selected.vars.indices.all { k ->
-                    selectedConstants.exactCoeff(k) == replacementConstants.exactCoeff(k)
-                }
-            ) { "objective round must retain the planned row's columns and coefficients" }
+            require(selected.restates(replacement)) {
+                "objective round must retain the planned row's columns and coefficients"
+            }
         }
         val selection = if (appended) factorProjections.replacedLast(spec)
         else factorProjections.projected(spec, IntArray(spec.numFactors) { it })
@@ -625,6 +619,26 @@ internal fun Problem.buildComponentPlan(
         if (route == ProblemPipeline.UNSUPPORTED_OPEN) failures[EncodingTarget.LINEAR] else null,
         installedTarget = if (installed != null && installed === differenceFragment)
             EncodingTarget.DIFFERENCE else EncodingTarget.LINEAR)
+}
+
+// Whether both factors state one row up to its right-hand side and strictness. The least common denominator that
+// clears an exact row covers its right-hand side, so its coefficients may be rescaled.
+private fun Factor.restates(other: Factor): Boolean = when {
+    this is Linear && other is Linear -> {
+        val own = constants
+        val others = other.constants
+        isPlainIntegerRow && other.isPlainIntegerRow && op == other.op && vars.contentEquals(other.vars) &&
+            own is IntegralConstants && others is IntegralConstants &&
+            vars.indices.all { own.exactCoeff(it) == others.exactCoeff(it) }
+    }
+
+    this is ExactSearchRow && other is ExactSearchRow ->
+        size == other.size && relation == other.relation && (0 until size).all {
+            ref(it) == other.ref(it) && constants.exactCoeff(it) * other.constants.exactCoeff(0) ==
+                other.constants.exactCoeff(it) * constants.exactCoeff(0)
+        }
+
+    else -> false
 }
 
 private fun Problem?.exactLinearRoute(): ProblemPipeline? = when {

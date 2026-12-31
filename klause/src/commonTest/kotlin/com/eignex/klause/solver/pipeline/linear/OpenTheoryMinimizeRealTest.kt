@@ -9,43 +9,43 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
-import com.eignex.klause.solver.incumbent.CompletedEnginePublication
-import com.eignex.klause.solver.incumbent.EngineInvocation
-import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class RationalTheoryDescentTest {
+class OpenTheoryMinimizeRealTest {
     // 129 real columns from 0 to 1.
     private val wideBox = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
     private val firstColumn = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
 
-    private fun RationalTheoryDescent.descend(work: Long = -1, onIncumbent: (MinimizeResult.WithSample) -> Unit = {}) =
-        runSlice(ExecutionControl.Never, Long.MAX_VALUE, work, onIncumbent)
+    private fun descent(
+        source: Problem,
+        objective: LinearObjective,
+        params: TheoryParams = TheoryParams(),
+        externalBound: () -> BigFraction? = { null },
+    ) = OpenTheoryMinimizer(source, objective, PresolveConfig.NONE).descent(params, externalBound)
+
+    private fun OpenTheoryMinimizer.Descent.descend(
+        onIncumbent: (OpenTheoryAssignment, BigFraction) -> Unit = { _, _ -> },
+    ): OpenTheoryOptimum = use { assertNotNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1, onIncumbent)) }
 
     private fun assertWitness(source: Problem, objective: LinearObjective, sample: Sample, value: Double) {
         val candidate = Candidate(sample, value)
@@ -53,49 +53,24 @@ class RationalTheoryDescentTest {
     }
 
     @Test
-    fun `witness publication should keep the actual bound invocation`() {
-        val binding = EngineInvocation(
-            wideBox.prepareExecutionPlan(firstColumn),
-            ModelIdentity.of(wideBox, firstColumn),
-            firstColumn,
-        )
-        var candidate: MinimizeResult.WithSample? = null
-
-        RationalTheoryDescent(
-            wideBox,
-            firstColumn,
-            TheoryParams(openWorkLimit = 8),
-            publicationInvocation = binding,
-        ).use { it.descend { point -> candidate = point } }
-
-        val point = assertNotNull(candidate)
-        val publication = assertIs<CompletedEnginePublication.Witness>(
-            assertNotNull(point.sample.witnessCertificate).publication,
-        )
-        assertSame(binding, publication.invocation)
-        assertEquals(point.sample, publication.sample)
-        assertEquals(point.objective, publication.value)
-    }
-
-    @Test
     fun `attained real optimum should require exclusion of strict improvements`() {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
 
-        val result = RationalTheoryDescent(source, objective, TheoryParams()).use { it.descend() }
+        val result = descent(source, objective).descend()
 
-        assertEquals(-2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertEquals(BigFraction.ofLong(-2), assertIs<OpenTheoryOptimum.Optimal>(result).value)
     }
 
     @Test
     fun `a strict bound should end as an incumbent beside its proved limit`() {
         val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val descent = RationalTheoryDescent(source, objective, TheoryParams())
+        val descent = descent(source, objective)
 
-        val result = descent.use { it.descend() }
+        val result = descent.descend()
 
-        assertIs<MinimizeResult.BestFound>(result)
+        assertNotNull(assertIs<OpenTheoryOptimum.Bounded>(result).incumbent)
         assertEquals(BigFraction.ZERO, descent.provedLimit)
     }
 
@@ -111,16 +86,15 @@ class RationalTheoryDescentTest {
         for ((cost, optimum) in listOf(1.0 to 0.0, -1.0 to -5.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(cost))
 
-            val result = RationalTheoryDescent(source, objective, TheoryParams()).use { it.descend() }
+            val optimal = assertIs<OpenTheoryOptimum.Optimal>(descent(source, objective).descend())
 
-            val optimal = assertIs<MinimizeResult.Optimal>(result)
-            assertEquals(optimum, optimal.objective)
-            assertWitness(source, objective, optimal.sample, optimum)
+            assertEquals(BigFraction.ofDouble(optimum), optimal.value)
+            assertWitness(source, objective, optimal.assignment.toSample(source), optimum)
         }
     }
 
     @Test
-    fun `checked declarative witnesses should enter the original source exchange`() {
+    fun `an optimum with no binary64 value should satisfy its original source`() {
         val row = ExactSearchRow.of(
             intArrayOf(Term.ofRealVar(0)),
             listOf(BigFraction.ofLong(3)),
@@ -129,54 +103,49 @@ class RationalTheoryDescentTest {
         )
         val source = realProblem(row)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        var accepted = false
 
-        RationalTheoryDescent(source, objective, TheoryParams()).use {
-            it.descend { point ->
-                val candidate = Candidate(point.sample, point.objective)
-                accepted = openWitnessVerifier(source, objective).verify(candidate) is Verification.Accepted
-            }
-        }
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(descent(source, objective).descend())
 
-        assertEquals(true, accepted)
+        assertWitness(source, objective, optimal.assignment.toSample(source), optimal.value.toDouble())
+    }
+
+    @Test
+    fun `an objective over Booleans and integers should trade one against the other`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(), doubleArrayOf(),
+                LinearOp.GE, 3.0),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(-5), intCoefficients = longArrayOf(1))
+
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(descent(source, objective).descend())
+
+        assertEquals(BigFraction.ofLong(-2), optimal.value)
+        assertWitness(source, objective, optimal.assignment.toSample(source), -2.0)
     }
 
     @Test
     fun `descent should not renew containing work or checks`() {
         for (params in listOf(TheoryParams(openWorkLimit = 1), TheoryParams(maxLeaves = 1))) {
-            val result = RationalTheoryDescent(wideBox, firstColumn, params)
-                .use { it.descend() }
+            val result = descent(wideBox, firstColumn, params).descend()
 
-            assertEquals(TerminationReason.BudgetExhausted, result?.incompleteReason)
-            assertTrue(assertNotNull(result).stats.openTheory.openWork <= params.openWorkLimit)
+            assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryOptimum.Bounded>(result).reason)
+            assertTrue(result.stats.openTheory.openWork <= params.openWorkLimit)
             assertTrue(result.stats.openTheory.openTheoryChecks <= params.maxLeaves)
         }
     }
 
     @Test
-    fun `descent should continue improving an external source witness`() {
-        val external = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            DoubleArray(129) { 1.0 },
-            exactReals = List(129) { BigFraction.ONE },
-        )
+    fun `descent should continue improving an external bound`() {
         val values = ArrayList<BigFraction>()
-        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8)) { external }
 
-        descent.use { it.descend { point -> values += firstColumn.evaluateExact(point.sample) } }
+        descent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8)) { BigFraction.ONE }
+            .descend { _, value -> values += value }
 
         assertEquals(BigFraction.ZERO, values.last())
-    }
-
-    @Test
-    fun `publication failure should retire the retained descent`() {
-        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8))
-
-        assertFailsWith<IllegalStateException> { descent.descend { error("publication failed") } }
-
-        assertFailsWith<IllegalStateException> { descent.descend() }
-        descent.close()
     }
 
     @Test
@@ -193,13 +162,13 @@ class RationalTheoryDescentTest {
             realLower = DoubleArray(129),
             realUpper = DoubleArray(129) { 1.0 },
         )
-        var published: MinimizeResult.WithSample? = null
+        var published: Pair<Sample, BigFraction>? = null
 
-        RationalTheoryDescent(source, firstColumn, TheoryParams(maxDecisions = 4, openWorkLimit = 32))
-            .use { it.descend { point -> published = point } }
+        descent(source, firstColumn, TheoryParams(maxDecisions = 4, openWorkLimit = 32))
+            .descend { witness, value -> published = witness.toSample(source) to value }
 
-        val candidate = assertNotNull(published)
-        assertWitness(source, firstColumn, candidate.sample, candidate.objective)
+        val (sample, value) = assertNotNull(published)
+        assertWitness(source, firstColumn, sample, value.toDouble())
     }
 
     @Test

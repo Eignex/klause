@@ -108,7 +108,7 @@ internal object OpenTheoryPipeline {
             sourceArms = sourceArms)
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
-        val optimum = portfolio.minimize(objective, integralMinimizer(request, objective, tuning.lp), stop)
+        val optimum = portfolio.minimize(objective, minimizerFor(request, objective, tuning.lp), stop)
         return optimum.withEvidence(portfolio.provedLimit)
     }
 
@@ -341,30 +341,12 @@ internal object OpenTheoryPipeline {
         val binding = EngineInvocation(request.preparedPlan, ModelIdentity.of(request.model, objective), objective,
             scope = scope, condition = scope?.condition)
         val stop = params.cancellation.includingStop(params.timeout)
-        integralMinimizer(request, objective, tuning.lp)?.let { integral ->
-            return integral.descent(params).use { descent ->
-                driveToCompletion {
-                    descent.runSlice(stop, Long.MAX_VALUE, -1) { assignment, _ ->
-                        values?.publish(assignment.toSample(request.model, binding), publication)
-                    }
-                }.withEvidence()
-            }
-        }
-        return RationalTheoryDescent(
-            request.model,
-            objective,
-            params,
-            publicationInvocation = binding,
-            gapTolerance = request.gapTolerance,
-            tuning = tuning,
-        ).use { descent ->
-            val result = driveToCompletion {
-                descent.runSlice(stop, Long.MAX_VALUE, -1) { incumbent ->
-                    values?.publish(incumbent.sample, publication)
+        return minimizerFor(request, objective, tuning.lp).descent(params).use { descent ->
+            driveToCompletion {
+                descent.runSlice(stop, Long.MAX_VALUE, -1) { assignment, _ ->
+                    values?.publish(assignment.toSample(request.model, binding), publication)
                 }
-            }
-            result.openOptimum(objective, descent.objectiveGapBound, descent.unbounded)
-                .withEvidence(descent.provedLimit)
+            }.withEvidence(descent.provedLimit)
         }
     }
 
@@ -399,17 +381,6 @@ internal object OpenTheoryPipeline {
                 execution.evidence.copy(publication = publication.latest), execution.semantics)
         } else execution
         return published.withSourceSemantics(semantics)
-    }
-
-    private fun integralMinimizer(
-        request: OpenTheoryRequest,
-        objective: LinearObjective,
-        lpTuning: LpTuning = LpTuning.DEFAULT,
-    ): OpenTheoryMinimizer? {
-        if (objective.realCoefficientValues.any { it != 0.0 } ||
-            objective.boolWeightValues.any { it != 0L }
-        ) return null
-        return minimizerFor(request, objective, lpTuning).takeIf { it.decidesEveryRound }
     }
 
     private fun minimizerFor(

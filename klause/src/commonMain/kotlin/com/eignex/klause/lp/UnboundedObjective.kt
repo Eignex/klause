@@ -33,28 +33,6 @@ import com.eignex.util.numbers.BigFraction
 // `None`: this witness's branch carries no such direction (a bounded branch of an unbounded model answers
 // that too). `null`: not decided.
 internal fun Problem.objectiveUnboundedBelow(
-    terms: IntArray,
-    coefficients: LongArray,
-    witness: ExactWitness,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    onWork: (SourceLpWorkStats) -> Unit,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
-): DescendingDirection? {
-    val intCoeffs = LongArray(numIntVars)
-    for (index in terms.indices) {
-        val column = terms[index]
-        if (column in intCoeffs.indices) intCoeffs[column] += coefficients[index]
-    }
-    return objectiveUnboundedBelow(
-        LinearObjective(intCoefficients = intCoeffs),
-        witness,
-        cancellation,
-        onWork,
-        lpTuning,
-    )
-}
-
-internal fun Problem.objectiveUnboundedBelow(
     objective: LinearObjective,
     witness: ExactWitness,
     cancellation: ExecutionControl = ExecutionControl.Never,
