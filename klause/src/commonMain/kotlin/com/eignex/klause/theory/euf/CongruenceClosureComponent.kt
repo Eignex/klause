@@ -702,23 +702,35 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun handleMerge(repA: Int, repB: Int, context: SearchContext): MergeResult {
         val level = context.decisionLevel
-        val groups = mergeGroups.transfer(distinctGroupsByRep[repA], context) { group ->
-            moveDistinctGroup(group, repA, repB, level)
+        val groupsA = distinctGroupsByRep[repA]
+        if (groupsA.size > 0 && mergeGroups.next < groupsA.size) {
+            val groups = mergeGroups.transfer(groupsA, context) { group ->
+                moveDistinctGroup(group, repA, repB, level)
+            }
+            if (groups != MergeResult.Complete) return groups
         }
-        if (groups != MergeResult.Complete) return groups
 
-        val diseqs = transferDisequalities(repA, repB, level, context)
-        if (diseqs != MergeResult.Complete) return diseqs
-        val watches = transferEqualityWatches(repA, repB, level, context)
-        if (watches != MergeResult.Complete) return watches
+        val diseqsA = diseqsByRep[repA]
+        if (diseqsA.size > 0 && mergeDiseqs.next < diseqsA.size) {
+            val diseqs = transferDisequalities(diseqsA, repB, level, context)
+            if (diseqs != MergeResult.Complete) return diseqs
+        }
+        val watchesA = eqWatchesByRep[repA]
+        if (watchesA.size > 0 && mergeWatches.next < watchesA.size) {
+            val watches = transferEqualityWatches(watchesA, repB, level, context)
+            if (watches != MergeResult.Complete) return watches
+        }
         resetMergeCursors()
         for (i in mergeListeners.indices) mergeListeners[i](repA, repB)
         return MergeResult.Complete
     }
 
-    private fun transferDisequalities(repA: Int, repB: Int, level: Int, context: SearchContext): MergeResult {
-        val diseqsA = diseqsByRep[repA]
-        if (mergeDiseqs.next >= diseqsA.size) return MergeResult.Complete
+    private fun transferDisequalities(
+        diseqsA: IntArrayList,
+        repB: Int,
+        level: Int,
+        context: SearchContext,
+    ): MergeResult {
         // Late registrations can append to the survivor between slices. Trail each range in insertion order.
         val diseqsB = diseqsByRep[repB]
         val oldDiseqSizeB = diseqsB.size
@@ -736,16 +748,17 @@ class CongruenceClosureComponent : SearchComponent {
         }
     }
 
-    private fun transferEqualityWatches(repA: Int, repB: Int, level: Int, context: SearchContext): MergeResult {
-        val watchesA = eqWatchesByRep[repA]
-        var cursor = mergeWatches.next
-        val sizeA = watchesA.size
-        if (cursor >= sizeA) return MergeResult.Complete
+    private fun transferEqualityWatches(
+        watchesA: IntArrayList,
+        repB: Int,
+        level: Int,
+        context: SearchContext,
+    ): MergeResult {
         val watchesB = eqWatchesByRep[repB]
         val oldSizeB = watchesB.size
-        // Record each survivor's pre-level length at most once per decision level;
-        // late registrations between interrupted slices append in order and unwind with the same cutoff.
-        val needsTrail = level > 0 && eqWatchTrailedLevel[repB] != level
+        var cursor = mergeWatches.next
+        val sizeA = watchesA.size
+        var paused = false
         while (cursor < sizeA) {
             val end = cursor + minOf(sizeA - cursor, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
             for (i in cursor until end) {
@@ -762,12 +775,16 @@ class CongruenceClosureComponent : SearchComponent {
             mergeWatches.next = end
             chargeContext(count.toLong())
             if (context.cancelled()) {
-                if (needsTrail && watchesB.size > oldSizeB) trailEqWatchList(repB, oldSizeB, level)
-                return MergeResult.Paused
+                paused = true
+                break
             }
         }
-        if (needsTrail && watchesB.size > oldSizeB) trailEqWatchList(repB, oldSizeB, level)
-        return MergeResult.Complete
+        // Record each survivor's pre-level length at most once per decision level;
+        // late registrations between interrupted slices append in order and unwind with the same cutoff.
+        if (watchesB.size > oldSizeB && level > 0 && eqWatchTrailedLevel[repB] != level) {
+            trailEqWatchList(repB, oldSizeB, level)
+        }
+        return if (paused) MergeResult.Paused else MergeResult.Complete
     }
 
     private fun trailEqWatchList(rep: Int, oldSize: Int, level: Int) {
