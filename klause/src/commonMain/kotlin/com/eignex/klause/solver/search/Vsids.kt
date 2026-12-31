@@ -87,10 +87,7 @@ class Vsids(
         val second = second?.also { it.adopt(state) }
         val ints = ints?.also { it.adopt(state) }
         return when {
-            ints == null -> {
-                val id = pickBoolOnly(state, checkNotNull(first), second)
-                if (id < 0) null else VarRef.Bool(id)
-            }
+            ints == null -> pickBoolOnly(state, checkNotNull(first), second)
             isTiered(numBoolCached, numIntCached) ->
                 first?.pick(state, keepBooleans = false, allowRefill = false)
                     ?: pickHigherOf(state, second, ints, allowRefill = false)
@@ -102,16 +99,15 @@ class Vsids(
         }
     }
 
-    private fun pickBoolOnly(state: BranchingState, primary: DecisionHeap, secondary: DecisionHeap?): Int {
-        if (secondary == null) return primary.pickBool(state, keepBooleans = false)
-        var picked = primary.pickBool(state, keepBooleans = false, allowRefill = false)
-        if (picked >= 0) return picked
-        picked = secondary.pickBool(state, keepBooleans = false, allowRefill = false)
-        if (picked >= 0) return picked
-        picked = primary.pickBool(state, keepBooleans = false, allowRefill = true)
-        if (picked >= 0) return picked
-        return secondary.pickBool(state, keepBooleans = false, allowRefill = true)
-    }
+    private fun pickBoolOnly(state: BranchingState, primary: DecisionHeap, secondary: DecisionHeap?): VarRef? =
+        if (secondary == null) {
+            primary.pick(state, keepBooleans = false)
+        } else {
+            primary.pick(state, keepBooleans = false, allowRefill = false)
+                ?: secondary.pick(state, keepBooleans = false, allowRefill = false)
+                ?: primary.pick(state, keepBooleans = false, allowRefill = true)
+                ?: secondary.pick(state, keepBooleans = false, allowRefill = true)
+        }
 
     internal fun pickBool(state: BranchingState, rng: Random): Int {
         ensureSized(state)
@@ -124,7 +120,15 @@ class Vsids(
                 is VarRef.IntVar -> error("Boolean branching was offered integer variable ${picked.varId}")
             }
         }
-        return pickBoolOnly(state, checkNotNull(first), second)
+        val primary = checkNotNull(first)
+        if (second == null) return primary.pickBool(state, keepBooleans = false)
+        var picked = primary.pickBool(state, keepBooleans = false, allowRefill = false)
+        if (picked >= 0) return picked
+        picked = second.pickBool(state, keepBooleans = false, allowRefill = false)
+        if (picked >= 0) return picked
+        picked = primary.pickBool(state, keepBooleans = false, allowRefill = true)
+        if (picked >= 0) return picked
+        return second.pickBool(state, keepBooleans = false, allowRefill = true)
     }
 
     private fun pickHigherOf(

@@ -449,28 +449,13 @@ class PropagationState private constructor(
     internal var affineMatchingScratch: AffineMatchingScratch? = null
 
     internal var tableBitsetScratch: TablePropagator.BitsetScratch? = null
+    internal var tableReasonRows: IntArrayList? = null
     internal var hallReasonScratch: HallReasonScratch? = null
     internal var reginDirtyScratch: ReginDirtyScratch? = null
 
     internal var reginTarjanScratch: ReginTarjanScratch? = null
 
     internal var schedulingScratch: SchedulingScratch? = null
-
-    private var reasonBuffer: IntArrayList? = null
-
-    // Nested explanations need their own buffer. Only the returned array survives on the trail.
-    internal inline fun withReasonBuffer(build: (IntArrayList) -> IntArray): IntArray {
-        val buffer = reasonBuffer ?: IntArrayList()
-        reasonBuffer = null
-        try {
-            return build(buffer)
-        } finally {
-            if (buffer.size <= RETAINED_REASON_TERMS) {
-                buffer.clear()
-                reasonBuffer = buffer
-            }
-        }
-    }
 
     private var activeIndexScratch: IntArrayList? = null
 

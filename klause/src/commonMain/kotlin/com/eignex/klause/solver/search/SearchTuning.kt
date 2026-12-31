@@ -61,10 +61,6 @@ internal const val LEARNED_COMPACTION_MIN_RETIRED: Int = 1024
 internal const val LEARNED_INITIAL_SIG_CAPACITY: Int = 32
 internal const val LEARNED_INITIAL_WATCH_TABLE_SIZE: Int = 32
 
-// Each page spans the 64 literal slots charged together when sweeping empty watch lists.
-internal const val WATCH_PAGE_SHIFT: Int = 6
-internal const val WATCH_PAGE_MASK: Int = (1 shl WATCH_PAGE_SHIFT) - 1
-
 // Learned row storage: initial policy array grows dynamically.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 

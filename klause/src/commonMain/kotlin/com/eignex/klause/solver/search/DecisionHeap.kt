@@ -74,31 +74,18 @@ internal class DecisionHeap(
         if (slot >= 0) heap.updateKey(slot, heap.keyOf(slot) + amount)
     }
 
-    private fun isOpen(slot: Int, state: BranchingState): Boolean =
-        if (slot < boolCount) state.needsBoolDecision(firstBool + slot) else state.needsIntDecision(slot - boolCount)
-
-    private fun variableAt(slot: Int): VarRef =
-        if (slot < boolCount) VarRef.Bool(firstBool + slot) else VarRef.IntVar(slot - boolCount)
-
-    fun openVariable(slot: Int, state: BranchingState): VarRef? =
-        if (isOpen(slot, state)) variableAt(slot) else null
+    // The variable in [slot], or null when [state] has already decided it.
+    fun openVariable(slot: Int, state: BranchingState): VarRef? = if (slot < boolCount) {
+        if (state.needsBoolDecision(firstBool + slot)) VarRef.Bool(firstBool + slot) else null
+    } else {
+        if (state.needsIntDecision(slot - boolCount)) VarRef.IntVar(slot - boolCount) else null
+    }
 
     // The open variable with the highest score, or null when nothing in this tier needs a decision. A picked integer
     // stays in the heap, because its branch may only narrow the domain and no backtrack would offer it again.
     // A picked Boolean leaves it unless [keepBooleans]. With [allowRefill] false, an empty heap returns null without
     // rescanning every slot so multi-tier callers can skip drained tiers and refill only before reporting a leaf.
     fun pick(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean = true): VarRef? {
-        val slot = pickSlot(state, keepBooleans, allowRefill)
-        return if (slot < 0) null else variableAt(slot)
-    }
-
-    fun pickBool(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean = true): Int {
-        check(intCount == 0) { "Boolean-only pick requires a tier without integers" }
-        val slot = pickSlot(state, keepBooleans, allowRefill)
-        return if (slot < 0) -1 else firstBool + slot
-    }
-
-    private fun pickSlot(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean): Int {
         val pending = lastPickedBool
         if (pending >= 0) {
             if (!heap.contains(pending) && state.needsBoolDecision(firstBool + pending)) {
@@ -109,9 +96,30 @@ internal class DecisionHeap(
         do {
             while (heap.size > 0) {
                 val slot = heap.extractMax()
-                if (!isOpen(slot, state)) continue
+                val variable = openVariable(slot, state) ?: continue
                 if (keepBooleans || slot >= boolCount) heap.restore(slot) else lastPickedBool = slot
-                return slot
+                return variable
+            }
+        } while (allowRefill && refill(state))
+        return null
+    }
+
+    fun pickBool(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean = true): Int {
+        check(intCount == 0) { "Boolean-only pick requires a tier without integers" }
+        val pending = lastPickedBool
+        if (pending >= 0) {
+            if (!heap.contains(pending) && state.needsBoolDecision(firstBool + pending)) {
+                heap.restore(pending)
+            }
+            lastPickedBool = -1
+        }
+        do {
+            while (heap.size > 0) {
+                val slot = heap.extractMax()
+                val variable = firstBool + slot
+                if (!state.needsBoolDecision(variable)) continue
+                if (keepBooleans) heap.restore(slot) else lastPickedBool = slot
+                return variable
             }
         } while (allowRefill && refill(state))
         return -1
@@ -120,7 +128,8 @@ internal class DecisionHeap(
     // Restores every open variable missing from the heap. A pick rescans this way before it reports none.
     fun refill(state: BranchingState): Boolean {
         val before = heap.size
-        for (slot in 0 until boolCount + intCount) if (isOpen(slot, state)) heap.restore(slot)
+        for (id in 0 until boolCount) if (state.needsBoolDecision(firstBool + id)) heap.restore(id)
+        for (id in 0 until intCount) if (state.needsIntDecision(id)) heap.restore(boolCount + id)
         return heap.size > before
     }
 

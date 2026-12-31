@@ -507,8 +507,9 @@ internal inline fun explainPbRow(
     atLevel: Int,
     isFalse: (Int) -> Boolean,
     weightAt: (Int) -> Long,
-): IntArray = state.withReasonBuffer { out ->
+): IntArray {
     val reasons = state.booleanReasons
+    val out = IntArrayList()
     var remaining = excess
     for (i in literals.size - 1 downTo 0) {
         // Only lazy deductions run under reasonOf, which abandons the build on interruption.
@@ -528,7 +529,7 @@ internal inline fun explainPbRow(
         }
         out.add(lit)
     }
-    out.toIntArray()
+    return out.toIntArray()
 }
 
 internal fun explainPbRow(

@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.carvedAt
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
@@ -192,9 +193,21 @@ internal class TablePropagator(
     // Reason for `col`'s prune at `atTrail`, or for running out of tuples when `col` = -1: the column's own domain,
     // and for each ruled-out tuple that held a removed value one column that ruled it out, preferring one already
     // cited, else a 1-literal killer or the one needing fewest literals.
-    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray =
-        if (col < 0) conflictSupportLoss(state, atTrail)
-        else state.withReasonBuffer { columnSupportLoss(state, col, atTrail, it) }
+    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray = when {
+        col < 0 -> conflictSupportLoss(state, atTrail)
+        numTuples.toLong() * 2L > RETAINED_REASON_TERMS -> columnSupportLoss(state, col, atTrail, IntArrayList())
+        else -> {
+            val ruledOut = state.tableReasonRows ?: IntArrayList()
+            // A nested explanation must not overwrite the outer scan's rows.
+            state.tableReasonRows = null
+            try {
+                columnSupportLoss(state, col, atTrail, ruledOut)
+            } finally {
+                ruledOut.clear()
+                state.tableReasonRows = ruledOut
+            }
+        }
+    }
 
     // Single-pass conflict explanation: checks cited columns first, then narrowed columns, exiting on the first
     // covered or 1-literal kill without buffering rows or rescanning the table.

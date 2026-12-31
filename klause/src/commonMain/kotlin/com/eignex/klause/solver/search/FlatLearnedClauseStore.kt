@@ -416,7 +416,7 @@ internal class FlatLearnedClauseStore(
         permanentBlockStamp.clear()
         permanentBlockTrail = null
         freeClauseIds.clear()
-        clearDenseWatches()
+        for (i in denseWatches.indices) denseWatches[i]?.clear()
         sparseHead = null
         sparseIndex = null
         capActive = false
@@ -1192,7 +1192,7 @@ internal class FlatLearnedClauseStore(
             reclaimPhase = RECLAIM_SWEEP_WATCHES
             reclaimIdBoundary = rows.size
             reclaimRetireCutoff = nextRetireSerial
-            reclaimDenseLimit = denseWatchCount
+            reclaimDenseLimit = denseWatches.size
             reclaimWatchIdx = 0
             reclaimWatchListCursor = -1
             reclaimSparse = sparseHead
@@ -1214,12 +1214,12 @@ internal class FlatLearnedClauseStore(
         sweepExternalQueues: (ReclamationPreparation) -> Unit,
     ) {
         while (reclaimWatchIdx < reclaimDenseLimit) {
-            val list = denseWatchAt(reclaimWatchIdx)
+            val list = denseWatches[reclaimWatchIdx]
             if (list != null && list.size > 0) {
                 sweepWatchList(reclaimWatchIdx, list, budget)
             } else {
                 reclaimWatchListCursor = -1
-                if ((reclaimWatchIdx and WATCH_PAGE_MASK) == 0) {
+                if ((reclaimWatchIdx and 63) == 0) {
                     budget.fund(1L)
                 }
             }
