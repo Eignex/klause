@@ -24,8 +24,6 @@ internal class DualReducedCostPricing(
     private var duals: DoubleArray? = null
     private var updates = 0
     private var accumulatedDrift = 0.0
-    private var lastBasicLeak = 0.0
-    private var lastColumnDrift = 0.0
     val carried: Boolean get() = updates > 0
 
     fun clear() {
@@ -109,6 +107,39 @@ internal class DualReducedCostPricing(
         // out of `cache` and avoids per-column entering/leaving exclusions.
         cache.remove(entering)
 
+        val totalDrift = advanceColumns(
+            cache, epoch, touched, step, absStep, stepScale, leavingRow, leaving, entering, rowEntryBound,
+            baseDrift, remainingDrift, remainingAfterBase, maxDualRatio, maxDualDrift,
+        )
+        if (!totalDrift.isFinite() || totalDrift > remainingDrift) return clear()
+
+        row.forEachStored { i, _ -> y[i] = next[i] }
+        cache.set(leaving, -step)
+        accumulatedDrift += totalDrift
+        updates++
+    }
+
+    // A dense row or a long touched list visits the basis and the cache separately. A short list
+    // measures the basic leak while updating the touched prices. Nonfinite drift discards the cache.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+    private fun advanceColumns(
+        cache: Columns,
+        epoch: Int,
+        touched: Int,
+        step: Double,
+        absStep: Double,
+        stepScale: Double,
+        leavingRow: Int,
+        leaving: Int,
+        entering: Int,
+        rowEntryBound: Double,
+        baseDrift: Double,
+        remainingDrift: Double,
+        remainingAfterBase: Double,
+        maxDualRatio: Double,
+        maxDualDrift: Double,
+    ): Double {
+        val entries = workspace.pivotRowEntries
         val maxChange = absStep * rowEntryBound
         val maxChangeFinite = maxChange.isFinite()
         val fastColumnDrift = (1.0 + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY * ROUNDING_MARGIN
@@ -118,134 +149,36 @@ internal class DualReducedCostPricing(
             fastColumnDrift <= maxOf(maxDualDrift, remainingAfterBase * CARRIED_PRICE_FAST_DRIFT_BUDGET_SHARE) &&
             baseDrift + maxOf(fastColumnDrift, maxDualDrift) <= remainingDrift
 
-        val ok = if (touched < 0) {
-            advanceDense(
-                cache, entries, step, absStep, stepScale, leavingRow, leaving, entering,
-                maxChange, maxChangeFinite, fastColumnDrift, fastColumnOk,
-                baseDrift, remainingDrift, maxDualRatio, maxDualDrift,
-            )
-        } else {
-            advanceSparse(
-                cache, entries, epoch, touched, step, absStep, stepScale, leavingRow, leaving, entering,
-                maxChange, maxChangeFinite, fastColumnDrift, fastColumnOk,
-                baseDrift, remainingDrift, remainingAfterBase, maxDualRatio, maxDualDrift,
-            )
-        }
-        if (!ok) return clear()
-
-        val totalDrift = baseDrift + lastBasicLeak + maxOf(lastColumnDrift, maxDualDrift)
-        if (!totalDrift.isFinite() || totalDrift > remainingDrift) return clear()
-
-        row.forEachStored { i, _ -> y[i] = next[i] }
-        cache.set(leaving, -step)
-        accumulatedDrift += totalDrift
-        updates++
-    }
-
-    @Suppress("LongParameterList", "ReturnCount")
-    private fun advanceDense(
-        cache: Columns,
-        entries: DoubleArray,
-        step: Double,
-        absStep: Double,
-        stepScale: Double,
-        leavingRow: Int,
-        leaving: Int,
-        entering: Int,
-        maxChange: Double,
-        maxChangeFinite: Boolean,
-        fastColumnDrift: Double,
-        fastColumnOk: Boolean,
-        baseDrift: Double,
-        remainingDrift: Double,
-        maxDualRatio: Double,
-        maxDualDrift: Double,
-    ): Boolean {
-        val maxBasicLeak = basicLeak(maxBasicEntry(entries, null, 0, leavingRow), absStep, stepScale)
-        if (!maxBasicLeak.isFinite() || baseDrift + maxBasicLeak + maxDualDrift > remainingDrift) return false
-        lastBasicLeak = maxBasicLeak
-
-        if (cache.cachedCount == 0) {
-            if (!maxChangeFinite && !allProductsFinite(entries, -1, step, leaving, entering)) return false
-            lastColumnDrift = 0.0
-            return true
-        }
-        if (fastColumnOk && baseDrift + maxBasicLeak + maxOf(fastColumnDrift, maxDualDrift) <= remainingDrift) {
-            updateDenseFast(cache, entries, step)
-            cache.recordMaxAbs((cache.maxAbs + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY)
-            lastColumnDrift = fastColumnDrift
-            return true
-        }
-        if (!maxChangeFinite && !allProductsFinite(entries, -1, step, leaving, entering)) return false
-        val maxColRatio = updateCachedExact(
-            cache, entries, null, 0, step, maxDualRatio, (remainingDrift - baseDrift - maxBasicLeak) / ROUNDING_MARGIN,
-        )
-        if (maxColRatio < 0.0) return false
-        lastColumnDrift = maxColRatio * ROUNDING_MARGIN
-        return true
-    }
-
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
-    private fun advanceSparse(
-        cache: Columns,
-        entries: DoubleArray,
-        epoch: Int,
-        touched: Int,
-        step: Double,
-        absStep: Double,
-        stepScale: Double,
-        leavingRow: Int,
-        leaving: Int,
-        entering: Int,
-        maxChange: Double,
-        maxChangeFinite: Boolean,
-        fastColumnDrift: Double,
-        fastColumnOk: Boolean,
-        baseDrift: Double,
-        remainingDrift: Double,
-        remainingAfterBase: Double,
-        maxDualRatio: Double,
-        maxDualDrift: Double,
-    ): Boolean {
-        val epochs = workspace.columnEpochs
-        val splitWalk = basicVar.size + cache.cachedCount < touched
-        if (fastColumnOk) {
-            val maxBasicEntry = if (splitWalk) {
+        val dense = touched < 0
+        val splitWalk = dense || basicVar.size + cache.cachedCount < touched
+        val epochs = if (dense) null else workspace.columnEpochs
+        var leak = 0.0
+        if (splitWalk || fastColumnOk) {
+            val maxEntry = if (splitWalk) {
                 maxBasicEntry(entries, epochs, epoch, leavingRow)
             } else {
                 updateTouchedFast(cache, entries, touched, leaving, step)
             }
-            val maxBasicLeak = basicLeak(maxBasicEntry, absStep, stepScale)
-            val colDrift = if (cache.cachedCount == 0) 0.0 else fastColumnDrift
-            if (!maxBasicLeak.isFinite() || baseDrift + maxBasicLeak + maxOf(colDrift, maxDualDrift) > remainingDrift) {
-                return false
+            leak = basicLeak(maxEntry, absStep, stepScale)
+            val minimum = baseDrift + leak + maxDualDrift
+            if (!leak.isFinite() || minimum > remainingDrift) return Double.NaN
+            if (!maxChangeFinite && !allProductsFinite(entries, touched, step, leaving, entering)) return Double.NaN
+            if (cache.cachedCount == 0) return minimum
+            if (fastColumnOk) {
+                val drift = baseDrift + leak + maxOf(fastColumnDrift, maxDualDrift)
+                if (drift <= remainingDrift) {
+                    if (epochs == null) updateDenseFast(cache, entries, step)
+                    else if (splitWalk) updateCachedSparseFast(cache, entries, epochs, epoch, step)
+                    cache.recordMaxAbs((cache.maxAbs + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY)
+                    return drift
+                }
+                // Only dense pricing retries a refused fast estimate with per-column ratios.
+                if (!dense) return Double.NaN
             }
-            if (splitWalk && cache.cachedCount > 0) updateCachedSparseFast(cache, entries, epochs, epoch, step)
-            if (cache.cachedCount > 0) cache.recordMaxAbs((cache.maxAbs + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY)
-            lastBasicLeak = maxBasicLeak
-            lastColumnDrift = colDrift
-            return true
         }
-        if (splitWalk) {
-            if (!maxChangeFinite && !allProductsFinite(entries, touched, step, leaving, entering)) return false
-            val maxBasicLeak = basicLeak(maxBasicEntry(entries, epochs, epoch, leavingRow), absStep, stepScale)
-            if (!maxBasicLeak.isFinite() || baseDrift + maxBasicLeak + maxDualDrift > remainingDrift) return false
-            lastBasicLeak = maxBasicLeak
-            if (cache.cachedCount == 0) {
-                lastColumnDrift = 0.0
-                return true
-            }
-            val maxColRatio = updateCachedExact(
-                cache, entries, epochs, epoch, step,
-                maxDualRatio, (remainingDrift - baseDrift - maxBasicLeak) / ROUNDING_MARGIN,
-            )
-            if (maxColRatio < 0.0) return false
-            lastColumnDrift = maxColRatio * ROUNDING_MARGIN
-            return true
-        }
-        return updateTouchedExact(
-            cache, entries, touched, leaving, entering, step, absStep, stepScale,
-            maxChangeFinite, remainingAfterBase, maxDualRatio,
+        return checkedDrift(
+            cache, entries, epochs, epoch, if (splitWalk) -1 else touched, leaving, entering, step, absStep, stepScale,
+            maxChangeFinite, baseDrift, remainingAfterBase, leak, maxDualRatio, maxDualDrift,
         )
     }
 
@@ -263,17 +196,8 @@ internal class DualReducedCostPricing(
             val change = step * rho
             val value = yi + change
             if (!value.isFinite()) return -1.0
-            if (change != 0.0) {
-                val absValue = abs(value)
-                val scale = if (absValue > 1.0) absValue else 1.0
-                val absYi = abs(yi)
-                val absChange = abs(change)
-                val numer = if (absYi > absChange) absYi else absChange
-                if (numer > maxDualRatio * scale) {
-                    maxDualRatio = numer / scale
-                    if (maxDualRatio > maxAllowedRatio) return -1.0
-                }
-            }
+            maxDualRatio = roundingRatio(yi, change, abs(value), maxDualRatio, maxAllowedRatio)
+            if (maxDualRatio < 0.0) return -1.0
             next[i] = value
         }
         return maxDualRatio
@@ -361,56 +285,29 @@ internal class DualReducedCostPricing(
         return maxBasicEntry
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
-    private fun updateCachedExact(
+    private fun roundingRatio(
+        previous: Double,
+        change: Double,
+        magnitude: Double,
+        current: Double,
+        limit: Double,
+    ): Double {
+        if (change == 0.0) return current
+        val scale = if (magnitude > 1.0) magnitude else 1.0
+        val numerator = maxOf(abs(previous), abs(change))
+        if (numerator <= current * scale) return current
+        val ratio = numerator / scale
+        return if (ratio > limit) -1.0 else ratio
+    }
+
+    // A negative touched count restricts this pass to cached prices. Otherwise basic entries
+    // tighten the ratio budget as they are encountered in the touched list.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
+    private fun checkedDrift(
         cache: Columns,
         entries: DoubleArray,
         epochs: IntArray?,
         epoch: Int,
-        step: Double,
-        initialRatio: Double,
-        maxAllowedRatio: Double,
-    ): Double {
-        val cols = cache.cachedCols
-        val values = cache.values
-        val count = cache.cachedCount
-        var maxRatio = initialRatio
-        var maxAbsAfter = cache.maxAbs
-        for (i in 0 until count) {
-            val column = cols[i]
-            if (epochs != null && epochs[column] != epoch) continue
-            val entry = entries[column]
-            if (entry != 0.0) {
-                val value = values[column]
-                val change = step * entry
-                val reduced = value - change
-                if (!reduced.isFinite()) {
-                    cache.markDirtyNonFinite()
-                    return -1.0
-                }
-                val absReduced = abs(reduced)
-                if (absReduced > maxAbsAfter) maxAbsAfter = absReduced
-                if (change != 0.0) {
-                    val scale = if (absReduced > 1.0) absReduced else 1.0
-                    val absValue = abs(value)
-                    val absChange = abs(change)
-                    val numer = if (absValue > absChange) absValue else absChange
-                    if (numer > maxRatio * scale) {
-                        maxRatio = numer / scale
-                        if (maxRatio > maxAllowedRatio) return -1.0
-                    }
-                }
-                values[column] = reduced
-            }
-        }
-        cache.recordMaxAbs(maxAbsAfter)
-        return maxRatio
-    }
-
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
-    private fun updateTouchedExact(
-        cache: Columns,
-        entries: DoubleArray,
         touched: Int,
         leaving: Int,
         entering: Int,
@@ -418,64 +315,58 @@ internal class DualReducedCostPricing(
         absStep: Double,
         stepScale: Double,
         maxChangeFinite: Boolean,
+        baseDrift: Double,
         remainingAfterBase: Double,
+        initialLeak: Double,
         initialRatio: Double,
-    ): Boolean {
-        val touchedCols = workspace.touchedColumns
+        maxDualDrift: Double,
+    ): Double {
+        val cachedOnly = touched < 0
+        val cols = if (cachedOnly) cache.cachedCols else workspace.touchedColumns
+        val count = if (cachedOnly) cache.cachedCount else touched
         val values = cache.values
         var maxBasicEntry = 0.0
-        var maxBasicLeak = 0.0
+        var leak = initialLeak
         var maxRatio = initialRatio
-        var maxAllowedRatio = remainingAfterBase / ROUNDING_MARGIN
+        var maxAllowedRatio = (remainingAfterBase - leak) / ROUNDING_MARGIN
         var maxAbsAfter = cache.maxAbs
-        for (i in 0 until touched) {
-            val column = touchedCols[i]
+        for (i in 0 until count) {
+            val column = cols[i]
+            if (cachedOnly && epochs != null && epochs[column] != epoch) continue
             val entry = entries[column]
-            if (cache.contains(column)) {
+            if (cachedOnly || cache.contains(column)) {
+                if (cachedOnly && entry == 0.0) continue
                 val value = values[column]
                 val change = step * entry
                 val reduced = value - change
                 if (!reduced.isFinite()) {
                     cache.markDirtyNonFinite()
-                    return false
+                    return Double.NaN
                 }
                 val absReduced = abs(reduced)
                 if (absReduced > maxAbsAfter) maxAbsAfter = absReduced
-                if (change != 0.0) {
-                    val scale = if (absReduced > 1.0) absReduced else 1.0
-                    val absValue = abs(value)
-                    val absChange = abs(change)
-                    val numer = if (absValue > absChange) absValue else absChange
-                    if (numer > maxRatio * scale) {
-                        maxRatio = numer / scale
-                        if (maxRatio > maxAllowedRatio) return false
-                    }
-                }
+                maxRatio = roundingRatio(value, change, absReduced, maxRatio, maxAllowedRatio)
+                if (maxRatio < 0.0) return Double.NaN
                 values[column] = reduced
             } else if (column != leaving && column != entering) {
-                if (!maxChangeFinite && entry != 0.0 && !(step * entry).isFinite()) return false
+                if (!maxChangeFinite && entry != 0.0 && !(step * entry).isFinite()) return Double.NaN
                 if (status[column] == VarStatus.BASIC) {
                     val a = abs(entry)
                     if (!(a <= maxBasicEntry)) {
-                        if (!a.isFinite()) return false
+                        if (!a.isFinite()) return Double.NaN
                         maxBasicEntry = a
-                        maxBasicLeak = basicLeak(maxBasicEntry, absStep, stepScale)
-                        val budget = remainingAfterBase - maxBasicLeak
-                        if (!maxBasicLeak.isFinite() || budget < 0.0 || maxRatio * ROUNDING_MARGIN > budget) {
-                            return false
-                        }
+                        leak = basicLeak(maxBasicEntry, absStep, stepScale)
+                        val budget = remainingAfterBase - leak
+                        if (!leak.isFinite() || budget < 0.0 || maxRatio * ROUNDING_MARGIN > budget) return Double.NaN
                         maxAllowedRatio = budget / ROUNDING_MARGIN
                     }
                 }
             }
         }
         cache.recordMaxAbs(maxAbsAfter)
-        lastBasicLeak = maxBasicLeak
-        lastColumnDrift = maxRatio * ROUNDING_MARGIN
-        return true
+        return baseDrift + leak + maxOf(maxRatio * ROUNDING_MARGIN, maxDualDrift)
     }
 
-    @Suppress("NestedBlockDepth", "ReturnCount")
     private fun allProductsFinite(
         entries: DoubleArray,
         touched: Int,
@@ -483,22 +374,13 @@ internal class DualReducedCostPricing(
         leaving: Int,
         entering: Int,
     ): Boolean {
-        if (touched < 0) {
-            for (column in entries.indices) {
-                if (column != leaving && column != entering) {
-                    val entry = entries[column]
-                    if (entry != 0.0 && !(step * entry).isFinite()) return false
-                }
-            }
-        } else {
-            val touchedCols = workspace.touchedColumns
-            for (i in 0 until touched) {
-                val column = touchedCols[i]
-                if (column != leaving && column != entering) {
-                    val entry = entries[column]
-                    if (entry != 0.0 && !(step * entry).isFinite()) return false
-                }
-            }
+        val columns = workspace.touchedColumns
+        val count = if (touched < 0) entries.size else touched
+        for (i in 0 until count) {
+            val column = if (touched < 0) i else columns[i]
+            if (column == leaving || column == entering) continue
+            val entry = entries[column]
+            if (entry != 0.0 && !(step * entry).isFinite()) return false
         }
         return true
     }
