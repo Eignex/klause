@@ -146,11 +146,11 @@ internal class FlatZincValues(
     }
 
     private inline fun assignments(exact: Boolean = false, emit: (String) -> Unit) {
-        val indicators = if (exact || program.setVarsByName.isEmpty()) emptySet<Int>() else buildSet {
+        val indicators = if (exact || program.setVarsByName.isEmpty()) null else buildSet<Int> {
             for (layout in program.setVarsByName.values) for (id in layout.indicatorBoolIds) add(id)
         }
         for ((name, id) in program.boolVarsByName) {
-            if (id !in indicators) emit("$name = ${point.boolValue(id)};\n")
+            if (indicators == null || id !in indicators) emit("$name = ${point.boolValue(id)};\n")
         }
         for ((name, id) in program.intVarsByName) {
             if (name !in program.floatVarsByName) emit("$name = ${point.intValue(id)};\n")
