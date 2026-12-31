@@ -1089,17 +1089,17 @@ internal class NativeSatState(
         while (wi < listSize) {
             val remainingPostings = listSize - wi
             val limit = if (!pollable || remainingPostings < pollLeft) remainingPostings else pollLeft
-            var directEntries: LongArray? = null
-            var repPage: LongArray? = null
+            var packed: LongArray? = null
+            var presenceBit = 0L
             var handlePage: IntArray? = null
             val spanBias: Int
             val chunkStart: Int
             if (flat != null) {
-                directEntries = flat
+                packed = flat
                 spanBias = 0
                 chunkStart = limit
             } else if (wi >= sourceCapacity) {
-                directEntries = checkNotNull(overflowEntries)
+                packed = checkNotNull(overflowEntries)
                 spanBias = -sourceCapacity
                 chunkStart = limit
             } else {
@@ -1109,7 +1109,8 @@ internal class NativeSatState(
                 chunkStart = if (limit < pageRemaining) limit else pageRemaining
                 val page = watches.replacementPage(offset)
                 if (page != null) {
-                    repPage = page
+                    packed = page
+                    presenceBit = Long.MIN_VALUE
                     spanBias = repSlot - wi
                 } else {
                     handlePage = watchSeed.handlePage(offset)
@@ -1125,26 +1126,17 @@ internal class NativeSatState(
                 var blockerTruth = 0
                 var baseRow: IntArray? = null
                 // Hoist page and array resolution across each contiguous span before settling non-satisfied postings.
-                if (repPage != null) {
+                if (packed != null) {
                     while (true) {
                         chunk--
                         val slot = wi + spanBias
-                        val cached = repPage[slot]
-                        val entry = if (cached != 0L) cached and Long.MAX_VALUE
-                        else fillReplacementPosting(falseLit, sourceStart + wi, repPage, slot)
-                        raw = entry.toInt()
-                        blocker = (entry ushr 32).toInt()
-                        work += 2L
-                        blockerTruth = watchTruth(blocker, truthPage)
-                        if (blockerTruth != 2 - (blocker and 1)) break
-                        remaining = 0
-                        wi++
-                        if (chunk == 0) break@postings
-                    }
-                } else if (directEntries != null) {
-                    while (true) {
-                        chunk--
-                        val entry = directEntries[wi + spanBias]
+                        val cached = packed[slot]
+                        // Only replacement pages reserve zero. A direct posting can pair clause and literal zero.
+                        val entry = if (cached == 0L && presenceBit != 0L) {
+                            fillReplacementPosting(falseLit, sourceStart + wi, packed, slot)
+                        } else {
+                            cached and Long.MAX_VALUE
+                        }
                         raw = entry.toInt()
                         blocker = (entry ushr 32).toInt()
                         work += 2L
@@ -1224,11 +1216,7 @@ internal class NativeSatState(
                 val otherTruth = watchTruth(otherLit, truthPage)
                 work++
                 if (otherTruth == 2 - (otherLit and 1)) {
-                    if (directEntries != null) {
-                        directEntries[wi + spanBias] = packWatchPosting(otherLit, h)
-                    } else if (repPage != null) {
-                        repPage[wi + spanBias] = packWatchPosting(otherLit, h) or Long.MIN_VALUE
-                    }
+                    if (packed != null) packed[wi + spanBias] = packWatchPosting(otherLit, h) or presenceBit
                     wi++
                     continue
                 }
