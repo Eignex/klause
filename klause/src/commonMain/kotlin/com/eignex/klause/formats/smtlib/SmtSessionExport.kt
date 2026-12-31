@@ -121,7 +121,11 @@ internal fun exportSmtProblem(
         val cost = backend.objective
         if (cost != null) maximize = cost.maximize
         refuted = session.isRootUnsat()
-        val rawFunctions = if (refuted && !hasRealFunction) null else backend.realFunctions.formula(recorder.integerCount)
+        val rawFunctions = if (refuted && !hasRealFunction) {
+            null
+        } else {
+            backend.realFunctions.formula(recorder.integerCount)
+        }
         functions = rawFunctions ?: if (hasRealFunction && !holdsTheories && !hasBitVector) {
             TranscendentalFormula.Constant(true)
         } else null
@@ -133,12 +137,23 @@ internal fun exportSmtProblem(
         }
     }
     recordDeclarationBounds(recorder, constants, script, semantics, cancellation)
+    if (!refuted) {
+        recorder.propagateUnits()
+        if (recorder.hasEmptyClause) refuted = true
+    }
+    val integers = SourceIntDomains.ofBounds(recorder.integerBounds(boundCancellation))
+    if (recorder.hasEmptyIntBound) refuted = true
+    if (!refuted && functions == null && sessionValues == null &&
+        0 !in constants.booleans.values && 0 !in constants.observedBooleans &&
+        recorder.stripLeadingTrue()
+    ) {
+        constants.shiftBooleansDown()
+    }
     val factors = if (refuted) {
         ArrayList<Factor>().apply { postContradiction(marker = 0) }.toTypedArray()
     } else {
         recorder.factors()
     }
-    val integers = SourceIntDomains.ofBounds(recorder.integerBounds(boundCancellation))
     val problem = Problem(
         numBoolVars = recorder.variableCount,
         numIntVars = integers.size,
@@ -196,7 +211,7 @@ private fun captureScalarObjective(
             it.transcendental == null && it.objective != null
         }
     } catch (unsupported: UnsupportedSmtException) {
-        if (unsupported.message == "objective must be quadratic over original source coordinates") throw unsupported
+        if ("objective must be quadratic" in unsupported.message.orEmpty()) throw unsupported
         null
     }
 }
@@ -288,6 +303,10 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
     val observedBooleans = LinkedHashSet<Int>()
     val observedIntegers = LinkedHashSet<Int>()
     val observedReals = LinkedHashSet<Int>()
+
+    fun shiftBooleansDown() {
+        for (key in booleans.keys.toList()) booleans[key] = booleans.getValue(key) - 1
+    }
 
     // Names the columns of [term], which need not belong to a declared constant.
     fun observe(term: SmtTerm, session: SmtTermSession) {

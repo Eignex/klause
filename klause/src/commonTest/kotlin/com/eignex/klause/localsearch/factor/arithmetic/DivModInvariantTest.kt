@@ -1,7 +1,8 @@
 package com.eignex.klause.localsearch.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.factor.arithmetic.DivisionConvention
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -12,7 +13,10 @@ import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.parseBigInt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -73,20 +77,21 @@ class DivModInvariantTest {
 
     @Test
     fun `wide digit outputs should follow source moves without open scalar coordinates`() {
-        val parsed = admitSmt(
-            """
-            (declare-const a Int) (assert (<= 0 a 2))
-            (assert (>= (mod (+ 1000000000000000000000000000000 a) 1000000000000000000000000000000) 0))
-            """.trimIndent(),
+        val scale = parseBigInt("1000000000000000000000000000000")
+        val relation = DivMod(
+            dividend = WideAffineInt(mapOf(0 to BIG_ONE), scale),
+            divisor = scale,
+            quotient = WideAffineInt(mapOf(1 to BIG_ONE), BIG_ZERO),
+            remainder = WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
+            convention = DivisionConvention.EUCLIDEAN,
         )
-        val source = parsed.model
-        val relation = source.factors.filterIsInstance<DivMod>().single { it.isWide }
+        val source = intProblem(relation, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
         val factorId = source.factors.indexOf(relation)
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         val sweep = assertNotNull(DefinitionalSweep.infer(source))
         state.invariants = sweep.network(source.numIntVars, source.numBoolVars)
         for (variable in 0 until source.numIntVars) state.assignment.setInt(variable, state.rootDomains[variable].min)
-        val input = parsed.intVarNames.getValue("a")
+        val input = 0
         state.assignment.setInt(input, 0)
         sweep.sweep(state.assignment, state.rootDomains, source.factors)
         state.recompute()

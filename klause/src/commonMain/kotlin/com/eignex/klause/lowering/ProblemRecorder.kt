@@ -77,6 +77,12 @@ internal class ProblemRecorder(
     var variableCount = 0
         private set
 
+    var hasEmptyIntBound = false
+        private set
+
+    var hasEmptyClause = false
+        private set
+
     val integerCount: Int get() = lowerBounds.size
 
     var realCount = 0
@@ -277,7 +283,16 @@ internal class ProblemRecorder(
         openHi: Bits?,
         boundCancellation: ExecutionControl,
     ) {
+        hasEmptyIntBound = false
+        val productResults = BooleanArray(integerCount)
+        for (start in 0 until products.size step PRODUCT_SIZE) {
+            if (products[start + 3] == PRODUCT_INT) productResults[products[start + 2]] = true
+        }
         fun tightenLower(col: Int, value: Long) {
+            if (openHi?.get(col) != true && value > hi[col]) {
+                hasEmptyIntBound = true
+                return
+            }
             if (openLo?.get(col) == true) {
                 lo[col] = value
                 openLo.clear(col)
@@ -286,6 +301,10 @@ internal class ProblemRecorder(
             }
         }
         fun tightenUpper(col: Int, value: Long) {
+            if (openLo?.get(col) != true && value < lo[col]) {
+                hasEmptyIntBound = true
+                return
+            }
             if (openHi?.get(col) == true) {
                 hi[col] = value
                 openHi.clear(col)
@@ -293,6 +312,31 @@ internal class ProblemRecorder(
                 hi[col] = value
             }
         }
+        fun singleIntBounds(
+            coeff: BigFraction,
+            relation: LinearOp,
+            rhsBound: BigFraction,
+            strict: Boolean,
+        ): Pair<Long?, Long?> {
+            val rhs = rhsBound * coeff.reciprocal()
+            val effectiveOp = if (coeff.signum() < 0) {
+                when (relation) {
+                    LinearOp.LE -> LinearOp.GE
+                    LinearOp.GE -> LinearOp.LE
+                    else -> relation
+                }
+            } else relation
+            val upper = if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) {
+                val bound = if (strict) rhs.ceilInteger() - BIG_ONE else rhs.floorInteger()
+                if (bound.fitsLong()) bound.toLongExact() else null
+            } else null
+            val lower = if (effectiveOp == LinearOp.GE || effectiveOp == LinearOp.EQ) {
+                val bound = if (strict) rhs.floorInteger() + BIG_ONE else rhs.ceilInteger()
+                if (bound.fitsLong()) bound.toLongExact() else null
+            } else null
+            return lower to upper
+        }
+        val guardedBounds = HashMap<Int, Triple<Int, Long?, Long?>>()
         var cancelled = false
         forEachRow { row, guard, relation, strict ->
             if (cancelled) return@forEachRow
@@ -300,29 +344,54 @@ internal class ProblemRecorder(
                 cancelled = true
                 return@forEachRow
             }
-            if (guard != Lit.NONE || row.columns.size != 1 || !Term.isInt(row.columns[0])) return@forEachRow
-            if (relation == LinearOp.NE) return@forEachRow
+            if (row.columns.size != 1 || !Term.isInt(row.columns[0])) return@forEachRow
             val c = row.coefficients[0]
             if (c.isZero) return@forEachRow
             val col = Term.intVar(row.columns[0])
-            val rhs = row.bound * c.reciprocal()
-            val effectiveOp = if (c.signum() < 0) {
-                when (relation) {
-                    LinearOp.LE -> LinearOp.GE
-                    LinearOp.GE -> LinearOp.LE
-                    else -> relation
+            if (productResults[col]) return@forEachRow
+            if (guard == Lit.NONE) {
+                if (relation == LinearOp.NE) return@forEachRow
+                val (lower, upper) = singleIntBounds(c, relation, row.bound, strict)
+                if (upper != null) tightenUpper(col, upper)
+                if (lower != null) tightenLower(col, lower)
+            } else {
+                if (relation != LinearOp.NE) {
+                    val (lower, upper) = singleIntBounds(c, relation, row.bound, strict)
+                    if (lower != null || upper != null) guardedBounds[guard] = Triple(col, lower, upper)
                 }
-            } else relation
-            if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) {
-                val bound = if (strict) rhs.ceilInteger() - BIG_ONE else rhs.floorInteger()
-                if (bound.fitsLong()) tightenUpper(col, bound.toLongExact())
-            }
-            if (effectiveOp == LinearOp.GE || effectiveOp == LinearOp.EQ) {
-                val bound = if (strict) rhs.floorInteger() + BIG_ONE else rhs.ceilInteger()
-                if (bound.fitsLong()) tightenLower(col, bound.toLongExact())
+                val negated = relation.complemented()
+                if (negated != LinearOp.NE) {
+                    val ordered = negated == LinearOp.LE || negated == LinearOp.GE
+                    val (lower, upper) = singleIntBounds(c, negated, row.bound, ordered && !strict)
+                    if (lower != null || upper != null) guardedBounds[Lit.negate(guard)] = Triple(col, lower, upper)
+                }
             }
         }
         if (cancelled) return
+        if (guardedBounds.isNotEmpty()) {
+            forEachClause { lits ->
+                if (cancelled) return@forEachClause
+                if (boundCancellation()) {
+                    cancelled = true
+                    return@forEachClause
+                }
+                if (lits.size < 2) return@forEachClause
+                val first = guardedBounds[lits[0]] ?: return@forEachClause
+                val col = first.first
+                var minLo = first.second
+                var maxHi = first.third
+                for (i in 1 until lits.size) {
+                    val (entryCol, entryLo, entryHi) = guardedBounds[lits[i]] ?: return@forEachClause
+                    if (entryCol != col) return@forEachClause
+                    minLo = if (minLo != null && entryLo != null) minOf(minLo, entryLo) else null
+                    maxHi = if (maxHi != null && entryHi != null) maxOf(maxHi, entryHi) else null
+                    if (minLo == null && maxHi == null) return@forEachClause
+                }
+                if (minLo != null) tightenLower(col, minLo)
+                if (maxHi != null) tightenUpper(col, maxHi)
+            }
+            if (cancelled) return
+        }
         for (start in 0 until products.size step PRODUCT_SIZE) {
             if (boundCancellation()) return
             if (products[start + 3] != PRODUCT_INT) continue
@@ -339,6 +408,138 @@ internal class ProblemRecorder(
                 tightenUpper(result, range.last)
             }
         }
+    }
+
+    // Propagates any unit clauses fixed after earlier clauses were recorded, simplifying or dropping clauses that
+    // are already satisfied by fixed literals so decoupled components stay independent.
+    fun propagateUnits() {
+        hasEmptyClause = false
+        while (true) {
+            var fixedNew = false
+            val nextClauses = IntArrayList(clauses.size)
+            var nextCount = 0
+            var pos = 0
+            while (pos < clauses.size) {
+                control.polynomialSourceCheckpoint(1)
+                val len = clauses[pos]
+                if (len == 1) {
+                    val lit = clauses[pos + 1]
+                    val state = truth(lit)
+                    if (state == FALSE) {
+                        hasEmptyClause = true
+                        return
+                    }
+                    if (state == OPEN) {
+                        truths[Lit.variable(lit)] = if (Lit.isPositive(lit)) TRUE else FALSE
+                        fixedNew = true
+                    }
+                    nextClauses.add(1)
+                    nextClauses.add(lit)
+                    nextCount++
+                    pos += 2
+                    continue
+                }
+                var satisfied = false
+                var openCount = 0
+                var lastOpen = Lit.NONE
+                for (i in 0 until len) {
+                    val lit = clauses[pos + 1 + i]
+                    when (truth(lit)) {
+                        TRUE -> {
+                            satisfied = true
+                            break
+                        }
+                        OPEN -> {
+                            openCount++
+                            lastOpen = lit
+                        }
+                    }
+                }
+                if (!satisfied) {
+                    when (openCount) {
+                        0 -> {
+                            hasEmptyClause = true
+                            return
+                        }
+                        1 -> {
+                            truths[Lit.variable(lastOpen)] = if (Lit.isPositive(lastOpen)) TRUE else FALSE
+                            fixedNew = true
+                            nextClauses.add(1)
+                            nextClauses.add(lastOpen)
+                            nextCount++
+                        }
+                        else -> {
+                            nextClauses.add(openCount)
+                            for (i in 0 until len) {
+                                val lit = clauses[pos + 1 + i]
+                                if (truth(lit) == OPEN) nextClauses.add(lit)
+                            }
+                            nextCount++
+                        }
+                    }
+                }
+                pos += 1 + len
+            }
+            clauses.clear()
+            for (i in 0 until nextClauses.size) clauses.add(nextClauses[i])
+            clauseCount = nextCount
+            if (!fixedNew) break
+        }
+    }
+
+    // Drops the leading fixed-true Boolean variable (var 0) and its unit clause when no other recorded statement
+    // references it, shifting all remaining Boolean variable indices down by 1.
+    fun stripLeadingTrue(): Boolean {
+        if (variableCount <= 0 || clauseCount <= 0 || truths[0] != TRUE) return false
+        if (clauses.size < 2 || clauses[0] != 1 || clauses[1] != Lit.make(0, true)) return false
+        var pos = 2
+        while (pos < clauses.size) {
+            val len = clauses[pos]
+            for (i in 0 until len) if (Lit.variable(clauses[pos + 1 + i]) == 0) return false
+            pos += 1 + len
+        }
+        var rpos = 0
+        while (rpos < rows.size) {
+            val guard = rows[rpos + 1]
+            if (guard != Lit.NONE && Lit.variable(guard) == 0) return false
+            rpos += ROW_HEADER + 2 * rows[rpos]
+        }
+        for (xor in xors) {
+            for (lit in xor.literals) if (Lit.variable(lit) == 0) return false
+        }
+        for (entry in reifiedDistincts) {
+            if (Lit.variable(entry.activatorLit) == 0) return false
+        }
+        val shiftedClauses = IntArrayList(maxOf(0, clauses.size - 2))
+        pos = 2
+        while (pos < clauses.size) {
+            val len = clauses[pos]
+            shiftedClauses.add(len)
+            for (i in 0 until len) shiftedClauses.add(clauses[pos + 1 + i] - 2)
+            pos += 1 + len
+        }
+        clauses.clear()
+        for (i in 0 until shiftedClauses.size) clauses.add(shiftedClauses[i])
+        clauseCount--
+        rpos = 0
+        while (rpos < rows.size) {
+            val guard = rows[rpos + 1]
+            if (guard != Lit.NONE) rows[rpos + 1] = guard - 2
+            rpos += ROW_HEADER + 2 * rows[rpos]
+        }
+        for (i in xors.indices) {
+            val xor = xors[i]
+            xors[i] = Xor(IntArray(xor.literals.size) { xor.literals[it] - 2 }, xor.targetParity)
+        }
+        for (i in reifiedDistincts.indices) {
+            val entry = reifiedDistincts[i]
+            reifiedDistincts[i] = ReifiedDistinct(entry.vars, entry.activatorLit - 2, entry.p, entry.q, entry.witness)
+        }
+        for (v in 0 until variableCount - 1) truths[v] = truths[v + 1]
+        truths[variableCount - 1] = OPEN
+        variableCount--
+        atoms.clear()
+        return true
     }
 
     // Pairs of literals that are equal in every model because an equality of theirs was stated.

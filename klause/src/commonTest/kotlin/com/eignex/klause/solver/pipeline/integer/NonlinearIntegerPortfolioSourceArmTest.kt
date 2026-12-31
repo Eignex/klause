@@ -1,10 +1,13 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibProblem
 import com.eignex.klause.formats.smtlib.admitAssertions
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
@@ -23,6 +26,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
@@ -46,7 +50,11 @@ class NonlinearIntegerPortfolioSourceArmTest {
 
     @Test
     fun `a script attached as a formula should be decided by the session`() {
-        val script = admitAssertions("(<= 3037000500 x 3037000501)", "(= (* x x) 1)", ints = "x")
+        val text = "(declare-const x Int) (assert (<= 3037000500 x 3037000501)) (assert (= (* x x) 1))"
+        val base = admitSmt(text)
+        val formula = SmtLibPolynomial.parse(text).integerSource()
+        val attached = SourceAttachment(formula, ProblemSettings()).withSolveArms(base.source.solveArms)
+        val script = base.copy(source = attached)
         assertNull(script.source.factorProblem)
 
         assertIs<SolveResult.Unsat>(script.decideByArm())

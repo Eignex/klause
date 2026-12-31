@@ -8,8 +8,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -96,20 +94,14 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `word overflowing products should route to exact integer polynomial solving`() {
-        val sources = listOf(
-            "(declare-const x Int) (assert (and (<= 3037000500 x 3037000501) (= (* x x) 1)))",
-            "(declare-const x Int) (declare-const y Real) (assert (= x 9007199254740993)) " +
-                "(assert (= (* (to_real x) y) 1))",
+    fun `word overflowing products should preserve exact verdicts and witnesses`() {
+        val unsat = admitSmt("(declare-const x Int) (assert (and (<= 3037000500 x 3037000501) (= (* x x) 1)))")
+        val sat = admitSmt(
+            "(declare-const x Int) (declare-const y Real) (assert (= (* (to_real x) y) 1)) " +
+                "(assert (= x 9007199254740993))",
         )
 
-        for (source in sources) {
-            val captured = admitSmt(source)
-
-            assertIs<SourceProblemRoute.IntegerPolynomial>(prepareSource(captured.source).route)
-        }
-        assertIs<OpenTheoryResult.Unsat>(admitSmt(sources[0]).solveSource())
-        val witness = admitSmt(sources[1]).satisfyingAssignment()
-        assertEquals("1/9007199254740993", witness.realValue(0))
+        assertIs<OpenTheoryResult.Unsat>(unsat.solveSource())
+        assertEquals("1/9007199254740993", sat.satisfyingAssignment().realValue(0))
     }
 }

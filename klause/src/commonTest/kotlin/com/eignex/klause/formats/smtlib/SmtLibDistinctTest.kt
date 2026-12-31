@@ -98,7 +98,12 @@ class SmtLibDistinctTest {
         assertEquals(2, source.model.numIntVars)
         val unsat = admitAssertions("(distinct (* $coefficient x) (* $coefficient y))", "(= x y)", ints = "x y")
         assertIs<OpenTheoryResult.Unsat>(unsat.solveSource())
-        val sat = admitAssertions("(distinct (* $coefficient x) (* $coefficient y))", "(= x 0)", "(= y 1)", ints = "x y")
+        val sat = admitAssertions(
+            "(distinct (* $coefficient x) (* $coefficient y))",
+            "(= x 0)",
+            "(= y 1)",
+            ints = "x y",
+        )
         assertIs<OpenTheoryResult.Sat>(sat.solveSource())
     }
 

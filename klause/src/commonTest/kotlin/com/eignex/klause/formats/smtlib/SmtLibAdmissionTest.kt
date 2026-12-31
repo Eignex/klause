@@ -50,7 +50,9 @@ class SmtLibAdmissionTest {
 
             assertEquals(setOf("|x 1|", "y"), source.intVarNames.keys, expression)
             assertEquals(source.intVarNames, source.encodingIntVarNames.filterKeys { it in source.intVarNames })
-            assertTrue(source.model.numIntVars > source.intVarNames.size, expression)
+            val factorModel = source.source.factorProblem
+                ?: assertNotNull(assertIs<TranscendentalProblem>(source.source.originalSource).factorModel)
+            assertTrue(factorModel.numIntVars > source.intVarNames.size, expression)
             assertTrue(source.sourceChecks.isNotEmpty(), expression)
             assertEquals(setOf("|x 1|", "y"), source.sourceBindings.map { it.declaration.name }.toSet())
         }
@@ -221,8 +223,8 @@ class SmtLibAdmissionTest {
     fun `an unrelated open linear integer should preserve a bounded mixed product source`() {
         val input = admitSmt(
             "(declare-const n Int) (declare-const q Int) (declare-const x Real) (declare-const y Real) " +
-                "(assert (and (>= n 1) (<= n 2) (>= q 0) (= x 2) (= y 4))) " +
-                "(assert (= (* (to_real n) x) y)) (check-sat)",
+                "(assert (= (* (to_real n) x) y)) " +
+                "(assert (and (>= n 1) (<= n 2) (>= q 0) (= x 2) (= y 4))) (check-sat)",
         )
         val source = (input)
 
@@ -260,9 +262,9 @@ class SmtLibAdmissionTest {
         val source = admitSmt(
             "(declare-const n Int) (declare-const m Int) (declare-const k Int) " +
                 "(declare-const x Real) (declare-const y Real) " +
+                "(assert (= (* (to_real n) x) y)) " +
                 "(assert (and (>= m 0) (<= m 1) (>= k 0) (<= k 2) (or (= k 0) (= k 2)) (= n (+ m 1)))) " +
-                "(assert (distinct n m k)) (assert (= x 2)) (assert (= y 4)) " +
-                "(assert (= (* (to_real n) x) y)) (check-sat)",
+                "(assert (distinct n m k)) (assert (= x 2)) (assert (= y 4)) (check-sat)",
         )
 
         val invocation = prepareSource(source.source)
@@ -287,7 +289,8 @@ class SmtLibAdmissionTest {
     fun `genuine open nonlinear integers should retain the original exact source`() {
         val source = admitSmt(
             "(declare-const n Int) (declare-const x Real) (declare-const y Real) " +
-                "(assert (>= n 0)) (assert (= x 2)) (assert (= (* (to_real n) x) y)) (check-sat)",
+                "(assert (= (* (to_real n) x) y)) " +
+                "(assert (>= n 0)) (assert (= x 2)) (check-sat)",
         )
 
         val invocation = prepareSource(source.source)

@@ -9,7 +9,7 @@ class SmtLibBooleanDefinitionsTest {
         for (sort in listOf("Int", "Real")) {
             val source = admitSmt("(declare-const x $sort) (assert (not (<= x 0)))")
 
-            assertEquals(1, source.model.numBoolVars)
+            assertEquals(0, source.model.numBoolVars)
         }
     }
 

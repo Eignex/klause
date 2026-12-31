@@ -893,7 +893,9 @@ internal class SmtLibIncrementalBackend(
                         unshadowed && rawHead == "=" && list.items.size == 3 -> {
                             val leftExpr = list.items[1]
                             val rightExpr = list.items[2]
-                            if (termSession.recordsClauses && (isUnshadowedXor(leftExpr) || isUnshadowedXor(rightExpr))) {
+                            if (termSession.recordsClauses &&
+                                (isUnshadowedXor(leftExpr) || isUnshadowedXor(rightExpr))
+                            ) {
                                 val operands = collectRootXorOperands(listOf(leftExpr, rightExpr), locals)
                                 termSession.assertRootXor(operands, if (negated) 1 else 0)
                             } else {
@@ -914,17 +916,25 @@ internal class SmtLibIncrementalBackend(
                             }
                         }
 
-                        unshadowed && (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
+                        unshadowed && !negated &&
+                            (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
+                            list.items.size >= 3 -> {
+                            val operands = alignArithmeticList(
+                                list.items.drop(1).map { lowerExpr(it, initialLocals = locals) },
+                            )
+                            for (i in 0 until operands.lastIndex) {
+                                assertRootLinearComparison(rawHead, operands[i], operands[i + 1])
+                            }
+                        }
+
+                        unshadowed && negated &&
+                            (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
                             list.items.size == 3 -> {
-                            val effectiveOp = if (!negated) {
-                                rawHead
-                            } else {
-                                when (rawHead) {
-                                    "<" -> ">="
-                                    "<=" -> ">"
-                                    ">" -> "<="
-                                    else -> "<"
-                                }
+                            val effectiveOp = when (rawHead) {
+                                "<" -> ">="
+                                "<=" -> ">"
+                                ">" -> "<="
+                                else -> "<"
                             }
                             assertRootLinearComparison(
                                 effectiveOp,
@@ -1339,6 +1349,8 @@ internal class SmtLibIncrementalBackend(
             push(call.result, target)
         }
 
+        private val activeDefinitions = HashSet<FunDefinition>()
+
         // Lowers the body of [definition] in an empty scope, and hands its term to [remember] before the coercion.
         private inline fun enter(
             definition: FunDefinition,
@@ -1346,6 +1358,8 @@ internal class SmtLibIncrementalBackend(
             target: SmtTermSort?,
             crossinline remember: (LoweredCall) -> Unit,
         ) {
+            if (!activeDefinitions.add(definition)) bail("recursive helper definition")
+            defer { activeDefinitions.remove(definition) }
             val entry = guard?.let { caller ->
                 termSession.declareConst("", SmtTermSort.Bool).also {
                     termSession.assertRootClause(listOf(termSession.not(caller), it))

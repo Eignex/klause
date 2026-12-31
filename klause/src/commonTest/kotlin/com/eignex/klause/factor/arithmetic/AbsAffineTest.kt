@@ -7,10 +7,12 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.assertGrades
-import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
@@ -39,34 +41,49 @@ import kotlin.test.assertTrue
 class AbsAffineTest : RuntimeInitializedTest() {
     @Test
     fun `finite wide absolute value should retain digit coordinates and the native relation`() {
-        val input = admitSmt(
-            "(declare-const x Int) (assert (<= (- 2) x 2)) " +
-                "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808))",
+        val magnitude = parseBigInt("9223372036854775808")
+        val source = intProblem(
+            Abs(WideAffineInt(mapOf(0 to magnitude), BIG_ZERO), WideAffineInt(emptyMap(), magnitude)),
+            IntDomain(-2, 2),
         )
-        val source = input.model
         assertNotNull(source.factors.filterIsInstance<Abs>().singleOrNull { it.isAffine })
-        val operand = input.intVarNames.getValue("x")
 
         val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { it.intValue(operand) }.toSet()
+            .map { it.intValue(0) }.toSet()
 
         assertEquals(setOf(-1L, 1L), values)
     }
 
     @Test
     fun `wide source witnesses should preserve magnitudes beyond signed word coordinates`() {
-        val input = admitSmt(
-            "(declare-const x Int) (assert (= x 9223372036854775808)) " +
-                "(assert (= (abs (+ 9223372036854775808 x)) 18446744073709551616))",
+        val magnitude = parseBigInt("9223372036854775808")
+        val doubled = parseBigInt("18446744073709551616")
+        val openInt = SourceIntDomains.ofBounds(
+            IntBounds.fromFiniteBounds(
+                longArrayOf(0L),
+                longArrayOf(0L),
+                openLo = booleanArrayOf(true),
+                openHi = booleanArrayOf(true),
+                packedOpenLo = null,
+                packedOpenHi = null,
+            ),
         )
-        val source = input.model
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            declaredIntDomains = openInt,
+            factors = arrayOf(
+                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, magnitude),
+                Abs(WideAffineInt(mapOf(0 to BIG_ONE), magnitude), WideAffineInt(emptyMap(), doubled)),
+            ),
+        )
         val context = assertNotNull(source.absSourceWitnessContext(LinearObjective(), ExecutionControl.Never))
 
         val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source)
             .solve(BacktrackParams(randomSeed = 0L)))
         val sample = result.assignment.toSample(source)
 
-        assertEquals("9223372036854775808", result.assignment.intValue(input.intVarNames.getValue("x")))
+        assertEquals("9223372036854775808", result.assignment.intValue(0))
         assertTrue(assertNotNull(sample.exactInts).any { !it.fitsLong() })
         assertTrue(source.factors.filterIsInstance<Abs>().single { it.isAffine }.isSatisfied(sample::exactIntValue))
         assertEquals(
