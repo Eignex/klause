@@ -2,7 +2,6 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
@@ -55,8 +54,8 @@ class SpatialBnbNodeLpRetryTest {
         id: Long,
         parent: BnbNode,
         upper: Boolean,
-        bound: ExactLpNumber,
-        warmBasis: Basis?,
+        bound: BigFraction,
+        warmBasis: Any?,
         parentResult: BnbNodeLpResult.Optimal,
     ) = BnbNode(
         id = id,
@@ -89,7 +88,7 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = true, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val child = childNode(1L, root, upper = true, BigFraction.ofLong(2L), rootBasis, rootRes)
 
             factory.resetCounts()
             factory.armLiveNumericalFailure()
@@ -124,9 +123,9 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = false, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val child = childNode(1L, root, upper = false, BigFraction.ofLong(2L), rootBasis, rootRes)
             val grandChild = childNode(
-                2L, child, upper = true, ExactLpNumber.of(BigFraction.of(5L, 2L)), rootBasis, rootRes,
+                2L, child, upper = true, BigFraction.of(5L, 2L), rootBasis, rootRes,
             )
 
             factory.resetCounts()
@@ -175,9 +174,9 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = false, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val child = childNode(1L, root, upper = false, BigFraction.ofLong(2L), rootBasis, rootRes)
             val grandChild = childNode(
-                2L, child, upper = true, ExactLpNumber.of(BigFraction.of(5L, 2L)), rootBasis, rootRes,
+                2L, child, upper = true, BigFraction.of(5L, 2L), rootBasis, rootRes,
             )
 
             factory.resetCounts()
@@ -216,9 +215,9 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = true, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val child = childNode(1L, root, upper = true, BigFraction.ofLong(2L), rootBasis, rootRes)
             val grandChild = childNode(
-                2L, child, upper = true, ExactLpNumber.of(BigFraction.of(3L, 2L)), warmBasis = null, rootRes,
+                2L, child, upper = true, BigFraction.of(3L, 2L), warmBasis = null, rootRes,
             )
 
             factory.resetCounts()
@@ -267,12 +266,12 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = false, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val child = childNode(1L, root, upper = false, BigFraction.ofLong(2L), rootBasis, rootRes)
             val grandChild = childNode(
-                2L, child, upper = true, ExactLpNumber.of(BigFraction.of(5L, 2L)), rootBasis, rootRes,
+                2L, child, upper = true, BigFraction.of(5L, 2L), rootBasis, rootRes,
             )
             val greatGrandChild = childNode(
-                3L, grandChild, upper = true, ExactLpNumber.of(BigFraction.of(9L, 4L)), warmBasis = null, rootRes,
+                3L, grandChild, upper = true, BigFraction.of(9L, 4L), warmBasis = null, rootRes,
             )
 
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
@@ -324,9 +323,9 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val left = childNode(1L, root, upper = false, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val left = childNode(1L, root, upper = false, BigFraction.ofLong(2L), rootBasis, rootRes)
             val right = childNode(
-                2L, root, upper = false, ExactLpNumber.of(BigFraction.of(201L, 100L)), rootBasis, rootRes,
+                2L, root, upper = false, BigFraction.of(201L, 100L), rootBasis, rootRes,
             )
 
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(left, ExecutionControl.Never))
@@ -359,9 +358,9 @@ class SpatialBnbNodeLpRetryTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = true, ExactLpNumber.of(2L), rootBasis, rootRes)
+            val child = childNode(1L, root, upper = true, BigFraction.ofLong(2L), rootBasis, rootRes)
             val grandChild = childNode(
-                2L, child, upper = true, ExactLpNumber.of(BigFraction.of(3L, 2L)), warmBasis = null, rootRes,
+                2L, child, upper = true, BigFraction.of(3L, 2L), warmBasis = null, rootRes,
             )
 
             factory.resetCounts()

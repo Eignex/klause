@@ -1,8 +1,7 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.engine.BnbProbeResult
-import com.eignex.klause.lp.engine.BnbProbeSide
-import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.bnb.lpWarmBasis
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +55,7 @@ class BnbEngineBranchingTest {
             ): BnbProbeResult = error("must not probe once budget is exhausted")
         }
         val config = BnbConfig(reliabilityThreshold = 8, initialProbeIterations = 100L, probeIterationRatio = 0.0)
+            .withLpTolerances()
         val stats = BnbStats().apply { probeLpIterations = 100L }
         val brancher = ReliabilityBrancher(store, config)
         val split = assertIs<BranchSelection.Split>(
@@ -97,7 +97,7 @@ class BnbEngineBranchingTest {
                 up = BnbProbeSide(objective = result.objective + 1e-9, infeasible = false, iterations = 2),
             )
         }
-        val brancher = ReliabilityBrancher(store, BnbConfig(reliabilityThreshold = 2))
+        val brancher = ReliabilityBrancher(store, BnbConfig(reliabilityThreshold = 2).withLpTolerances())
         val split = assertIs<BranchSelection.Split>(
             brancher.select(
                 rootNode(bound = 0.0),
@@ -171,7 +171,7 @@ class BnbEngineBranchingTest {
             override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
             override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
         }
-        val config = BnbConfig(initialProbeIterations = 10L, probeIterationRatio = 0.0)
+        val config = BnbConfig(initialProbeIterations = 10L, probeIterationRatio = 0.0).withLpTolerances()
         val stats = BnbStats().apply { probeLpIterations = 10L }
         val split = assertIs<BranchSelection.Split>(
             ReliabilityBrancher(store, config).select(
@@ -220,7 +220,7 @@ class BnbEngineBranchingTest {
                 id = 2L,
                 parent = root,
                 depth = 1,
-                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                boundChanges = listOf(BnbBoundChange(0, upper = false, 1L)),
                 localRows = emptyList(),
                 dualBound = optimalRoot.objective,
                 exactDualBound = null,
@@ -232,7 +232,7 @@ class BnbEngineBranchingTest {
                 estimate = optimalRoot.objective,
             )
             assertEquals(true, driver.syncTo(child))
-            val (_, childOpt) = driver.solveCurrentFloat(child, child.warmBasis, ExecutionControl.Never)
+            val (_, childOpt) = driver.solveCurrentFloat(child, child.lpWarmBasis, ExecutionControl.Never)
             assertEquals(-7.0, requireNotNull(childOpt).objective, 1e-6)
         }
     }

@@ -6,7 +6,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
@@ -176,8 +175,8 @@ class SpatialBnbBranchingTest {
                 val branch = assertIs<BnbIncumbentCheck.NeedsBranching>(outcome).branch
                 val children = requireNotNull(branch).children
                 assertEquals(2, children.size)
-                val downBound = children[0].boundChanges.single().bound.value
-                val upBound = children[1].boundChanges.single().bound.value
+                val downBound = children[0].boundChanges.single().bound
+                val upBound = children[1].boundChanges.single().bound
                 assertTrue(downBound < upBound, "expected downBound < upBound, got $downBound and $upBound")
             }
         }
@@ -241,7 +240,7 @@ class SpatialBnbBranchingTest {
         val root = rootNode(id = 0L)
         val child = BnbNode(
             id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(1, upper = true, ExactLpNumber.of(5L))),
+            boundChanges = listOf(BnbBoundChange(1, upper = true, 5L)),
             localRows = emptyList(),
             dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
             branchColumn = 1, branchUpper = true, branchFraction = 0.5,
@@ -290,12 +289,12 @@ class SpatialBnbBranchingTest {
             val upBound = branch.children[1].boundChanges.single()
             assertTrue(downBound.upper)
             assertFalse(upBound.upper)
-            assertEquals(exactLo, downBound.bound.value)
-            assertEquals(exactHi, upBound.bound.value)
+            assertEquals(exactLo, downBound.bound)
+            assertEquals(exactHi, upBound.bound)
 
             val fallback = requireNotNull(adapter.fallbackBranch(root, lpAtRoundedLower, ExecutionControl.Never))
-            assertEquals(exactLo, fallback.children[0].boundChanges.single().bound.value)
-            assertEquals(exactHi, fallback.children[1].boundChanges.single().bound.value)
+            assertEquals(exactLo, fallback.children[0].boundChanges.single().bound)
+            assertEquals(exactHi, fallback.children[1].boundChanges.single().bound)
 
             val fixedChild = BnbNode(
                 id = 1L, parent = root, depth = 1,
@@ -333,12 +332,12 @@ class SpatialBnbBranchingTest {
             val branch = requireNotNull(check.branch)
             assertEquals(0, branch.column)
             assertEquals(2, branch.children.size)
-            val pivot = branch.children[0].boundChanges.single().bound.value.toDouble()
+            val pivot = branch.children[0].boundChanges.single().bound.toDouble()
             assertTrue(pivot.isFinite() && pivot > -1e308 && pivot < 1e308, "expected interior pivot, got $pivot")
 
             val fallback = requireNotNull(adapter.fallbackBranch(root, lpPoint, ExecutionControl.Never))
             assertEquals(0, fallback.column)
-            val fallbackPivot = fallback.children[0].boundChanges.single().bound.value.toDouble()
+            val fallbackPivot = fallback.children[0].boundChanges.single().bound.toDouble()
             assertTrue(
                 fallbackPivot.isFinite() && fallbackPivot > -1e308 && fallbackPivot < 1e308,
                 "expected interior fallback pivot, got $fallbackPivot",

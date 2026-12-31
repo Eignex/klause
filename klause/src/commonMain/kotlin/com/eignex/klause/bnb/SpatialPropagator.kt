@@ -6,14 +6,14 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.OperandBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
-import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
-import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.isTranscendental
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.outwardAddLower
+import com.eignex.klause.util.outwardAddUpper
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
@@ -155,7 +156,7 @@ class SpatialBnbPrecisionTest {
         val arith = TranscendentalArithmetic(ExecutionControl.Never)
         val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0)
         openAdapter(graph, config, rejecting, exactArithmetic = arith).use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            val engine = BnbEngine(it, BnbConfig().withLpTolerances(numericalMode = false))
             assertIs<BnbTerminal.Infeasible>(engine.run(ExecutionControl.Never))
             assertTrue(it.fbbtConflicts > 0L)
         }
@@ -233,7 +234,7 @@ class SpatialBnbPrecisionTest {
         assertEquals(0.0, config.minBoxWidth(negH.toOutwardLowerDouble(), h.toOutwardUpperDouble()))
 
         openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            val engine = BnbEngine(it, BnbConfig().withLpTolerances(numericalMode = false))
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Infeasible>(terminal)
         }
@@ -261,7 +262,7 @@ class SpatialBnbPrecisionTest {
         val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
 
         openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            val engine = BnbEngine(it, BnbConfig().withLpTolerances(numericalMode = false))
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 4L)
             assertIs<BnbTerminal.Stopped>(terminal)
             assertEquals(0L, it.spatialSplits)

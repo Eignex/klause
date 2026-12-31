@@ -1,5 +1,7 @@
 package com.eignex.klause.arithmetic.nonlinear
 
+import com.eignex.klause.util.outwardAddLower
+import com.eignex.klause.util.outwardAddUpper
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp

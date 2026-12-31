@@ -27,6 +27,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -91,7 +92,11 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
                 inheritBounds = true,
                 useCuts = false,
             ).use { adapter ->
-                engine = BnbEngine(adapter, BnbConfig(branchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST))
+                engine = BnbEngine(
+                    adapter,
+                    BnbConfig(branchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST)
+                        .withLpTolerances(numericalMode = false),
+                )
                 val terminal = engine.run(ExecutionControl.Never)
 
                 assertIs<BnbTerminal.Optimal>(terminal)

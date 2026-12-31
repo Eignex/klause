@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.affineValue
-import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -17,6 +16,7 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.addTerm
+import com.eignex.klause.util.outwardAddUpper
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayDeque

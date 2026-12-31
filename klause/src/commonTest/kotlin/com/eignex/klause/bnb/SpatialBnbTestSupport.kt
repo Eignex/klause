@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.numbers.BigFraction
 
@@ -30,4 +31,4 @@ internal fun openAdapter(
     SpatialBnbAdapter.open(graph, config, checker, session = session, exactArithmetic = exactArithmetic),
 )
 
-internal val tightPruning = BnbConfig(boundPruningTolerance = 1e-7)
+internal val tightPruning = BnbConfig().withLpTolerances()

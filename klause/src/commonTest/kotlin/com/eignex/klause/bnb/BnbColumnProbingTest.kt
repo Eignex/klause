@@ -5,8 +5,10 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.BnbProbeResult
-import com.eignex.klause.lp.engine.BnbProbeSide
+import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.ReducedCostFixing
+import com.eignex.klause.lp.bnb.computeProbeSideWorkLimit
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
@@ -147,8 +149,8 @@ class BnbColumnProbingTest {
             assertEquals(2, changes.size)
             val loChange = assertNotNull(changes.firstOrNull { !it.upper })
             val hiChange = assertNotNull(changes.firstOrNull { it.upper })
-            assertTrue(loChange.bound.approximation <= -8.0 + 1e-6 && loChange.bound.approximation >= -8.01)
-            assertTrue(hiChange.bound.approximation >= 6.0 - 1e-6 && hiChange.bound.approximation <= 6.01)
+            assertTrue(loChange.bound.toDouble() <= -8.0 + 1e-6 && loChange.bound.toDouble() >= -8.01)
+            assertTrue(hiChange.bound.toDouble() >= 6.0 - 1e-6 && hiChange.bound.toDouble() <= 6.01)
             assertEquals(originalObj, driver.solver.state.model.objective)
         }
     }
@@ -168,8 +170,8 @@ class BnbColumnProbingTest {
             )
 
             assertNotNull(changes)
-            assertEquals(BigFraction.ofLong(-8L), changes.first { !it.upper }.bound.value)
-            assertEquals(BigFraction.ofLong(6L), changes.first { it.upper }.bound.value)
+            assertEquals(BigFraction.ofLong(-8L), changes.first { !it.upper }.bound)
+            assertEquals(BigFraction.ofLong(6L), changes.first { it.upper }.bound)
             assertEquals(originalObj, driver.solver.state.model.objective)
         }
     }
