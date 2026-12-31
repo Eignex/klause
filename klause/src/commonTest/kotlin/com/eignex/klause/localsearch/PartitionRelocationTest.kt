@@ -113,7 +113,7 @@ class PartitionRelocationTest : RuntimeInitializedTest() {
         assertEquals(0L, state.cost)
         val coefficients = LongArray(state.problem.numIntVars)
         coefficients[ids.getValue("cost")] = -1L
-        state.shaping.objective = LinearObjective(intCoefficients = coefficients)
+        state.shaping.setObjective(LinearObjective(intCoefficients = coefficients))
         val strategy = Cbls(satisfiedSampleCount = 0, pairSwapCap = 0)
         repeat(8) {
             val move = strategy.pickMove(state) ?: return@repeat

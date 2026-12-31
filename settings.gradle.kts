@@ -33,4 +33,4 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-include(":klause-core", ":klause-cp", ":klause-simplex", ":klause-simplex-exact", ":klause", ":klause-test-fixtures", ":klause-bench", ":klause-cli")
+include(":klause-core", ":klause-cp", ":klause-localsearch", ":klause-simplex", ":klause-simplex-exact", ":klause", ":klause-test-fixtures", ":klause-bench", ":klause-cli")

@@ -19,6 +19,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":klause-core"))
             api(project(":klause-cp"))
+            api(project(":klause-localsearch"))
             api(project(":klause-simplex"))
             api(project(":klause-simplex-exact"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")

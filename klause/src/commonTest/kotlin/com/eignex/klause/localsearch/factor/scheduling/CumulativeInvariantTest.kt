@@ -312,7 +312,7 @@ class CumulativeInvariantTest {
         )
         val problem = intProblem(factor, *Array(4) { IntDomain(0, 100) })
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.violationSoftCap = 16
+        state.setViolationSoftCap(16)
         state.assignAndRecompute(0, 0, 0, 0)
         state.weights.factorWeights[0] = 2.5
 

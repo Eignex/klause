@@ -17,6 +17,10 @@ import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Candidate
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
@@ -30,6 +34,15 @@ import kotlin.time.TimeSource
 class RootBakeOutcome(val result: PropagationResult, val complete: Boolean)
 
 @InternalKlauseApi
+fun interface FinitePointChecker {
+    fun check(
+        candidate: Candidate<Sample, Unit>,
+        cancellation: ExecutionControl,
+        assumptions: Assumptions,
+    ): Verification<Sample, Unit>
+}
+
+@InternalKlauseApi
 interface RootBakeSupport {
     fun bakeRoot(
         problem: Problem,
@@ -38,6 +51,21 @@ interface RootBakeSupport {
     ): RootBakeOutcome
 
     fun usesCustomPropagation(selection: PreparedFactorProjections): Boolean = false
+
+    fun propagate(
+        problem: BakedProblem,
+        assumptions: Assumptions,
+        cancellation: ExecutionControl,
+    ): PropagationResult = PropagationResult.Implied.EMPTY
+
+    fun isPropagationFactor(factor: Factor): Boolean = false
+
+    fun openPointChecker(
+        problem: Problem,
+        selection: PreparedFactorProjections? = null,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        bake: Boolean = true,
+    ): FinitePointChecker? = null
 }
 
 /**
