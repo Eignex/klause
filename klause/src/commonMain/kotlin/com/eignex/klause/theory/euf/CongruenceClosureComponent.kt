@@ -15,6 +15,7 @@ import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -70,10 +71,8 @@ class CongruenceClosureComponent : SearchComponent {
     private val distinctGroupsByRep = ArrayList<IntArrayList>()
     private val lateDistinctConstants = ArrayList<LateDistinct>()
     private var nextAutoDistinctGroup = INITIAL_AUTO_DISTINCT_GROUP
-    private val watchUndoLevel = IntArrayList()
-    private val watchUndoKind = IntArrayList()
-    private val watchUndoA = IntArrayList()
-    private val watchUndoB = IntArrayList()
+    private val watchUndoHeaders = LongArrayList()
+    private val watchUndoOperands = LongArrayList()
 
     // Only distinct moves need these extra fields. They unwind in the same order as the watch trail.
     private val distinctDestinations = IntArrayList()
@@ -371,42 +370,47 @@ class CongruenceClosureComponent : SearchComponent {
         pendingConflict = null
         clearPendingPropagations()
         retractPendingBoolDeliveries(decisionLevel)
-        var top = watchUndoLevel.size - 1
-        while (top >= 0 && watchUndoLevel[top] > decisionLevel) {
-            when (watchUndoKind[top]) {
+        var top = watchUndoHeaders.size - 1
+        while (top >= 0) {
+            val header = watchUndoHeaders[top]
+            if ((header shr 32).toInt() <= decisionLevel) break
+            val operands = watchUndoOperands[top]
+            val a = (operands shr 32).toInt()
+            val b = operands.toInt()
+            when (header.toInt()) {
                 WATCH_UNDO_EQ_INDEX -> {
-                    val repR = watchUndoB[top]
+                    val repR = b
                     if (repR >= 0) eqWatchesByRep[repR].truncateTo(eqWatchesByRep[repR].size - 1)
-                    val repL = watchUndoA[top]
+                    val repL = a
                     eqWatchesByRep[repL].truncateTo(eqWatchesByRep[repL].size - 1)
                 }
 
-                WATCH_UNDO_EQ_MERGE -> eqWatchesByRep[watchUndoA[top]].truncateTo(watchUndoB[top])
+                WATCH_UNDO_EQ_MERGE -> eqWatchesByRep[a].truncateTo(b)
 
                 WATCH_UNDO_DISEQ_ADD -> {
                     val activation = activeDiseqWatches.size - 1
                     eqWatches[activeDiseqWatches[activation]].diseqActive = false
                     activeDiseqWatches.truncateTo(activation)
                     activeDiseqLevels.truncateTo(activation)
-                    val repR = watchUndoB[top]
-                    val repL = watchUndoA[top]
+                    val repR = b
+                    val repL = a
                     diseqsByRep[repR].truncateTo(diseqsByRep[repR].size - 1)
                     diseqsByRep[repL].truncateTo(diseqsByRep[repL].size - 1)
                 }
 
-                WATCH_UNDO_DISEQ_MERGE -> diseqsByRep[watchUndoA[top]].truncateTo(watchUndoB[top])
+                WATCH_UNDO_DISEQ_MERGE -> diseqsByRep[a].truncateTo(b)
 
                 WATCH_UNDO_DISTINCT_INDEX -> {
-                    val group = watchUndoA[top]
-                    val rep = watchUndoB[top]
+                    val group = a
+                    val rep = b
                     distinctRepByGroup[group]?.remove(rep)
                     val groups = distinctGroupsByRep[rep]
                     groups.truncateTo(groups.size - 1)
                 }
 
                 WATCH_UNDO_DISTINCT_MOVE -> {
-                    val group = watchUndoA[top]
-                    val repA = watchUndoB[top]
+                    val group = a
+                    val repA = b
                     val move = distinctDestinations.size - 1
                     val repB = distinctDestinations[move]
                     val movedTerm = distinctMovedTerms[move]
@@ -430,11 +434,9 @@ class CongruenceClosureComponent : SearchComponent {
             top--
         }
         val newUndoSize = top + 1
-        if (newUndoSize < watchUndoLevel.size) {
-            watchUndoLevel.truncateTo(newUndoSize)
-            watchUndoKind.truncateTo(newUndoSize)
-            watchUndoA.truncateTo(newUndoSize)
-            watchUndoB.truncateTo(newUndoSize)
+        if (newUndoSize < watchUndoHeaders.size) {
+            watchUndoHeaders.truncateTo(newUndoSize)
+            watchUndoOperands.truncateTo(newUndoSize)
         }
         if (cc.currentLevel > decisionLevel) {
             resetMergeCursors()
@@ -745,10 +747,8 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun pushWatchUndo(level: Int, kind: Int, a: Int, b: Int) {
-        watchUndoLevel.add(level)
-        watchUndoKind.add(kind)
-        watchUndoA.add(a)
-        watchUndoB.add(b)
+        watchUndoHeaders.add(CongruenceClosure.packPair(level, kind))
+        watchUndoOperands.add(CongruenceClosure.packPair(a, b))
     }
 
     private fun buildDiseqConflict(watch: EqualityWatch): SearchExplanation {
