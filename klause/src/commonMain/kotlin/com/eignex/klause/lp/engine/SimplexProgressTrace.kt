@@ -1,27 +1,6 @@
 package com.eignex.klause.lp.engine
 
-internal enum class SimplexProfilePhase {
-    SOLVE,
-    PRICING,
-    FTRAN,
-    BTRAN,
-    UPDATE,
-    REFACTOR,
-    FEASIBILITY_REPAIR,
-    FEASIBILITY_SCAN,
-    OUTPUT,
-}
-
 internal enum class SimplexPhase { DUAL, BOXED_DUAL, PRIMAL_FEASIBILITY, PRIMAL_OBJECTIVE }
-
-internal enum class SimplexBasisOperation {
-    DENSE_FTRAN,
-    DENSE_BTRAN,
-    ENTERING_FTRAN,
-    FLIP_FTRAN,
-    PIVOTAL_BTRAN,
-    WEIGHT_FTRAN,
-}
 
 internal data class SimplexProgressSample(
     val phase: SimplexPhase,
@@ -33,32 +12,12 @@ internal data class SimplexProgressSample(
     val violatedBasics: Int,
 )
 
-internal class SimplexProgressTrace(val profile: Boolean = false) {
-    val phaseNanos = mutableMapOf<SimplexProfilePhase, Long>()
-    val phaseCalls = mutableMapOf<SimplexProfilePhase, Long>()
-    var checkpointNanos = 0L
-    var sourcePrimalResidual: Double? = null
-    var sourceBoundViolation: Double? = null
-    var sourceBasicDualResidual: Double? = null
-
-    fun recordPhase(phase: SimplexProfilePhase, nanos: Long) {
-        phaseNanos[phase] = phaseNanos.getOrElse(phase) { 0L } + nanos
-        phaseCalls[phase] = phaseCalls.getOrElse(phase) { 0L } + 1L
-    }
-
+internal class SimplexProgressTrace {
     val samples = mutableListOf<SimplexProgressSample>()
     val iterations = mutableMapOf<SimplexPhase, Int>()
     val degenerateSteps = mutableMapOf<SimplexPhase, Int>()
     val boundFlips = mutableMapOf<SimplexPhase, Int>()
-    val basisSolves = mutableMapOf<SimplexBasisOperation, Int>()
-    val basisWork = mutableMapOf<SimplexBasisOperation, Long>()
     var pricedColumns = 0L
-    var primalValueUpdates = 0
-
-    fun basisSolve(operation: SimplexBasisOperation, work: Long) {
-        basisSolves[operation] = basisSolves.getOrElse(operation) { 0 } + 1
-        basisWork[operation] = basisWork.getOrElse(operation) { 0L } + work
-    }
 
     fun iteration(phase: SimplexPhase): Boolean {
         val count = iterations.getOrElse(phase) { 0 }

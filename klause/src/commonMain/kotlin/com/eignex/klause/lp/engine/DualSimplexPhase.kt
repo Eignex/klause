@@ -171,9 +171,7 @@ internal class DualSimplexPhase(
             var trueWeight: Double
             var weightCorrections = 0
             while (true) {
-                r = kernel.profiled(SimplexProfilePhase.PRICING) {
-                    leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
-                }
+                r = leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
                 refreshLeaving = false
                 if (r == -1 && valueUpdates > 0) {
                     progress.dualIterations--
@@ -223,7 +221,7 @@ internal class DualSimplexPhase(
                     break
                 }
                 pricingState.correctWeight(r, trueWeight)
-                kernel.profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
+                leavingPricing.correctWeight(r)
                 observations.lastDevexWeightCorrections++
                 weightCorrections++
                 if (cancellation()) {
@@ -400,11 +398,9 @@ internal class DualSimplexPhase(
                 0.0
             }
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
-            kernel.profiled(SimplexProfilePhase.PRICING) {
-                reducedPricing.advance(
-                    pivotRow, pivotRowNorm, pivotRowEntryBound, epoch, touchedCount, q, r, leaving, spikePivot,
-                )
-            }
+            reducedPricing.advance(
+                pivotRow, pivotRowNorm, pivotRowEntryBound, epoch, touchedCount, q, r, leaving, spikePivot,
+            )
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
             if (pricingState.steepestEdge) {
@@ -455,12 +451,10 @@ internal class DualSimplexPhase(
             betaCurrent = false
             if (carried) {
                 valueDrift = nextDrift
-                kernel.profiled(SimplexProfilePhase.PRICING) {
-                    if (flipDelta != null) {
-                        leavingPricing.update(flipDelta, numerical, beta, enforced, finiteLower, finiteUpper)
-                    }
-                    leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                if (flipDelta != null) {
+                    leavingPricing.update(flipDelta, numerical, beta, enforced, finiteLower, finiteUpper)
                 }
+                leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
             }
             observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
@@ -607,7 +601,7 @@ internal class DualSimplexPhase(
         maxColNnz: Int,
         numVars: Int,
         feasibilityOnly: Boolean,
-    ): Int = kernel.profiled(SimplexProfilePhase.PRICING) {
+    ): Int {
         var maxContribution = 0.0
         var sumContribution = 0.0
         var hasNonFinite = false
@@ -634,7 +628,7 @@ internal class DualSimplexPhase(
         }
         if (rowEntries == 0L) {
             pivotRowEntryBound = 0.0
-            return@profiled 0
+            return 0
         }
         pivotRowEntryBound = if (hasNonFinite || !sumContribution.isFinite()) {
             Double.POSITIVE_INFINITY
@@ -660,7 +654,7 @@ internal class DualSimplexPhase(
                     )
                 }
             }
-            return@profiled DENSE_PIVOT_ROW
+            return DENSE_PIVOT_ROW
         }
         var touchedCount = 0
         pivotRow.forEachStored { i, rhoI ->
@@ -673,7 +667,7 @@ internal class DualSimplexPhase(
                 )
             }
         }
-        return@profiled touchedCount
+        return touchedCount
     }
 
     private fun invalidateColumnEligibility() {
@@ -735,14 +729,14 @@ internal class DualSimplexPhase(
         enforced: BooleanArray?,
         feasibilityOnly: Boolean,
         fixedColumns: BooleanArray?,
-    ): Boolean = kernel.profiled(SimplexProfilePhase.PRICING) {
+    ): Boolean {
         eligibleCount = 0
         smallPivotCols.clear()
         smallPivotSeen = false
         smallPivotCapacity = 0.0
         smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
         smallPivotSafeDualStepCeiling = Double.POSITIVE_INFINITY
-        if (touchedCount == 0) return@profiled true
+        if (touchedCount == 0) return true
         val numVars = model.numVars
         if (!colStateReady) {
             if (touchedCount < 0) {
@@ -768,11 +762,11 @@ internal class DualSimplexPhase(
             val count = priceFilteredCandidates(
                 model, numerical, elig, rawCount, pivotRowEntries, colState, enteringRatios,
             )
-            if (count < 0) return@profiled false
+            if (count < 0) return false
             eligibleCount = count
-            return@profiled true
+            return true
         }
-        if (colStateReady) {
+        return if (colStateReady) {
             collectEligibleWithState(model, numerical, touchedCount, belowLower, feasibilityOnly)
         } else {
             collectEligibleUnindexedSparse(
@@ -1377,7 +1371,7 @@ internal class DualSimplexPhase(
         model: LpModel,
         numerical: LpScalingView,
         zeroObjective: Boolean,
-    ): EnteringChoice = kernel.profiled(SimplexProfilePhase.PRICING) {
+    ): EnteringChoice {
         var leadingCol = elig[0]
         var leadingRatio = ratioBuf[leadingCol]
         var secondRatio = Double.POSITIVE_INFINITY
@@ -1405,7 +1399,7 @@ internal class DualSimplexPhase(
         val leadingRange = artificialBounds.boundRange(model, numerical, leadingCol)
         val leadingCanFlip =
             eligSize > 1 && leadingRange < Double.MAX_VALUE && leadingMag * leadingRange < delta - tolerance
-        if (!leadingCanFlip) {
+        return if (!leadingCanFlip) {
             val remaining = maxOf(delta, 0.0)
             val best = if (secondRatio > harrisBound) {
                 singleHarrisCandidate(leadingCol, leadingMag, leadingRange, remaining, theoryCandidates)
