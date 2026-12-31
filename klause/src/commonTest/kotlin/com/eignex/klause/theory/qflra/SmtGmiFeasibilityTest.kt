@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.Basis
@@ -11,6 +12,7 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.exactColumn
@@ -65,7 +67,8 @@ class SmtGmiFeasibilityTest {
             val point = listOf(quarter, BigFraction.of(BIG_ONE, bigIntOf(6)))
             val guard = SearchDecision.Bool(0)
             assertIs<ComponentResult.Consistent>(context.push(guard))
-            assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
+            val bound = LpPremisedBound(3, false, zero, SearchAtomPremise.Asserted(guard))
+            assertEquals(LpBoundBatchResult.Applied(1), lp.assertBounds(listOf(bound)))
             val guarded = lp.state
 
             val guardedTrial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
@@ -143,7 +146,8 @@ class SmtGmiFeasibilityTest {
             val point = listOf(quarter, BigFraction.of(BIG_ONE, bigIntOf(6)))
             val guard = SearchDecision.Bool(0)
             assertIs<ComponentResult.Consistent>(context.push(guard))
-            assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
+            val bound = LpPremisedBound(3, false, zero, SearchAtomPremise.Asserted(guard))
+            assertEquals(LpBoundBatchResult.Applied(1), lp.assertBounds(listOf(bound)))
 
             val trial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,

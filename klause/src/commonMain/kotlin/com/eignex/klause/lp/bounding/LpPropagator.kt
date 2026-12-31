@@ -134,8 +134,6 @@ internal class LpPropagator(
     val componentOwnerIdentity: Any? get() = owner?.componentOwnerIdentity
     private var solved = false
     private val witnesses = HashMap<Long, SearchAtomPremise>()
-    var sourcePremises: LpSourcePremises? = null
-        private set
     private val emptyMetrics = LpSolveMetrics()
     var lastMetrics = emptyMetrics
         private set
@@ -202,7 +200,6 @@ internal class LpPropagator(
         val initial = LpExactState(model)
         owner = newOwner(initial)
         modelKey = key
-        sourcePremises = LpSourcePremises(key)
         return true
     }
 
@@ -258,31 +255,6 @@ internal class LpPropagator(
         }
         return true
     }
-
-    fun assertBound(
-        column: Int,
-        upper: Boolean,
-        side: ExactLpSide,
-        premise: SearchAtomPremise = SearchAtomPremise.Unavailable,
-    ): Boolean {
-        val current = owner ?: return false
-        if (column !in 0 until current.state.model.numVars) return invalidate()
-        val previous = current.state.activeSide(column, upper)?.side
-        if (previous != null && !side.strongerThan(previous, upper)) return true
-        val witness = nextWitness++
-        onEdit(current.state.model.numVars.toLong())
-        if (witness == Long.MAX_VALUE || !current.assertBound(column, upper, side, witness)) {
-            return invalidate()
-        }
-        witnesses[witness] = premise
-        resetSolveMetrics()
-        return true
-    }
-
-    fun assertBounds(bound: LpPremisedBound): LpBoundBatchResult = withOwner { current ->
-        current.state.conflict?.let { return@withOwner LpBoundBatchResult.Conflict(0, it) }
-        assertSingleBound(current, bound)
-    } ?: LpBoundBatchResult.Declined(0)
 
     fun assertBounds(bounds: List<LpPremisedBound>): LpBoundBatchResult = withOwner { current ->
         current.state.conflict?.let { return@withOwner LpBoundBatchResult.Conflict(0, it) }
@@ -410,8 +382,6 @@ internal class LpPropagator(
         cancellation.admission?.exhausted == true || token.admission?.exhausted == true ||
             cancellation.pollStop() || token.pollStop()
 
-    fun deactivate(row: Long): Boolean = owner?.deactivate(row) == true
-
     fun compact(
         before: LpExactState,
         remap: LpLayoutRemap,
@@ -485,12 +455,6 @@ internal class LpPropagator(
             resetSolveMetrics()
             edit.commit()
             true
-        }
-    } == true
-
-    fun prepare(token: ExecutionControl, workAllowance: Long): Boolean = withOwner { current ->
-        withPreparationReport(current, updateLast = true) {
-            current.prepare(token, workAllowance)
         }
     } == true
 
@@ -594,7 +558,6 @@ internal class LpPropagator(
         if (withOwner { it.resetRoot(cancellation) } != true) return invalidate()
         witnesses.clear()
         nextWitness = 0L
-        sourcePremises = LpSourcePremises(requireNotNull(modelKey))
         return true
     }
 
@@ -617,14 +580,8 @@ internal class LpPropagator(
         )
     }
 
-    private inline fun <T> withPreparationReport(
-        current: LpScopedSolver, updateLast: Boolean = false, action: () -> T,
-    ): T = runFinally({
-        if (updateLast) {
-            lastMetrics = emptyMetrics.withPreparation(current)
-            onPreparation?.invoke(lastMetrics)
-        } else onPreparation?.invoke(emptyMetrics.withPreparation(current))
-    }, action)
+    private inline fun <T> withPreparationReport(current: LpScopedSolver, action: () -> T): T =
+        runFinally({ onPreparation?.invoke(emptyMetrics.withPreparation(current)) }, action)
 
     override fun initialize(context: SearchContext): ComponentResult {
         if (proofContext != null && proofContext !== context) return ComponentResult.Indeterminate
@@ -643,7 +600,6 @@ internal class LpPropagator(
         if (owner != null && policy.eagerAssertionScopes && !atLevel(context.decisionLevel, token)) {
             return ComponentResult.Indeterminate
         }
-        sourcePremises?.record(decision, context)
         return policy.assert(decision, context)
     }
 
@@ -712,7 +668,6 @@ internal class LpPropagator(
         invalidated = false
         modelKey = null
         proofContext = null
-        sourcePremises = null
         witnesses.clear()
         solved = false
         nextWitness = 0L

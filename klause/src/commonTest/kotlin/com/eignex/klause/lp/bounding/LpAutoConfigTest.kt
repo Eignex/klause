@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,10 +48,11 @@ class LpAutoConfigTest {
             val relaxation = assertNotNull(engine.lpRelaxer).build(PropagationSession(problem))
             assertEquals(setOf(0, 1, 4), relaxation.hullFactorIds.toSet())
             assertEquals(3, relaxation.colReq.count { it?.size == 2 })
-            engine.forObjective(objective.negated(), ExecutionControl.Never).use { alternate ->
-                val rebuilt = assertNotNull(alternate.lpRelaxer).build(PropagationSession(problem))
-                assertEquals(relaxation.hullFactorIds.toSet(), rebuilt.hullFactorIds.toSet())
-            }
+            LpEngine(problem, objective.negated(), LpParams(lpConfig = LpConfig.AUTO), SolveStatsSink("alternate"))
+                .use { alternate ->
+                    val rebuilt = assertNotNull(alternate.lpRelaxer).build(PropagationSession(problem))
+                    assertEquals(relaxation.hullFactorIds.toSet(), rebuilt.hullFactorIds.toSet())
+                }
         }
     }
 

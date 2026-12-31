@@ -82,12 +82,14 @@ class LpPropagatorBoundsTest {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
             val column = base.intColOf[0]
-            assertTrue(lp.assertBound(column, false, ExactLpSide(ExactLpNumber.of(1L)), root))
+            val rootBound = LpPremisedBound(column, false, ExactLpSide(ExactLpNumber.of(1L)), root)
+            assertEquals(LpBoundBatchResult.Applied(1), lp.assertBounds(listOf(rootBound)))
             val rootWitness = assertNotNull(lp.state?.activeSide(column, false)).witness
             lp.retract(0)
             assertSame(root, lp.boundPremise(rootWitness))
             assertTrue(lp.atLevel(1))
-            assertTrue(lp.assertBound(column, false, ExactLpSide(ExactLpNumber.of(2L)), child))
+            val childBound = LpPremisedBound(column, false, ExactLpSide(ExactLpNumber.of(2L)), child)
+            assertEquals(LpBoundBatchResult.Applied(1), lp.assertBounds(listOf(childBound)))
             val childWitness = assertNotNull(lp.state?.activeSide(column, false)).witness
             assertSame(child, lp.boundPremise(childWitness))
 
@@ -285,39 +287,27 @@ class LpPropagatorBoundsTest {
 
             assertEquals(
                 LpBoundBatchResult.Applied(0),
-                lp.assertBounds(
-                    LpPremisedBound(
-                        col,
-                        false,
-                        ExactLpSide(ExactLpNumber.of(0L)),
-                        SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
-                    ),
-                ),
+                lp.assertBounds(listOf(
+                    LpPremisedBound(col, false, ExactLpSide(ExactLpNumber.of(0L)),
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(0))),
+                )),
             )
             assertSame(before, lp.state)
 
             assertEquals(
                 LpBoundBatchResult.Applied(1),
-                lp.assertBounds(
-                    LpPremisedBound(
-                        col,
-                        false,
-                        ExactLpSide(ExactLpNumber.of(6L)),
-                        SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
-                    ),
-                ),
+                lp.assertBounds(listOf(
+                    LpPremisedBound(col, false, ExactLpSide(ExactLpNumber.of(6L)),
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(0))),
+                )),
             )
             assertEquals(BigFraction.ofLong(6L), assertNotNull(lp.state?.activeSide(col, false)).side.number.value)
 
             val conflict = assertIs<LpBoundBatchResult.Conflict>(
-                lp.assertBounds(
-                    LpPremisedBound(
-                        col,
-                        true,
-                        ExactLpSide(ExactLpNumber.of(4L)),
-                        SearchAtomPremise.Asserted(SearchDecision.Bool(2)),
-                    ),
-                ),
+                lp.assertBounds(listOf(
+                    LpPremisedBound(col, true, ExactLpSide(ExactLpNumber.of(4L)),
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(2))),
+                )),
             )
             assertEquals(1, conflict.count)
             val explained = assertIs<ComponentResult.Conflict>(lp.propagate(session))
