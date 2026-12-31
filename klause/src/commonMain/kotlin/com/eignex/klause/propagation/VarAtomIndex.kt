@@ -7,29 +7,27 @@ import com.eignex.util.collections.LongArrayList
 // move flips a contiguous threshold range per kind, so wakeups visit exactly the
 // flipped atoms via binary search.
 internal class VarAtomIndex {
-    internal val ge = AtomRun()
-    internal val le = AtomRun()
-    internal val eq = AtomRun()
+    private val runs = arrayOfNulls<AtomRun>(AtomKind.entries.size)
+    internal val ge get() = runs[AtomKind.GE.ordinal]
+    internal val le get() = runs[AtomKind.LE.ordinal]
+    internal val eq get() = runs[AtomKind.EQ.ordinal]
 
-    fun insert(kind: AtomKind, k: Long, id: Int) = runOf(kind).insert(k, id)
-
-    fun find(kind: AtomKind, k: Long): Int = runOf(kind).find(k)
-
-    fun runOf(kind: AtomKind): AtomRun = when (kind) {
-        AtomKind.GE -> ge
-        AtomKind.LE -> le
-        AtomKind.EQ -> eq
+    fun insert(kind: AtomKind, k: Long, id: Int) {
+        val run = runs[kind.ordinal] ?: AtomRun().also { runs[kind.ordinal] = it }
+        run.insert(k, id)
     }
 
+    fun find(kind: AtomKind, k: Long): Int = runs[kind.ordinal]?.find(k) ?: -1
+
     fun hasCrossedMin(oldMin: Long, newMin: Long): Boolean =
-        ge.hasInRange(oldMin + 1, newMin - 1) ||
-            le.hasInRange(oldMin, newMin - 1) ||
-            eq.hasInRange(oldMin, newMin - 1)
+        ge?.hasInRange(oldMin + 1, newMin - 1) == true ||
+            le?.hasInRange(oldMin, newMin - 1) == true ||
+            eq?.hasInRange(oldMin, newMin - 1) == true
 
     fun hasCrossedMax(newMax: Long, oldMax: Long): Boolean =
-        le.hasInRange(newMax + 1, oldMax - 1) ||
-            ge.hasInRange(newMax + 1, oldMax) ||
-            eq.hasInRange(newMax + 1, oldMax)
+        le?.hasInRange(newMax + 1, oldMax - 1) == true ||
+            ge?.hasInRange(newMax + 1, oldMax) == true ||
+            eq?.hasInRange(newMax + 1, oldMax) == true
 }
 
 // One kind's `(threshold → atom id)` run: a sorted main array plus a small sorted staging buffer.
@@ -124,8 +122,8 @@ internal class AtomRun {
 }
 
 // Walks the main run and the staging buffer in lockstep, so a scan never forces a merge.
-internal inline fun AtomRun.visitRange(from: Long, to: Long, action: (atomId: Int) -> Unit) {
-    if (to < from) return
+internal inline fun AtomRun?.visitRange(from: Long, to: Long, action: (atomId: Int) -> Unit) {
+    if (this == null || to < from) return
     var i = mainKeys.lowerBound(from)
     var j = pendKeys.lowerBound(from)
     while (true) {
