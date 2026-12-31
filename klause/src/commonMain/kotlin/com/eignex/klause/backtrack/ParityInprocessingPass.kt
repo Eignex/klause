@@ -71,17 +71,16 @@ internal class ParityInprocessingPass(
         val vars = IntArrayList()
         val offsets = IntArrayList().apply { add(0) }
         val rhs = IntArrayList()
-        val gateLit1 = IntArrayList()
-        val gateLit2 = IntArrayList()
+        val gateLits = IntArrayList()
         if (!table.extractInto(vars, offsets, rhs, budget)) return
         if (wideLits != null && wideOffsets != null && wideOffsets.size >= 3 &&
-            !collectGateRows(session, wideLits, wideOffsets, vars, offsets, rhs, gateLit1, gateLit2, budget)
+            !collectGateRows(session, wideLits, wideOffsets, vars, offsets, rhs, gateLits, budget)
         ) {
             return
         }
         val rows = ParityRows(
             vars.toIntArray(), offsets.toIntArray(), rhs.toIntArray(),
-            session.problem.numBoolVars, gateLit1.toIntArray(), gateLit2.toIntArray(),
+            session.problem.numBoolVars, gateLits.toIntArray(),
         )
         if (rows.count > 0 && !eliminate(session, rows, scratchLimit, budget)) return
         completedOnce = true
@@ -104,23 +103,21 @@ internal class ParityInprocessingPass(
         for (component in components) {
             if (budget.stopped()) return false
             if (component.rowIndices.size < 2) continue
-            val outcome = eliminateComponent(
-                rows, component, scratchLimit, scratchLimit - attachedBytes, budget, derivedPins, derivedBinaries,
-            ) ?: return false
-            if (outcome.unsat) {
+            val result = eliminateComponent(
+                rows, component, scratchLimit, scratchLimit - attachedBytes, budget,
+                derivedPins, derivedBinaries, attached,
+            )
+            if (result == ELIMINATE_STOPPED) return false
+            if (result == ELIMINATE_UNSAT) {
                 budget.note("RootUnsat")
                 session.markRootUnsat()
                 return false
             }
-            outcome.gaussian?.let { gaussian ->
-                attached.add(gaussian)
-                attachedBytes += outcome.attachedBytes
-            }
+            attachedBytes += result
         }
         if (!applyDerived(session, derivedPins, derivedBinaries, budget)) return false
         if (attached.isNotEmpty() && !budget.stopped() && session.canSimplifyRoot) {
-            val attachWork = attached.size * 16
-            if (attachWork.toLong() > budget.remaining || !budget.visit(attachWork)) return false
+            if (!budget.visitBounded(attached.size.toLong() * 16L)) return false
             session.attachRootParities(attached)
             budget.note("AttachedSystems", attached.size.toLong())
             if (session.isUnsatAtRoot || session.fixpointCancelled) return false
@@ -128,19 +125,26 @@ internal class ParityInprocessingPass(
         return true
     }
 
-    // Newest first, over at most the scan limit of binaries. False when the budget or action stops the scan.
-    private inline fun forEachLearnedBinary(
+    private inline fun forEachRootClause(
         session: PropagationSession,
         budget: InprocessingBudget,
-        action: (IntArray) -> Boolean,
+        factorVisit: Int,
+        action: (IntArray, Boolean) -> Boolean,
     ): Boolean {
+        val factors = session.problem.factors
+        for (index in factors.indices) {
+            if (!budget.visit(factorVisit)) return false
+            val factor = factors[index] as? Clause ?: continue
+            if (factor.tautological || session.rootSourceClauseSize(index) == 0) continue
+            if (!action(factor.literals, true)) return false
+        }
         var unscanned = tuning.parityMaxLearnedBinaryScan
         for (index in session.learnedClauseCount - 1 downTo 0) {
             if (unscanned <= 0) break
             if (!budget.visit(2)) return false
             if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
             unscanned--
-            if (!action(session.learnedClauseLiterals(index))) return false
+            if (!action(session.learnedClauseLiterals(index), false)) return false
         }
         return true
     }
@@ -202,29 +206,22 @@ internal class ParityInprocessingPass(
         wideOffsets: IntArrayList?,
         budget: InprocessingBudget,
     ): Boolean {
-        val factors = session.problem.factors
         val active = IntArray(if (wideLits != null) PARITY_MAX_WIDE_WIDTH else 3)
-        fun recordCube(width: Int): Boolean {
-            var forbidden = 0
-            for (i in 0 until width) if (!Lit.isPositive(active[i])) forbidden = forbidden or (1 shl i)
-            val third = if (width == 3) Lit.variable(active[2]) else PARITY_BINARY_SENTINEL
-            return table.record(Lit.variable(active[0]), Lit.variable(active[1]), third, forbidden, budget)
-        }
-        for (index in factors.indices) {
-            if (!budget.visit(2)) return false
-            val factor = factors[index] as? Clause ?: continue
-            if (factor.tautological || session.rootSourceClauseSize(index) == 0) continue
-            val width = extractActiveClause(session, factor.literals, active, budget)
+        return forEachRootClause(session, budget, factorVisit = 2) { literals, isSource ->
+            val width = extractActiveClause(session, literals, active, budget)
             if (width < 0) return false
-            if (width in 2..3 && !recordCube(width)) return false
-            if (width >= 4 && wideLits != null && wideOffsets != null) {
+            if (width in 2..3) {
+                var forbidden = 0
+                for (i in 0 until width) if (!Lit.isPositive(active[i])) forbidden = forbidden or (1 shl i)
+                val third = if (width == 3) Lit.variable(active[2]) else PARITY_BINARY_SENTINEL
+                if (!table.record(Lit.variable(active[0]), Lit.variable(active[1]), third, forbidden, budget)) {
+                    return false
+                }
+            } else if (isSource && width >= 4 && wideLits != null && wideOffsets != null) {
                 for (i in 0 until width) wideLits.add(active[i])
                 wideOffsets.add(wideLits.size)
             }
-        }
-        return forEachLearnedBinary(session, budget) { literals ->
-            val width = extractActiveClause(session, literals, active, budget)
-            width >= 0 && (width !in 2..3 || recordCube(width))
+            true
         }
     }
 
@@ -270,8 +267,7 @@ internal class ParityInprocessingPass(
         vars: IntArrayList,
         rowOffsets: IntArrayList,
         rhs: IntArrayList,
-        gateLit1: IntArrayList,
-        gateLit2: IntArrayList,
+        gateLits: IntArrayList,
         budget: InprocessingBudget,
     ): Boolean {
         val varToLocal = MutableIntIntMap()
@@ -300,7 +296,7 @@ internal class ParityInprocessingPass(
             }
         }
         val wVars = localToVar.size
-        if (wVars < 4 || pairs.size.toLong() > budget.remaining || !budget.visit(pairs.size)) return wVars < 4
+        if (wVars < 4 || !budget.visitBounded(pairs.size.toLong())) return wVars < 4
         val best = IntArray(wVars * 2) { -1 }
         val top1 = IntArray(wVars * 2)
         val top2 = IntArray(wVars * 2)
@@ -330,52 +326,52 @@ internal class ParityInprocessingPass(
         }
         candidates.sortByDescending { top1[it] }
         val gateOfVar = IntArray(wVars) { -1 }
-        val gateLocal1 = IntArrayList()
-        val gateLocal2 = IntArrayList()
+        val gateLocal = IntArrayList()
         for (a in candidates) {
             val b = best[a]
             val va = Lit.variable(a)
             val vb = Lit.variable(b)
             if (gateOfVar[va] < 0 && gateOfVar[vb] < 0) {
-                gateOfVar[va] = gateLit1.size
-                gateOfVar[vb] = gateLit1.size
-                gateLocal1.add(Lit.negate(a))
-                gateLocal2.add(Lit.negate(b))
-                gateLit1.add(Lit.make(localToVar[va], !Lit.isPositive(a)))
-                gateLit2.add(Lit.make(localToVar[vb], !Lit.isPositive(b)))
+                val g = gateLocal.size ushr 1
+                gateOfVar[va] = g
+                gateOfVar[vb] = g
+                gateLocal.add(Lit.negate(a))
+                gateLocal.add(Lit.negate(b))
+                gateLits.add(Lit.make(localToVar[va], !Lit.isPositive(a)))
+                gateLits.add(Lit.make(localToVar[vb], !Lit.isPositive(b)))
             }
         }
-        if (gateLit1.isEmpty()) return true
+        val gateCount = gateLocal.size ushr 1
+        if (gateCount == 0) return true
         val active = IntArray(3)
         val localBuf = IntArray(3)
-        fun addShort(clauseLits: IntArray): Boolean {
+        val addedShort = forEachRootClause(session, budget, factorVisit = 1) { clauseLits, _ ->
             val w = extractActiveClause(session, clauseLits, active, budget)
             if (w < 0) return false
-            if (w < 2) return true
-            for (i in 0 until w) {
-                val lv = varToLocal.getOrDefault(Lit.variable(active[i]), -1)
-                if (lv < 0) return true
-                localBuf[i] = Lit.make(lv, Lit.isPositive(active[i]))
+            if (w >= 2) {
+                var allLocal = true
+                for (i in 0 until w) {
+                    val lv = varToLocal.getOrDefault(Lit.variable(active[i]), -1)
+                    if (lv < 0) {
+                        allLocal = false
+                        break
+                    }
+                    localBuf[i] = Lit.make(lv, Lit.isPositive(active[i]))
+                }
+                if (allLocal) {
+                    for (i in 0 until w) lits.add(localBuf[i])
+                    offsets.add(lits.size)
+                }
             }
-            for (i in 0 until w) lits.add(localBuf[i])
-            offsets.add(lits.size)
-            return true
+            true
         }
-        val factors = session.problem.factors
-        for (index in factors.indices) {
-            if (!budget.visit(1)) return false
-            val factor = factors[index] as? Clause ?: continue
-            if (factor.tautological || session.rootSourceClauseSize(index) == 0) continue
-            if (!addShort(factor.literals)) return false
-        }
-        if (!forEachLearnedBinary(session, budget, ::addShort)) return false
+        if (!addedShort || !budget.visitBounded(lits.size.toLong())) return false
         val occ = Array(wVars) { IntArrayList() }
         val clauseCount = offsets.size - 1
-        if (lits.size.toLong() > budget.remaining || !budget.visit(lits.size)) return false
         for (cid in 0 until clauseCount) {
             for (i in offsets[cid] until offsets[cid + 1]) occ[Lit.variable(lits[i])].add(cid)
         }
-        val totalTerms = wVars + gateLit1.size
+        val totalTerms = wVars + gateCount
         val varPos = IntArray(wVars) { -1 }
         val clauseMark = GenerationMarks(clauseCount)
         val checked = LongHashSet()
@@ -403,8 +399,8 @@ internal class ParityInprocessingPass(
                 if (g < 0) {
                     support[k++] = lv
                 } else {
-                    support[k++] = Lit.variable(gateLocal1[g])
-                    support[k++] = Lit.variable(gateLocal2[g])
+                    support[k++] = Lit.variable(gateLocal[g shl 1])
+                    support[k++] = Lit.variable(gateLocal[(g shl 1) + 1])
                 }
             }
             if (m < 2 || k < 4) continue
@@ -441,7 +437,8 @@ internal class ParityInprocessingPass(
                 parityMask = parityMask xor if (t < wVars) {
                     PARITY_VAR_MASKS[varPos[t]]
                 } else {
-                    litMask(gateLocal1[t - wVars]) and litMask(gateLocal2[t - wVars])
+                    val base = (t - wVars) shl 1
+                    litMask(gateLocal[base]) and litMask(gateLocal[base + 1])
                 }
             }
             for (p in 0..1) {
@@ -509,6 +506,7 @@ internal class ParityInprocessingPass(
         }
     }
 
+    // Returns attached bytes (>= 0), ELIMINATE_UNSAT on contradiction, or ELIMINATE_STOPPED when budget expires.
     @Suppress("LongParameterList")
     private fun eliminateComponent(
         rows: ParityRows,
@@ -518,7 +516,8 @@ internal class ParityInprocessingPass(
         budget: InprocessingBudget,
         derivedPins: IntArrayList,
         derivedBinaries: IntArrayList,
-    ): ComponentOutcome? {
+        attached: ArrayList<GaussianXor>,
+    ): Long {
         val vars = component.variables
         val cols = vars.size
         // `vars` is sorted ascending, so plain vars (< numBoolVars) precede virtual gates and gates pivot out first.
@@ -529,11 +528,9 @@ internal class ParityInprocessingPass(
         val rowWords = (rowCount + 63) ushr 6
         val matrixBytes = rowCount.toLong() * words * Long.SIZE_BYTES +
             cols.toLong() * rowWords * Long.SIZE_BYTES +
-            rowCount.toLong() * Int.SIZE_BYTES * 2L +
-            cols.toLong() * Int.SIZE_BYTES * 2L
-        if (matrixBytes > scratchLimit) return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
-        val setupWork = minOf(Int.MAX_VALUE.toLong(), rowCount.toLong() * words + cols.toLong() * rowWords).toInt()
-        if (setupWork.toLong() > budget.remaining || !budget.visit(setupWork)) return null
+            (rowCount.toLong() + cols.toLong()) * Int.SIZE_BYTES * 2L
+        if (matrixBytes > scratchLimit) return 0L
+        if (!budget.visitBounded(rowCount.toLong() * words + cols.toLong() * rowWords)) return ELIMINATE_STOPPED
 
         val colOfVar = MutableIntIntMap(cols * 2)
         for (i in vars.indices) colOfVar.put(vars[i], i)
@@ -546,57 +543,58 @@ internal class ParityInprocessingPass(
             val src = rowIndices[r]
             val start = rows.offsets[src]
             val end = rows.offsets[src + 1]
-            if (!budget.visit(end - start + 1)) return null
+            if (!budget.visit(end - start + 1)) return ELIMINATE_STOPPED
             rhs[r] = rows.rhs[src]
-            for (i in start until end) setMatrixBit(masks, colRows, r, colOfVar.getOrDefault(rows.vars[i], -1))
+            for (i in start until end) {
+                val c = colOfVar.getOrDefault(rows.vars[i], -1)
+                masks[r][c ushr 6] = masks[r][c ushr 6] or (1L shl (c and 63))
+                colRows[c][r ushr 6] = colRows[c][r ushr 6] or (1L shl (r and 63))
+            }
         }
 
         var rank = 0
         for (col in cols - 1 downTo 0) {
-            if (!budget.visit(1)) return null
-            val sel = selectPivotRow(colRows[col], rank, rowWords, budget) ?: return null
+            if (!budget.visit(1)) return ELIMINATE_STOPPED
+            val sel = selectPivotRow(colRows[col], rank, rowWords, budget) ?: return ELIMINATE_STOPPED
             if (sel < 0) continue
-            if (sel != rank && !swapMatrixRows(masks, colRows, rhs, rank, sel, words, budget)) return null
+            if (sel != rank && !swapMatrixRows(masks, colRows, rhs, rank, sel, words, budget)) return ELIMINATE_STOPPED
             pivotColumns[rank] = col
-            if (!eliminateBelow(masks, colRows, rhs, rank, col, rowWords, budget)) return null
-            rank++
-            if (rank == rowCount) break
+            if (!eliminateBelow(masks, colRows, rhs, rank, col, rowWords, budget)) return ELIMINATE_STOPPED
+            if (++rank == rowCount) break
         }
 
         for (r in rank until rowCount) {
-            if (!budget.visit(1)) return null
-            if (rhs[r] != 0) return ComponentOutcome(unsat = true, gaussian = null, attachedBytes = 0L)
+            if (!budget.visit(1)) return ELIMINATE_STOPPED
+            if (rhs[r] != 0) return ELIMINATE_UNSAT
         }
-        if (rank == 0) return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
+        if (rank == 0) return 0L
 
         val coordinates = IntArray(cols) { -1 }
         for (r in 0 until rank) coordinates[pivotColumns[r]] = r
         var freeCount = 0
         for (col in 0 until cols) if (coordinates[col] < 0) coordinates[col] = -(++freeCount)
         val freeWords = (freeCount + 63) ushr 6
-        val depBytes = rank.toLong() * freeWords * Long.SIZE_BYTES
-        if (matrixBytes + depBytes > scratchLimit) {
-            return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
-        }
-        val depWork = minOf(Int.MAX_VALUE.toLong(), rank.toLong() * (freeWords + 1L)).toInt()
-        if (depWork.toLong() > budget.remaining || !budget.visit(depWork)) return null
+        if (matrixBytes + rank.toLong() * freeWords * Long.SIZE_BYTES > scratchLimit) return 0L
+        if (!budget.visitBounded(rank.toLong() * (freeWords + 1L))) return ELIMINATE_STOPPED
 
         val dependencies = Array(rank) { LongArray(freeWords) }
         val pinnedCol = BooleanArray(cols)
         var pinnedCount = 0
         for (r in rank - 1 downTo 0) {
-            if (!budget.visit(2)) return null
+            if (!budget.visit(2)) return ELIMINATE_STOPPED
             val pivotCol = pivotColumns[r]
-            if (!expandDependencies(masks[r], r, pivotCol, coordinates, dependencies, rhs, budget)) return null
+            if (!expandDependencies(masks[r], r, pivotCol, coordinates, dependencies, rhs, budget)) {
+                return ELIMINATE_STOPPED
+            }
             if (dependencies[r].all { it == 0L }) {
                 pinnedCol[pivotCol] = true
                 pinnedCount++
                 if (pivotCol < plainCount) {
                     derivedPins.add(Lit.make(vars[pivotCol], rhs[r] != 0))
                 } else {
-                    val gateIdx = vars[pivotCol] - rows.numBoolVars
-                    val l1 = rows.gateLit1[gateIdx]
-                    val l2 = rows.gateLit2[gateIdx]
+                    val base = (vars[pivotCol] - rows.numBoolVars) shl 1
+                    val l1 = rows.gateLits[base]
+                    val l2 = rows.gateLits[base + 1]
                     if (rhs[r] != 0) {
                         derivedPins.add(l1)
                         derivedPins.add(l2)
@@ -609,9 +607,7 @@ internal class ParityInprocessingPass(
         }
 
         val unpinnedRank = rank - pinnedCount
-        if (plainCount < cols || freeCount == 0 || unpinnedRank < 1 || unpinnedRank + freeCount < 3) {
-            return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
-        }
+        if (plainCount < cols || freeCount == 0 || unpinnedRank < 1 || unpinnedRank + freeCount < 3) return 0L
 
         val seedVarCount = cols - pinnedCount
         // Each attached equation retains its literals and its variables.
@@ -621,7 +617,7 @@ internal class ParityInprocessingPass(
         if (estimatedBytes > remainingAttachBytes ||
             AffineXorSeed.initializationWork(seedVarCount, freeCount) > Int.MAX_VALUE
         ) {
-            return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
+            return 0L
         }
 
         val seedVars = IntArray(seedVarCount)
@@ -649,20 +645,12 @@ internal class ParityInprocessingPass(
         for (src in rowIndices) {
             val start = rows.offsets[src]
             val end = rows.offsets[src + 1]
-            if (!budget.visit(end - start + 1)) return null
+            if (!budget.visit(end - start + 1)) return ELIMINATE_STOPPED
             equations.add(Xor(IntArray(end - start) { Lit.make(rows.vars[start + it], true) }, rows.rhs[src]))
         }
         val seed = AffineXorSeed(seedVars, seedCoords, seedRhs, seedDeps, freeCount)
-        return ComponentOutcome(
-            unsat = false,
-            gaussian = GaussianXor(equations, seed),
-            attachedBytes = seed.modeledBytes() + equationBytes,
-        )
-    }
-
-    private fun setMatrixBit(masks: Array<LongArray>, colRows: Array<LongArray>, row: Int, col: Int) {
-        masks[row][col ushr 6] = masks[row][col ushr 6] or (1L shl (col and 63))
-        colRows[col][row ushr 6] = colRows[col][row ushr 6] or (1L shl (row and 63))
+        attached.add(GaussianXor(equations, seed))
+        return seed.modeledBytes() + equationBytes
     }
 
     private fun selectPivotRow(
@@ -793,9 +781,8 @@ internal class ParityInprocessingPass(
 
     private class ParityComponent(val variables: IntArray, val rowIndices: IntArray)
 
-    private class ComponentOutcome(
-        val unsat: Boolean,
-        val gaussian: GaussianXor?,
-        val attachedBytes: Long,
-    )
+    private companion object {
+        const val ELIMINATE_STOPPED = -1L
+        const val ELIMINATE_UNSAT = -2L
+    }
 }

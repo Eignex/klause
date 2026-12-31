@@ -30,6 +30,9 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
     private var size = 0
     private var hasCompleteCube = false
 
+    private fun evenMask(c2: Int) = if (c2 == PARITY_BINARY_SENTINEL) BINARY_EVEN_MASK else TERNARY_EVEN_MASK
+    private fun oddMask(c2: Int) = if (c2 == PARITY_BINARY_SENTINEL) BINARY_ODD_MASK else TERNARY_ODD_MASK
+
     fun record(c0: Int, c1: Int, c2: Int, forbidden: Int, budget: InprocessingBudget): Boolean {
         if (size * 2 >= capacity && capacity < maxCapacity && !grow(budget)) return false
         val mask = capacity - 1
@@ -50,10 +53,10 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
             if (existing0 == c0 && col1[slot] == c1 && col2[slot] == c2) {
                 val updated = (masks[slot].toInt() and 0xFF) or (1 shl forbidden)
                 masks[slot] = updated.toByte()
-                if (!hasCompleteCube) {
-                    val even = if (c2 == PARITY_BINARY_SENTINEL) BINARY_EVEN_MASK else TERNARY_EVEN_MASK
-                    val odd = if (c2 == PARITY_BINARY_SENTINEL) BINARY_ODD_MASK else TERNARY_ODD_MASK
-                    if ((updated and even) == even || (updated and odd) == odd) hasCompleteCube = true
+                if (!hasCompleteCube &&
+                    ((updated and evenMask(c2)) == evenMask(c2) || (updated and oddMask(c2)) == oddMask(c2))
+                ) {
+                    hasCompleteCube = true
                 }
                 return true
             }
@@ -71,10 +74,8 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
             if (c0 == PARITY_EMPTY_COL) continue
             val c2 = col2[slot]
             val mask = masks[slot].toInt() and 0xFF
-            val even = if (c2 == PARITY_BINARY_SENTINEL) BINARY_EVEN_MASK else TERNARY_EVEN_MASK
-            val odd = if (c2 == PARITY_BINARY_SENTINEL) BINARY_ODD_MASK else TERNARY_ODD_MASK
             for (parity in 1 downTo 0) {
-                val forbidden = if (parity == 1) even else odd
+                val forbidden = if (parity == 1) evenMask(c2) else oddMask(c2)
                 if (mask and forbidden != forbidden) continue
                 vars.add(c0)
                 vars.add(col1[slot])
@@ -87,7 +88,7 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
     }
 
     private fun grow(budget: InprocessingBudget): Boolean {
-        if (capacity.toLong() > budget.remaining || !budget.visit(capacity)) return false
+        if (!budget.visitBounded(capacity.toLong())) return false
         val newCapacity = capacity * 2
         val old0 = col0
         val old1 = col1
@@ -117,22 +118,19 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
     }
 
     private fun hash(c0: Int, c1: Int, c2: Int): Int {
-        var h = c0 * -1640531527
-        h = h xor (c1 * -2048144777)
-        h = h xor (c2 * -1028477379)
+        val h = (c0 * -1640531527) xor (c1 * -2048144777) xor (c2 * -1028477379)
         return h xor (h ushr 16)
     }
 }
 
 // Row `r` states that the variables between `offsets[r]` and `offsets[r + 1]` sum to `rhs[r]` modulo two.
-// Columns >= `numBoolVars` are virtual conjunction gates `gateLit1[c - numBoolVars] && gateLit2[c - numBoolVars]`.
+// Columns >= `numBoolVars` are virtual conjunction gates stored as literal pairs in `gateLits`.
 internal class ParityRows(
     val vars: IntArray,
     val offsets: IntArray,
     val rhs: IntArray,
     val numBoolVars: Int,
-    val gateLit1: IntArray,
-    val gateLit2: IntArray,
+    val gateLits: IntArray,
 ) {
     val count: Int get() = rhs.size
 }
