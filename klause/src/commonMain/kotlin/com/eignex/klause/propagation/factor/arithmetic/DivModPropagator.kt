@@ -7,10 +7,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.carvedAt
 import com.eignex.klause.propagation.domainAt
-import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
-import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
@@ -49,29 +48,24 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
             val root = state.rootDomains[v]
             if (first && d.min > root.min) out.add(Lit.make(state.atomVarGe(v, d.min), false))
             if (first && d.max < root.max) out.add(Lit.make(state.atomVarLe(v, d.max), false))
-            if (d.holeCount > 0L) {
-                val lo = kotlin.math.max(d.min, root.min)
-                val hi = kotlin.math.min(d.max, root.max)
-                if (lo <= hi) {
-                    if (root.spanOrNull(d.holeCount) != null) {
-                        var value = root.ceilingOrNull(lo)
-                        while (value != null && value <= hi) {
-                            state.checkFiniteWork()
-                            if (first && !state.inDomainAt(v, value, atTrail, d)) {
-                                val lit = state.exclusionLiteral(v, value, atTrail, d)
-                                if (lit != Lit.NONE) out.add(lit)
-                            }
-                            value = if (value == hi) null else root.higher(value)
-                        }
-                    } else {
-                        d.forEachHoleInRange(lo, hi) { value ->
-                            state.checkFiniteWork()
-                            if (first && !state.inDomainAt(v, value, atTrail, d)) {
-                                val lit = state.exclusionLiteral(v, value, atTrail, d)
-                                if (lit != Lit.NONE) out.add(lit)
-                            }
-                        }
-                    }
+            if (d.holeCount == 0L) continue
+            val lo = kotlin.math.max(d.min, root.min)
+            val hi = kotlin.math.min(d.max, root.max)
+            if (lo > hi) continue
+            fun citeHole(value: Long) {
+                if (state.carvedAt(v, value) in 0..atTrail) out.add(Lit.make(state.atomVarEq(v, value), true))
+            }
+            if (root.spanOrNull(d.holeCount) != null) {
+                var value = root.ceilingOrNull(lo)
+                while (value != null && value <= hi) {
+                    state.checkFiniteWork()
+                    if (first && value !in d) citeHole(value)
+                    value = if (value == hi) null else root.higher(value)
+                }
+            } else {
+                d.forEachHoleInRange(lo, hi) { value ->
+                    state.checkFiniteWork()
+                    if (first && value in root) citeHole(value)
                 }
             }
         }
