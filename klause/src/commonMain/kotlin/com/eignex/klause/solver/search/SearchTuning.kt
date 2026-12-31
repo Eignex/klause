@@ -73,6 +73,10 @@ internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 internal const val CLAUSE_PAGE_MIN_SLAB_CAPACITY: Int = 16
 internal const val CLAUSE_PAGE_COMPACT_DIVISOR: Int = 2
 
+// First metadata allocation step past page 0 for staged shared clause pages; grows in two steps (16 -> 64) to drop
+// five of six per-page metadata copies without the heap-layout slowdown observed under upfront 64-row allocation.
+internal const val CLAUSE_PAGE_STAGED_INITIAL_ROWS: Int = 16
+
 // Highest literal id eligible for dense O(k) stamp equality checks in learned-clause deduplication; larger literal
 // ids fall back to a sparse multiset comparison without allocating a large stamp array.
 internal const val LEARNED_MAX_DENSE_EQ_LITERAL: Int = 1 shl 20
