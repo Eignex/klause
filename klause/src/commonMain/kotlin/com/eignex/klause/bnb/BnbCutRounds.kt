@@ -194,11 +194,12 @@ internal class BnbRootCutDriver(
     }
 
     fun hasPendingInitialCuts(cutsEnabled: Boolean, maxRounds: Int): Boolean =
-        !applied && !progress.completed && cutsEnabled && (needsCutResolve || progress.rounds < maxRounds)
+        !applied && !progress.completed && cutsEnabled &&
+            (needsCutResolve || (progress.rounds < maxRounds && cutsAddedCount < cutTuning.maxRootCuts))
 
     fun deferForNextSlice(cutsEnabled: Boolean, maxRounds: Int): Boolean {
         if (applied || !cutsEnabled || progress.completed) return false
-        if (!needsCutResolve && progress.rounds >= maxRounds) {
+        if (!needsCutResolve && (progress.rounds >= maxRounds || cutsAddedCount >= cutTuning.maxRootCuts)) {
             finish()
             return false
         }
@@ -211,10 +212,13 @@ internal class BnbRootCutDriver(
         return true
     }
 
-    fun remainingInRootExtraRounds(): Int = minOf(
-        tuning.inRootCutRoundsPerRestart,
-        (tuning.inRootMaxCutRounds - inRootCutRoundsUsed).coerceAtLeast(0),
-    )
+    fun remainingInRootExtraRounds(): Int {
+        if (cutsAddedCount >= cutTuning.maxRootCuts) return 0
+        return minOf(
+            tuning.inRootCutRoundsPerRestart,
+            (tuning.inRootMaxCutRounds - inRootCutRoundsUsed).coerceAtLeast(0),
+        )
+    }
 
     fun finish() {
         applied = true
@@ -401,14 +405,18 @@ internal class BnbRootCutDriver(
         resolveRootSync: (BnbNode, Basis?, ExecutionControl) -> BnbNodeLpResult,
         onGlobalRowsAppended: (List<LpScopedRow>) -> Unit,
     ): BnbNodeLpResult {
+        if (cutsAddedCount >= cutTuning.maxRootCuts) return rootLp
         val roundsBefore = roundsRun
+        // Share the cumulative permanent root-cut ceiling across initial and restart rounds, and start with
+        // `stalledRounds = 1` so a non-improving restart round exits immediately while an improving round
+        // resets the stall counter and earns a follow-up round.
         val result = runRounds(
             node = syntheticRoot,
             initial = rootLp,
             maxRounds = maxExtraRounds,
             cutStop = cutStop,
             globalStop = cutStop,
-            progress = RootCutProgress(),
+            progress = RootCutProgress(totalCuts = cutsAddedCount, stalledRounds = 1),
             deferOnStop = false,
             nextRowId = nextRowId,
             separateStructure = separateStructure,

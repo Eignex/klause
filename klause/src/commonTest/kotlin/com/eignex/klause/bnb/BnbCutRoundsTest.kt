@@ -180,4 +180,126 @@ class BnbCutRoundsTest {
         val emptyCut = Cut(intArrayOf(), longArrayOf(), Relation.LE, rhs = 0L)
         assertNull(cutToScopedRow(emptyCut, id = 9L))
     }
+
+    @Test
+    fun `root cut driver enforces cumulative cut cap across initial and in-root restart rounds`() {
+        val model = binaryKnapsackModel()
+        val sink = SolveStatsSink("root-cut-cumulative-cap-test", LpRoute.ROOT)
+        val cutTuning = CutTuning.DEFAULT.copy(maxRootCuts = 2, maxRootCutsPerRound = 2)
+        val initial = relaxationOptimum(objective = -7.5, primal = doubleArrayOf(1.0, 1.0, 0.0, 0.0))
+        var nextId = 100L
+        var stepObj = -7.5
+        val advance = {
+            stepObj += 0.25
+            relaxationOptimum(objective = stepObj, primal = initial.primal)
+        }
+        BnbNodeLpDriver.open(model, LpSolveContext.finite(true), ExecutionControl.Never).use { driver ->
+            val cutDriver = BnbRootCutDriver(
+                driver = driver, sink = sink, tuning = BnbTuning.DEFAULT, cutTuning = cutTuning,
+                numericalMode = true, feasibilityTolerance = 1e-6, hasObjective = true,
+            )
+            val root = rootNode(bound = -7.5)
+            val afterInitial = assertIs<BnbNodeLpResult.Optimal>(
+                cutDriver.separateInitial(
+                    node = root, initial = initial, cutsEnabled = true, maxRounds = 1, allDiscreteFixed = false,
+                    stop = ExecutionControl.Never, sliceStop = ExecutionControl.Never, nextRowId = { nextId++ },
+                    separateStructure = { round, _, _ ->
+                        round.rows.add(scopedRow(id = nextId++, 0 to 1L, 1 to 1L, rhs = 1L))
+                    },
+                    admit = { false }, stopBeforeRound = { _, _ -> false },
+                    resolvePendingRootLp = { _, _, _, _ -> initial },
+                    resolveRootPausable = { _, _, _, _ -> advance() },
+                    resolveRootSync = { _, _, _ -> advance() },
+                    onGlobalRowsAppended = {}, onExchangeCuts = {},
+                ),
+            )
+            assertTrue(cutDriver.cutsAddedCount > 0)
+            assertTrue(cutDriver.remainingInRootExtraRounds() > 0)
+
+            val afterRestart = assertIs<BnbNodeLpResult.Optimal>(
+                cutDriver.separateExtraAtRestart(
+                    syntheticRoot = root, rootLp = afterInitial, maxExtraRounds = 2,
+                    cutStop = ExecutionControl.Never, nextRowId = { nextId++ },
+                    separateStructure = { round, _, _ ->
+                        round.rows.add(scopedRow(id = nextId++, 0 to 1L, 2 to 1L, rhs = 1L))
+                        round.rows.add(scopedRow(id = nextId++, 1 to 1L, 2 to 1L, rhs = 1L))
+                    },
+                    admit = { false }, stopBeforeRound = { _, _ -> false },
+                    resolveRootPausable = { _, _, _, _ -> afterInitial },
+                    resolveRootSync = { _, _, _ -> advance() },
+                    onGlobalRowsAppended = {},
+                ),
+            )
+            assertTrue(cutDriver.cutsAddedCount <= cutTuning.maxRootCuts)
+            assertEquals(0, cutDriver.remainingInRootExtraRounds())
+            assertEquals(stepObj, afterRestart.objective, 1e-9)
+
+            val afterCappedRestart = assertIs<BnbNodeLpResult.Optimal>(
+                cutDriver.separateExtraAtRestart(
+                    syntheticRoot = root, rootLp = afterRestart, maxExtraRounds = 2,
+                    cutStop = ExecutionControl.Never, nextRowId = { nextId++ },
+                    separateStructure = { round, _, _ ->
+                        round.rows.add(scopedRow(id = nextId++, 0 to 1L, 3 to 1L, rhs = 1L))
+                    },
+                    admit = { false }, stopBeforeRound = { _, _ -> false },
+                    resolveRootPausable = { _, _, _, _ -> afterRestart },
+                    resolveRootSync = { _, _, _ -> advance() },
+                    onGlobalRowsAppended = {},
+                ),
+            )
+            assertEquals(afterRestart.objective, afterCappedRestart.objective, 1e-9)
+        }
+    }
+
+    @Test
+    fun `in-root restart stops after a single stalled round and continues after an improving round`() {
+        val model = binaryKnapsackModel()
+        val initial = relaxationOptimum(objective = -7.5, primal = doubleArrayOf(1.0, 1.0, 0.0, 0.0))
+
+        fun runRestart(deltas: DoubleArray): Pair<Double, Int> {
+            var nextId = 200L
+            var idx = 0
+            var currentObj = initial.objective
+            val sink = SolveStatsSink("restart-stall-test", LpRoute.ROOT)
+            return BnbNodeLpDriver.open(model, LpSolveContext.finite(true), ExecutionControl.Never).use { driver ->
+                val cutDriver = BnbRootCutDriver(
+                    driver = driver,
+                    sink = sink,
+                    tuning = BnbTuning.DEFAULT,
+                    cutTuning = CutTuning.DEFAULT,
+                    numericalMode = true,
+                    feasibilityTolerance = 1e-6,
+                    hasObjective = true,
+                )
+                val result = assertIs<BnbNodeLpResult.Optimal>(
+                    cutDriver.separateExtraAtRestart(
+                        syntheticRoot = rootNode(bound = initial.objective),
+                        rootLp = initial,
+                        maxExtraRounds = 2,
+                        cutStop = ExecutionControl.Never,
+                        nextRowId = { nextId++ },
+                        separateStructure = { round, _, _ ->
+                            round.rows.add(scopedRow(id = nextId++, 0 to 1L, 1 to 1L, rhs = 1L))
+                        },
+                        admit = { false },
+                        stopBeforeRound = { _, _ -> false },
+                        resolveRootPausable = { _, _, _, _ -> initial },
+                        resolveRootSync = { _, _, _ ->
+                            currentObj += deltas[idx++]
+                            relaxationOptimum(objective = currentObj, primal = initial.primal)
+                        },
+                        onGlobalRowsAppended = {},
+                    ),
+                )
+                result.objective to cutDriver.roundsRun
+            }
+        }
+
+        val (stalledObj, stalledRounds) = runRestart(doubleArrayOf(0.0, 0.5))
+        val (improvingObj, improvingRounds) = runRestart(doubleArrayOf(0.25, 0.5))
+        assertTrue(stalledRounds > 0, "expected stalled restart to run its initial round")
+        assertTrue(stalledRounds < improvingRounds, "expected stalled restart to run fewer rounds than improving one")
+        assertEquals(initial.objective, stalledObj, 1e-9)
+        assertTrue(improvingObj > initial.objective + 0.5, "expected improving restart to continue into second round")
+    }
 }

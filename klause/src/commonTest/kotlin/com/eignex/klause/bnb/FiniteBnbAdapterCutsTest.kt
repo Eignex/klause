@@ -669,6 +669,50 @@ class FiniteBnbAdapterCutsTest {
         }
     }
 
+    @Test
+    fun `structural root cuts obey minCutEfficacy floor`() {
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1),
+                IntDomain(0, 10_000),
+            ),
+            Linear(longArrayOf(4000, 4000, 4000, 4000, 4000, -1), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 0),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1000, -1000, -1000, -1000, -1000, 0))
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+
+        fun runWithFloor(minEfficacy: Double): Pair<Double, Double> {
+            val open = FiniteBnbAdapter.opening(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(true),
+                sink = SolveStatsSink(backend = "bnb"),
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+                lpTuning = LpTuning(cut = CutTuning(minCutEfficacy = minEfficacy)),
+            ).complete()
+            val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
+            return adapter.use {
+                val root = rootNode(id = 0L)
+                assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+                val initialLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+                val after = assertIs<BnbNodeLpResult.Optimal>(
+                    it.separateRootCuts(root, initialLp, ExecutionControl.Never),
+                )
+                initialLp.certifiedBound to after.certifiedBound
+            }
+        }
+
+        val (initialAllowed, afterAllowed) = runWithFloor(1e-3)
+        val (initialFiltered, afterFiltered) = runWithFloor(10.0)
+        assertTrue(afterAllowed > initialAllowed + 100.0)
+        assertEquals(initialFiltered, afterFiltered, 1e-6)
+    }
+
     private class TriggeredMark(
         private val mark: ComparableTimeMark,
         private val onCheck: () -> Unit,

@@ -36,6 +36,7 @@ import com.eignex.klause.lp.cut.RootCutRound
 import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
 import com.eignex.klause.lp.cut.SharedCut
 import com.eignex.klause.lp.cut.SourceCut
+import com.eignex.klause.lp.cut.minCutEfficacy
 import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
@@ -1356,21 +1357,24 @@ internal class FiniteBnbAdapter(
         )
         val structuralCap = lpTuning.cut.maxRootCutsPerRound / 2
         if (structuralCap <= 0) return
-        val candidates = ArrayList<Cut>()
+        val efficacyFloor = minCutEfficacy(feasibilityTolerance, lpTuning.cut.minCutEfficacy)
+        val candidates = ArrayList<Pair<Cut, Double>>()
         for (sep in structuralSeparators) {
             if (stop() || round.workSpent) break
             val produced = sep.separate(ctx)
             round.candidates += produced.size
             for (cut in produced) {
-                if (cut.global) candidates.add(cut)
+                if (!cut.global) continue
+                val efficacy = cutEfficacyAt(cut, primal)
+                if (efficacy >= efficacyFloor) candidates.add(cut to efficacy)
             }
         }
         if (candidates.isEmpty()) return
         if (candidates.size > 1) {
-            candidates.sortByDescending { cutEfficacyAt(it, primal) }
+            candidates.sortByDescending { it.second }
         }
         val structural = ArrayList<Cut>(minOf(structuralCap, candidates.size))
-        for (cut in candidates) {
+        for ((cut, _) in candidates) {
             if (structural.size >= structuralCap) break
             if (addToCutPool(cut, curRel, allowGlobalExport = allowGlobalExport)) {
                 structural.add(cut)
