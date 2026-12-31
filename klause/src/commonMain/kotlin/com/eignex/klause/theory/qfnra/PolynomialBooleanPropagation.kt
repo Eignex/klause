@@ -201,17 +201,17 @@ internal class PolynomialBooleanPropagation(
     }
 
     // The atoms with a value, each stated so that it holds, and their nodes in [assigned].
-    fun assignedAtoms(atoms: List<PolynomialAtom>, assigned: IntArrayList? = null): List<PolynomialAtom> {
-        val result = ArrayList<PolynomialAtom>()
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val value = trail.rawBoolValue(index)
-            if (value == UNASSIGNED) continue
-            result.add(atoms[node.atom].asserted(value == TRUE))
-            assigned?.add(index)
+    fun assignedAtoms(atoms: List<PolynomialAtom>, assigned: IntArrayList? = null) = arithmetic.execution.operation {
+        buildList {
+            for ((index, node) in nodes.withIndex()) {
+                arithmetic.step()
+                if (node !is FormulaNode.Atom) continue
+                val value = trail.rawBoolValue(index)
+                if (value == UNASSIGNED) continue
+                add(atoms[node.atom].asserted(value == TRUE))
+                assigned?.add(index)
+            }
         }
-        return result
     }
 
     fun assign(index: Int, value: Int): Boolean {
