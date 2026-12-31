@@ -2,7 +2,7 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 // Polynomials indexed by variable, for eliminating variables through linear sections of the equations among them.

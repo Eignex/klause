@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation.factor.symmetry
 
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 

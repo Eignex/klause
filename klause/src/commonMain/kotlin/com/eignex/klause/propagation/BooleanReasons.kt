@@ -1,8 +1,8 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.util.ContiguousColumnPromotion
-import com.eignex.klause.util.PagedIntColumn
+import com.eignex.util.collections.ContiguousColumnPromotion
+import com.eignex.util.collections.PagedIntColumn
 
 internal class BooleanReasons private constructor(
     private val assignments: BooleanAssignments,

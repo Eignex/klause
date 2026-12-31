@@ -14,11 +14,11 @@ import com.eignex.klause.propagation.RevLongArray
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.propagation.packed
-import com.eignex.klause.util.mergeIntervals
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.mergeIntervals
 import com.eignex.util.collections.storage.PackedBits
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

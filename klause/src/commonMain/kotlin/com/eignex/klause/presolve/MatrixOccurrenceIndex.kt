@@ -6,8 +6,8 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 // Single shared variable-to-slot occurrence index across Bool, Int and Real namespaces,

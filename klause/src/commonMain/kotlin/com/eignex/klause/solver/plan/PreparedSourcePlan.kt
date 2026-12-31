@@ -37,6 +37,7 @@ import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.conditionedLinearSupported
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.CompactIntList
 
 /** Execution data selected from a source, before any mutable search state is allocated. */
 enum class PreparedExecutionKind {
@@ -87,15 +88,15 @@ class ExecutionComponentDescriptor internal constructor(
     ),
     participatingFactorIndices: List<Int> = factorIndices,
 ) {
-    internal val ownedBooleans: ComponentIndices = ComponentIndices.snapshot(booleanCoordinates)
-    internal val ownedFactors: ComponentIndices = ComponentIndices.snapshot(factorIndices)
-    internal val participatingFactors: ComponentIndices = if (participatingFactorIndices === factorIndices) {
+    internal val ownedBooleans: CompactIntList = CompactIntList.snapshot(booleanCoordinates)
+    internal val ownedFactors: CompactIntList = CompactIntList.snapshot(factorIndices)
+    internal val participatingFactors: CompactIntList = if (participatingFactorIndices === factorIndices) {
         ownedFactors
     } else {
-        ComponentIndices.snapshot(participatingFactorIndices)
+        CompactIntList.snapshot(participatingFactorIndices)
     }
-    internal val ownedIntegers: ComponentIndices = ComponentIndices.snapshot(integerCoordinates)
-    internal val ownedReals: ComponentIndices = ComponentIndices.snapshot(realCoordinates)
+    internal val ownedIntegers: CompactIntList = CompactIntList.snapshot(integerCoordinates)
+    internal val ownedReals: CompactIntList = CompactIntList.snapshot(realCoordinates)
 
     /** Canonical Boolean coordinates owned by this component. */
     val booleanCoordinates: List<Int> get() = ownedBooleans
@@ -153,8 +154,8 @@ class PreparedSourcePlan private constructor(
         sourceRealCount: Int,
         objective: LinearObjective? = null,
         maximize: Boolean = false,
-        integerCoordinates: List<Int> = ComponentIndices.range(sourceIntCount),
-        realCoordinates: List<Int> = ComponentIndices.range(sourceRealCount),
+        integerCoordinates: List<Int> = CompactIntList.range(sourceIntCount),
+        realCoordinates: List<Int> = CompactIntList.range(sourceRealCount),
         operations: Set<ExecutionOperation> = sourceOperations,
         factorProjections: PreparedFactorProjections? = execution.componentPlan?.factorProjections
             ?: execution.model?.let { FactorProjectionProviders.default().prepare(it) },
@@ -517,10 +518,10 @@ private fun Problem.interruptedPreparationPlan(
         ExecutionComponentDescriptor(
             "interrupted-preparation",
             ComponentResponsibility.UNPLACED,
-            ComponentIndices.range(numFactors),
-            ComponentIndices.range(numIntVars),
-            ComponentIndices.range(numRealVars),
-            ComponentIndices.range(numBoolVars),
+            CompactIntList.range(numFactors),
+            CompactIntList.range(numIntVars),
+            CompactIntList.range(numRealVars),
+            CompactIntList.range(numBoolVars),
             unavailableContract(
                 ExecutionDeclineCause.PREPARATION,
                 "interrupted-preparation",
@@ -578,19 +579,19 @@ internal fun Problem.preparedWithComponents(
     ownership.requireSource(this)
     val allShared = !ownership.hasExplicitFactorOwners && ownership.factorProjections.allBuiltInClauses
     val finiteFactors = if (allShared) {
-        ComponentIndices.range(0)
+        CompactIntList.range(0)
     } else {
-        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
+        CompactIntList.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
     }
     val sharedFactors = if (allShared) {
-        ComponentIndices.range(numFactors)
+        CompactIntList.range(numFactors)
     } else {
-        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
+        CompactIntList.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
     }
     val theoryFactors = if (!ownership.hasExplicitFactorOwners) {
-        ComponentIndices.range(0)
+        CompactIntList.range(0)
     } else {
-        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
+        CompactIntList.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
     }
     val finiteIntegers = ownership.cpIntIndices
     val completion = when (ownership.theoryPipeline) {
@@ -640,7 +641,7 @@ internal fun Problem.preparedWithComponents(
             sharedFactors,
             emptyList(),
             emptyList(),
-            ComponentIndices.range(numBoolVars),
+            CompactIntList.range(numBoolVars),
             checkedCompletionContract(ProcedureCompleteness.DECISION),
         ),
         ExecutionComponentDescriptor(
@@ -648,7 +649,7 @@ internal fun Problem.preparedWithComponents(
             ComponentResponsibility.COMPLETION,
             theoryFactors,
             ownership.theoryIntIndices,
-            ComponentIndices.range(numRealVars),
+            CompactIntList.range(numRealVars),
             execution = completion,
             participatingFactorIndices = ownership.encodedFactorIndices,
         ),
@@ -727,7 +728,7 @@ internal fun Problem.preparePolynomialExecutionPlan(
             finiteFactors,
             boundedIntegers,
             emptyList(),
-            ComponentIndices.range(numBoolVars),
+            CompactIntList.range(numBoolVars),
             finiteComponentContract(
                 finiteFactors,
                 boundedIntegers,
@@ -742,10 +743,10 @@ internal fun Problem.preparePolynomialExecutionPlan(
         ExecutionComponentDescriptor(
             "polynomial-real",
             ComponentResponsibility.COMPLETION,
-            if (finiteIndices.isEmpty()) ComponentIndices.range(numFactors)
-            else ComponentIndices.select(numFactors) { it !in finiteIndices },
+            if (finiteIndices.isEmpty()) CompactIntList.range(numFactors)
+            else CompactIntList.select(numFactors) { it !in finiteIndices },
             emptyList(),
-            ComponentIndices.range(numRealVars),
+            CompactIntList.range(numRealVars),
             execution = if (polynomial != null) {
                 checkedCompletionContract(ProcedureCompleteness.DECISION)
             } else {
@@ -759,7 +760,7 @@ internal fun Problem.preparePolynomialExecutionPlan(
                 "unplaced-polynomial-integer",
                 ComponentResponsibility.UNPLACED,
                 emptyList(),
-                ComponentIndices.select(numIntVars) { it !in bounded },
+                CompactIntList.select(numIntVars) { it !in bounded },
                 emptyList(),
             ),
         )
@@ -827,7 +828,7 @@ internal fun NonlinearIntegerProblem.prepareExecutionPlan(
         if (cancellation.pollStop()) return null
         if (coordinate in isInteger.indices) isInteger[coordinate] = true
     }
-    val continuousCoordinates = ComponentIndices.select(numericCount) { !isInteger[it] }
+    val continuousCoordinates = CompactIntList.select(numericCount) { !isInteger[it] }
     if (cancellation()) return null
     return PreparedSourcePlan(
         this,
@@ -839,7 +840,7 @@ internal fun NonlinearIntegerProblem.prepareExecutionPlan(
                 emptyList(),
                 integerCoordinates,
                 continuousCoordinates,
-                ComponentIndices.range(boolCount),
+                CompactIntList.range(boolCount),
                 nonlinearIntegerExecutionContract(),
             ),
         ),

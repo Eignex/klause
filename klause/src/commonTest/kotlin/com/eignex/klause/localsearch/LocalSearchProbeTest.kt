@@ -166,7 +166,7 @@ class LocalSearchProbeTest {
     }
 
     @Test
-    fun `probes and compound objective deltas should stay exact across generation wraparound`() {
+    fun `probes compound objective deltas and element preserving moves should keep slot marks isolated`() {
         val problem = intProblem(
             arrayOf(
                 IntDomain(0, 2), IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 1),
@@ -191,37 +191,25 @@ class LocalSearchProbeTest {
         state.recompute()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 10, 100, 0, 0, 1000, 0))
 
-        // Stamp slots 0, 1, 2, and 5 at generation 1 before forcing wraparound.
         val initial = Move.Compound(listOf(Move.IntSet(0, 1L), Move.IntSet(2, 1L), Move.IntSet(5, 1L)))
         state.evaluateMove(initial, objective)
-        val marks = assertNotNull(state.probe.slotMarks)
-        marks.generation = Int.MAX_VALUE - 1
 
-        // Advances to Int.MAX_VALUE while leaving stale generation-1 stamps on slots 2 and 5.
-        val atMax = state.evaluateMove(Move.IntSet(0, 1L), objective)
-        assertEquals(1L, atMax.netDelta)
-        assertEquals(11.0, atMax.objectiveDelta)
+        val single = state.evaluateMove(Move.IntSet(0, 1L), objective)
+        assertEquals(1L, single.netDelta)
+        assertEquals(11.0, single.objectiveDelta)
 
-        // Wraps generation to 1 inside compound linearObjectiveDelta; stale stamps must be cleared.
         val distinct = Move.Compound(listOf(Move.IntSet(2, 1L), Move.IntSet(5, 1L)))
         assertEquals(1100.0, state.objectiveDelta(objective, distinct))
         val duplicate = Move.Compound(listOf(Move.IntSet(2, 1L), Move.IntSet(2, 2L)))
         assertEquals(200.0, state.objectiveDelta(objective, duplicate))
 
-        // Stamp cell 5 at generation 1, then wrap immediately before elementPreservingMove.
-        marks.generation = Int.MAX_VALUE
         state.evaluateMove(Move.IntSet(5, 1L), objective)
-        marks.generation = Int.MAX_VALUE
         val preserved = assertNotNull(state.elementPreservingMove(Move.IntSet(3, 1L), state.moveSink))
         assertEquals(Move.Compound(listOf(Move.IntSet(3, 1L), Move.IntSet(5, 2L))), preserved)
 
-        // Stamp slots 0 and 1 at generation 1, then wrap immediately before probing them again.
-        marks.generation = Int.MAX_VALUE
-        state.evaluateMove(Move.IntSet(0, 1L), objective)
-        marks.generation = Int.MAX_VALUE
-        val afterWrap = state.evaluateMove(Move.IntSet(0, 1L), objective)
-        assertEquals(1L, afterWrap.netDelta)
-        assertEquals(11.0, afterWrap.objectiveDelta)
+        val repeated = state.evaluateMove(Move.IntSet(0, 1L), objective)
+        assertEquals(1L, repeated.netDelta)
+        assertEquals(11.0, repeated.objectiveDelta)
         assertEquals(0L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(1))
     }

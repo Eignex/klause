@@ -15,9 +15,9 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.polynomialDistinctEncoding
 import com.eignex.klause.lowering.polynomialSelectionEncoding
 import com.eignex.klause.solver.search.BooleanRegionResult
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.postOrder
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
