@@ -169,7 +169,6 @@ internal class ExactLiraReductionCache(
         node: SearchNode,
         cancellation: ExecutionControl,
         pointForDisequalities: List<BigFraction>? = null,
-        skipUndirectedDisequalities: Boolean = false,
     ): List<ExactRationalInequality>? {
         val rows = ArrayList<ExactRationalInequality>()
         val published = node.branches.associateBy { it.variable }
@@ -219,11 +218,7 @@ internal class ExactLiraReductionCache(
                         1 -> LinearOp.GE
                         else -> return null
                     }
-                } ?: if (skipUndirectedDisequalities) {
-                    return@forEachSelectedRow
-                } else {
-                    return null
-                }
+                } ?: return null
             } else {
                 null
             }

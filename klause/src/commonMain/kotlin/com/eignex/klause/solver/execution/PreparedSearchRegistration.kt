@@ -8,12 +8,9 @@ import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchComponentSet
-import com.eignex.klause.solver.search.SearchCoordinateOwnership
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SourceCoordinateAgreement
-import com.eignex.klause.solver.search.SourceCoordinateAgreementComponent
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.CompactIntList
@@ -65,9 +62,10 @@ internal class PreparedSearchRegistrations(
     private val arithmetic = this.registrations.indices.filter {
         this.registrations[it].descriptor.responsibility == ComponentResponsibility.COMPLETION
     }
-    private val ownership: List<SearchCoordinateOwnership>
 
     init {
+        // Two arithmetic components would each choose a point of their own for shared columns.
+        require(arithmetic.size <= 1) { "a search takes at most one arithmetic component" }
         this.registrations.forEach { it.requireSource(source) }
         val descriptors = this.registrations.map { it.descriptor }
         if (prepared == null) {
@@ -88,9 +86,6 @@ internal class PreparedSearchRegistrations(
         requireOwnership(descriptors, source.numBoolVars, "Boolean") { it.ownedBooleans }
         requireOwnership(descriptors, source.numIntVars, "integer") { it.ownedIntegers }
         requireOwnership(descriptors, source.numRealVars, "real") { it.ownedReals }
-        ownership = if (arithmetic.size > 1) descriptors.map {
-            SearchCoordinateOwnership(it.integerCoordinates, it.realCoordinates)
-        } else emptyList()
     }
 
     private val ExecutionComponentDescriptor.hasSourceRole: Boolean get() =
@@ -111,27 +106,11 @@ internal class PreparedSearchRegistrations(
         try {
             val groups = registrations.map { it.open(opening) }
             val components = groups.flatten()
-            lateinit var session: SearchSession
-            val installed = if (arithmetic.size > 1) {
-                val participants = arithmetic.flatMap { groups[it].filterIsInstance<SourceCoordinateAgreement>() }
-                val supported = arithmetic.all { index ->
-                    groups[index].isNotEmpty() && groups[index].all { it is SourceCoordinateAgreement }
-                }
-                components + SourceCoordinateAgreementComponent(participants, { session.model() }, supported)
-            } else components
-            session = SearchComponentSet(installed).session(
+            val session = SearchComponentSet(components).session(
                 maxChecks, cancellation, learnedDb, SearchAtomRegistry(boolCount),
             )
-            if (arithmetic.size > 1) {
-                val owners = registrations.indices.flatMap { index ->
-                    groups[index].map { it to ownership[index] }
-                }.toMap()
-                session.restrictCoordinateContributions(owners)
-            }
             val completions = arithmetic.flatMap { groups[it] }
-            val hintsOwner = completions.singleOrNull()?.takeIf {
-                arithmetic.size == 1 && (source.numRealVars > 0 || source.numIntVars > 0)
-            }
+            val hintsOwner = completions.singleOrNull()?.takeIf { source.numRealVars > 0 || source.numIntVars > 0 }
             return PlannedSearch(session, components, completions, resources, opening.hints(hintsOwner))
         } catch (failure: Throwable) {
             resources.closeAfter(failure)
