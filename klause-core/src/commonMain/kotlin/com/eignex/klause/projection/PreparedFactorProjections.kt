@@ -39,30 +39,25 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
     val uniformFastPathToken: Any? get() = uniformFastPath?.token
 
     private val declarations = run {
-        val prefix = roleTables.values.minOfOrNull { it.uniformSpan } ?: problem.numFactors
-        when {
-            problem.numFactors == 0 ->
-                ProjectionTable.capture(0, providers.usesBuiltInRoleProviders, ::declaration)
-            prefix == problem.numFactors ->
-                ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, declaration(0))
-            providers.usesBuiltInRoleProviders && prefix > 0 ->
-                ProjectionTable.prefixed(
-                    problem.numFactors,
-                    compact = true,
-                    prefix = prefix,
-                    prefixValue = declaration(0),
-                    selectSuffix = ::declaration,
-                )
-            else -> ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::declaration)
+        val size = problem.numFactors
+        val compact = providers.usesBuiltInRoleProviders
+        val roles = roleTables.mapNotNull { (key, table) -> providers.roles[key]?.let { it to table } }
+        fun declaration(id: Int): FactorExecutionCapabilities {
+            val builder = FactorCapabilityBuilder()
+            for (index in roles.indices) {
+                val (binding, table) = roles[index]
+                binding.contribute(table[id], builder)
+            }
+            return builder.build()
         }
-    }
 
-    private fun declaration(id: Int): FactorExecutionCapabilities {
-        val builder = FactorCapabilityBuilder()
-        for ((key, table) in roleTables) {
-            providers.roles[key]?.contribute(table[id], builder)
+        val prefix = roleTables.values.minOfOrNull { it.uniformSpan } ?: size
+        when {
+            size > 0 && prefix == size -> ProjectionTable.uniform(size, compact, declaration(0))
+            size > 0 && compact && prefix > 0 ->
+                ProjectionTable.prefixed(size, compact, prefix, declaration(0), ::declaration)
+            else -> ProjectionTable.capture(size, compact, ::declaration)
         }
-        return builder.build()
     }
 
     @InternalKlauseApi
