@@ -603,6 +603,71 @@ class LpExactContinuationTest {
         assertEquals(0, resumed.metrics.builds)
     }
 
+    @Test
+    fun `sibling bound checks should retain an exact tableau after an import conflict`() {
+        val source = exactModel(
+            columns = listOf(
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, 0L, integral = false),
+                exactColumn(integral = false),
+                exactColumn(0L, 0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(2L, 1L, 0L),
+                exactEntries(0L, 0L, 1L),
+            ),
+            rhs = longArrayOf(4L, 1L, 3L),
+        )
+        val trail = LpBoundTrail(source)
+        val cache = LpExactContinuationCache()
+        val basis = Basis(
+            intArrayOf(0, 3, 1),
+            arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.BASIC, VarStatus.FIXED),
+        )
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(3, false, ExactLpSide(ExactLpNumber.of(0L)), 1L))
+        val firstState = trail.state
+        val first = continueExactLp(assertNotNull(firstState.toWorkingModel()), basis, cache)
+        assertNotNull(first.conflict)
+        assertEquals(firstState, assertNotNull(first.support).state)
+        assertTrue(first.metrics.builds > 0)
+        assertTrue(first.metrics.imports > 0)
+
+        assertTrue(trail.pop(0))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(3, false, ExactLpSide(ExactLpNumber.of(1L)), 2L))
+        val conflictState = trail.state
+        val retainedConflict = assertNotNull(
+            continueRetainedExactLp(
+                conflictState,
+                cache,
+                ExecutionControl.Never,
+                ExactContinuationLimits(),
+                fullEffort = true,
+            ),
+        )
+        assertNotNull(retainedConflict.conflict)
+        assertEquals(conflictState, assertNotNull(retainedConflict.support).state)
+        assertEquals(0, retainedConflict.metrics.builds)
+        assertEquals(0, retainedConflict.metrics.imports)
+        assertFalse(retainedConflict.metrics.invalidated)
+
+        assertTrue(trail.pop(0))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(3, false, ExactLpSide(ExactLpNumber.of(-2L)), 3L))
+        val feasibleModel = assertNotNull(trail.state.toWorkingModel())
+        val fresh = continueExactLp(feasibleModel, basis)
+        val feasible = continueExactLp(feasibleModel, basis, cache)
+        assertEquals(listOf(BigFraction.ofLong(2L), BigFraction.ofLong(3L)), assertNotNull(feasible.witness).primal)
+        assertNull(feasible.conflict)
+        assertEquals(0, feasible.metrics.builds)
+        assertTrue(feasible.metrics.imports < fresh.metrics.imports)
+        assertFalse(feasible.metrics.invalidated)
+        assertTrue(feasible.metrics.resumed)
+    }
+
     private class ExportingLp(private val basis: () -> Basis) : UnsolvedLp() {
         var exports = 0
             private set
