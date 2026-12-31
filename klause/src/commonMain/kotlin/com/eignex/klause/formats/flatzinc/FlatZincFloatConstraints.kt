@@ -121,14 +121,6 @@ internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint, op: LinearOp,
     )
 }
 
-internal fun FlatZincCompiler.emitFloatLinearStrict(c: FznConstraint, reified: Boolean) =
-    emitFloatLinear(c, reified, strict = true)
-
-internal fun FlatZincCompiler.emitFloatMinMax(c: FznConstraint, max: Boolean) {
-    expectArity(c, 3)
-    emitRealMinMax(c, max)
-}
-
 // c = a / b posted as b * c = a, scaling product slack by min(1, |b|) under positive tolerance so tiny
 // divisors do not magnify quotient error.
 internal fun FlatZincCompiler.emitFloatDiv(c: FznConstraint) {
@@ -244,8 +236,6 @@ internal fun FlatZincCompiler.emitFloatUnaryFunction(c: FznConstraint, kind: Rea
     val y = resolveFloatElement(c.args[1])
     factors.add(RealFunction(kind, x.varId, y.varId))
 }
-
-internal fun FlatZincCompiler.emitArrayFloatElement(c: FznConstraint) = emitFloatSelection(c)
 
 internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinate> = when (e) {
     is FznExpr.ArrayLit -> {

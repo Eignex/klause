@@ -11,9 +11,6 @@ import com.eignex.klause.lowering.forEachMember
 import com.eignex.klause.model.PbOp
 import com.eignex.util.collections.IntArrayList
 
-internal fun FlatZincCompiler.emitArraySetElement(c: FznConstraint, varArray: Boolean) =
-    emitSetSelection(c, varArray)
-
 internal fun FlatZincCompiler.emitAllDisjoint(c: FznConstraint) {
     expectArity(c, 1)
     val sets = resolveSetVarArray(c.args[0])

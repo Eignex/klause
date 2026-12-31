@@ -598,7 +598,7 @@ private fun FlatZincCompiler.resolveLongConstOrVar(e: FznExpr): Pair<Long, Int> 
 }
 
 // Shared body for `{exactly,at_least,at_most}_int`.
-private fun FlatZincCompiler.emitCountComparison(
+internal fun FlatZincCompiler.emitCountComparison(
     c: FznConstraint,
     bounds: (n: Long, count: Long) -> Pair<Long, Long>,
 ) {
@@ -615,13 +615,6 @@ private fun FlatZincCompiler.emitCountComparison(
     }
     postGccBounds(xs, longArrayOf(v), intArrayOf(min.toInt()), intArrayOf(max.toInt()), closed = false)
 }
-
-internal fun FlatZincCompiler.emitExactly(c: FznConstraint) = emitCountComparison(c) { n, _ -> n to n }
-
-internal fun FlatZincCompiler.emitAtLeast(c: FznConstraint) =
-    emitCountComparison(c) { n, count -> n to count }
-
-internal fun FlatZincCompiler.emitAtMost(c: FznConstraint) = emitCountComparison(c) { n, _ -> 0L to n }
 
 internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     expectArity(c, if (variant.lowUp) 4 else 3)
