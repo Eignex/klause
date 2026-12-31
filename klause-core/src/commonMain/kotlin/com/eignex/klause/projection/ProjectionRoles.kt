@@ -63,8 +63,11 @@ class ProjectionRoleBinding<D : Any>(
     val contributeCapabilities: ((D?, FactorCapabilityBuilder) -> Unit)? = null,
     val uniformFastPath: UniformFactorFastPath? = null,
     val createPreparationState: (() -> RolePreparationState)? = null,
+    val support: Any? = null,
+    val selectWithProviders: ((Factor, FactorProjectionProviders) -> D?)? = null,
 ) {
-    internal fun selectValue(factor: Factor): Any? = select(factor)
+    internal fun selectValue(factor: Factor, providers: FactorProjectionProviders): Any? =
+        selectWithProviders?.invoke(factor, providers) ?: select(factor)
 
     @Suppress("UNCHECKED_CAST")
     internal fun contribute(descriptor: Any?, builder: FactorCapabilityBuilder) {

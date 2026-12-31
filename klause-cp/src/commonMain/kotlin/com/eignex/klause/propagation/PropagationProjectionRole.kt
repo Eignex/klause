@@ -37,6 +37,7 @@ fun propagationRoleBinding(
             builder.propagationInertReason = descriptor?.inertReason
         },
         uniformFastPath = if (builtIn) clauseFastPath else null,
+        support = CpRootBakeSupport,
     )
 }
 

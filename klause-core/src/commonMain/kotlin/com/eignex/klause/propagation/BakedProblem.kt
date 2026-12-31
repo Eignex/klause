@@ -56,7 +56,7 @@ interface RootBakeSupport {
         problem: BakedProblem,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
-    ): PropagationResult = PropagationResult.Implied.EMPTY
+    ): PropagationResult? = null
 
     fun isPropagationFactor(factor: Factor): Boolean = false
 
@@ -425,3 +425,11 @@ fun objectiveBoundOverlay(
 @InternalKlauseApi
 fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
     (this as? BakedProblem)?.factorProjections
+
+@InternalKlauseApi
+val FactorProjectionProviders.rootBakeSupport: RootBakeSupport?
+    get() = roles.values.firstNotNullOfOrNull { it.support as? RootBakeSupport }
+
+@InternalKlauseApi
+val PreparedFactorProjections.rootBakeSupport: RootBakeSupport?
+    get() = providers.rootBakeSupport

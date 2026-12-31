@@ -13,21 +13,24 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.FinitePointChecker
 import com.eignex.klause.propagation.RootBakeSupport
 import com.eignex.klause.propagation.attachedFactorProjections
+import com.eignex.klause.propagation.rootBakeSupport
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.fitsLong
 
 @InternalKlauseApi
 class UnscoredCandidateCheck(
     problem: Problem,
     private val selection: PreparedFactorProjections? = problem.attachedFactorProjections(),
     enforcingPeers: Set<Int> = emptySet(),
-    private val pointChecker: RootBakeSupport? = (problem as? BakedProblem)?.rootBaker,
+    private val pointChecker: RootBakeSupport? = (problem as? BakedProblem)?.rootBaker ?: selection?.rootBakeSupport,
 ) {
     private val factorIds = if (selection?.uniformExactScoring == true) emptyIntArray() else {
         val enforcedParityRows: Set<ParityRowKey> by lazy(LazyThreadSafetyMode.NONE) {
@@ -85,25 +88,42 @@ class UnscoredCandidateCheck(
         }
     }
 
-    private fun checkDirectGaussianXor(source: Problem, candidate: Sample): Completion? {
-        if (selection != null) return null
+    private fun checkDirectGaussianXor(
+        source: Problem,
+        candidate: Sample,
+        assumptions: Assumptions,
+        cancellation: ExecutionControl,
+    ): Completion? {
+        if (selection != null && factorIds.any { selection.requiresOriginalScoringCheck(it) }) return null
+        if (source.factors.any { it !is GaussianXor }) return null
+        if (candidate.numBoolVars < source.numBoolVars || candidate.numIntVars < source.numIntVars) {
+            return Completion.Refuted(factorIds)
+        }
+        if (candidate.exactInts?.any { !it.fitsLong() } == true) return Completion.Undecided()
+        when (checkPointRestrictions(candidate, assumptions, cancellation)) {
+            is Verification.Rejected -> return Completion.Refuted(factorIds)
+            is Verification.Indeterminate -> return Completion.Undecided()
+            else -> Unit
+        }
         for (factor in source.factors) {
-            if (factor !is GaussianXor) return null
+            factor as GaussianXor
             for (row in factor.constraints) {
                 var parity = 0
                 for (lit in row.literals) {
+                    if (cancellation.stoppedAfter()) return Completion.Undecided()
                     if (Lit.evaluate(lit, candidate.boolValue(Lit.variable(lit)))) parity = parity xor 1
                 }
                 if (parity != row.targetParity) return Completion.Refuted(factorIds)
             }
         }
-        return Completion.Witness(candidate)
+        return if (cancellation()) Completion.Undecided() else Completion.Witness(candidate)
     }
 
     fun check(candidate: Sample, assumptions: Assumptions, cancellation: ExecutionControl): Completion {
         val source = unchecked ?: return Completion.Witness(candidate)
         if (cancellation()) return Completion.Undecided()
-        val support = pointChecker ?: return checkDirectGaussianXor(source, candidate) ?: Completion.Undecided()
+        val support = pointChecker
+            ?: return checkDirectGaussianXor(source, candidate, assumptions, cancellation) ?: Completion.Undecided()
         val points = if (reusable && withinDeclared(source, candidate)) {
             retainedCheck(support, source, cancellation)
         } else {

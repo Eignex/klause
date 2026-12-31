@@ -17,7 +17,6 @@ import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionRole
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.propagationRoleBinding
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -29,7 +28,7 @@ import com.eignex.klause.theory.encoderRoleBinding
 private val DEFAULT_PROJECTION_PROVIDERS: FactorProjectionProviders = FactorProjectionProviders.builtInDefault(
     roles = mapOf(
         PropagationProjectionRole to propagationRoleBinding(BuiltInPropagationProjectionProvider),
-        ScoringProjectionRole to scoringRoleBinding(BuiltInScoringProjectionProvider) { it is Propagator },
+        ScoringProjectionRole to scoringRoleBinding(BuiltInScoringProjectionProvider),
         RelaxationProjectionRole to relaxationRoleBinding(BuiltInRelaxationProjectionProvider),
     ),
     keyedRoles = mapOf(
@@ -50,7 +49,7 @@ fun FactorProjectionProviders(
     encodingTargets: Set<EncodingTarget> = emptySet(),
 ): FactorProjectionProviders = FactorProjectionProviders.Empty
     .withRole(propagationRoleBinding(propagation))
-    .withRole(scoringRoleBinding(scoring) { it is Propagator })
+    .withRole(scoringRoleBinding(scoring))
     .withRole(relaxationRoleBinding(relaxation))
     .withKeyedRole(encoderRoleBinding(encoder, encodingTargets))
 

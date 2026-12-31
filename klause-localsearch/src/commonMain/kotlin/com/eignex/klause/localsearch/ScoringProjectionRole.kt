@@ -15,6 +15,7 @@ import com.eignex.klause.projection.ProjectionRoleBinding
 import com.eignex.klause.projection.ProjectionRoleKey
 import com.eignex.klause.projection.UniformFactorFastPath
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.rootBakeSupport
 
 @InternalKlauseApi
 val ScoringProjectionRole = ProjectionRoleKey<ScoringProjection>("scoring")
@@ -24,29 +25,26 @@ private val clauseFastPath = UniformFactorFastPath(CLAUSE_FAST_PATH_TOKEN) { it 
 @InternalKlauseApi
 fun scoringRoleBinding(
     provider: ScoringProjectionProvider,
-    propagationOnlyFallback: ((Factor) -> Boolean)? = null,
 ): ProjectionRoleBinding<ScoringProjection> {
     val builtIn = provider === BuiltInScoringProjectionProvider
-    val select: (Factor) -> ScoringProjection? = if (builtIn && propagationOnlyFallback != null) {
-        { factor ->
-            provider.select(factor) ?: if (propagationOnlyFallback(factor)) {
-                BuiltInScoringProjectionProvider.propagationOnlyProjection
-            } else null
-        }
-    } else {
-        provider::select
-    }
     return ProjectionRoleBinding(
         key = ScoringProjectionRole,
         provider = provider,
         isBuiltIn = builtIn,
-        select = select,
+        select = provider::select,
         contributeCapabilities = { descriptor, builder ->
             builder.scoring = descriptor?.capability ?: ScoringCapability.UNSUPPORTED
             builder.assignmentCheck = descriptor?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED
             builder.scoringInertReason = descriptor?.inertReason
         },
         uniformFastPath = if (builtIn) clauseFastPath else null,
+        selectWithProviders = if (builtIn) {
+            { factor, providers ->
+                provider.select(factor) ?: if (providers.rootBakeSupport?.isPropagationFactor(factor) == true) {
+                    BuiltInScoringProjectionProvider.propagationOnlyProjection
+                } else null
+            }
+        } else null,
     )
 }
 
