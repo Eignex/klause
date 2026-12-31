@@ -22,12 +22,11 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
-// Keep the nominal working model for optimization. A failed nominal leaf can query the original absolute
-// bands with the same discrete values, before it rejects the leaf or learns a conflict.
+// The source with its original absolute bands stated as rows, for repairs that fix the discrete values and look for
+// reals within tolerance.
 @OptIn(ExperimentalAtomicApi::class)
 internal fun PreparedLinearSource.leafToleranceModel(
     preparation: FinitePipelinePreparation,
-    optimize: Boolean,
 ): ((ExecutionControl) -> LeafToleranceModel?)? {
     val source = view.source
     val semantics = source.semantics.effective
@@ -52,13 +51,10 @@ internal fun PreparedLinearSource.leafToleranceModel(
             // The bands state an indicator's declared bounds as rows, so its channel can take Booleans the pose lacks.
             view.model.numBoolVars != widened.model.numBoolVars || stop()
         ) return@prepare null
-        val hasVariableRealObjective = objective?.realCoefficientValues?.withIndex()?.any { (index, coeff) ->
-            coeff != 0.0 && index != view.fixedConstantAuxIndex
-        } == true
         val costs = DoubleArray(widened.model.numRealVars)
         costs[residual] = 1.0
         val candidate = LeafToleranceModel(widened.model, LinearObjective(realCoefficients = costs),
-            preparation.reconstruct, witnessOnly = optimize && hasVariableRealObjective) { _, reals, _ ->
+            preparation.reconstruct) { _, reals, _ ->
             val restored = DoubleArray(workingReals)
             reals.copyInto(restored, endIndex = residual)
             // Extension reals follow the source columns in both models, with only the band residual inserted.

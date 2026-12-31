@@ -44,7 +44,7 @@ internal fun PreparedLinearSource.leafInteriorModel(
         val costs = DoubleArray(model.numRealVars)
         costs[residual] = 1.0
         val candidate = LeafToleranceModel(model, LinearObjective(realCoefficients = costs),
-            preparation.reconstruct, witnessOnly = true) { _, reals, _ ->
+            preparation.reconstruct) { _, reals, _ ->
             val restored = DoubleArray(view.model.numRealVars)
             reals.copyInto(restored, endIndex = residual)
             reals.copyInto(restored, destinationOffset = residual, startIndex = residual + 1)

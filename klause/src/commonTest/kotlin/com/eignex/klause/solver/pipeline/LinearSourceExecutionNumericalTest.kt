@@ -250,7 +250,7 @@ class LinearSourceExecutionNumericalTest {
         val invocation = prepareSource(source)
         val preparation = invocation.prepareNumerically()
 
-        val bands = assertNotNull(assertNotNull(invocation.linearSource).leafToleranceModel(preparation, false))
+        val bands = assertNotNull(assertNotNull(invocation.linearSource).leafToleranceModel(preparation))
 
         assertNull(bands(ExecutionControl.Never))
     }

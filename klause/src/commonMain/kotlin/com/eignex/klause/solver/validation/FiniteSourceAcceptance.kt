@@ -27,7 +27,6 @@ internal class LeafToleranceModel(
     val problem: Problem,
     val objective: LinearObjective?,
     val reconstruct: (Sample) -> Sample,
-    val witnessOnly: Boolean,
     val restoreReals: (Sample, DoubleArray, ExecutionControl) -> DoubleArray?,
 )
 

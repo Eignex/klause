@@ -75,7 +75,6 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
-import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
 import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
@@ -1481,11 +1480,6 @@ internal class LpEngine(
             }
 
             LpVerdict.INFEASIBLE -> {
-                val tolerant = toleranceCheck.openLeafToleranceSolve(
-                    { leafSample(session, DoubleArray(problem.numRealVars)) }, params.cancellation, solveContext,
-                    pricingOptions, sink.lp,
-                )
-                if (tolerant != null) return@WorkCursor await(tolerant)
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
                 val clause = if (certified.floatInfeasibility != null) {
                     certified.floatInfeasibility.takeIf { it.isNotEmpty() }
@@ -1497,8 +1491,7 @@ internal class LpEngine(
                         ?: activePremiseClause(relaxation, session)
                 }
                 if (clause != null) lpNogoods?.add(clause)
-                LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(),
-                    refutesWithinTolerance = certified.refutesWithinTolerance)
+                LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
             }
 
             LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {

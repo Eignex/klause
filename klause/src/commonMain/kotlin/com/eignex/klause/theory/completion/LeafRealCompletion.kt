@@ -222,7 +222,6 @@ internal class LeafRealCompletion(
                 toleranceCheck?.invoke(sample) == true
             },
             toleranceCheck.permitsToleranceOptimum(),
-            leafToleranceModel = acceptance?.leafToleranceModel,
             unscaledAccept = acceptance?.unscaledAccept,
         )
     }

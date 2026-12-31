@@ -107,9 +107,6 @@ internal class CertifiedLpResult(
     // evidence.
     val floatUnboundedness: FloatLpRecession? = null,
 ) {
-    // A numerical refutation is the engine's under its own tolerances, so no point within the source tolerance
-    // escapes it; an exact refutation holds only for the model as stated.
-    val refutesWithinTolerance: Boolean get() = floatInfeasibility != null
     val verdict: LpVerdict = when {
         floatOptimum != null -> LpVerdict.TOLERANCE_OPTIMUM
         floatInfeasibility != null || farkasRay != null || rationalConflict != null || boundConflict != null ->
