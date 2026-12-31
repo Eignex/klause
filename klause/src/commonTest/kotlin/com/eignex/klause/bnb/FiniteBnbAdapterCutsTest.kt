@@ -681,7 +681,7 @@ class FiniteBnbAdapterCutsTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(-1000, -1000, -1000, -1000, -1000, 0))
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
 
-        fun runWithFloor(minEfficacy: Double): Int {
+        fun runWithFloor(minEfficacy: Double): Pair<Double, Double> {
             val open = FiniteBnbAdapter.opening(
                 problem = problem,
                 objective = objective,
@@ -700,13 +700,17 @@ class FiniteBnbAdapterCutsTest {
                 val root = rootNode(id = 0L)
                 assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
                 val initialLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
-                assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, initialLp, ExecutionControl.Never))
-                it.rootCutsAddedCount
+                val after = assertIs<BnbNodeLpResult.Optimal>(
+                    it.separateRootCuts(root, initialLp, ExecutionControl.Never),
+                )
+                initialLp.certifiedBound to after.certifiedBound
             }
         }
 
-        assertTrue(runWithFloor(1e-3) >= 1)
-        assertEquals(0, runWithFloor(10.0))
+        val (initialAllowed, afterAllowed) = runWithFloor(1e-3)
+        val (initialFiltered, afterFiltered) = runWithFloor(10.0)
+        assertTrue(afterAllowed > initialAllowed + 100.0)
+        assertEquals(initialFiltered, afterFiltered, 1e-6)
     }
 
     private class TriggeredMark(

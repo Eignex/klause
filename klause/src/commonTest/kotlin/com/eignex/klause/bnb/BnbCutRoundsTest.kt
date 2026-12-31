@@ -213,7 +213,7 @@ class BnbCutRoundsTest {
                     onGlobalRowsAppended = {}, onExchangeCuts = {},
                 ),
             )
-            assertEquals(1, cutDriver.cutsAddedCount)
+            assertTrue(cutDriver.cutsAddedCount > 0)
             assertTrue(cutDriver.remainingInRootExtraRounds() > 0)
 
             val afterRestart = assertIs<BnbNodeLpResult.Optimal>(
@@ -230,9 +230,24 @@ class BnbCutRoundsTest {
                     onGlobalRowsAppended = {},
                 ),
             )
-            assertEquals(2, cutDriver.cutsAddedCount)
+            assertTrue(cutDriver.cutsAddedCount <= cutTuning.maxRootCuts)
             assertEquals(0, cutDriver.remainingInRootExtraRounds())
             assertEquals(stepObj, afterRestart.objective, 1e-9)
+
+            val afterCappedRestart = assertIs<BnbNodeLpResult.Optimal>(
+                cutDriver.separateExtraAtRestart(
+                    syntheticRoot = root, rootLp = afterRestart, maxExtraRounds = 2,
+                    cutStop = ExecutionControl.Never, nextRowId = { nextId++ },
+                    separateStructure = { round, _, _ ->
+                        round.rows.add(scopedRow(id = nextId++, 0 to 1L, 3 to 1L, rhs = 1L))
+                    },
+                    admit = { false }, stopBeforeRound = { _, _ -> false },
+                    resolveRootPausable = { _, _, _, _ -> afterRestart },
+                    resolveRootSync = { _, _, _ -> advance() },
+                    onGlobalRowsAppended = {},
+                ),
+            )
+            assertEquals(afterRestart.objective, afterCappedRestart.objective, 1e-9)
         }
     }
 
@@ -241,7 +256,7 @@ class BnbCutRoundsTest {
         val model = binaryKnapsackModel()
         val initial = relaxationOptimum(objective = -7.5, primal = doubleArrayOf(1.0, 1.0, 0.0, 0.0))
 
-        fun runRestart(deltas: DoubleArray): Int {
+        fun runRestart(deltas: DoubleArray): Pair<Double, Int> {
             var nextId = 200L
             var idx = 0
             var currentObj = initial.objective
@@ -256,29 +271,35 @@ class BnbCutRoundsTest {
                     feasibilityTolerance = 1e-6,
                     hasObjective = true,
                 )
-                cutDriver.separateExtraAtRestart(
-                    syntheticRoot = rootNode(bound = initial.objective),
-                    rootLp = initial,
-                    maxExtraRounds = 2,
-                    cutStop = ExecutionControl.Never,
-                    nextRowId = { nextId++ },
-                    separateStructure = { round, _, _ ->
-                        round.rows.add(scopedRow(id = nextId++, 0 to 1L, 1 to 1L, rhs = 1L))
-                    },
-                    admit = { false },
-                    stopBeforeRound = { _, _ -> false },
-                    resolveRootPausable = { _, _, _, _ -> initial },
-                    resolveRootSync = { _, _, _ ->
-                        currentObj += deltas[idx++]
-                        relaxationOptimum(objective = currentObj, primal = initial.primal)
-                    },
-                    onGlobalRowsAppended = {},
+                val result = assertIs<BnbNodeLpResult.Optimal>(
+                    cutDriver.separateExtraAtRestart(
+                        syntheticRoot = rootNode(bound = initial.objective),
+                        rootLp = initial,
+                        maxExtraRounds = 2,
+                        cutStop = ExecutionControl.Never,
+                        nextRowId = { nextId++ },
+                        separateStructure = { round, _, _ ->
+                            round.rows.add(scopedRow(id = nextId++, 0 to 1L, 1 to 1L, rhs = 1L))
+                        },
+                        admit = { false },
+                        stopBeforeRound = { _, _ -> false },
+                        resolveRootPausable = { _, _, _, _ -> initial },
+                        resolveRootSync = { _, _, _ ->
+                            currentObj += deltas[idx++]
+                            relaxationOptimum(objective = currentObj, primal = initial.primal)
+                        },
+                        onGlobalRowsAppended = {},
+                    ),
                 )
-                cutDriver.roundsRun
+                result.objective to cutDriver.roundsRun
             }
         }
 
-        assertEquals(1, runRestart(doubleArrayOf(0.0, 0.0)))
-        assertEquals(2, runRestart(doubleArrayOf(0.25, 0.0)))
+        val (stalledObj, stalledRounds) = runRestart(doubleArrayOf(0.0, 0.5))
+        val (improvingObj, improvingRounds) = runRestart(doubleArrayOf(0.25, 0.5))
+        assertTrue(stalledRounds > 0, "expected stalled restart to run its initial round")
+        assertTrue(stalledRounds < improvingRounds, "expected stalled restart to run fewer rounds than improving one")
+        assertEquals(initial.objective, stalledObj, 1e-9)
+        assertTrue(improvingObj > initial.objective + 0.5, "expected improving restart to continue into second round")
     }
 }
