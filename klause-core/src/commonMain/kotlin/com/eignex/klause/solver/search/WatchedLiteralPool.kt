@@ -654,7 +654,7 @@ abstract class WatchedLiteralPool(
                 }
                 val other = literals[start]
                 val otherTruth = if (other == blocker) blockerTruth else truth(other)
-                retained = packWatchPosting(other, clause, binary = false)
+                if (other != blocker) retained = packWatchPosting(other, clause)
                 if (otherTruth != 1) {
                     var position = start + maxOf(2, offset)
                     while (position < end) {
