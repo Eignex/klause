@@ -159,7 +159,7 @@ class CoreGuidedWorkerConfigTest {
         val bounds = SharedObjectiveBound(identity = model)
         val solutions = IncumbentExchange.minimizing<Sample>()
         val pools = SharedPools(clauses, cuts = null, bounds = bounds, solutions = solutions, identity = model)
-        val site = WorkerSite(problem, index = 1, armId = 1, seed = 0L, lsLambda = 1.0, pools = pools)
+        val site = WorkerSite(problem, index = 1, armId = 1, seed = 0L, pools = pools)
         val worker = PortfolioBuilder.bindRuntime(
             CoreGuidedWorkerConfig().materialize(site, objective, null),
             invocation,
@@ -203,7 +203,7 @@ class CoreGuidedWorkerConfigTest {
             solutions = IncumbentExchange.minimizing(),
             identity = model,
         )
-        val site = WorkerSite(problem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0, pools = pools)
+        val site = WorkerSite(problem, index = 0, armId = 0, seed = 0L, pools = pools)
         val worker = PortfolioBuilder.bindRuntime(
             CoreGuidedWorkerConfig(continueProductive = false).materialize(site, objective, null),
             invocation,
@@ -268,7 +268,7 @@ class CoreGuidedWorkerConfigTest {
         )
         val core = PortfolioBuilder.bindRuntime(
             CoreGuidedWorkerConfig().materialize(
-                WorkerSite(problem, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, pools = pools),
+                WorkerSite(problem, index = 0, armId = 0, seed = 1L, pools = pools),
                 objective,
                 null,
             ),
@@ -276,7 +276,7 @@ class CoreGuidedWorkerConfigTest {
         )
         val peer = PortfolioBuilder.bindRuntime(
             BacktrackWorkerConfig.byLabel("satOptimized").materialize(
-                WorkerSite(problem, index = 1, armId = 1, seed = 1L, lsLambda = 1.0, pools = pools),
+                WorkerSite(problem, index = 1, armId = 1, seed = 1L, pools = pools),
                 objective,
                 null,
             ),

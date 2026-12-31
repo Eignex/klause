@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.klause.localsearch.weightedNetDelta
@@ -29,8 +28,6 @@ class ArgminJump(
     /** Cap on domain values evaluated per int variable when the domain is wider than this. */
     private val maxValueTries: Int = DEFAULT_MAX_VALUE_TRIES,
 ) : MoveSource {
-    private var useTuningDefault: Boolean = false
-
     init {
         require(candidateVars >= 1) { "candidateVars >= 1, got $candidateVars" }
         require(maxValueTries >= 1) { "maxValueTries >= 1, got $maxValueTries" }
@@ -47,8 +44,7 @@ class ArgminJump(
         val nBool = state.problem.numBoolVars
         val nInt = state.problem.numIntVars
         val visited = IntHashSet()
-        val varsToSample = if (useTuningDefault) state.tuning.defaultArgminVars else candidateVars
-        repeat(varsToSample) {
+        repeat(candidateVars) {
             val fid = state.violated.random(state.rng)
             val scope = state.problem.factors[fid]
             val reals = scope.variables.reals
@@ -178,9 +174,6 @@ class ArgminJump(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("argmin-jump")
-
-        internal fun tunedDefault(): ArgminJump =
-            ArgminJump(LocalSearchTuning.DEFAULT.defaultArgminVars).also { it.useTuningDefault = true }
 
         /** Default cap on domain values evaluated per wide-domain int variable. */
         const val DEFAULT_MAX_VALUE_TRIES: Int = 16

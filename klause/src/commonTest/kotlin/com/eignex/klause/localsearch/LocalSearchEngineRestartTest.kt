@@ -161,33 +161,28 @@ class LocalSearchEngineRestartTest {
     }
 
     @Test
-    fun `anchoring satisfaction policies should restart from the best infeasible assignment`() {
-        val policies = listOf(
-            AdaptivePerturbationRestart(maxFlipsBeforeRestart = 2, perturbationStrength = 0),
-            IteratedLocalSearchRestart(maxFlipsBeforeRestart = 2, initialPerturbationStrength = 0),
+    fun `an anchoring satisfaction policy should restart from the best infeasible assignment`() {
+        val policy = IteratedLocalSearchRestart(maxFlipsBeforeRestart = 2, initialPerturbationStrength = 0)
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10), IntDomain(0, 9))
+        val visited = mutableListOf<Long>()
+        val strategy = SourceDrivenStrategy(
+            sources = emptyList(),
+            perturbation = {
+                visited += it.assignment.intValue(0)
+                Move.IntSet(0, if (visited.size == 1) 3L else 2L)
+            },
+            feasibleDescent = FeasibleDescent.SelfOwned,
         )
-        for (policy in policies) {
-            val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10), IntDomain(0, 9))
-            val visited = mutableListOf<Long>()
-            val strategy = SourceDrivenStrategy(
-                sources = emptyList(),
-                perturbation = {
-                    visited += it.assignment.intValue(0)
-                    Move.IntSet(0, if (visited.size == 1) 3L else 2L)
-                },
-                feasibleDescent = FeasibleDescent.SelfOwned,
-            )
-            val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy = strategy, restartPolicy = policy)
-            val params = LocalSearchParams(
-                maxFlips = 6L,
-                randomSeed = 3L,
-                initialAssignment = Sample(BooleanArray(0), longArrayOf(0L)),
-            )
+        val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy = strategy, restartPolicy = policy)
+        val params = LocalSearchParams(
+            maxFlips = 6L,
+            randomSeed = 3L,
+            initialAssignment = Sample(BooleanArray(0), longArrayOf(0L)),
+        )
 
-            assertTrue(search.samples(params, warm = null).toList().isEmpty())
+        assertTrue(search.samples(params, warm = null).toList().isEmpty())
 
-            assertEquals(listOf(0L, 3L, 3L, 2L), visited)
-        }
+        assertEquals(listOf(0L, 3L, 3L, 2L), visited)
     }
 
     @Test
@@ -220,44 +215,42 @@ class LocalSearchEngineRestartTest {
 
     @Test
     fun `random satisfaction restarts should preserve seeded moves and RNG draws through assignment preparation`() {
-        for (luby in listOf(false, true)) {
-            val traces = listOf(false, true).map { custom ->
-                val problem = intProblem(
-                    arrayOf(IntDomain(0, 9)),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-                    numBoolVars = 65,
-                )
-                val randomPolicy = if (luby) LubyRestart(unit = 2) else FixedCadenceRestart(maxFlipsBeforeRestart = 2)
-                val policy = if (!custom) {
-                    randomPolicy
-                } else {
-                    object : RestartPolicy {
-                        override fun shouldRestart(stepsSinceLastRestart: Int): Boolean =
-                            randomPolicy.shouldRestart(stepsSinceLastRestart)
-                        override fun restart(state: LocalSearchState, bestSoFar: Sample?) =
-                            randomPolicy.restart(state, null)
-                        override fun reset() = randomPolicy.reset()
-                    }
+        val traces = listOf(false, true).map { custom ->
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 9)),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+                numBoolVars = 65,
+            )
+            val randomPolicy = FixedCadenceRestart(maxFlipsBeforeRestart = 2)
+            val policy = if (!custom) {
+                randomPolicy
+            } else {
+                object : RestartPolicy {
+                    override fun shouldRestart(stepsSinceLastRestart: Int): Boolean =
+                        randomPolicy.shouldRestart(stepsSinceLastRestart)
+                    override fun restart(state: LocalSearchState, bestSoFar: Sample?) =
+                        randomPolicy.restart(state, null)
+                    override fun reset() = randomPolicy.reset()
                 }
-                val trace = mutableListOf<Pair<Sample, Long>>()
-                val search = LocalSearchEngine(
-                    LocalSearchModel.open(problem),
-                    strategy = tracedWalk(trace),
-                    restartPolicy = policy,
-                )
-
-                search.resumableSolve(LocalSearchParams(maxFlips = 12L, randomSeed = 7L)).use { handle ->
-                    val counted = assertIs<InstructionSlicedSolve>(handle)
-                    while (!handle.isDone) {
-                        counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L))
-                    }
-                }
-                trace
             }
+            val trace = mutableListOf<Pair<Sample, Long>>()
+            val search = LocalSearchEngine(
+                LocalSearchModel.open(problem),
+                strategy = tracedWalk(trace),
+                restartPolicy = policy,
+            )
 
-            assertTrue(traces.first().isNotEmpty())
-            assertEquals(traces.first(), traces.last())
+            search.resumableSolve(LocalSearchParams(maxFlips = 12L, randomSeed = 7L)).use { handle ->
+                val counted = assertIs<InstructionSlicedSolve>(handle)
+                while (!handle.isDone) {
+                    counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L))
+                }
+            }
+            trace
         }
+
+        assertTrue(traces.first().isNotEmpty())
+        assertEquals(traces.first(), traces.last())
     }
 
     @Test

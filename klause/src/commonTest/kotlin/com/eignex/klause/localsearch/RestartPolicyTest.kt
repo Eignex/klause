@@ -53,7 +53,7 @@ class RestartPolicyTest {
         state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
         val anchor = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
 
-        AdaptivePerturbationRestart(perturbationStrength = 0).restart(state, anchor)
+        IteratedLocalSearchRestart(initialPerturbationStrength = 0).restart(state, anchor)
 
         assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
     }
@@ -75,7 +75,7 @@ class RestartPolicyTest {
     @Test
     fun `restarts of an unscored walk should draw nothing for real columns`() {
         val policies = listOf(
-            { AdaptivePerturbationRestart(perturbationStrength = 3) },
+            { IteratedLocalSearchRestart(initialPerturbationStrength = 3) },
             { IteratedLocalSearchRestart(perturbationKind = PerturbationKind.BasinHopping) },
             { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0) },
         )
@@ -116,7 +116,7 @@ class RestartPolicyTest {
         )
         val anchor = Sample(booleanArrayOf(false), longArrayOf(0))
 
-        AdaptivePerturbationRestart(perturbationStrength = 0).restart(state, anchor)
+        IteratedLocalSearchRestart(initialPerturbationStrength = 0).restart(state, anchor)
 
         assertTrue(state.assignment.boolValue(0))
         assertEquals(1L, state.assignment.intValue(0))
@@ -129,7 +129,7 @@ class RestartPolicyTest {
         state.apply(Move.BoolFlip(0))
         val anchor = state.assignment.snapshot()
 
-        AdaptivePerturbationRestart(perturbationStrength = 0).restart(state, anchor)
+        IteratedLocalSearchRestart(initialPerturbationStrength = 0).restart(state, anchor)
 
         assertFalse(state.tabu.isTaboo(Move.BoolFlip(0), tenure = 10))
         assertEquals(1, state.tabu.touchCount[0])
@@ -145,14 +145,14 @@ class RestartPolicyTest {
     }
 
     @Test
-    fun `adaptive perturbation should anchor to the best then perturb`() {
+    fun `iterated restart should anchor to the best then perturb`() {
         val problem = Problem(6, 0, emptyArray(), emptyList())
         val state = LocalSearchState(problem.bake(), Random(0))
         state.restart()
         for (b in 0..5) state.assignment.setBool(b, false)
 
         val best = Sample(bools = booleanArrayOf(true, true, true, true, true, true), ints = longArrayOf())
-        val policy = AdaptivePerturbationRestart(perturbationStrength = 2)
+        val policy = IteratedLocalSearchRestart(initialPerturbationStrength = 2)
         policy.restart(state, bestSoFar = best)
 
         val differences = (0..5).count { state.assignment.boolValue(it) != best.bools[it] }
@@ -160,24 +160,6 @@ class RestartPolicyTest {
             differences in 0..2,
             "perturbed assignment differs from bestSoFar in $differences positions, expected 0..2",
         )
-    }
-
-    @Test
-    fun `luby cadence should emit the doubling restart sequence`() {
-        val p = LubyRestart(unit = 1)
-        val problem = Problem(1, 0, emptyArray(), emptyList())
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.restart()
-
-        val emitted = mutableListOf<Int>()
-        repeat(15) {
-            var n = 1
-            while (!p.shouldRestart(n)) n++
-            emitted += n
-            p.restart(state, bestSoFar = null)
-        }
-
-        assertEquals(listOf(1, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8), emitted)
     }
 
     @Test

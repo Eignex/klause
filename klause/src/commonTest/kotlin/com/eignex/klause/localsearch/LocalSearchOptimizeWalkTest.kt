@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.FeasibilityJump
 import com.eignex.klause.localsearch.strategy.ProbSat
-import com.eignex.klause.localsearch.strategy.WalkSat
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.result.MinimizeResult
@@ -100,7 +99,7 @@ class LocalSearchOptimizeWalkTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L))
         val params = LocalSearchParams(maxFlips = 500L, randomSeed = 1L)
 
-        for (strategy in listOf(ProbSat(), WalkSat(), FeasibilityJump())) {
+        for (strategy in listOf(ProbSat(), FeasibilityJump())) {
             val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem.bake(), objective))
             val solver = LocalSearchSolver(overlay, strategy).apply { objectiveBound = bound }
 

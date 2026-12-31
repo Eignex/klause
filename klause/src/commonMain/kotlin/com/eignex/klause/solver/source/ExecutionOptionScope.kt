@@ -14,7 +14,6 @@ internal enum class ExecutionOptionScope {
     POLYNOMIAL,
     NONLINEAR_INTEGER,
     BACKTRACK,
-    BACKTRACK_SELECTORS,
     BACKTRACK_POOL,
     LOCAL_SEARCH,
     PORTFOLIO,

@@ -28,16 +28,16 @@ class KlauseCommandTest {
         val full = acceptedCli("params")
         assertMentions(
             full,
-            "node-limit", "KLAUSE_ENGINE", "Backtrack / CP-SAT", "vsids", "(default: auto)",
+            "node-limit", "KLAUSE_ENGINE", "Backtrack / CP-SAT", "(default: auto)",
         )
 
-        val filtered = acceptedCli("params", "luby")
-        assertMentions(filtered, "luby", "(default: per-arm)", "Luby restart sequence base unit")
+        val filtered = acceptedCli("params", "pb-learning")
+        assertMentions(filtered, "pb-learning", "(default: auto)", "cutting-planes conflict learning")
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
 
         val presolveOnly = acceptedCli("params", "--category", "presolve")
         assertMentions(presolveOnly, "presolve-work-limit", "(default: auto)")
-        assertFalse("luby" in presolveOnly, presolveOnly)
+        assertFalse("pb-learning" in presolveOnly, presolveOnly)
 
         val badErr = refusedCli("params", "--category", "bogus")
         assertTrue("--category" in badErr, badErr)

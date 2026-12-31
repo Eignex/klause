@@ -15,7 +15,6 @@ import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.PlannedSearch
-import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.SourceWitnessAssembler
@@ -34,7 +33,6 @@ import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchSelection
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchClauseExchange
-import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRestart
 import com.eignex.klause.solver.search.SearchRun
@@ -153,8 +151,7 @@ internal class OpenTheoryEngine(
             params,
             state,
             SearchNodePolicy.ExpandAll,
-            automaticRealLinearScheduling = params.openBranching == OpenBranching.Automatic &&
-                params.sharedRestart == null,
+            automaticRealLinearScheduling = true,
         )) {
             is OpenTheoryStart.Decided -> begun.result
 
@@ -243,7 +240,6 @@ internal class OpenTheoryEngine(
             cpDomains,
             maxChecks = params.maxLeaves,
             cancellation = cancellation,
-            learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
             smtStats = state.smt,
             theorySolveStop = cancellation,
         )
@@ -287,26 +283,15 @@ internal class OpenTheoryEngine(
                     ),
                 )
             }
-            val selectedBranching = when (params.openBranching) {
-                OpenBranching.Automatic -> if (model.numBoolVars > 0) {
-                    OpenBranching.Activity
-                } else {
-                    OpenBranching.SourceOrder
-                }
-                else -> params.openBranching
-            }
-            val branching = when (selectedBranching) {
-                OpenBranching.Activity -> HeuristicBooleanBranching(Vsids(), model.numBoolVars)
-                OpenBranching.SourceOrder, OpenBranching.Automatic -> BooleanBranching.SourceOrder(model.numBoolVars)
+            val branchesOnBooleans = model.numBoolVars > 0
+            val branching = if (branchesOnBooleans) {
+                HeuristicBooleanBranching(Vsids(), model.numBoolVars)
+            } else {
+                BooleanBranching.SourceOrder(model.numBoolVars)
             }
             val solveParams = SearchSolveParams(
                 maxDecisions = state.remainingDecisions(),
-                restart = params.sharedRestart?.let(SearchRestart::Every)
-                    ?: if (selectedBranching == OpenBranching.Activity && model.numBoolVars > 0) {
-                        EmaSearchRestart()
-                    } else {
-                        SearchRestart.Never
-                    },
+                restart = if (branchesOnBooleans) EmaSearchRestart() else SearchRestart.Never,
             )
             val run = planned.session.openRun(
                 model.numBoolVars,

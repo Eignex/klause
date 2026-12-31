@@ -76,7 +76,7 @@ class LocalSearchWorkerConfigBooleanCostsTest(
         } else null
         val recipe = LocalSearchRecipe("boolean-cost", Cbls(), perMoveInvariants = perMove)
         val worker = LocalSearchWorkerConfig(recipe).materialize(
-            WorkerSite(problem, index = 0, armId = 0, seed = 3L, lsLambda = 1.0, supplied), canonical, gradient,
+            WorkerSite(problem, index = 0, armId = 0, seed = 3L, supplied), canonical, gradient,
         )
         val warm = Assignment(problem.numBoolVars, 0).apply {
             setBool(boolFolds.first().out, true)

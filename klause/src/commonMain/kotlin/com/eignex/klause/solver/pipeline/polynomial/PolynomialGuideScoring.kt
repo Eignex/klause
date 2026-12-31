@@ -14,6 +14,7 @@ import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.MoveSource
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
+import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.WorkMeter
 
@@ -21,11 +22,12 @@ import com.eignex.klause.util.WorkMeter
 // Count each generator visit, even when it cannot produce a move, and the candidates it offers.
 internal fun LocalSearchRecipe.chargingProposalsTo(meter: WorkMeter?): LocalSearchRecipe {
     if (meter == null) return this
-    return withSources { sources ->
-        sources.map {
+    fun SourceDrivenStrategy.charging() = copy(
+        sources = sources.map {
             ConfiguredSource(GuideSource(it.source, meter), it.cap, it.enabled, it.stallGated, it.phase)
-        }
-    }
+        },
+    )
+    return LocalSearchRecipe(label, strategy.charging(), optimizeStrategy?.charging(), perMoveInvariants)
 }
 
 private class GuideSource(private val source: MoveSource, private val meter: WorkMeter) : MoveSource by source {

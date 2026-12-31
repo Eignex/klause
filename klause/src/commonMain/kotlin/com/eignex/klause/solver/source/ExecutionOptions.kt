@@ -2,14 +2,9 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.config.pipelineConfigError
-import com.eignex.klause.localsearch.strategy.AxisEdits
-import com.eignex.klause.localsearch.strategy.AxisToken
-import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_POOL
-import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_SELECTORS
 import com.eignex.klause.solver.source.ExecutionOptionScope.CALLER
 import com.eignex.klause.solver.source.ExecutionOptionScope.COMPANION_STRATEGY
 import com.eignex.klause.solver.source.ExecutionOptionScope.LOCAL_SEARCH
@@ -49,14 +44,12 @@ class ExecutionOption<T> private constructor(
     operator fun invoke(value: T): ExecutionSetting<T> {
         val captured = if (value is List<*>) value.toList() else value
         val entry = try {
-            if (kind == ValueKind.SCALAR_AXIS) scalarTokens(captured as List<AxisToken>, id)
-            if (kind == ValueKind.POSITIVE_LONG) positiveLong(captured as Long)
             if (kind == ValueKind.ALLOWANCE && captured != null && (captured as Long) < 0) {
                 pipelineConfigError("engine param `$id` expects a non-negative allowance")
             }
             OptionValue.Valid(captured)
         } catch (failure: PipelineConfigException) {
-            OptionValue.Invalid(requireNotNull(failure.message), configuration = true)
+            OptionValue.Invalid(requireNotNull(failure.message))
         }
         return ExecutionSetting(this, entry)
     }
@@ -64,7 +57,7 @@ class ExecutionOption<T> private constructor(
     /**
      * Decode [text] as a `--param` value of this option, for the settings an application reads itself. An allowance
      * accepts `unlimited` but not `auto`, which stands for no value. Throws [PipelineConfigException] for text the
-     * option does not accept, or [IllegalArgumentException] for a malformed axis list.
+     * option does not accept.
      */
     fun parse(text: String): T = decode(EngineParams(id, text))
 
@@ -72,28 +65,11 @@ class ExecutionOption<T> private constructor(
     internal fun decode(params: EngineParams): T = when (kind) {
         ValueKind.LONG -> params.long()
 
-        ValueKind.POSITIVE_LONG -> positiveLong(params.long())
-
         ValueKind.INT -> params.int()
-
-        ValueKind.DOUBLE -> params.double()
 
         ValueKind.BOOLEAN -> params.bool()
 
         ValueKind.STRING -> params.value
-
-        ValueKind.CORE_REFINEMENT -> params.value.let { raw ->
-            CoreRefinementMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
-                ?: pipelineConfigError("engine param `$id` expects ${kind.description}, got `$raw`")
-        }
-
-        ValueKind.VARIABLE_SELECTOR -> params.varSelectorKind()
-
-        ValueKind.VALUE_SELECTOR -> params.valSelectorKind()
-
-        ValueKind.SOURCES -> AxisEdits.tokens(params.value)
-
-        ValueKind.SCALAR_AXIS -> scalarTokens(params.value, id)
 
         ValueKind.LABELS -> params.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -107,35 +83,15 @@ class ExecutionOption<T> private constructor(
                     )
             }
         }
-
-        ValueKind.OPEN_BRANCHING -> params.value.let { raw ->
-            OpenBranching.of(raw) ?: pipelineConfigError(
-                "engine param `open-branching` expects one of ${OpenBranching.entries.joinToString(", ") { it.id }}, " +
-                    "got `$raw`",
-            )
-        }
     } as T
 
-    private fun positiveLong(value: Long): Long {
-        if (value <= 0L) pipelineConfigError("engine param `$id` expects a positive integer, got `$value`")
-        return value
-    }
-
     private enum class ValueKind(val description: String) {
-        CORE_REFINEMENT(CoreRefinementMode.entries.joinToString("|") { it.name.lowercase() }),
         LONG("integer"),
-        POSITIVE_LONG("positive integer"),
         INT("integer"),
-        DOUBLE("number"),
         BOOLEAN("true|false"),
         STRING("string"),
-        VARIABLE_SELECTOR(VarSelectorKind.ids()),
-        VALUE_SELECTOR(ValSelectorKind.ids()),
-        SOURCES("source,... (prefix - to remove)"),
-        SCALAR_AXIS("axis,..."),
         LABELS("label,..."),
         ALLOWANCE("auto|unlimited|<integer>"),
-        OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
     }
 
     private class Declaration<V>(private val kind: ValueKind) {
@@ -163,11 +119,8 @@ class ExecutionOption<T> private constructor(
         private val bool = Declaration<Boolean>(ValueKind.BOOLEAN)
         private val int = Declaration<Int>(ValueKind.INT)
         private val long = Declaration<Long>(ValueKind.LONG)
-        private val positive = Declaration<Long>(ValueKind.POSITIVE_LONG)
-        private val double = Declaration<Double>(ValueKind.DOUBLE)
         private val string = Declaration<String>(ValueKind.STRING)
         private val allowance = Declaration<Long?>(ValueKind.ALLOWANCE)
-        private val axis = Declaration<List<AxisToken>>(ValueKind.SCALAR_AXIS)
 
         /** Stop after supported source or finite preparation without constructing search workers. */
         val dryRunPresolve: ExecutionOption<Boolean> = bool(
@@ -253,20 +206,6 @@ class ExecutionOption<T> private constructor(
             OPEN_STRATEGY,
         )
 
-        /** Shared open traversal restart cadence. */
-        val sharedRestart: ExecutionOption<Long> = long(
-            "shared-restart", CAT_ARITHMETIC,
-            "Restart cadence in shared decisions for open arithmetic traversal.", "auto",
-            OPEN_LINEAR,
-        )
-
-        /** Open traversal branch policy. */
-        val openBranching: ExecutionOption<OpenBranching> = ExecutionOption(
-            "open-branching", ValueKind.OPEN_BRANCHING, CAT_ARITHMETIC,
-            "Boolean branching policy for open arithmetic traversal.", "auto",
-            OPEN_LINEAR,
-        )
-
         /** Whether an exact source runs the search it brings itself as a portfolio arm. */
         val sourceArm: ExecutionOption<Boolean> = bool(
             "source-arm", CAT_ARITHMETIC,
@@ -281,105 +220,6 @@ class ExecutionOption<T> private constructor(
             OPEN_STRATEGY, BACKTRACK,
         )
 
-        /** Strictly positive Luby restart unit. */
-        val luby: ExecutionOption<Long> = positive(
-            "luby", CAT_BACKTRACK, "Luby restart sequence base unit in conflicts (must be > 0).", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `adaptive-restart` execution setting. */
-        val adaptiveRestart: ExecutionOption<Boolean> = bool(
-            "adaptive-restart", CAT_BACKTRACK, "Enable Glucose-style LBD adaptive restarts.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `ema-restart` execution setting. */
-        val emaRestart: ExecutionOption<Boolean> = bool(
-            "ema-restart", CAT_BACKTRACK, "Enable exponential moving average (EMA) restart schedule.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `phase-saving` execution setting. */
-        val phaseSaving: ExecutionOption<Boolean> = bool(
-            "phase-saving", CAT_BACKTRACK,
-            "Reuse each variable's previous assigned polarity/value on branch.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `target-phasing` execution setting. */
-        val targetPhasing: ExecutionOption<Boolean> = bool(
-            "target-phasing", CAT_BACKTRACK,
-            "Guide polarity toward the deepest trail assignment reached so far.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `solution-phasing` execution setting. */
-        val solutionPhasing: ExecutionOption<Boolean> = bool(
-            "solution-phasing", CAT_BACKTRACK, "Bias branching values toward the best incumbent solution.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `rephase-interval` execution setting. */
-        val rephaseInterval: ExecutionOption<Long> = long(
-            "rephase-interval", CAT_BACKTRACK, "Conflict interval between periodic polarity rephasing passes.", "1000",
-            BACKTRACK,
-        )
-
-        /** The `max-learned` execution setting. */
-        val maxLearned: ExecutionOption<Int> = int(
-            "max-learned", CAT_BACKTRACK,
-            "Maximum retained learned clauses before clause-database reduction.", "per-arm",
-            OPEN_LINEAR, BACKTRACK,
-        )
-
-        /** The `lbd-glue` execution setting. */
-        val lbdGlue: ExecutionOption<Int> = int(
-            "lbd-glue", CAT_BACKTRACK, "Maximum LBD for learned clauses protected permanently as glue.", "2",
-            OPEN_LINEAR, BACKTRACK,
-        )
-
-        /** The `tiered-db` execution setting. */
-        val tieredDb: ExecutionOption<Boolean> = bool(
-            "tiered-db", CAT_BACKTRACK, "Use three-tier (core/mid/local) learned-clause management.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `mid-lbd` execution setting. */
-        val midLbd: ExecutionOption<Int> = int(
-            "mid-lbd", CAT_BACKTRACK, "Maximum LBD for mid-tier learned clauses.", "6",
-            BACKTRACK,
-        )
-
-        /** The `vivification` execution setting. */
-        val vivification: ExecutionOption<Boolean> = bool(
-            "vivification", CAT_BACKTRACK, "Enable learned-clause vivification during inprocessing.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `subsumption` execution setting. */
-        val subsumption: ExecutionOption<Boolean> = bool(
-            "subsumption", CAT_BACKTRACK, "Enable learned-clause subsumption and self-subsuming resolution.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** Enable stable-ID permanent-root clause simplification. */
-        val rootSimplification: ExecutionOption<Boolean> = bool(
-            "root-simplification", CAT_BACKTRACK, "Enable permanent-root clause simplification at level 0.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `lp-branching` execution setting. */
-        val lpBranching: ExecutionOption<Boolean> = bool(
-            "lp-branching", CAT_LP, "Use LP fractional values to guide integer branching.", "true",
-            BACKTRACK,
-        )
-
-        /** The `lp-root-cuts` execution setting. */
-        val lpRootCuts: ExecutionOption<Boolean> = bool(
-            "lp-root-cuts", CAT_LP, "Generate cutting planes at the root LP relaxation.", "true",
-            BACKTRACK,
-        )
-
         /** The `pb-learning` execution setting. */
         val pbLearning: ExecutionOption<Boolean> = bool(
             "pb-learning", CAT_BACKTRACK, "Enable pseudo-Boolean cutting-planes conflict learning.", "auto",
@@ -390,32 +230,6 @@ class ExecutionOption<T> private constructor(
         val integerRowLearning: ExecutionOption<Boolean> = bool(
             "integer-row-learning", CAT_BACKTRACK, "Enable integer linear-row conflict learning.", "auto",
             BACKTRACK,
-        )
-
-        /** Prefer lower measured propagation-family work with bounded queue bypasses. */
-        val costAwarePropagation: ExecutionOption<Boolean> = bool(
-            "cost-aware-propagation", CAT_BACKTRACK,
-            "Order propagation worklist by measured propagator family cost.", "false",
-            BACKTRACK,
-        )
-
-        /** The `objective-guided-values` execution setting. */
-        val objectiveGuidedValues: ExecutionOption<Boolean> = bool(
-            "objective-guided-values", CAT_BACKTRACK, "Bias value selection toward improving the objective.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** The `var-selector` execution setting. */
-        val variableSelector: ExecutionOption<VarSelectorKind> = ExecutionOption(
-            "var-selector", ValueKind.VARIABLE_SELECTOR, CAT_BACKTRACK,
-            "Branching variable selection heuristic.", "per-arm",
-            BACKTRACK, BACKTRACK_SELECTORS,
-        )
-
-        /** The `val-selector` execution setting. */
-        val valueSelector: ExecutionOption<ValSelectorKind> = ExecutionOption(
-            "val-selector", ValueKind.VALUE_SELECTOR, CAT_BACKTRACK, "Branching value selection heuristic.", "per-arm",
-            BACKTRACK, BACKTRACK_SELECTORS,
         )
 
         /** The `seed` execution setting. */
@@ -431,99 +245,10 @@ class ExecutionOption<T> private constructor(
             LOCAL_SEARCH,
         )
 
-        /** The `noise` execution setting. */
-        val noise: ExecutionOption<Double> = double(
-            "noise", CAT_LOCAL_SEARCH,
-            "Random-walk noise probability for WalkSAT / CBLS local search.", "0.05 (cbls) / 0.5 (walksat)",
-            LOCAL_SEARCH,
-        )
-
-        /** The `cb` execution setting. */
-        val cb: ExecutionOption<Double> = double(
-            "cb", CAT_LOCAL_SEARCH, "Break-score exponent for ProbSAT acceptance.", "2.06",
-            LOCAL_SEARCH,
-        )
-
-        /** The `initial-temp` execution setting. */
-        val initialTemp: ExecutionOption<Double> = double(
-            "initial-temp", CAT_LOCAL_SEARCH, "Initial temperature for simulated annealing acceptance.", "1.0",
-            LOCAL_SEARCH,
-        )
-
-        /** The `cooling-rate` execution setting. */
-        val coolingRate: ExecutionOption<Double> = double(
-            "cooling-rate", CAT_LOCAL_SEARCH,
-            "Geometric temperature decay multiplier for simulated annealing.", "0.999",
-            LOCAL_SEARCH,
-        )
-
-        /** The `min-temp` execution setting. */
-        val minTemp: ExecutionOption<Double> = double(
-            "min-temp", CAT_LOCAL_SEARCH, "Minimum temperature floor for simulated annealing.", "0.001",
-            LOCAL_SEARCH,
-        )
-
-        /** The `smooth-prob` execution setting. */
-        val smoothProb: ExecutionOption<Double> = double(
-            "smooth-prob", CAT_LOCAL_SEARCH, "Probability of smoothing constraint weights on local minima.", "0.4",
-            LOCAL_SEARCH,
-        )
-
-        /** The `smooth-factor` execution setting. */
-        val smoothFactor: ExecutionOption<Double> = double(
-            "smooth-factor", CAT_LOCAL_SEARCH,
-            "Multiplicative factor applied during constraint weight smoothing.", "0.8",
-            LOCAL_SEARCH,
-        )
-
-        /** The `tabu-tenure` execution setting. */
-        val tabuTenure: ExecutionOption<Int> = int(
-            "tabu-tenure", CAT_LOCAL_SEARCH, "Number of moves a recently changed variable stays tabu.", "10",
-            LOCAL_SEARCH,
-        )
-
-        /** The `sources` execution setting. */
-        val sources: ExecutionOption<List<AxisToken>> = ExecutionOption(
-            "sources", ValueKind.SOURCES, CAT_LOCAL_SEARCH,
-            "Local-search neighborhood move sources (e.g. violated,argmin; -name removes).", "per-arm",
-            LOCAL_SEARCH,
-        )
-
-        /** The `scoring` execution setting. */
-        val scoring: ExecutionOption<List<AxisToken>> = axis(
-            "scoring", CAT_LOCAL_SEARCH, "Local-search move scoring axis (e.g. cbls.break).", "per-arm",
-            LOCAL_SEARCH,
-        )
-
-        /** The `acceptance` execution setting. */
-        val acceptance: ExecutionOption<List<AxisToken>> = axis(
-            "acceptance", CAT_LOCAL_SEARCH, "Local-search move acceptance axis (e.g. walksat, sa, probsat).", "per-arm",
-            LOCAL_SEARCH,
-        )
-
-        /** The `restart` execution setting. */
-        val restart: ExecutionOption<List<AxisToken>> = axis(
-            "restart", CAT_LOCAL_SEARCH, "Local-search restart / perturbation axis.", "per-arm",
-            LOCAL_SEARCH,
-        )
-
-        /** The `strategy` execution setting. */
-        val strategy: ExecutionOption<String> = string(
-            "strategy", CAT_LOCAL_SEARCH,
-            "Local-search base recipe preset (e.g. cbls, feasibilityjump, probsat, sa).", "auto",
-            LOCAL_SEARCH,
-        )
-
         /** The `arm` execution setting. */
         val localSearchArm: ExecutionOption<String> = string(
             "arm", CAT_PORTFOLIO, "Pin one curated local-search arm by catalog label (e.g. cbls/fixed).", "auto",
             LOCAL_SEARCH,
-        )
-
-        /** The `lambda` execution setting. */
-        val lambda: ExecutionOption<Double> = double(
-            "lambda", CAT_LOCAL_SEARCH, "Penalty weight balancing constraint violation against objective cost.", "1.0",
-            PORTFOLIO,
         )
 
         /** The `arms` execution setting. */
@@ -545,20 +270,6 @@ class ExecutionOption<T> private constructor(
             PORTFOLIO, ARM_COUNTS,
         )
 
-        /** The `clause-share-lbd` execution setting. */
-        val clauseShareLbd: ExecutionOption<Int> = int(
-            "clause-share-lbd", CAT_PORTFOLIO,
-            "Maximum LBD of learned clauses exported to the shared portfolio pool.", "6",
-            PORTFOLIO,
-        )
-
-        /** The `clause-share-len` execution setting. */
-        val clauseShareLen: ExecutionOption<Int> = int(
-            "clause-share-len", CAT_PORTFOLIO,
-            "Maximum length of learned clauses exported to the shared portfolio pool.", "12",
-            PORTFOLIO,
-        )
-
         /** Opt-in single-lane portfolio diagnostic work allowance. */
         val portfolioWork: ExecutionOption<Long> = long(
             "portfolio-work", CAT_PORTFOLIO, "Single-lane portfolio diagnostic work allowance.", "none",
@@ -569,20 +280,6 @@ class ExecutionOption<T> private constructor(
         val reproducible: ExecutionOption<Boolean> = bool(
             "reproducible", CAT_GENERAL,
             "Schedule presolve, portfolio slices, and companions from work instead of time.", "false",
-            PORTFOLIO,
-        )
-
-        /** Allow the curated bounded core worker before the first incumbent. Default false. */
-        val coreEarly: ExecutionOption<Boolean> = bool(
-            "core-early", CAT_PORTFOLIO,
-            "Run bounded core-guided optimization worker before the first incumbent.", "false",
-            PORTFOLIO,
-        )
-
-        /** Select bounded private objective-core refinement. Default [CoreRefinementMode.AUTO]. */
-        val coreRefinement: ExecutionOption<CoreRefinementMode> = ExecutionOption(
-            "core-refinement", ValueKind.CORE_REFINEMENT, CAT_PORTFOLIO,
-            "Bounded refinement mode for objective-core queries.", "auto",
             PORTFOLIO,
         )
 
@@ -756,7 +453,7 @@ class ExecutionOptions private constructor(
             val values = raw.mapValues { (key, value) ->
                 val option = ExecutionOption.byId[key]
                 if (key in conflicting) {
-                    OptionValue.Invalid("conflicting engine param `$key`", configuration = true)
+                    OptionValue.Invalid("conflicting engine param `$key`")
                 } else if (option?.allowance == true && value.lowercase() == "auto") {
                     OptionValue.Automatic
                 } else if (option == null) {
@@ -765,9 +462,7 @@ class ExecutionOptions private constructor(
                     try {
                         OptionValue.Valid(option.decode(EngineParams(key, value)))
                     } catch (failure: PipelineConfigException) {
-                        OptionValue.Invalid(requireNotNull(failure.message), configuration = true)
-                    } catch (failure: IllegalArgumentException) {
-                        OptionValue.Invalid(requireNotNull(failure.message), configuration = false)
+                        OptionValue.Invalid(requireNotNull(failure.message))
                     }
                 }
             }
@@ -782,7 +477,7 @@ class ExecutionOptions private constructor(
                 values[setting.option.id] = if (setting.option.allowance && previous != null &&
                     (previous !is OptionValue.Valid || value !is OptionValue.Valid || previous.value != value.value)
                 ) {
-                    OptionValue.Invalid("conflicting engine param `${setting.option.id}`", configuration = true)
+                    OptionValue.Invalid("conflicting engine param `${setting.option.id}`")
                 } else {
                     value
                 }
@@ -795,11 +490,8 @@ class ExecutionOptions private constructor(
 internal sealed class OptionValue {
     data object Automatic : OptionValue()
     class Valid(val value: Any?) : OptionValue()
-    class Invalid(val message: String, val configuration: Boolean) : OptionValue() {
-        fun reject(): Nothing {
-            if (configuration) pipelineConfigError(message)
-            throw IllegalArgumentException(message)
-        }
+    class Invalid(val message: String) : OptionValue() {
+        fun reject(): Nothing = pipelineConfigError(message)
     }
 }
 
@@ -809,9 +501,6 @@ internal interface ExecutionOptionValues {
 }
 
 internal abstract class ExecutionOptionReader : ExecutionOptionValues {
-    // Whether an option of `scope` is set and still unread, without reading it.
-    abstract fun hasAny(scope: ExecutionOptionScope): Boolean
-
     abstract fun finish(engine: String, valid: String)
 }
 
@@ -854,8 +543,6 @@ internal class BoundExecutionOptions(
 
             override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
                 if (remaining.remove(option.id)) this@BoundExecutionOptions.defaulted(option, default) else default
-
-            override fun hasAny(scope: ExecutionOptionScope): Boolean = scope.keys.any { it in remaining }
 
             override fun finish(engine: String, valid: String) {
                 if (remaining.isNotEmpty()) rejectUnused(engine, remaining, valid)

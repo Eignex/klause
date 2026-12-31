@@ -223,13 +223,6 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
         doubleTuningField("real-move-step-ratio", min = 1.0, minInclusive = false) { t, v ->
             t.copy(realMoveStepRatio = v)
         },
-        intTuningField("default-violated-sample", min = 1) { t, v -> t.copy(defaultViolatedSample = v) },
-        intTuningField("default-frontier-cap", min = 1) { t, v -> t.copy(defaultFrontierCap = v) },
-        intTuningField("default-satisfied-sample", min = 1) { t, v -> t.copy(defaultSatisfiedSample = v) },
-        intTuningField("default-elected-cap", min = 1) { t, v -> t.copy(defaultElectedCap = v) },
-        intTuningField("default-argmin-vars", min = 1) { t, v -> t.copy(defaultArgminVars = v) },
-        intTuningField("default-stall-swap-cap", min = 1) { t, v -> t.copy(defaultStallSwapCap = v) },
-        intTuningField("default-pair-swap-cap", min = 1) { t, v -> t.copy(defaultPairSwapCap = v) },
         intTuningField("argmin-max-satisfied-breakpoints", min = 0) { t, v ->
             t.copy(argminMaxSatisfiedBreakpoints = v)
         },

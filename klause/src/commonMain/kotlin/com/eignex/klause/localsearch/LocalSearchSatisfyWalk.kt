@@ -26,8 +26,8 @@ internal fun LocalSearchEngine.streamImpl(
         var bestCost = state.cost
         val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
             maxFlips == Long.MAX_VALUE
-        // Only the final built-in random policies ignore anchors; custom policies retain their protocol.
-        val bestAnchor = if (configuredRestart is FixedCadenceRestart || configuredRestart is LubyRestart) {
+        // Only the final built-in random policy ignores anchors; custom policies retain their protocol.
+        val bestAnchor = if (configuredRestart is FixedCadenceRestart) {
             null
         } else {
             preparedValue(

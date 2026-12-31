@@ -55,8 +55,6 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             else -> ordinary
         }
         val options = when (variant) {
-            "early-opt-out" -> ExecutionOptions(ExecutionOption.coreEarly(false))
-            "explicit-refinement" -> ExecutionOptions(ExecutionOption.coreRefinement(CoreRefinementMode.REASONS))
             "explicit-option-count" -> ExecutionOptions(ExecutionOption.arms(6))
             else -> ExecutionOptions()
         }
@@ -130,7 +128,7 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "zero-objective", "integer", "real", "column-cap", "factor-cap", "unsafe-scalar", "wide-cancellation",
             "satisfaction", "parallel", "local-search", "complete-only", "explicit-count", "custom-count",
             "custom-backtrack", "custom-local", "annotation", "backtrack-edit", "work-driven", "resolved-early",
-            "resolved-refinement", "early-opt-out", "explicit-refinement", "explicit-option-count", "stopped-scan",
+            "resolved-refinement", "explicit-option-count", "stopped-scan",
             "no-objective", "entry-cap", "unsupported-row", "cardinality", "reified-cardinality", "pseudo-boolean",
             "pseudo-boolean-no-lp", "reified-pseudo-boolean", "wide-row", "wide-reified-row", "shifted",
             "wide-constant").map {

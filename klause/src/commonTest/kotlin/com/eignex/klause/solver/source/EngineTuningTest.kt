@@ -131,7 +131,6 @@ class EngineTuningTest {
                 "localsearch.schedule-window=65536",
                 "localsearch.wide-domain-draws=8",
                 "localsearch.repair-max-choice-values=16",
-                "localsearch.default-violated-sample=2",
                 "localsearch.objective-seed-max-step=512",
             ),
         )
@@ -141,7 +140,6 @@ class EngineTuningTest {
             scheduleWindow = 65_536L,
             wideDomainDraws = 8,
             repairMaxChoiceValues = 16L,
-            defaultViolatedSample = 2,
             objectiveSeedMaxStep = 512,
         )
         assertEquals(expected, parsed.localSearch)

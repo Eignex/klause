@@ -276,11 +276,11 @@ class PortfolioPlanTest {
         }
     }
 
-    private fun plan(annotated: BacktrackParams?, params: List<String> = emptyList()) =
+    private fun plan(annotated: BacktrackParams?) =
         FinitePipeline.planFixedBacktrack(
             FixedBacktrackPlanRequest(
                 annotatedParams = annotated,
-                engineParams = params,
+                engineParams = emptyList(),
                 randomSeed = 1L,
                 cancellation = ExecutionControl.Never,
                 nodeBudget = null,
@@ -296,7 +296,7 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `explicit lp-branching param should not override a stated search`() {
-        assertFalse(plan(BacktrackParams(randomSeed = 0L), listOf("lp-branching=true")).params.lpPlan.branching)
+    fun `a model with a stated search should not branch on the lp`() {
+        assertFalse(plan(BacktrackParams(randomSeed = 0L)).params.lpPlan.branching)
     }
 }

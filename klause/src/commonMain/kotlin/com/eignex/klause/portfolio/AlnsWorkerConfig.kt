@@ -218,7 +218,7 @@ internal data class AlnsWorkerConfig(
 
     private fun searchParams(site: WorkerSite, lsObjective: IncrementalObjective?) = LocalSearchParams(
         randomSeed = site.seed + site.index,
-        costShaping = CostShaping.Linear(lambda = site.lsLambda),
+        costShaping = CostShaping.Linear(),
         lsObjective = lsObjective,
         onEvent = site.eventsFrom(workerLabel),
         nodeBudget = nodeBudget,

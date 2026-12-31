@@ -171,7 +171,7 @@ internal data class LocalSearchWorkerConfig(
     // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
     private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(
         randomSeed = site.seed + site.index,
-        costShaping = CostShaping.Linear(lambda = site.lsLambda),
+        costShaping = CostShaping.Linear(),
         onEvent = site.eventsFrom(workerLabel),
         // Keeps a single over-populated constraint kind from steering the initial descent.
         normalizeWeightsByClass = true,

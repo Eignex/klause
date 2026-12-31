@@ -66,7 +66,7 @@ class WeightedClauseWorkersTest {
             SharedPools(clauses = null, cuts = null, solutions = exchange)
         }
 
-        val worker = workers.materialize(config, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, onEvent = null)
+        val worker = workers.materialize(config, index = 0, armId = 0, seed = 1L, onEvent = null)
         try {
             val found = assertNotNull(
                 worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 200L)
@@ -101,7 +101,7 @@ class WeightedClauseWorkersTest {
             SharedPools(clauses = null, cuts = null, solutions = exchange)
         }
 
-        val worker = workers.materialize(AlnsWorkerConfig(), index = 0, armId = 0, seed = 1L, lsLambda = 1.0, null)
+        val worker = workers.materialize(AlnsWorkerConfig(), index = 0, armId = 0, seed = 1L, null)
         val suboptimal = Sample(booleanArrayOf(true, false, false, false, false), LongArray(0))
         try {
             val result = assertIs<MinimizeResult.WithSample>(
@@ -153,7 +153,7 @@ class WeightedClauseWorkersTest {
                 clauseExchange = captureSession,
             ),
         )
-        val worker = workers.materialize(BacktrackWorkerConfig(recipe), 0, 0, 0L, 1.0, null)
+        val worker = workers.materialize(BacktrackWorkerConfig(recipe), 0, 0, 0L, null)
         // Canonical assignment: b0=false, b1=b2=b3=true, b4=false has exact cost 3, forcing heavy b0 (cost 5) false.
         val shared = IncumbentSource {
             VerifiedIncumbent(Sample(booleanArrayOf(false, true, true, true, false), LongArray(0)), 3.0, 1L)
