@@ -17,8 +17,8 @@ public final class com/eignex/klause/arithmetic/real/ExactRealValuesKt {
 
 public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klause/engine/SolverParams {
 	public fun <init> ()V
-	public fun <init> (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Lcom/eignex/klause/lp/cut/CutExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJ)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Lcom/eignex/klause/lp/cut/CutExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJ)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lkotlin/jvm/functions/Function0;
 	public final fun component10 ()I
 	public final fun component11 ()Ljava/lang/Long;
@@ -66,35 +66,33 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun component5 ()Ljava/lang/Long;
 	public final fun component50 ()Lkotlin/jvm/functions/Function2;
 	public final fun component51 ()Lkotlin/jvm/functions/Function2;
-	public final fun component52 ()Lcom/eignex/klause/lp/bounding/LpConfig;
-	public final fun component53 ()Lcom/eignex/klause/lp/bounding/LpPlan;
-	public final fun component54 ()Lkotlin/jvm/functions/Function1;
-	public final fun component55 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
-	public final fun component56 ()Lcom/eignex/klause/util/ExecutionControl;
-	public final fun component57 ()I
-	public final fun component58 ()Ljava/lang/Long;
-	public final fun component59 ()Lkotlin/jvm/functions/Function1;
+	public final fun component52 ()Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;
+	public final fun component53 ()Lkotlin/jvm/functions/Function1;
+	public final fun component54 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
+	public final fun component55 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun component56 ()I
+	public final fun component57 ()Ljava/lang/Long;
+	public final fun component58 ()Lkotlin/jvm/functions/Function1;
+	public final fun component59 ()Lcom/eignex/klause/propagation/ClauseExchange;
 	public final fun component6 ()Lcom/eignex/klause/solution/Assumptions;
-	public final fun component60 ()Lcom/eignex/klause/propagation/ClauseExchange;
-	public final fun component61 ()Lcom/eignex/klause/lp/cut/CutExchange;
+	public final fun component60 ()Ljava/lang/Boolean;
+	public final fun component61 ()Ljava/lang/Boolean;
 	public final fun component62 ()Ljava/lang/Boolean;
-	public final fun component63 ()Ljava/lang/Boolean;
-	public final fun component64 ()Ljava/lang/Boolean;
-	public final fun component65 ()Z
-	public final fun component66 ()Z
-	public final fun component67 ()Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;
+	public final fun component63 ()Z
+	public final fun component64 ()Z
+	public final fun component65 ()Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;
+	public final fun component66 ()J
+	public final fun component67 ()Z
 	public final fun component68 ()J
 	public final fun component69 ()Z
 	public final fun component7 ()Lcom/eignex/klause/backtrack/selector/VariableSelector;
-	public final fun component70 ()J
-	public final fun component71 ()Z
-	public final fun component72 ()Z
-	public final fun component73 ()J
-	public final fun component74 ()J
+	public final fun component70 ()Z
+	public final fun component71 ()J
+	public final fun component72 ()J
 	public final fun component8 ()Lcom/eignex/klause/backtrack/selector/ValueSelector;
 	public final fun component9 ()I
-	public final fun copy (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Lcom/eignex/klause/lp/cut/CutExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJ)Lcom/eignex/klause/backtrack/BacktrackParams;
-	public static synthetic fun copy$default (Lcom/eignex/klause/backtrack/BacktrackParams;Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Lcom/eignex/klause/lp/cut/CutExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJIIILjava/lang/Object;)Lcom/eignex/klause/backtrack/BacktrackParams;
+	public final fun copy (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJ)Lcom/eignex/klause/backtrack/BacktrackParams;
+	public static synthetic fun copy$default (Lcom/eignex/klause/backtrack/BacktrackParams;Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/solver/resources/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJIIILjava/lang/Object;)Lcom/eignex/klause/backtrack/BacktrackParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdaptiveRestart ()Z
 	public final fun getArithmeticLearningAllocationBytes ()J
@@ -105,7 +103,6 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun getClauseExchange ()Lcom/eignex/klause/propagation/ClauseExchange;
 	public final fun getComponentFactory ()Lkotlin/jvm/functions/Function0;
 	public final fun getCostAwarePropagation ()Z
-	public final fun getCutExchange ()Lcom/eignex/klause/lp/cut/CutExchange;
 	public final fun getEmaRestart ()Z
 	public final fun getGlobalVarBoundSink ()Lkotlin/jvm/functions/Function3;
 	public final fun getGlobalVarImportSink ()Lkotlin/jvm/functions/Function2;
@@ -127,8 +124,6 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun getLbdGlueThreshold ()I
 	public final fun getLearnedMemoryScratchBytes ()J
 	public final fun getLearnedMemoryWork ()J
-	public final fun getLpConfig ()Lcom/eignex/klause/lp/bounding/LpConfig;
-	public final fun getLpPlan ()Lcom/eignex/klause/lp/bounding/LpPlan;
 	public final fun getLubyRestartBase ()Ljava/lang/Long;
 	public final fun getMaxDecisions ()J
 	public final fun getMaxInstructions ()Ljava/lang/Long;
@@ -149,6 +144,7 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun getPropagationCancelFloor ()I
 	public final fun getRandomSeed ()Ljava/lang/Long;
 	public final fun getRecentWindow ()I
+	public final fun getRelaxation ()Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;
 	public final fun getRephaseInterval ()J
 	public final fun getRootProbeBatch ()I
 	public final fun getRootProbeBinaryGate ()Z
@@ -171,7 +167,6 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun getVivification ()Z
 	public final fun getVivifyBatch ()I
 	public fun hashCode ()I
-	public final fun lpParams ()Lcom/eignex/klause/lp/bounding/LpParams;
 	public fun toString ()Ljava/lang/String;
 	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/backtrack/BacktrackParams;
 	public synthetic fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
@@ -193,6 +188,18 @@ public final class com/eignex/klause/backtrack/BacktrackRecipe {
 	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V
 	public final fun getBuild ()Lkotlin/jvm/functions/Function2;
 	public final fun getLabel ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/backtrack/BacktrackRelaxationConfig {
+	public abstract fun describe ()Ljava/lang/String;
+	public abstract fun getExchangesExternalState ()Z
+	public abstract fun getPermitsCumulativeUnarySubsets ()Z
+	public abstract fun isActive ()Z
+	public abstract fun runtimeHandle ()Lcom/eignex/klause/backtrack/BacktrackRelaxationHandle;
+	public abstract fun withoutExternalState ()Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;
+}
+
+public final class com/eignex/klause/backtrack/BacktrackRelaxationHandle {
 }
 
 public final class com/eignex/klause/backtrack/BacktrackSession : com/eignex/klause/engine/StatelessSession {
@@ -6919,6 +6926,39 @@ public final class com/eignex/klause/lp/bounding/LpAutoConfig {
 	public static synthetic fun recommend$default (Lcom/eignex/klause/lp/bounding/LpAutoConfig;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpPlan;ILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpPlan;
 	public final fun resolve (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;)Lcom/eignex/klause/lp/bounding/LpPlan;
 	public static synthetic fun resolve$default (Lcom/eignex/klause/lp/bounding/LpAutoConfig;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;ILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpPlan;
+}
+
+public final class com/eignex/klause/lp/bounding/LpBacktrackConfig : com/eignex/klause/backtrack/BacktrackRelaxationConfig {
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/cut/CutExchange;)V
+	public synthetic fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/cut/CutExchange;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun component2 ()Lcom/eignex/klause/lp/bounding/LpPlan;
+	public final fun component3 ()Lcom/eignex/klause/lp/cut/CutExchange;
+	public final fun copy (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/cut/CutExchange;)Lcom/eignex/klause/lp/bounding/LpBacktrackConfig;
+	public static synthetic fun copy$default (Lcom/eignex/klause/lp/bounding/LpBacktrackConfig;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/cut/CutExchange;ILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpBacktrackConfig;
+	public fun describe ()Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCutExchange ()Lcom/eignex/klause/lp/cut/CutExchange;
+	public fun getExchangesExternalState ()Z
+	public final fun getLpConfig ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getLpPlan ()Lcom/eignex/klause/lp/bounding/LpPlan;
+	public fun getPermitsCumulativeUnarySubsets ()Z
+	public fun hashCode ()I
+	public fun isActive ()Z
+	public fun runtimeHandle ()Lcom/eignex/klause/backtrack/BacktrackRelaxationHandle;
+	public fun toString ()Ljava/lang/String;
+	public fun withoutExternalState ()Lcom/eignex/klause/backtrack/BacktrackRelaxationConfig;
+}
+
+public final class com/eignex/klause/lp/bounding/LpBacktrackConfigKt {
+	public static final fun getCutExchange (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/lp/cut/CutExchange;
+	public static final fun getLpConfig (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/lp/bounding/LpConfig;
+	public static final fun getLpPlan (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/lp/bounding/LpPlan;
+	public static final fun lpParams (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/lp/bounding/LpParams;
+	public static final fun withLp (Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/cut/CutExchange;)Lcom/eignex/klause/backtrack/BacktrackParams;
+	public static final fun withLp (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/propagation/BakedProblem;)Lcom/eignex/klause/backtrack/BacktrackSolver;
+	public static synthetic fun withLp$default (Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/cut/CutExchange;ILjava/lang/Object;)Lcom/eignex/klause/backtrack/BacktrackParams;
 }
 
 public final class com/eignex/klause/lp/bounding/LpConfig {

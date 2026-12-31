@@ -1,5 +1,6 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.BakedProblem
@@ -53,73 +54,93 @@ internal fun SamplingConfig.withEffectiveCancellation(other: ExecutionControl): 
     return if (combined === cancellation) this else copy(cancellation = combined)
 }
 
-internal fun BakedProblem.scopedApproximateCount(assumptions: Assumptions, config: ApproxCountConfig): Count {
+internal fun BakedProblem.scopedApproximateCount(
+    assumptions: Assumptions,
+    config: ApproxCountConfig,
+    relaxation: BacktrackRelaxationProvider? = null,
+): Count {
     sourceLayout?.let { layout ->
         val scope = NumberedBooleanScope(layout, assumptions)
         val projection = scope.projection(config.samplingSet, config.intSamplingSet)
         val mapped = config.copy(samplingSet = projection.columns)
-        return compactRoot.scopedApproximateCount(scope.compact, mapped).withFree(projection.free)
+        return compactRoot.scopedApproximateCount(scope.compact, mapped, relaxation).withFree(projection.free)
     }
     val scoped = countingScopeOrNull(assumptions, config.cancellation)
         ?: return undecidedApproxCount.copy(semantics = semantics)
     return if (scoped.rootDeductions is PropagationResult.Unsat) zeroCount.copy(semantics = scoped.semantics)
-    else ApproxMC.run(scoped, config)
+    else ApproxMC.run(scoped, config, relaxation)
 }
 
-internal fun BakedProblem.scopedExactCount(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
+internal fun BakedProblem.scopedExactCount(
+    assumptions: Assumptions,
+    config: ExactCountConfig,
+    relaxation: BacktrackRelaxationProvider? = null,
+): Sequence<Count> =
     sequence {
         sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
             val mapped = config.copy(samplingSet = projection.columns)
-            yieldAll(compactRoot.scopedExactCount(scope.compact, mapped).map { it.withFree(projection.free) })
+            yieldAll(
+                compactRoot.scopedExactCount(scope.compact, mapped, relaxation).map { it.withFree(projection.free) },
+            )
             return@sequence
         }
         val scoped = countingScopeOrNull(assumptions, config.cancellation)
         if (scoped == null) {
             yield(
-                AnytimeCounter.traverse(this@scopedExactCount, config, CountCheckBudget(0L))
+                AnytimeCounter.traverse(this@scopedExactCount, config, CountCheckBudget(0L), relaxation)
                     .first()
                     .snapshot(this@scopedExactCount),
             )
         } else if (scoped.rootDeductions is PropagationResult.Unsat) {
             yield(zeroCount.copy(semantics = scoped.semantics))
         } else {
-            yieldAll(AnytimeCounter.run(scoped, config))
+            yieldAll(AnytimeCounter.run(scoped, config, relaxation))
         }
     }
 
-internal fun BakedProblem.scopedCount(assumptions: Assumptions, config: CountConfig): Count {
+internal fun BakedProblem.scopedCount(
+    assumptions: Assumptions,
+    config: CountConfig,
+    relaxation: BacktrackRelaxationProvider? = null,
+): Count {
     sourceLayout?.let { layout ->
         val scope = NumberedBooleanScope(layout, assumptions)
         val projection = scope.projection(config.samplingSet, config.intSamplingSet)
         val mapped = config.copy(samplingSet = projection.columns)
-        return compactRoot.scopedCount(scope.compact, mapped).withFree(projection.free)
+        return compactRoot.scopedCount(scope.compact, mapped, relaxation).withFree(projection.free)
     }
     val scoped = countingScopeOrNull(assumptions, config.cancellation)
-        ?: return AnytimeCounter.traverse(this, config.toExactConfig(), CountCheckBudget(0L))
+        ?: return AnytimeCounter.traverse(this, config.toExactConfig(), CountCheckBudget(0L), relaxation)
             .first()
             .snapshot(this)
     if (scoped.rootDeductions is PropagationResult.Unsat) return zeroCount.copy(semantics = scoped.semantics)
-    return combineCounts(AnytimeCounter.run(scoped, config.toExactConfig()).last(), config.cancellation) {
-        ApproxMC.run(scoped, config.toApproxConfig())
+    return combineCounts(AnytimeCounter.run(scoped, config.toExactConfig(), relaxation).last(), config.cancellation) {
+        ApproxMC.run(scoped, config.toApproxConfig(), relaxation)
     }
 }
 
-internal fun BakedProblem.accurateSamples(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> =
+internal fun BakedProblem.accurateSamples(
+    assumptions: Assumptions,
+    config: SamplingConfig,
+    relaxation: BacktrackRelaxationProvider? = null,
+): Sequence<Sample> =
     sequence {
         sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
             val mapped = config.copy(samplingSet = projection.columns)
             val random = config.seed?.let { Random(it) } ?: Random.Default
-            yieldAll(compactRoot.accurateSamples(scope.compact, mapped).map { scope.draw(it, random.nextLong()) })
+            val drawn = compactRoot.accurateSamples(scope.compact, mapped, relaxation)
+                .map { scope.draw(it, random.nextLong()) }
+            yieldAll(drawn)
             return@sequence
         }
         val scoped = countingScopeOrNull(assumptions, config.cancellation)
             ?: throw SamplingStoppedException(SamplingStopReason.CountUndecided)
         if (scoped.rootDeductions is PropagationResult.Unsat) return@sequence
-        yieldAll(UniGen.samples(scoped, config))
+        yieldAll(UniGen.samples(scoped, config, relaxation))
     }
 
 private val zeroCount = Count(0L, 0L, 0L, exact = true, confidence = 1.0)

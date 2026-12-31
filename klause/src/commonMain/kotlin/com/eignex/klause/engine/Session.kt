@@ -269,7 +269,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
 
     private fun qualitySamples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samplesScoped(params)
-        SampleQuality.ACCURATE -> solver.problem.accurateSamples(
+        SampleQuality.ACCURATE -> accurateSamplesScoped(
             params.assumptions,
             config.withEffectiveCancellation(params.cancellation),
         )
@@ -278,20 +278,20 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun approximateCount(config: ApproxCountConfig): Count {
         ensureAvailable()
         return if (stack.isEmpty()) solver.approximateCount(config)
-        else solver.problem.scopedApproximateCount(mergedStack(), config)
+        else approximateCountScoped(mergedStack(), config)
     }
 
     override fun exactCount(config: ExactCountConfig): Sequence<Count> {
         ensureAvailable()
         val sequence = if (stack.isEmpty()) solver.exactCount(config)
-        else solver.problem.scopedExactCount(mergedStack(), config)
+        else exactCountScoped(mergedStack(), config)
         return guarded(sequence)
     }
 
     override fun count(config: CountConfig): Count {
         ensureAvailable()
         return if (stack.isEmpty()) solver.count(config)
-        else solver.problem.scopedCount(mergedStack(), config)
+        else countScoped(mergedStack(), config)
     }
 
     override fun minimize(objective: Objective, params: P): MinimizeResult =
@@ -318,7 +318,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun openExactCount(config: ExactCountConfig): SearchStream<Count> {
         ensureAvailable()
         val sequence = if (stack.isEmpty()) solver.exactCount(config)
-        else solver.problem.scopedExactCount(mergedStack(), config)
+        else exactCountScoped(mergedStack(), config)
         return own(sequence.asSearchStream())
     }
 
@@ -326,6 +326,14 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         own(openImprovementsScoped(objective, applyStack(params))) { it.withSourceSemantics(solver.problem.semantics) }
 
     internal open fun solveScoped(params: P): SolveResult = solver.solve(params)
+    internal open fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
+        solver.problem.scopedApproximateCount(assumptions, config)
+    internal open fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
+        solver.problem.scopedExactCount(assumptions, config)
+    internal open fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
+        solver.problem.scopedCount(assumptions, config)
+    internal open fun accurateSamplesScoped(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> =
+        solver.problem.accurateSamples(assumptions, config)
     internal open fun resumableSolveScoped(params: P): ResumableSolve? =
         (solver as? ResumableSolver<P>)?.resumableSolve(params)
     internal open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =

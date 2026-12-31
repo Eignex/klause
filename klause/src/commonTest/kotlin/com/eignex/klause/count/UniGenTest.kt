@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
@@ -30,7 +31,7 @@ import kotlin.test.assertTrue
 
 class UniGenTest {
 
-    private fun accurateSamples(model: Problem, seed: Long = 0L) = BacktrackSolver(model.bake())
+    private fun accurateSamples(model: Problem, seed: Long = 0L) = BacktrackSolver.withLp(model.bake())
         .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = seed), BacktrackParams(randomSeed = 0L))
 
     private fun projectionKey(s: Sample, n: Int): List<Boolean> = (0 until n).map { s.bools[it] }
@@ -80,7 +81,7 @@ class UniGenTest {
         val model = tripledRealProblem(IntDomain(0, 2), numBoolVars = 2).bake()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
         val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(1 to false)))
-        BacktrackSolver(model).session().use { session ->
+        BacktrackSolver.withLp(model).session().use { session ->
             session.push(Assumptions(bools = mapOf(1 to true)).withIntHole(0, 0L))
             val captured = session.samples(config, params)
             session.push(Assumptions(ints = mapOf(0 to 2L)))

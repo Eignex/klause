@@ -1,6 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackPresets
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.projectedOutcomes
@@ -25,6 +26,7 @@ internal class CellContext private constructor(
     private val intSet: IntArray,
     private val baseNumBoolVars: Int,
     private val baseNumIntVars: Int,
+    private val relaxation: BacktrackRelaxationProvider? = null,
 ) {
     fun decode(model: Sample): Sample {
         if (model.numBoolVars == baseNumBoolVars && model.numIntVars == baseNumIntVars) {
@@ -58,7 +60,7 @@ internal class CellContext private constructor(
             return CellResult(0, capped = false, representatives = emptyList(), complete = false)
         }
         val params = BacktrackPresets.satOptimized(cancellation = cancellation).copy(maxDecisions = maxDecisions)
-        val outcomes = BacktrackSolver(baked)
+        val outcomes = BacktrackSolver(baked, relaxation = relaxation)
             .projectedOutcomes(params, boolSet, intSet)
         val representatives = ArrayList<Sample>()
         var complete = false
@@ -85,9 +87,10 @@ internal class CellContext private constructor(
             boolSet: IntArray?,
             intSet: IntArray?,
             cancellation: ExecutionControl = ExecutionControl.Never,
+            relaxation: BacktrackRelaxationProvider? = null,
         ): CellContext {
             val (bools, ints) = base.countedVars(boolSet, intSet)
-            return build(base, bools, ints, cancellation)
+            return build(base, bools, ints, cancellation, relaxation)
         }
 
         private fun build(
@@ -95,12 +98,13 @@ internal class CellContext private constructor(
             boolSet: IntArray,
             intSet: IntArray,
             cancellation: ExecutionControl,
+            relaxation: BacktrackRelaxationProvider?,
         ): CellContext {
             // Root-fixed Booleans add only a constant bit to each parity row, which is absorbed into
             // the uniform random RHS without changing the hash distribution over satisfying models.
             val freeBools = freeBoolVars(base, boolSet)
             if (intSet.isEmpty()) {
-                return CellContext(base, freeBools, boolSet, intSet, base.numBoolVars, base.numIntVars)
+                return CellContext(base, freeBools, boolSet, intSet, base.numBoolVars, base.numIntVars, relaxation)
             }
             val channel = IntBitChannel.channel(base, intSet, cancellation)
             val bits = channel.allBits()
@@ -109,7 +113,9 @@ internal class CellContext private constructor(
             val domain = IntArray(freeBools.size + bits.size)
             freeBools.copyInto(domain)
             bits.copyInto(domain, destinationOffset = freeBools.size)
-            return CellContext(channel.problem, domain, boolSet, intSet, base.numBoolVars, base.numIntVars)
+            return CellContext(
+                channel.problem, domain, boolSet, intSet, base.numBoolVars, base.numIntVars, relaxation,
+            )
         }
 
         private fun freeBoolVars(base: BakedProblem, boolSet: IntArray): IntArray {

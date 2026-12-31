@@ -107,7 +107,7 @@ class BacktrackSolverRepairTest {
             val value = third * BigFraction.ofLong(sign)
             for (offset in listOf(-1L, 0L, 1L)) {
                 val cutoff = value + epsilon * BigFraction.ofLong(offset)
-                BacktrackSolver(problem).openRepair(objective, params).use { repair ->
+                BacktrackSolver.withLp(problem).openRepair(objective, params).use { repair ->
                     repair.beginExact(Assumptions.None, 100L, cutoff, ExecutionControl.Never)
                     val result = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
 
@@ -246,7 +246,7 @@ class BacktrackSolverRepairTest {
             val epsilon = BigFraction.ofLong(1L shl 60).reciprocal()
             val first = if (compiled.maximize) 1L else 0L
             val second = 1L - first
-            BacktrackSolver(compiled.model.bake()).openRepair(objective,
+            BacktrackSolver.withLp(compiled.model.bake()).openRepair(objective,
                 BacktrackParams(randomSeed = 0L)).use { repair ->
                 val cutoff = if (compiled.maximize) BigFraction.ofLong(-2L) + epsilon
                 else BigFraction.ofLong(3L) + epsilon
@@ -275,7 +275,7 @@ class BacktrackSolverRepairTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        BacktrackSolver(model).openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
+        BacktrackSolver.withLp(model).openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             val step = repair.repairStep(Assumptions.None, 100L, -1.0, ExecutionControl.Never)
 
             assertEquals(TerminationReason.Unsupported, step.reason)

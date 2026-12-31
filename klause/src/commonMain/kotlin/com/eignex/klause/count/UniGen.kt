@@ -1,5 +1,6 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
@@ -19,7 +20,11 @@ import kotlin.random.Random
 // SamplingStoppedException rather than yield a sample without that guarantee.
 internal object UniGen {
 
-    fun samples(problem: BakedProblem, config: SamplingConfig): Sequence<Sample> = sequence {
+    fun samples(
+        problem: BakedProblem,
+        config: SamplingConfig,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Sequence<Sample> = sequence {
         val cancellation = config.cancellation
         val kappa = config.tolerance
         val pivot = ceil(4.03 * (1.0 + 1.0 / kappa) * (1.0 + 1.0 / kappa)).toInt()
@@ -36,13 +41,14 @@ internal object UniGen {
                 seed = config.seed,
                 cancellation = cancellation,
             ),
+            relaxation,
         )
         val estimate = approx.count
         val count = estimate.estimate
         if (count == 0L && estimate.exact) return@sequence
         if (estimate.confidence == 0.0) throw SamplingStoppedException(SamplingStopReason.CountUndecided)
 
-        val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation)
+        val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation, relaxation)
         if (cancellation()) throw SamplingStoppedException(SamplingStopReason.NoUsableCell)
 
         var seedCounter = config.seed ?: Random.Default.nextLong()
