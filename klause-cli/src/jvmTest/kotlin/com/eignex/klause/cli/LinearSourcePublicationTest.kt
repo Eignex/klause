@@ -1,8 +1,8 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtSessionOutput
 import com.eignex.klause.cli.output.OutputProtocol
@@ -42,7 +42,7 @@ class LinearSourcePublicationTest {
             var polls = 0
             val stopping = RunContext(CliOptions(engine = "fixed"), deadline = Cancellation { ++polls > limit })
             val loaded = MpsMode.newSession().load(source.absolutePath, stopping)
-            if (loaded.rendering is SourceRendering.LinearSource) stopping to loaded else null
+            if (loaded is Solvable.LinearSource) stopping to loaded else null
         }
         val output = object : RecordingOutput() {
             override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {

@@ -4,7 +4,6 @@ import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.defaultLp
-import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
@@ -21,7 +20,6 @@ import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteOptions
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -39,9 +37,9 @@ import kotlin.time.Duration
 // requests and renders their results through the mode's OutputProtocol.
 internal object SolveCore {
 
-    fun solve(rawSolvable: Solvable, context: RunContext, protocol: OutputProtocol) {
+    fun solve(solvable: Solvable, context: RunContext, protocol: OutputProtocol) {
         val options = context.options
-        val invocationStats = cliInvocationStats(context, rawSolvable.rendering)
+        val invocationStats = cliInvocationStats(context, solvable)
         val output = object : OutputProtocol by protocol {
             override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
                 protocol.onAllowanceStatistics(context.debugStats?.pairs().orEmpty())
@@ -50,7 +48,8 @@ internal object SolveCore {
                 protocol.onStatistics(stats, times, solutions)
             }
         }
-        val publication = ArithmeticPublication(output)
+        val report = SourceReport(output, context.clock, context.statistics, solvable.routingLpStats,
+            budgetSpent = context::budgetSpent)
         val engine = context.resolvedEngine()
         // Presolve runs once, before any worker is built, so every worker shares the transformed problem.
         // The pipeline drops solution-set-altering passes for a pure-LS engine unless `--presolve` is explicit.
@@ -66,24 +65,16 @@ internal object SolveCore {
         val executionOptions = context.params.executionOptions
         val nodeBudget = context.nodeBudget
         val sourceControls = SourceExecutionRequest(
-            requireNotNull(rawSolvable.sourceInvocation), policy, executionOptions,
+            solvable.invocation, policy, executionOptions,
             finiteOptions = finiteOptions(context, engine),
             cores = cores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
             timeout = deadlineCancel, presolveConfig = config,
             presolveCancellation = presolveCancel, presolveBudget = presolveBudget,
         )
-        when (val pipeline = rawSolvable.rendering) {
-            is SourceRendering.LinearSource ->
-                solveLinearSource(rawSolvable, pipeline, sourceControls, context, output, publication)
-
-            is SourceRendering.ExactSource ->
-                solveCapturedSource(rawSolvable, pipeline, context, output, publication, sourceControls)
-
-            SourceRendering.FiniteCp ->
-                executeFinite(rawSolvable, context, output, publication, engine,
-                    requireNotNull(sourceControls.presolveConfig), sourceControls.presolveBudget) { callbacks ->
-                    SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
-                }
+        when (solvable) {
+            is Solvable.LinearSource -> report.solveLinearSource(solvable, sourceControls, context)
+            is Solvable.ExactSource -> report.solveCapturedSource(solvable, context, sourceControls)
+            is Solvable.Finite -> report.executeFinite(solvable, context, engine, sourceControls)
         }
     }
 
@@ -131,22 +122,20 @@ internal object SolveCore {
         )
     }
 
-    private fun executeFinite(
-        solvable: Solvable,
+    private fun SourceReport.executeFinite(
+        solvable: Solvable.Finite,
         context: RunContext,
-        output: OutputProtocol,
-        publication: ArithmeticPublication,
         engine: FiniteEngine,
-        presolveConfig: PresolveConfig,
-        presolveBudget: PresolveBudget?,
-        execute: (FiniteSolveCallbacks) -> SourceExecutionResult,
+        controls: SourceExecutionRequest,
     ) {
+        val presolveBudget = controls.presolveBudget
+        val presolveConfig = requireNotNull(controls.presolveConfig)
         val workBefore = presolveBudget?.spent() ?: 0L
         val callbacks = FiniteSolveCallbacks(
             onSample = { sample -> emit(output, solvable, sample) },
             onImprovement = { emit(output, solvable, it.sample, it.takeIf { context.statistics }) },
         )
-        val execution = execute(callbacks)
+        val execution = SourceSetup.execute(controls, SourceExecutionCallbacks(finite = callbacks))
         val result = (execution.evidence as NativeEvidence.Finite).result
         val preparation = result.preparation
         cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
@@ -183,11 +172,7 @@ internal object SolveCore {
                         effort = presolveConfig.effortStats(presolveBudget, result.preparationElapsed),
                     ),
                 )
-                reportResult(
-                    finiteStatement(execution, outcome, stats, modelObjective(stats, solvable, outcome.bestSample)),
-                    output, publication, context.clock, context.statistics, solvable.routingLpStats,
-                    context::budgetSpent,
-                )
+                finite(execution, outcome, stats, modelObjective(stats, solvable, outcome.bestSample))
             }
         }
     }
@@ -195,7 +180,7 @@ internal object SolveCore {
     // `attributed` is the improvement to report beside the sample, or null to report the sample alone.
     private fun emit(
         output: OutputProtocol,
-        solvable: Solvable,
+        solvable: Solvable.Finite,
         sample: Sample,
         attributed: FiniteSolveImprovement? = null,
     ) {
@@ -205,7 +190,7 @@ internal object SolveCore {
             attributed?.let { output.onImprovement(it.workerLabel, exact, it.elapsedMs) }
             return
         }
-        val objective = if (exact != null) exact.num.toLongExact() else solvable.objectiveValue?.invoke(sample)
+        val objective = exact?.num?.toLongExact()
         val continuousObjective = if (exact != null) null else solvable.continuousObjectiveValue?.invoke(sample)
         output.onSolution(solvable.render(sample), objective, continuousObjective)
         attributed?.let {
@@ -213,14 +198,13 @@ internal object SolveCore {
         }
     }
 
-    // The engine records the LS incumbent in its minimizing frame; the sign-corrected objectiveValue
+    // The engine records the LS incumbent in its minimizing frame; the sign-corrected score
     // re-expresses it in the model's orientation.
-    private fun modelObjective(stats: SolveStats, solvable: Solvable, sample: Sample?): Double? {
+    private fun modelObjective(stats: SolveStats, solvable: Solvable.Finite, sample: Sample?): Double? {
         if (sample == null || stats.ls.incumbentObjective.isNaN()) return null
         // The statistic is a Double, so it reports the continuous contribution where there is one
         // rather than the discrete part alone.
         solvable.exactObjectiveValue?.let { exact -> return exact(sample).toDouble() }
-        solvable.continuousObjectiveValue?.let { exact -> return exact(sample) }
-        return solvable.objectiveValue?.invoke(sample)?.toDouble()
+        return solvable.continuousObjectiveValue?.invoke(sample)
     }
 }

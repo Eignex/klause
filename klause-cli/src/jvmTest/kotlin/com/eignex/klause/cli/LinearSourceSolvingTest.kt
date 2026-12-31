@@ -9,6 +9,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -61,7 +62,8 @@ class LinearSourceSolvingTest(private val engine: String) {
         } else {
             assertTrue(output.verdict == Verdict.OPTIMAL || output.verdict == Verdict.BEST_FOUND)
         }
-        assertSame(solvable.sourceInvocation?.source?.originalSource, output.sourceResult?.linearSource?.source)
-        assertSame(solvable.sourceInvocation, output.sourceResult?.invocation)
+        val result = assertNotNull(output.sourceResult)
+        assertSame(solvable.invocation, result.invocation)
+        assertSame(solvable.invocation.source.originalSource, assertNotNull(result.linearSource).source)
     }
 }

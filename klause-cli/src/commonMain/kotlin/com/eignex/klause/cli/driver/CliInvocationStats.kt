@@ -2,7 +2,6 @@ package com.eignex.klause.cli.driver
 
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.stats.CliRoutingStats
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
@@ -28,55 +27,34 @@ internal data class CliInvocationStats(
     }
 }
 
-internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering): CliInvocationStats {
-    val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
-    val preparationDeclined = invocation?.declineReason != null
-    val kind = invocation?.executionKind
-    val numericalPolynomial = kind == SourceExecutionKind.POLYNOMIAL &&
-        invocation?.arithmetic == SourceArithmetic.NUMERICAL
-    return CliInvocationStats(
-        context.loadElapsedMs,
-        context.frontendRouting,
-        when (rendering) {
-            is SourceRendering.LinearSource -> "linear-source"
+internal fun cliInvocationStats(context: RunContext, solvable: Solvable): CliInvocationStats {
+    val (pipeline, theory) = when (solvable) {
+        is Solvable.LinearSource -> "linear-source" to null
+        is Solvable.Finite -> "finite-cp" to null
+        is Solvable.ExactSource -> solvable.pipelineNames()
+    }
+    return CliInvocationStats(context.loadElapsedMs, context.frontendRouting, pipeline, theory)
+}
 
-            is SourceRendering.ExactSource -> when {
-                preparationDeclined -> "declined"
-                numericalPolynomial -> "numerical-polynomial"
-                else -> rendering.nativePipelineName(requireNotNull(kind))
-            }
-
-            SourceRendering.FiniteCp -> "finite-cp"
-        },
-        when (rendering) {
-            is SourceRendering.ExactSource -> when {
-                preparationDeclined -> null
-
-                kind == SourceExecutionKind.LINEAR ->
-                    requireNotNull(rendering.invocation.theoryPipeline).name.lowercase()
-
-                kind in setOf(
-                    SourceExecutionKind.HEURISTIC,
-                    SourceExecutionKind.REFUTED,
-                    SourceExecutionKind.SESSION,
-                ) -> null
-
-                kind == SourceExecutionKind.FUNCTIONS -> "transcendental"
-
-                numericalPolynomial -> "numerical_nra"
-
-                rendering.inexactInteger(kind) -> "incomplete_nia"
-
-                rendering.invocation.operation == ExecutionOperation.OPTIMIZE -> "quadratic_optimization"
-
-                kind == SourceExecutionKind.NONLINEAR_INTEGER -> "incomplete_nia"
-
-                else -> "exact_nra"
-            }
-
-            else -> null
-        },
-    )
+private fun Solvable.ExactSource.pipelineNames(): Pair<String, String?> {
+    if (invocation.declineReason != null) return "declined" to null
+    val kind = invocation.executionKind
+    return when {
+        kind == SourceExecutionKind.LINEAR ->
+            "open-theory" to requireNotNull(invocation.theoryPipeline).name.lowercase()
+        kind == SourceExecutionKind.HEURISTIC -> "open-local-search" to null
+        kind == SourceExecutionKind.REFUTED -> "refuted" to null
+        kind == SourceExecutionKind.FUNCTIONS -> "transcendental-theory" to "transcendental"
+        kind == SourceExecutionKind.POLYNOMIAL && invocation.arithmetic == SourceArithmetic.NUMERICAL ->
+            "numerical-polynomial" to "numerical_nra"
+        kind == SourceExecutionKind.NONLINEAR_INTEGER ->
+            if (optimize && invocation.arithmetic == SourceArithmetic.EXACT)
+                "quadratic-integer" to "quadratic_optimization"
+            else "nonlinear-integer-theory" to "incomplete_nia"
+        kind == SourceExecutionKind.SESSION -> (if (optimize) "quadratic-polynomial" else "smt-incremental") to null
+        optimize -> "quadratic-polynomial" to "quadratic_optimization"
+        else -> "polynomial-theory" to "exact_nra"
+    }
 }
 
 private fun nativeCpStatPairs(search: SearchStats): List<Pair<String, String>> {
@@ -93,23 +71,3 @@ private fun nativeCpStatPairs(search: SearchStats): List<Pair<String, String>> {
 }
 
 private const val NANOS_PER_MS = 1_000_000L
-
-private fun SourceRendering.ExactSource.inexactInteger(kind: SourceExecutionKind?): Boolean =
-    kind == SourceExecutionKind.NONLINEAR_INTEGER && invocation.arithmetic != SourceArithmetic.EXACT
-
-private fun SourceRendering.ExactSource.nativePipelineName(kind: SourceExecutionKind): String {
-    if (kind == SourceExecutionKind.LINEAR) return "open-theory"
-    if (kind == SourceExecutionKind.HEURISTIC) return "open-local-search"
-    if (kind == SourceExecutionKind.REFUTED) return "refuted"
-    if (invocation.operation == ExecutionOperation.OPTIMIZE && kind != SourceExecutionKind.FUNCTIONS &&
-        !inexactInteger(kind)
-    ) {
-        return if (kind == SourceExecutionKind.NONLINEAR_INTEGER) "quadratic-integer" else "quadratic-polynomial"
-    }
-    return when (kind) {
-        SourceExecutionKind.NONLINEAR_INTEGER -> "nonlinear-integer-theory"
-        SourceExecutionKind.FUNCTIONS -> "transcendental-theory"
-        SourceExecutionKind.SESSION -> "smt-incremental"
-        else -> "polynomial-theory"
-    }
-}

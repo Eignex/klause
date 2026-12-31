@@ -1,13 +1,16 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 @RunWith(Parameterized::class)
@@ -30,10 +33,11 @@ class SmtLibModeSetupTest(private val engine: String) {
 
         val solvable = SmtLibMode.newSession().load(file.absolutePath, context)
 
-        val invocation = assertNotNull(solvable.sourceInvocation)
+        val invocation = solvable.invocation
         val sample = Sample(BooleanArray(0), longArrayOf(2, 3, 6))
         assertEquals(-11L, assertNotNull(invocation.finiteObjective).evaluateLong(sample))
         assertEquals(true, invocation.maximizeSourceObjective)
-        assertEquals(11L, assertNotNull(solvable.objectiveValue)(sample))
+        val finite = assertIs<Solvable.Finite>(solvable)
+        assertEquals(BigFraction.ofLong(11), assertNotNull(finite.exactObjectiveValue)(sample))
     }
 }
