@@ -33,7 +33,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.execution.finitePins
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -124,8 +123,8 @@ internal object NonlinearRealWorkerAdapter {
             try {
                 quadraticBoxBound(model.source, objective, assumptions, sense,
                     completion.algebraic.arithmetic::step)?.let {
-                    val value = completion.algebraic.rational(it.first)
-                    if (!native.stopped) ledger.boundRoot(value, false, QuadraticEngineDerivation.Box(it.second))
+                    val value = completion.algebraic.rational(it)
+                    if (!native.stopped) ledger.boundRoot(value, false)
                 }
                 rootPrepared = true
             } finally {
@@ -180,17 +179,17 @@ internal object NonlinearRealWorkerAdapter {
                 when (result) {
                     is QuadraticBranchResult.Optimal -> {
                         ledger.accept(result.incumbent)
-                        ledger.record(result.limit, true, result.proof)
+                        ledger.record(result.limit, true)
                     }
                     is QuadraticBranchResult.Limit -> {
                         ledger.accept(result.incumbent)
-                        ledger.record(result.limit, false, result.proof)
+                        ledger.record(result.limit, false)
                     }
                     is QuadraticBranchResult.Unbounded -> {
                         ledger.accept(result.incumbent)
-                        if (!stop()) terminal = ledger.unbounded(result.proof)
+                        if (!stop()) terminal = ledger.unbounded()
                     }
-                    is QuadraticBranchResult.Infeasible -> ledger.record(result.proof)
+                    QuadraticBranchResult.Infeasible -> Unit
                     QuadraticBranchResult.Unknown -> incomplete = true
                 }
                 if (terminal == null) ledger.closeGap(stop)

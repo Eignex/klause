@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -19,48 +18,6 @@ import com.eignex.klause.util.work.awaitNext
 import com.eignex.klause.util.work.awaitResult
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
-
-internal class PolynomialObjectiveEvidence(
-    val formula: PolynomialRealFormula,
-    val objective: PolynomialExpression,
-    val boolCount: Int,
-    val realCount: Int,
-    roots: List<AlgebraicReal>,
-) {
-    private val capturedRoots = roots.toList()
-    val roots: List<AlgebraicReal> get() = capturedRoots.toList()
-}
-
-internal sealed interface PolynomialObjectiveResult {
-    val stats: QfNraStats
-
-    data class Optimum(
-        val value: AlgebraicReal,
-        val assignment: QfNraAssignment,
-        val evidence: PolynomialObjectiveEvidence,
-        override val stats: QfNraStats,
-    ) : PolynomialObjectiveResult
-
-    data class Infimum(
-        val value: AlgebraicReal,
-        val incumbent: QfNraAssignment,
-        val evidence: PolynomialObjectiveEvidence,
-        override val stats: QfNraStats,
-    ) : PolynomialObjectiveResult
-
-    data class Unbounded(
-        val incumbent: QfNraAssignment,
-        val evidence: PolynomialObjectiveEvidence,
-        override val stats: QfNraStats,
-    ) : PolynomialObjectiveResult
-
-    data class Infeasible(override val stats: QfNraStats) : PolynomialObjectiveResult
-    data class Unknown(
-        val reason: QfNraReason,
-        override val stats: QfNraStats,
-        val resource: PolynomialResource? = null,
-    ) : PolynomialObjectiveResult
-}
 
 internal fun preparePolynomialObjectiveImage(
     formula: PolynomialRealFormula,
@@ -172,17 +129,14 @@ internal fun preparePolynomialObjectiveImage(
                         }
                         check(original.truth(sourceBools, sourceAtoms, arithmetic) == PolynomialFormula.TRUE)
                         check(algebraic.compare(algebraic.evaluate(originalObjective, coordinates), value) == 0)
-                        val evidence = PolynomialObjectiveEvidence(
-                            conditioned, objective, boolCount, realCount, roots,
-                        )
                         arithmetic.step()
                         result = when {
                             cell and 1 != 0 -> PolynomialObjectiveResult.Optimum(
-                                checked.assignment.realValue(0), assignment, evidence, work.snapshot(),
+                                checked.assignment.realValue(0), assignment, work.snapshot(),
                             )
-                            cell == 0 -> PolynomialObjectiveResult.Unbounded(assignment, evidence, work.snapshot())
+                            cell == 0 -> PolynomialObjectiveResult.Unbounded(assignment, work.snapshot())
                             else -> PolynomialObjectiveResult.Infimum(
-                                roots[root - 1], assignment, evidence, work.snapshot(),
+                                roots[root - 1], assignment, work.snapshot(),
                             )
                         }
                         break

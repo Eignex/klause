@@ -8,7 +8,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -30,7 +29,6 @@ import com.eignex.util.numbers.BigFraction
 // search for the objective [invocation] binds, with the certificates the portfolio checks. A point without a rational
 // value has no cost the search could undercut, so the search goes on as if it did not stand.
 internal class QuadraticSourceSearch(
-    private val label: String,
     private val identity: ModelIdentity,
     private val invocation: QuadraticEngineInvocation,
     private val arithmetic: AlgebraicArithmetic,
@@ -123,7 +121,7 @@ internal class QuadraticSourceSearch(
             }
 
     private fun certificate(claim: QuadraticClaim): QuadraticCertificate =
-        QuadraticCertificate.engine(identity, invocation, claim, QuadraticEngineDerivation.SourceSearch(label))
+        QuadraticCertificate.engine(identity, invocation, claim)
 
     override fun close() = search.close()
 }

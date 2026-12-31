@@ -4,13 +4,11 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.polynomialFor
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -26,14 +24,10 @@ import com.eignex.klause.util.work.RetainedArithmeticCursor
 import com.eignex.util.numbers.bigIntOf
 
 internal sealed interface QuadraticBranchResult {
-    data class Optimal(
-        val incumbent: QuadraticIncumbent, val limit: AlgebraicReal, val proof: SourceDerivation,
-    ) : QuadraticBranchResult
-    data class Limit(
-        val incumbent: QuadraticIncumbent, val limit: AlgebraicReal, val proof: SourceDerivation,
-    ) : QuadraticBranchResult
-    data class Unbounded(val incumbent: QuadraticIncumbent, val proof: SourceDerivation) : QuadraticBranchResult
-    data class Infeasible(val proof: SourceDerivation) : QuadraticBranchResult
+    data class Optimal(val incumbent: QuadraticIncumbent, val limit: AlgebraicReal) : QuadraticBranchResult
+    data class Limit(val incumbent: QuadraticIncumbent, val limit: AlgebraicReal) : QuadraticBranchResult
+    data class Unbounded(val incumbent: QuadraticIncumbent) : QuadraticBranchResult
+    data object Infeasible : QuadraticBranchResult
     data object Unknown : QuadraticBranchResult
 }
 
@@ -69,7 +63,7 @@ internal class QuadraticBranchCompletion(
     ): RetainedArithmeticCursor<QuadraticBranchResult> {
         if (isPureDiscreteTrivial && proposed.lower.isEmpty() && proposed.upper.isEmpty()) {
             return RetainedArithmeticCursor {
-                sequence { yield(evaluatePureDiscrete(finite, proposed, cancellation)) }.iterator()
+                sequence { yield(evaluatePureDiscrete(finite, cancellation)) }.iterator()
             }
         }
         val expression = objective.polynomialFor(finite).let {
@@ -95,14 +89,14 @@ internal class QuadraticBranchCompletion(
                 is QuadraticRelaxationResult.Minimum -> {
                     val point = capture(result.assignment, finite, algebraic)
                     val limit = if (searched) sourceValue(result.value, algebraic) else point.value
-                    if (result.attained) QuadraticBranchResult.Optimal(point, limit, result.proof)
-                    else QuadraticBranchResult.Limit(point, limit, result.proof)
+                    if (result.attained) QuadraticBranchResult.Optimal(point, limit)
+                    else QuadraticBranchResult.Limit(point, limit)
                 }
                 is QuadraticRelaxationResult.Unbounded ->
-                    QuadraticBranchResult.Unbounded(capture(result.assignment, finite, algebraic), result.proof)
+                    QuadraticBranchResult.Unbounded(capture(result.assignment, finite, algebraic))
                 is QuadraticRelaxationResult.Infeasible -> {
                     if (!searched) algebraic.arithmetic.step()
-                    QuadraticBranchResult.Infeasible(QuadraticEngineDerivation.Condition(result.condition))
+                    QuadraticBranchResult.Infeasible
                 }
                 is QuadraticRelaxationResult.Unknown -> {
                     result.resource?.let(native::decline)
@@ -114,7 +108,6 @@ internal class QuadraticBranchCompletion(
 
     private fun evaluatePureDiscrete(
         finite: Sample,
-        proposed: PolynomialCondition,
         cancellation: ExecutionControl,
     ): QuadraticBranchResult {
         val localArithmetic = PolynomialArithmetic(JoinedStop(native.polynomial) { cancellation }, limits)
@@ -122,7 +115,7 @@ internal class QuadraticBranchCompletion(
         return try {
             localArithmetic.step()
             val point = capture(QfNraAssignment(finite.bools, emptyList()), finite, localAlgebraic)
-            QuadraticBranchResult.Optimal(point, point.value, QuadraticEngineDerivation.Condition(proposed))
+            QuadraticBranchResult.Optimal(point, point.value)
         } catch (_: PolynomialInterrupted) {
             QuadraticBranchResult.Unknown
         } catch (stop: PolynomialResourceLimit) {

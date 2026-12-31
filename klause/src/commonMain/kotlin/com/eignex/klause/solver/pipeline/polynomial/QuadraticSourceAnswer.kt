@@ -122,7 +122,7 @@ private fun SourceBound.toQuadraticBound(
     model: ModelIdentity,
     arithmetic: AlgebraicArithmetic,
 ): QuadraticObjectiveBound? = value.toAlgebraic(arithmetic)?.let { boundValue ->
-    QuadraticObjectiveBound(boundValue, strict, QuadraticCertificate.attested(model, null, QuadraticClaim.Bound))
+    QuadraticObjectiveBound(boundValue, strict, QuadraticCertificate.attested(model, QuadraticClaim.Bound))
 }
 
 private fun SourceAnswer.toQuadraticResult(
@@ -132,7 +132,7 @@ private fun SourceAnswer.toQuadraticResult(
     stats: SolveStats,
     reason: TerminationReason,
 ): QuadraticOptimizationResult {
-    fun attestation(claim: QuadraticClaim) = QuadraticCertificate.attested(model, null, claim)
+    fun attestation(claim: QuadraticClaim) = QuadraticCertificate.attested(model, claim)
     fun incumbent(point: OpenTheoryAssignment, value: SourceValue): QuadraticIncumbent? {
         val sample = (point as? OpenTheoryAssignment.Sampled)?.sample ?: return null
         val score = value.toAlgebraic(arithmetic) ?: return null

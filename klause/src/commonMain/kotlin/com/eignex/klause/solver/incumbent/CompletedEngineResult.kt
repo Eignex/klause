@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.incumbent
 
-import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -9,7 +8,6 @@ import com.eignex.klause.result.TerminationReason
 internal sealed interface CompletedEngineResult {
     val scope: SourceScope?
     val invocation: EngineInvocation?
-    val evidence: SourceResultEvidence?
     fun attests(kind: EvidenceKind): Boolean
 
     data class Solve(
@@ -22,7 +20,6 @@ internal sealed interface CompletedEngineResult {
             require(scope != null || invocation != null) { "completion requires an actual invocation binding" }
             require(invocation == null || scope == invocation.scope) { "completion has a different capture scope" }
         }
-        override val evidence: SourceResultEvidence? get() = result.evidence
         override fun attests(kind: EvidenceKind): Boolean = when (kind) {
             EvidenceKind.Witness -> result is SolveResult.Sat
             EvidenceKind.Infeasible -> result is SolveResult.Unsat
@@ -47,7 +44,6 @@ internal sealed interface CompletedEngineResult {
             require(invocation == null || scope == invocation.scope) { "completion has a different capture scope" }
             require(executionCutoff == null || executionCutoff.isFinite()) { "exhausted cutoff must be finite" }
         }
-        override val evidence: SourceResultEvidence? get() = result.evidence
         val executionBound: Double? get() = when (val actual = capturedResult) {
             is MinimizeResult.Optimal -> actual.gapBound ?: actual.objective
             else -> executionCutoff

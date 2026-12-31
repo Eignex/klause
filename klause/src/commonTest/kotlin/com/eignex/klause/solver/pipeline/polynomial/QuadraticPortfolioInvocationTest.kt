@@ -15,7 +15,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -174,7 +173,6 @@ class QuadraticPortfolioInvocationTest {
             run.identity,
             requireNotNull(run.invocation(claimed)),
             QuadraticClaim.Infeasible,
-            QuadraticEngineDerivation.Branches(emptyList()),
         )
         val terminal = QuadraticOptimizationResult.Infeasible(certificate, ObjectiveSense.MINIMIZE, SolveStats.EMPTY)
         return run.execute(engine, provesResults) { arm ->

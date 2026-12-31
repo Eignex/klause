@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.exactInteger
-import com.eignex.klause.arithmetic.quadratic.CheckedQuadraticUnbounded
 import com.eignex.klause.arithmetic.quadratic.QuadraticCandidates
 import com.eignex.klause.arithmetic.quadratic.QuadraticCertification
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
@@ -16,34 +15,25 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
 
-internal class PolynomialIntegerRecession(
-    val formula: PolynomialRealFormula,
-    val objective: PolynomialExpression,
-    val integers: List<Int>,
-    val certificate: CheckedQuadraticUnbounded,
-    bools: Map<Int, Boolean>,
-) {
-    val bools = bools.toMap()
-}
-
-internal fun tryPolynomialIntegerRecession(
+// Whether an integral recession direction from [assignment] improves the objective without limit.
+internal fun hasPolynomialIntegerRecession(
     formula: PolynomialRealFormula,
     objective: PolynomialExpression,
     assignment: QfNraAssignment,
     integers: List<Int>,
     arithmetic: PolynomialArithmetic,
     control: QuadraticControl,
-): PolynomialIntegerRecession? {
+): Boolean {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val base = assignment.reals.map { value ->
         value.rational ?: if (value.definingCoefficients.size == 2) {
             value.definingCoefficients[0].negated() * value.definingCoefficients[1].reciprocal()
-        } else algebraic.exactInteger(value)?.let { BigFraction.ofInteger(it) } ?: return null
+        } else algebraic.exactInteger(value)?.let { BigFraction.ofInteger(it) } ?: return false
     }
-    if (integers.any { !base[it].isInteger }) return null
+    if (integers.any { !base[it].isInteger }) return false
     val bools = (0 until assignment.boolCount).associateWith(assignment::boolValue)
     val conditioned = PolynomialBooleanCondition.apply(formula, bools, arithmetic::step)
-    val model = polynomialQuadraticModel(conditioned, objective, base.size, bools, arithmetic, control) ?: return null
+    val model = polynomialQuadraticModel(conditioned, objective, base.size, bools, arithmetic, control) ?: return false
     val rows = model.rows.map { row ->
         arithmetic.step()
         QuadraticRow(row.coefficients, BigFraction.ZERO,
@@ -51,7 +41,7 @@ internal fun tryPolynomialIntegerRecession(
     }
     val checker = QuadraticCertification(control)
     val candidates = QuadraticCandidates(control)
-    fun certify(direction: List<BigFraction>): PolynomialIntegerRecession? {
+    fun improves(direction: List<BigFraction>): Boolean {
         var scale = BIG_ONE
         for (id in integers) {
             arithmetic.step()
@@ -61,10 +51,10 @@ internal fun tryPolynomialIntegerRecession(
             arithmetic.step()
             it * BigFraction.ofInteger(scale)
         }
-        val certificate = checker.unbounded(model, base, scaled) ?: return null
+        val certificate = checker.unbounded(model, base, scaled) ?: return false
         check(integers.all { certificate.direction[it].isInteger })
         arithmetic.step()
-        return PolynomialIntegerRecession(formula, objective, integers.toList(), certificate, bools)
+        return true
     }
     val targets = buildList {
         add(model.linear.map { it.negated() })
@@ -77,7 +67,7 @@ internal fun tryPolynomialIntegerRecession(
     }
     for (target in targets) {
         arithmetic.step()
-        certify(target)?.let { return it }
+        if (improves(target)) return true
         val projection = QuadraticModel(
             target.map { it * BigFraction.ofLong(-2) },
             List(base.size) { i -> List(base.size) { j -> if (i == j) BigFraction.ofLong(2) else BigFraction.ZERO } },
@@ -85,8 +75,8 @@ internal fun tryPolynomialIntegerRecession(
         )
         for (active in candidates.activeRowGuesses(projection, target.map(BigFraction::toDouble))) {
             val stationary = candidates.stationary(projection, active) ?: continue
-            certify(stationary.anchor)?.let { return it }
+            if (improves(stationary.anchor)) return true
         }
     }
-    return null
+    return false
 }

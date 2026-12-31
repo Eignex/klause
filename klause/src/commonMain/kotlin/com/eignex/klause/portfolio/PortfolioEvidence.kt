@@ -76,9 +76,9 @@ internal class PortfolioEvidence(
             return Verification.Indeterminate("portfolio has no source or runtime invocation")
         }
         val expected = sourceScope
-        if (completion.scope != expected || worker.evidenceScope != expected ||
-            completion.evidence?.scope?.let { it != expected } == true
-        ) return Verification.Rejected("completion belongs to a different original-source invocation")
+        if (completion.scope != expected || worker.evidenceScope != expected) {
+            return Verification.Rejected("completion belongs to a different original-source invocation")
+        }
         val identity = worker.evidenceModel ?: return Verification.Indeterminate("worker has no model identity")
         val sample = when (completion) {
             is CompletedEngineResult.Solve -> (completion.result as? SolveResult.Sat)?.assignment

@@ -60,15 +60,15 @@ internal class WeightedClauseRelaxation private constructor(
     }
 
     fun sourceResult(result: MinimizeResult, cancellation: ExecutionControl): MinimizeResult {
-        if (result is MinimizeResult.Infeasible) return result.copy(core = null, evidence = null)
+        if (result is MinimizeResult.Infeasible) return result.copy(core = null)
         if (result !is MinimizeResult.WithSample) return result
         val point = sourcePoint(result, cancellation)
             ?: return MinimizeResult.Unknown(TerminationReason.Cancelled, result.stats)
         return when (result) {
             is MinimizeResult.BestFound ->
-                result.copy(sample = point.sample, objective = point.cost.toDouble(), evidence = null)
+                result.copy(sample = point.sample, objective = point.cost.toDouble())
             is MinimizeResult.Optimal ->
-                result.copy(sample = point.sample, objective = point.cost.toDouble(), evidence = null)
+                result.copy(sample = point.sample, objective = point.cost.toDouble())
             is MinimizeResult.Unbounded -> MinimizeResult.Unknown(TerminationReason.Unsupported, result.stats)
         }
     }
@@ -84,7 +84,7 @@ internal class WeightedClauseRelaxation private constructor(
         for (result in improvements) {
             stats = result.stats
             when (result) {
-                is MinimizeResult.Infeasible -> return result.copy(core = null, evidence = null)
+                is MinimizeResult.Infeasible -> return result.copy(core = null)
                 is MinimizeResult.Unbounded -> return MinimizeResult.Unknown(TerminationReason.Unsupported, stats)
                 is MinimizeResult.Unknown -> {
                     stop = result.reason
@@ -103,7 +103,7 @@ internal class WeightedClauseRelaxation private constructor(
                         onImprovement(point.sample)
                     }
                     if (result is MinimizeResult.Optimal) {
-                        return result.copy(sample = best.sample, objective = best.cost.toDouble(), evidence = null)
+                        return result.copy(sample = best.sample, objective = best.cost.toDouble())
                     }
                 }
             }

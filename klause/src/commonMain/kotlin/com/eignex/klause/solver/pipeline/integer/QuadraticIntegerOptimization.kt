@@ -17,7 +17,6 @@ import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTheoryAdapter
 import com.eignex.klause.engine.InstructionSlicedSearch
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
@@ -30,7 +29,6 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.evaluateExact
@@ -272,7 +270,7 @@ internal class QuadraticIntegerOptimization(
         if (end is BnbTerminal.Unbounded) {
             val ray = end.witness as IntegerRay
             ledger.accept(ray.point, heuristic = false)
-            return if (stop()) partial() else ledger.unbounded(ray.proof)
+            return if (stop()) partial() else ledger.unbounded()
         }
         return if (end != null && end !is BnbTerminal.Stopped && !stop()) ledger.completed(stop) else partial()
     }
@@ -306,10 +304,7 @@ internal class QuadraticIntegerOptimization(
     }
 
     // A checked point from which the source improves without limit.
-    private class IntegerRay(val point: QuadraticIncumbent, val proof: SourceDerivation)
-
-    // The windows and pins of one node. `proof` backs the bound it inherits, and is null when it inherits none.
-    private class IntegerNode(val condition: PolynomialCondition, val proof: SourceDerivation?)
+    private class IntegerRay(val point: QuadraticIncumbent)
 
     // A best-bound tree over the integer windows under `start`. Its nodes are relaxations over the reals, and it ends
     // branches only in the ledger: an optimum may be algebraic or a limit no point attains, which is no engine
@@ -346,7 +341,9 @@ internal class QuadraticIntegerOptimization(
         )
 
         override val integralObjective: Boolean get() = false
-        private val BnbNode.state: IntegerNode get() = adapterState as? IntegerNode ?: IntegerNode(start, null)
+
+        // The windows and pins of a node.
+        private val BnbNode.condition: PolynomialCondition get() = adapterState as? PolynomialCondition ?: start
 
         fun drain(): BnbTerminal? = engine.runSlice(lifetime)
 
@@ -379,10 +376,9 @@ internal class QuadraticIntegerOptimization(
         }
 
         override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
-            val state = node.state
-            val condition = state.condition
+            val condition = node.condition
             val guard = relevantBooleans.firstOrNull { it !in condition.bools } ?: return null
-            return branch(state.proof, listOf(false, true).map { value ->
+            return branch(listOf(false, true).map { value ->
                 PolynomialCondition(condition.bools + (guard to value), condition.lower, condition.upper)
             })
         }
@@ -394,7 +390,7 @@ internal class QuadraticIntegerOptimization(
         ): BnbNodeEvaluation {
             pause = shouldPause
             relaxed?.let { return RelaxedNode(it) }
-            val query = relaxing ?: relaxation.prepare(node.state.condition, lifetime) { assignment ->
+            val query = relaxing ?: relaxation.prepare(node.condition, lifetime) { assignment ->
                 if (source.integerCoordinates.all { algebraic.exactInteger(assignment.realValue(it)) != null }) {
                     ledger.accept(capture(assignment), heuristic = !global)
                 }
@@ -402,13 +398,9 @@ internal class QuadraticIntegerOptimization(
             val result = finish(query) ?: return BnbNodeEvaluation.Paused()
             relaxing = null
             relaxed = result
-            if (result is QuadraticRelaxationResult.Infeasible) {
-                val proof = QuadraticEngineDerivation.Condition(result.condition)
-                if (global) ledger.record(proof)
-                return BnbNodeEvaluation.Refuted(proof)
-            }
+            if (result is QuadraticRelaxationResult.Infeasible) return BnbNodeEvaluation.Refuted()
             if (global && node.depth == 0 && result is QuadraticRelaxationResult.Minimum && !lifetime()) {
-                ledger.boundRoot(sourceValue(result.value), !result.attained, result.proof)
+                ledger.boundRoot(sourceValue(result.value), !result.attained)
             }
             return RelaxedNode(result)
         }
@@ -424,26 +416,24 @@ internal class QuadraticIntegerOptimization(
             override val exactBound: BigFraction? = minimum?.value?.lowerBound
             override val certifiedBound: Double = exactBound?.floorDouble() ?: Double.NEGATIVE_INFINITY
             override val objective: Double get() = certifiedBound
-            override val exactEvidence: Any? get() = minimum?.proof
 
             override fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck =
-                finish(completing ?: completion(node.state, result).also { completing = it })
+                finish(completing ?: completion(node.condition, result).also { completing = it })
                     ?: BnbIncumbentCheck.Paused
         }
 
         private fun completion(
-            state: IntegerNode,
+            condition: PolynomialCondition,
             result: QuadraticRelaxationResult,
         ): RetainedArithmeticCursor<BnbIncumbentCheck> = RetainedArithmeticCursor { own ->
-            sequence<BnbIncumbentCheck?> { yield(classify(state, result, own)) }.iterator()
+            sequence<BnbIncumbentCheck?> { yield(classify(condition, result, own)) }.iterator()
         }
 
         private suspend fun SequenceScope<BnbIncumbentCheck?>.classify(
-            state: IntegerNode,
+            condition: PolynomialCondition,
             result: QuadraticRelaxationResult,
             own: (AutoCloseable?) -> Unit,
         ): BnbIncumbentCheck {
-            val condition = state.condition
             val fixed = source.integerCoordinates.all {
                 condition.lower[it] != null && condition.lower[it] == condition.upper[it]
             }
@@ -458,20 +448,20 @@ internal class QuadraticIntegerOptimization(
             val integral = exact?.all { it != null } == true
             if (integral) ledger.accept(capture(assignment), heuristic = !global)
             if (result is QuadraticRelaxationResult.Minimum) {
-                if (result.attained && integral) return closed(result.assignment, result.value, true, result.proof)
+                if (result.attained && integral) return closed(result.assignment, result.value, true)
                 // The engine compares isolating bounds, so an irrational value that ties the incumbent ends here.
                 val best = incumbentValue()
                 if (best != null && algebraic.compare(result.value, best) >= 0) {
-                    if (global) recordPruned(best, result.proof, condition)
+                    if (global) ledger.record(best, true)
                     return BnbIncumbentCheck.Infeasible
                 }
                 if (fixed) {
                     check(integral) { "fixed source integer completion is fractional" }
-                    return closed(result.assignment, result.value, result.attained, result.proof)
+                    return closed(result.assignment, result.value, result.attained)
                 }
             }
             if (result is QuadraticRelaxationResult.Unbounded && fixed && integral) {
-                return unbounded(result.assignment, result.proof)
+                return unbounded(result.assignment)
             }
             val proposed = source.integerCoordinates.associateWith { id ->
                 val value = assignment?.realValue(id)?.let(algebraic::ceilInteger)
@@ -482,25 +472,17 @@ internal class QuadraticIntegerOptimization(
             when (val candidate = resumeOwned(relaxation.prepare(rounded, lifetime), own)) {
                 is QuadraticRelaxationResult.Minimum -> {
                     ledger.accept(capture(candidate.assignment), heuristic = !global)
-                    if (result is QuadraticRelaxationResult.Unbounded) {
-                        relaxation.integerRecession(
+                    if (result is QuadraticRelaxationResult.Unbounded && relaxation.hasIntegerRecession(
                             condition, candidate.assignment, source.integerCoordinates, lifetime,
-                        )?.let {
-                            return unbounded(candidate.assignment, QuadraticEngineDerivation.Both(
-                                QuadraticEngineDerivation.Condition(condition), QuadraticEngineDerivation.Recession(it),
-                            ))
-                        }
-                    }
+                        )
+                    ) return unbounded(candidate.assignment)
                     if (result is QuadraticRelaxationResult.Minimum && integral &&
                         algebraic.compare(candidate.value, result.value) == 0
-                    ) return closed(
-                        candidate.assignment, result.value, candidate.attained,
-                        QuadraticEngineDerivation.Both(result.proof, candidate.proof),
-                    )
+                    ) return closed(candidate.assignment, result.value, candidate.attained)
                 }
                 is QuadraticRelaxationResult.Unbounded -> {
                     ledger.accept(capture(candidate.assignment), heuristic = !global)
-                    return unbounded(candidate.assignment, candidate.proof)
+                    return unbounded(candidate.assignment)
                 }
                 else -> Unit
             }
@@ -509,9 +491,8 @@ internal class QuadraticIntegerOptimization(
                 return BnbIncumbentCheck.UnresolvedLeaf(Double.NEGATIVE_INFINITY)
             }
             val (id, threshold) = splitPoint(condition, requireNotNull(assignment), requireNotNull(exact), proposed)
-            val proof = (result as? QuadraticRelaxationResult.Minimum)?.proof ?: state.proof
             val step: () -> Unit = relaxation.arithmetic::step
-            return BnbIncumbentCheck.NeedsBranching(branch(proof, listOf(
+            return BnbIncumbentCheck.NeedsBranching(branch(listOf(
                 condition.tightened(emptyMap(), mapOf(id to BigFraction.ofInteger(threshold)), step),
                 condition.tightened(mapOf(id to BigFraction.ofInteger(threshold + BIG_ONE)), emptyMap(), step),
             )))
@@ -536,8 +517,8 @@ internal class QuadraticIntegerOptimization(
             return id to (if (atLower) point.num else point.num - BIG_ONE)
         }
 
-        private fun branch(proof: SourceDerivation?, conditions: List<PolynomialCondition>) = BnbBranch(
-            conditions.map { BnbBranchChild(adapterState = IntegerNode(it, proof)) }, BnbBranchSource.ADAPTER,
+        private fun branch(conditions: List<PolynomialCondition>) = BnbBranch(
+            conditions.map { BnbBranchChild(adapterState = it) }, BnbBranchSource.ADAPTER,
         )
 
         // The ledger holds what the branch is worth, so the tree has nothing left in it.
@@ -545,31 +526,22 @@ internal class QuadraticIntegerOptimization(
             assignment: QfNraAssignment,
             value: AlgebraicReal,
             attained: Boolean,
-            proof: SourceDerivation,
         ): BnbIncumbentCheck {
             val point = capture(assignment)
             ledger.accept(point, heuristic = !global)
-            if (global) ledger.record(value, attained, proof)
+            if (global) ledger.record(value, attained)
             else if (repairPoint?.let { ledger.better(point.value, it.value) } != false) repairPoint = point
             return BnbIncumbentCheck.Infeasible
         }
 
-        private fun unbounded(assignment: QfNraAssignment, proof: SourceDerivation): BnbIncumbentCheck =
-            BnbIncumbentCheck.Unbounded(IntegerRay(capture(assignment), proof))
+        private fun unbounded(assignment: QfNraAssignment): BnbIncumbentCheck =
+            BnbIncumbentCheck.Unbounded(IntegerRay(capture(assignment)))
 
         // The incumbent in the direction the tree minimizes.
         private fun incumbentValue(): AlgebraicReal? = ledger.incumbent?.value?.let { sourceValue(it) }
 
-        private fun recordPruned(best: AlgebraicReal, proof: SourceDerivation, condition: PolynomialCondition) {
-            ledger.record(best, true, proof)
-            ledger.record(QuadraticEngineDerivation.Condition(condition))
-        }
-
         override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {
-            if (prunedByBound && global) {
-                val proof = requireNotNull(exactEvidence as? SourceDerivation ?: node.state.proof)
-                recordPruned(requireNotNull(incumbentValue()), proof, node.state.condition)
-            }
+            if (prunedByBound && global) ledger.record(requireNotNull(incumbentValue()), true)
             leave(node)
         }
 

@@ -679,7 +679,7 @@ class Portfolio(
                     ) MinimizeResult.Infeasible(stats = completed.stats) else completed
                     is MinimizeResult.BestFound -> if (completed.reason == TerminationReason.SearchExhausted) {
                         MinimizeResult.Optimal(completed.sample, completed.objective, completed.stats,
-                            evidence = completed.evidence, semantics = completed.semantics,
+                            semantics = completed.semantics,
                             gapBound = PortfolioReduction.gapBound(optimalityGap, completed.objective,
                                 completed.objective, armBound ?: Double.NEGATIVE_INFINITY))
                     } else completed

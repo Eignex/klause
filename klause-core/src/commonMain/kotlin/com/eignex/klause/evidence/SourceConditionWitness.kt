@@ -21,12 +21,6 @@ internal sealed interface ExactScalar {
 
     companion object {
         fun of(value: AlgebraicReal): ExactScalar = value.rational?.let(::Rational) ?: Algebraic(value)
-
-        fun of(value: SourceValue): ExactScalar? = when (value) {
-            is SourceValue.Rational -> Rational(value.value)
-            is SourceValue.Algebraic -> of(value.value)
-            is SourceValue.Extension -> null
-        }
     }
 }
 

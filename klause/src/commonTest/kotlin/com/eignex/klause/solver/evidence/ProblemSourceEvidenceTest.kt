@@ -1,14 +1,8 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceEvidenceVerifier
-import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Linear
@@ -18,12 +12,11 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.linear.checkWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.collections.Bits
@@ -45,45 +38,36 @@ class ProblemSourceEvidenceTest {
         return Problem(0, IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(100), open, open.copy()), emptyArray())
     }
 
-    private fun witness(sample: Sample) =
-        SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+    private fun SourceProofContext.check(sample: Sample) = checkWitness(sample, ExecutionControl.Never)
 
     @Test
-    fun `cancelled source verification should preserve a captured witness for a later check`() {
+    fun `a cancelled witness check should leave a later check independent`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(Product(0, 1, 2)))
         val context = assertNotNull(source.sourceProofContext(scope))
         val point = Sample(booleanArrayOf(), longArrayOf(2, 3, 6))
-        val claim = SourceClaim.Witness(point)
-        val evidence = com.eignex.klause.evidence.SourceResultEvidence(
-            scope,
-            listOf(SourceEvidence(scope, claim, SourceDerivation.SourceWitness)),
-        )
-        assertEquals(SourceEvidenceCheck.Checked, evidence.verify(claim, context))
 
-        val interrupted = evidence.verify(claim, context, cancellation = ExecutionControl { true })
+        val interrupted = context.checkWitness(point, ExecutionControl { true })
 
         assertIs<SourceEvidenceCheck.Unavailable>(interrupted)
-        assertEquals(SourceEvidenceCheck.Checked, evidence.verify(claim, context))
+        assertEquals(SourceEvidenceCheck.Checked, context.check(point))
     }
 
     @Test
     fun `nonaffine source evidence should check the entire original point`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(Product(0, 1, 2)))
         val context = assertNotNull(source.sourceProofContext(scope))
-        val verifier = SourceEvidenceVerifier(context)
-        val accepted = witness(Sample(booleanArrayOf(), longArrayOf(2, 3, 6)))
-        val rejected = witness(Sample(booleanArrayOf(), longArrayOf(2, 3, 5)))
+        val accepted = Sample(booleanArrayOf(), longArrayOf(2, 3, 6))
+        val rejected = Sample(booleanArrayOf(), longArrayOf(2, 3, 5))
 
-        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(accepted))
-        assertIs<SourceEvidenceCheck.Rejected>(verifier.verify(rejected))
+        assertEquals(SourceEvidenceCheck.Checked, context.check(accepted))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(rejected))
     }
 
     @Test
     fun `source witness checking should read the original factor constraints`() {
         val context = assertNotNull(model.sourceProofContext(scope))
-        val evidence = witness(Sample(booleanArrayOf(), longArrayOf(1)))
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(Sample(booleanArrayOf(), longArrayOf(1))))
     }
 
     @Test
@@ -101,7 +85,7 @@ class ProblemSourceEvidenceTest {
         val value = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), algebraicReals = listOf(value))
 
-        val checked = SourceEvidenceVerifier(context).verify(witness(sample))
+        val checked = context.check(sample)
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
@@ -111,28 +95,7 @@ class ProblemSourceEvidenceTest {
         val context = assertNotNull(freeInteger().sourceProofContext(scope))
         val sample = Sample(booleanArrayOf(), longArrayOf(), exactInts = listOf(parseBigInt("9223372036854775808")))
 
-        val checked = SourceEvidenceVerifier(context).verify(witness(sample))
-
-        assertEquals(SourceEvidenceCheck.Checked, checked)
-    }
-
-    @Test
-    fun `an original affine source should admit a checked improving recession ray`() {
-        val model = realProblem(
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val scoped = scope.copy(objective = SourceObjective("minus-x", ObjectiveSense.MINIMIZE))
-        val context = assertNotNull(
-            model.sourceProofContext(
-                scoped,
-                LinearObjective(realCoefficients = doubleArrayOf(-1.0)),
-            ),
-        )
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
-        val claim = SourceClaim.Ray(sample, mapOf(SourceCoordinate(SourceCoordinate.Kind.Real, 0) to BigFraction.ONE))
-
-        val checked = SourceEvidenceVerifier(context).verify(SourceEvidence(scoped, claim, SourceDerivation.SourceRay))
+        val checked = context.check(sample)
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
@@ -145,27 +108,10 @@ class ProblemSourceEvidenceTest {
         val row = Linear.exact(refs, coeffs, LinearOp.GE, BigFraction.ONE)
         val source = Problem(count, 0, emptyArray(), arrayOf(row))
         val context = assertNotNull(source.sourceProofContext(scope))
-        val verifier = SourceEvidenceVerifier(context)
-        val pinnedScope = scope.copy(condition = SourceCondition(bools = (0 until count).associateWith { false }))
-        val proof = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(
-                    BigFraction.ONE,
-                    SourceDerivation.Premise("factor/0/row/0/booleans/0/side/0"),
-                ),
-            ) + (0 until count).map { id ->
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("bool/$id/false"))
-            },
-        )
         val allFalse = Sample(BooleanArray(count), longArrayOf())
         val oneTrue = Sample(BooleanArray(count) { it == 0 }, longArrayOf())
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(assertNotNull(source.sourceProofContext(pinnedScope)))
-                .verify(SourceEvidence(pinnedScope, SourceClaim.Refutation, proof)),
-        )
-        assertIs<SourceEvidenceCheck.Rejected>(verifier.verify(witness(allFalse)))
-        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(witness(oneTrue)))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(allFalse))
+        assertEquals(SourceEvidenceCheck.Checked, context.check(oneTrue))
     }
 }

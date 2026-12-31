@@ -81,8 +81,8 @@ Every part of the system follows the same rules for what may be claimed.
 decide, or loses too much precision says so. Failing to find a solution is never evidence
 that none exists.
 
-Klause certifies linear programming results and checks some derivations in memory. It does
-not write a proof file for a whole solve that a separate checker could replay.
+In exact mode Klause certifies the linear programming results it relies on. It does not
+write a proof file for a whole solve that a separate checker could replay.
 
 ## Principles
 

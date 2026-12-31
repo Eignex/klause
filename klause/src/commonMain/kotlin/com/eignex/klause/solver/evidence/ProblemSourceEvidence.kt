@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.evidence.LinearSourceSemanticsChecker
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceEvidenceCheck
@@ -10,7 +9,6 @@ import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceSemanticsChecker
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.LinearOp
@@ -149,8 +147,7 @@ fun Problem.sourceProofContext(
         coefficients[SourceCoordinate(SourceCoordinate.Kind.Real, id)] = BigFraction.ofDouble(value) ?: return null
     }
     if (coefficients.keys.any { it !in coordinates }) return null
-    val restrictionChecker = LinearSourceSemanticsChecker(coordinates, premises.values.toList(), coefficients,
-        BigFraction.ofLong(objective?.constant ?: 0L))
+    val restrictionChecker = LinearSourceSemanticsChecker(coordinates, premises.values.toList())
     val source = this
     val completeAffine = source.factors.all { factor ->
         if (factor !is Linear || !factor.isUnconditional || factor.boolLits.isNotEmpty() ||
@@ -184,20 +181,6 @@ fun Problem.sourceProofContext(
                 is Verification.Rejected -> SourceEvidenceCheck.Rejected(checked.reason)
                 is Verification.Indeterminate -> SourceEvidenceCheck.Unavailable(checked.reason)
             }
-        }
-
-        override fun objectiveEquals(
-            sample: Sample, value: SourceValue, scope: SourceScope, cancellation: ExecutionControl,
-        ): SourceEvidenceCheck = restrictionChecker.objectiveEquals(sample, value, scope, cancellation)
-
-        override fun ray(claim: SourceClaim.Ray, scope: SourceScope,
-            cancellation: ExecutionControl): SourceEvidenceCheck {
-            if (!completeAffine) {
-                return SourceEvidenceCheck.Unavailable("original source recession derivation unavailable")
-            }
-            val point = witness(claim.sample, scope, cancellation)
-            if (point != SourceEvidenceCheck.Checked) return point
-            return restrictionChecker.ray(claim, scope, cancellation)
         }
     }
     return SourceProofContext(scope, coordinates, premises, coefficients,

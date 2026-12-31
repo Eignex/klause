@@ -19,16 +19,6 @@ import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 
-internal class ConvexPolynomialOptimum(
-    val formula: PolynomialRealFormula,
-    val objective: PolynomialExpression,
-    val assignment: QfNraAssignment,
-    val certificate: CheckedQuadraticOptimum,
-    bools: Map<Int, Boolean>,
-) {
-    val bools = bools.toMap()
-}
-
 internal fun QuadraticCandidates.activeRowGuesses(model: QuadraticModel, point: List<Double>): List<List<Int>> =
     buildList {
         proposeActiveRows(model, point)?.let(::add)

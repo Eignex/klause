@@ -50,10 +50,7 @@ internal class EvidenceCertificate private constructor(
         fun completed(
             model: ModelIdentity, kind: EvidenceKind, completion: CompletedEngineResult,
         ): EvidenceCertificate? {
-            val foreignCapture = completion.evidence?.let { captured ->
-                captured.scope != completion.scope || captured.derivations.any { it.scope != completion.scope }
-            } == true
-            if (!completion.attests(kind) || foreignCapture) return null
+            if (!completion.attests(kind)) return null
             if (completion.invocation?.model?.matches(model) == false) return null
             // A caller's score has no source row behind it; the invocation matched above binds the bound to it.
             if ((kind == EvidenceKind.Bound || kind == EvidenceKind.Unbounded) &&

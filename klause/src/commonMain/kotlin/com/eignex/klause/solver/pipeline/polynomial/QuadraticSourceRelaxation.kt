@@ -9,7 +9,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
-import com.eignex.klause.arithmetic.quadratic.CheckedQuadraticOptimum
 import com.eignex.klause.arithmetic.quadratic.QuadraticCertification
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.arithmetic.quadratic.QuadraticInterrupted
@@ -17,7 +16,6 @@ import com.eignex.klause.arithmetic.quadratic.QuadraticModel
 import com.eignex.klause.arithmetic.quadratic.QuadraticRow
 import com.eignex.klause.arithmetic.quadratic.QuadraticRowRelation
 import com.eignex.klause.arithmetic.quadratic.QuadraticStop
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -26,16 +24,13 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.theory.qfnra.ConvexPolynomialOptimum
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.PolynomialFormulaReduction
-import com.eignex.klause.theory.qfnra.PolynomialIntegerRecession
 import com.eignex.klause.theory.qfnra.PolynomialObjectiveResult
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
@@ -44,11 +39,11 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.compactAffineRows
 import com.eignex.klause.theory.qfnra.compactQuadraticModel
 import com.eignex.klause.theory.qfnra.expandedPolynomial
+import com.eignex.klause.theory.qfnra.hasPolynomialIntegerRecession
 import com.eignex.klause.theory.qfnra.polynomialPointFixings
 import com.eignex.klause.theory.qfnra.preparePolynomialObjectiveImage
 import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.theory.qfnra.tryConvexCompactOptimum
-import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.theory.qfnra.verifyExactAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -66,10 +61,9 @@ internal sealed interface QuadraticRelaxationResult {
         val assignment: QfNraAssignment,
         val value: AlgebraicReal,
         val attained: Boolean,
-        val proof: SourceDerivation,
     ) : QuadraticRelaxationResult
-    data class Unbounded(val assignment: QfNraAssignment, val proof: SourceDerivation) : QuadraticRelaxationResult
-    data class Infeasible(val condition: PolynomialCondition) : QuadraticRelaxationResult
+    data class Unbounded(val assignment: QfNraAssignment) : QuadraticRelaxationResult
+    data object Infeasible : QuadraticRelaxationResult
     data class Unknown(val resource: PolynomialResource? = null) : QuadraticRelaxationResult
 }
 
@@ -90,23 +84,23 @@ internal class QuadraticSourceRelaxation(
     val algebraic = AlgebraicArithmetic(arithmetic)
     private val pointFixings = PolynomialPointFixings(formula)
 
-    fun integerRecession(
+    fun hasIntegerRecession(
         condition: PolynomialCondition,
         assignment: QfNraAssignment,
         integers: List<Int>,
         cancellation: ExecutionControl,
-    ): PolynomialIntegerRecession? {
+    ): Boolean {
         operation = cancellation
         return try {
             val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
-            tryPolynomialIntegerRecession(
+            hasPolynomialIntegerRecession(
                 conditioned, objective, assignment, integers, arithmetic,
                 QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
             )
         } catch (_: QuadraticInterrupted) {
-            null
+            false
         } catch (_: PolynomialResourceLimit) {
-            null
+            false
         } finally {
             operation = ExecutionControl.Never
         }
@@ -174,11 +168,9 @@ internal fun <R : Any> boundQuadraticCondition(
                 upper.tighten(id, value, upper = true)
             }
             val condition = PolynomialCondition(proposed.bools, lower, upper)
-            fun proof(bound: SourceDerivation) =
-                QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition), bound)
             var searched = false
             val result: QuadraticRelaxationResult = if (boundsCross(lower, upper, arithmetic)) {
-                QuadraticRelaxationResult.Infeasible(condition)
+                QuadraticRelaxationResult.Infeasible
             } else {
                 val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
                 val fixed = LinkedHashMap<Int, BigFraction>()
@@ -188,7 +180,7 @@ internal fun <R : Any> boundQuadraticCondition(
                 }
                 val solve = ConditionSolve(
                     conditioned, objective, boolCount, numericCount, condition, limits, polynomial, numerical,
-                    tuning.lpEngine, arithmetic, algebraic, ::proof, onFeasible, feasibilityOnly,
+                    tuning.lpEngine, arithmetic, algebraic, onFeasible, feasibilityOnly,
                 )
                 val fast = if (numericCount == 0) solve.withoutReals() else with(solve) { withReals(fixed) }
                 val theoryParams = QfNraParams(
@@ -214,10 +206,9 @@ internal fun <R : Any> boundQuadraticCondition(
                                 onFeasible?.invoke(checked.assignment)
                                 QuadraticRelaxationResult.Minimum(
                                     checked.assignment, exactValue, false,
-                                    proof(QuadraticEngineDerivation.Condition(condition)),
                                 )
                             }
-                            is QfNraResult.Unsatisfiable -> QuadraticRelaxationResult.Infeasible(condition)
+                            is QfNraResult.Unsatisfiable -> QuadraticRelaxationResult.Infeasible
                             is QfNraResult.Unknown -> QuadraticRelaxationResult.Unknown(checked.resource)
                         }
                     }
@@ -231,16 +222,13 @@ internal fun <R : Any> boundQuadraticCondition(
                         when (outcome) {
                             is PolynomialObjectiveResult.Optimum -> QuadraticRelaxationResult.Minimum(
                                 outcome.assignment, outcome.value, true,
-                                proof(QuadraticEngineDerivation.Image(outcome.evidence)),
                             )
                             is PolynomialObjectiveResult.Infimum -> QuadraticRelaxationResult.Minimum(
                                 outcome.incumbent, outcome.value, false,
-                                proof(QuadraticEngineDerivation.Image(outcome.evidence)),
                             )
-                            is PolynomialObjectiveResult.Unbounded -> QuadraticRelaxationResult.Unbounded(
-                                outcome.incumbent, proof(QuadraticEngineDerivation.Image(outcome.evidence)),
-                            )
-                            is PolynomialObjectiveResult.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
+                            is PolynomialObjectiveResult.Unbounded ->
+                                QuadraticRelaxationResult.Unbounded(outcome.incumbent)
+                            is PolynomialObjectiveResult.Infeasible -> QuadraticRelaxationResult.Infeasible
                             is PolynomialObjectiveResult.Unknown -> QuadraticRelaxationResult.Unknown(outcome.resource)
                         }
                     }
@@ -272,11 +260,10 @@ private class ConditionSolve(
     private val lpEngineTuning: LpEngineTuning,
     private val arithmetic: PolynomialArithmetic,
     private val algebraic: AlgebraicArithmetic,
-    private val proof: (SourceDerivation) -> SourceDerivation,
     private val onFeasible: ((QfNraAssignment) -> Unit)?,
     private val feasibilityOnly: Boolean,
 ) {
-    private val infeasible = QuadraticRelaxationResult.Infeasible(condition)
+    private val infeasible = QuadraticRelaxationResult.Infeasible
     private val checker = QuadraticCertification(QuadraticControl(polynomial))
 
     fun withoutReals(): QuadraticRelaxationResult {
@@ -347,8 +334,7 @@ private class ConditionSolve(
         assignment: QfNraAssignment,
         value: BigFraction,
         attained: Boolean = true,
-        bound: SourceDerivation = QuadraticEngineDerivation.Condition(condition),
-    ) = QuadraticRelaxationResult.Minimum(assignment, algebraic.rational(value), attained, proof(bound))
+    ) = QuadraticRelaxationResult.Minimum(assignment, algebraic.rational(value), attained)
 
     private fun verify(assignment: QfNraAssignment, value: BigFraction?) =
         verifyExactAssignment(conditioned, objective, boolCount, assignment, value, arithmetic, algebraic)
@@ -381,13 +367,8 @@ private class ConditionSolve(
         for ((index, id) in freeVars.withIndex()) coordinates[id] = outcome.point[index]
         val assignment = assignment(assumedBools(), coordinates, reduction)
         verify(assignment, outcome.value)
-        val value = outcome.value ?: return QuadraticRelaxationResult.Unbounded(
-            assignment, proof(QuadraticEngineDerivation.Condition(condition)),
-        )
-        outcome.optimum?.let {
-            val convex = ConvexPolynomialOptimum(conditioned, objective, assignment, it, condition.bools)
-            return minimum(assignment, value, bound = QuadraticEngineDerivation.Convex(convex))
-        }
+        val value = outcome.value ?: return QuadraticRelaxationResult.Unbounded(assignment)
+        if (outcome.optimal) return minimum(assignment, value)
         onFeasible?.invoke(assignment)
         return if (feasibilityOnly) minimum(assignment, value, attained = false) else null
     }
@@ -433,7 +414,7 @@ private class ConditionSolve(
         val compactObjective = remapPolynomial(objectivePoly, varToCompact, arithmetic)
         val model = withinMatrixLimit { compactQuadraticModel(rows, compactObjective, n, arithmetic, control) }
         val optimum = model?.let { withinMatrixLimit { tryConvexCompactOptimum(it, control) } }
-        if (optimum != null) return CompactAffineOutcome.Point(optimum.point, optimum.bound.value, optimum)
+        if (optimum != null) return CompactAffineOutcome.Point(optimum.point, optimum.bound.value, optimal = true)
         val point = when (val feasible = findExactLinearFeasiblePoint(rows, n)) {
             ExactLinearFeasibility.Infeasible -> return CompactAffineOutcome.Infeasible
             ExactLinearFeasibility.Undecided -> return CompactAffineOutcome.Undecided
@@ -507,11 +488,12 @@ private class ConditionSolve(
 }
 
 private sealed interface CompactAffineOutcome {
-    // A feasible point with its objective value, null when the objective is unbounded from there.
+    // A feasible point with its objective value, null when the objective is unbounded from there. The value is the
+    // least one when [optimal].
     class Point(
         val point: List<BigFraction>,
         val value: BigFraction?,
-        val optimum: CheckedQuadraticOptimum? = null,
+        val optimal: Boolean = false,
     ) : CompactAffineOutcome
     data object Infeasible : CompactAffineOutcome
     data object Undecided : CompactAffineOutcome

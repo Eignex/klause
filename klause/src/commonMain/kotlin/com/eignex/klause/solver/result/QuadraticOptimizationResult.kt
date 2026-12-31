@@ -1,11 +1,5 @@
 package com.eignex.klause.solver.result
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceResultEvidence
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -13,7 +7,6 @@ import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ExecutionControl
 
 /** A source claim supported by a quadratic optimization attestation. */
 enum class QuadraticClaim {
@@ -33,56 +26,24 @@ enum class QuadraticClaim {
     Infeasible,
 }
 
-/** A typed optional source derivation package, distinct from the engine's completion label. */
+/** The producing engine's completion claim, bound to the model and invocation it was reached on. */
 class QuadraticCertificate private constructor(
     internal val model: ModelIdentity,
     /** Mathematical completion reported by the producing engine. */
     val claim: QuadraticClaim,
-    /** Original-source evidence when capture was requested. */
-    val evidence: SourceResultEvidence?,
-    private val attestedScope: SourceScope? = evidence?.scope,
-    /** Retained typed engine data; unsupported original bindings withhold independent coverage. */
-    val derivation: SourceDerivation? = null,
-    internal val invocation: QuadraticEngineInvocation? = null,
+    private val invocation: QuadraticEngineInvocation? = null,
 ) {
-    /** Captured original revision, invocation restrictions and objective direction. */
-    val scope: SourceScope? get() = attestedScope
-
     internal fun matchesInvocation(expected: QuadraticEngineInvocation): Boolean = invocation?.matches(expected) == true
 
-    /** Check the actual expected claim against independently supplied original-source semantics. */
-    fun verify(
-        expected: SourceClaim,
-        context: SourceProofContext,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceEvidenceCheck {
-        if (attestedScope != null && attestedScope != context.scope) {
-            return SourceEvidenceCheck.Rejected("quadratic attestation belongs to a different source invocation")
-        }
-        val matchingKind = when (claim) {
-            QuadraticClaim.Bound -> expected is SourceClaim.Bound
-            QuadraticClaim.Optimal -> expected is SourceClaim.Optimal || expected is SourceClaim.Bound
-            QuadraticClaim.UnattainedLimit -> expected is SourceClaim.Limit || expected is SourceClaim.Bound
-            QuadraticClaim.Unbounded -> expected is SourceClaim.Unbounded || expected is SourceClaim.Ray
-            QuadraticClaim.Infeasible -> expected == SourceClaim.Refutation
-        }
-        if (!matchingKind) {
-            return SourceEvidenceCheck.Rejected("quadratic attestation has a different mathematical claim kind")
-        }
-        return evidence?.verify(expected, context, cancellation)
-            ?: SourceEvidenceCheck.Unavailable("quadratic original-source derivation capture unavailable")
-    }
-
     internal companion object {
-        fun attested(model: ModelIdentity, scope: SourceScope?, claim: QuadraticClaim): QuadraticCertificate =
-            QuadraticCertificate(model, claim, null, scope)
+        fun attested(model: ModelIdentity, claim: QuadraticClaim): QuadraticCertificate =
+            QuadraticCertificate(model, claim)
 
         fun engine(
-            model: ModelIdentity, invocation: QuadraticEngineInvocation,
-            claim: QuadraticClaim, derivation: SourceDerivation,
+            model: ModelIdentity, invocation: QuadraticEngineInvocation, claim: QuadraticClaim,
         ): QuadraticCertificate {
             require(invocation.matchesModel(model)) { "quadratic certificate model differs from its native source" }
-            return QuadraticCertificate(model, claim, null, derivation = derivation, invocation = invocation)
+            return QuadraticCertificate(model, claim, invocation)
         }
     }
 }
@@ -113,9 +74,6 @@ sealed interface QuadraticOptimizationResult {
     /** Finite traversal and heuristic statistics, separate from native arithmetic work. */
     val stats: SolveStats
 
-    /** Optional exact original-source claims, separate from engine completion attestations. */
-    val evidence: SourceResultEvidence?
-
     /** A result retaining a checked source incumbent. */
     sealed interface WithIncumbent : QuadraticOptimizationResult {
         /** Complete checked source assignment and exact objective. */
@@ -131,7 +89,6 @@ sealed interface QuadraticOptimizationResult {
         val certificate: QuadraticCertificate,
         override val sense: ObjectiveSense,
         override val stats: SolveStats,
-        override val evidence: SourceResultEvidence? = null,
         /** True when [bound] closes the declared gap; [certificate] then certifies that bound, not exact attainment. */
         val gapClosed: Boolean = false,
     ) : WithIncumbent
@@ -146,7 +103,6 @@ sealed interface QuadraticOptimizationResult {
         val certificate: QuadraticCertificate,
         override val sense: ObjectiveSense,
         override val stats: SolveStats,
-        override val evidence: SourceResultEvidence? = null,
     ) : WithIncumbent
 
     /** A source-valid proof of unlimited improvement, with a checked feasible point. */
@@ -156,7 +112,6 @@ sealed interface QuadraticOptimizationResult {
         val certificate: QuadraticCertificate,
         override val sense: ObjectiveSense,
         override val stats: SolveStats,
-        override val evidence: SourceResultEvidence? = null,
     ) : WithIncumbent
 
     /** A checked incumbent without a completed source optimum proof. */
@@ -168,7 +123,6 @@ sealed interface QuadraticOptimizationResult {
         val reason: TerminationReason,
         override val sense: ObjectiveSense,
         override val stats: SolveStats,
-        override val evidence: SourceResultEvidence? = null,
     ) : WithIncumbent
 
     /** A completed refutation covering every source branch. */
@@ -177,7 +131,6 @@ sealed interface QuadraticOptimizationResult {
         val certificate: QuadraticCertificate,
         override val sense: ObjectiveSense,
         override val stats: SolveStats,
-        override val evidence: SourceResultEvidence? = null,
     ) : QuadraticOptimizationResult
 
     /** No source incumbent or definitive optimization verdict. */
@@ -188,7 +141,6 @@ sealed interface QuadraticOptimizationResult {
         val reason: TerminationReason,
         override val sense: ObjectiveSense,
         override val stats: SolveStats,
-        override val evidence: SourceResultEvidence? = null,
     ) : QuadraticOptimizationResult
 }
 
