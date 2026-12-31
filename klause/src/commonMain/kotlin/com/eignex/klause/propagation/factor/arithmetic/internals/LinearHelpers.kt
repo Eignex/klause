@@ -879,20 +879,18 @@ internal fun propagateIndicatedCompactLinear(
     effectiveBound: Long,
     complementOverflow: Boolean,
     cause: Int,
-): Boolean {
-    return resumeCompactScan(
-        state, coeffs, vars, factorId, isIndicated = true, resumable = resumable,
-        fast = {
-            propagateIndicatedCompactFast(
-                state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound,
-                complementOverflow, cause,
-            )
-        },
-    ) { scan ->
-        scan.finishIndicated(
-            state, coeffs, vars, factorId, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+): Boolean = resumeCompactScan(
+    state, coeffs, vars, factorId, isIndicated = true, resumable = resumable,
+    fast = {
+        propagateIndicatedCompactFast(
+            state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound,
+            complementOverflow, cause,
         )
-    }
+    },
+) { scan ->
+    scan.finishIndicated(
+        state, coeffs, vars, factorId, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+    )
 }
 
 @Suppress("LongParameterList", "ReturnCount")
