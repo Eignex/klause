@@ -55,8 +55,7 @@ internal class OznLexer(private val source: String) {
         val ln = lineAt()
         val c = source[pos]
         return when {
-            c == '"' -> stringLit(ln)
-            c == '\'' -> quotedIdent(ln)
+            c == '"' || c == '\'' -> quotedToken(ln)
             c == '$' -> typeVarIdent(ln)
             c.isDigit() -> numberOrRange(ln)
             c.isLetter() || c == '_' -> identOrKeyword(ln)
@@ -64,24 +63,31 @@ internal class OznLexer(private val source: String) {
         }
     }
 
-    private fun quotedIdent(ln: Int): OznToken {
-        require(source[pos] == '\'')
-        pos++
-        val sb = StringBuilder()
-        while (pos < source.length && source[pos] != '\'') {
+    private fun quotedToken(ln: Int): OznToken {
+        val quote = source[pos++]
+        val kind = if (quote == '"') OznTokenKind.STRING else OznTokenKind.IDENT
+        val text = StringBuilder()
+        while (pos < source.length) {
             val c = source[pos]
-            if (c == '\n') throw OznParseException("unterminated quoted identifier at line $ln")
-            if (c == '\\' && pos + 1 < source.length) {
-                sb.append(source[pos + 1])
-                pos += 2
+            if (c == '\n') break
+            pos++
+            if (c == quote) return OznToken(kind, text.toString(), ln)
+            if (c == '\\' && pos < source.length) {
+                val escaped = source[pos++]
+                text.append(if (kind == OznTokenKind.STRING) stringEscape(escaped) else escaped)
             } else {
-                sb.append(c)
-                pos++
+                text.append(c)
             }
         }
-        if (pos >= source.length) throw OznParseException("unterminated quoted identifier at line $ln")
-        pos++
-        return OznToken(OznTokenKind.IDENT, sb.toString(), ln)
+        val what = if (kind == OznTokenKind.STRING) "string literal" else "quoted identifier"
+        throw OznParseException("unterminated $what at line $ln")
+    }
+
+    private fun stringEscape(c: Char): Char = when (c) {
+        'n' -> '\n'
+        't' -> '\t'
+        'r' -> '\r'
+        else -> c
     }
 
     private fun typeVarIdent(ln: Int): OznToken {
@@ -92,36 +98,6 @@ internal class OznLexer(private val source: String) {
         }
         while (pos < source.length && (source[pos].isLetterOrDigit() || source[pos] == '_')) pos++
         return OznToken(OznTokenKind.IDENT, source.substring(start, pos), ln)
-    }
-
-    private fun stringLit(ln: Int): OznToken {
-        require(source[pos] == '"')
-        pos++
-        val sb = StringBuilder()
-        while (pos < source.length && source[pos] != '"') {
-            val c = source[pos]
-            if (c == '\n') throw OznParseException("unterminated string literal at line $ln")
-            if (c == '\\' && pos + 1 < source.length) {
-                sb.append(
-                    when (val n = source[pos + 1]) {
-                        'n' -> '\n'
-                        't' -> '\t'
-                        'r' -> '\r'
-                        '\\' -> '\\'
-                        '"' -> '"'
-                        '\'' -> '\''
-                        else -> n
-                    },
-                )
-                pos += 2
-            } else {
-                sb.append(c)
-                pos++
-            }
-        }
-        if (pos >= source.length) throw OznParseException("unterminated string literal at line $ln")
-        pos++
-        return OznToken(OznTokenKind.STRING, sb.toString(), ln)
     }
 
     private fun numberOrRange(ln: Int): OznToken {
