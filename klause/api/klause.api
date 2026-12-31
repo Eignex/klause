@@ -8246,11 +8246,6 @@ public final class com/eignex/klause/solver/plan/VariablePartitionKt {
 
 public final class com/eignex/klause/solver/result/QuadraticCertificate {
 	public final fun getClaim ()Lcom/eignex/klause/solver/result/QuadraticClaim;
-	public final fun getDerivation ()Lcom/eignex/klause/evidence/SourceDerivation;
-	public final fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
-	public final fun verify (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-	public static synthetic fun verify$default (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }
 
 public final class com/eignex/klause/solver/result/QuadraticClaim : java/lang/Enum {
@@ -8293,25 +8288,21 @@ public final class com/eignex/klause/solver/result/QuadraticObjectiveBound {
 }
 
 public abstract interface class com/eignex/klause/solver/result/QuadraticOptimizationResult {
-	public abstract fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public abstract fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component3 ()Lcom/eignex/klause/result/TerminationReason;
 	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component5 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component6 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
-	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun getReason ()Lcom/eignex/klause/result/TerminationReason;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
@@ -8321,17 +8312,14 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$B
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible : com/eignex/klause/solver/result/QuadraticOptimizationResult {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component2 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component3 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component4 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 	public fun hashCode ()I
@@ -8339,21 +8327,19 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$I
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Z)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Z)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component3 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component5 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component6 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun component7 ()Z
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Z)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
+	public final fun component6 ()Z
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Z)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getGapClosed ()Z
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
@@ -8363,20 +8349,17 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$O
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component3 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component5 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component6 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -8385,18 +8368,15 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$U
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component3 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component4 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component5 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -8405,18 +8385,15 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$U
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown : com/eignex/klause/solver/result/QuadraticOptimizationResult {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component2 ()Lcom/eignex/klause/result/TerminationReason;
 	public final fun component3 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component4 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component5 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
-	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getReason ()Lcom/eignex/klause/result/TerminationReason;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;

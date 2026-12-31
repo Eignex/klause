@@ -1,14 +1,12 @@
 package com.eignex.klause.solver.open
 
 import com.eignex.klause.evidence.LinearSourceSemanticsChecker
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceSemanticsChecker
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -69,27 +67,10 @@ private class BoundLinearSourceChecker(
     private val source: Problem,
     captured: SourceProofContext,
 ) : SourceSemanticsChecker {
-    private val affine = LinearSourceSemanticsChecker(
-        captured.coordinates,
-        captured.premises.values.toList(),
-        captured.objective,
-        captured.objectiveConstant,
-    )
+    private val affine = LinearSourceSemanticsChecker(captured.coordinates, captured.premises.values.toList())
 
     override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
         val checked = affine.witness(sample, scope, cancellation)
         return if (checked == SourceEvidenceCheck.Checked) source.checkIntegerDomains(sample, cancellation) else checked
-    }
-
-    override fun objectiveEquals(
-        sample: Sample,
-        value: SourceValue,
-        scope: SourceScope,
-        cancellation: ExecutionControl,
-    ): SourceEvidenceCheck = affine.objectiveEquals(sample, value, scope, cancellation)
-
-    override fun ray(claim: SourceClaim.Ray, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
-        val checked = witness(claim.sample, scope, cancellation)
-        return if (checked == SourceEvidenceCheck.Checked) affine.ray(claim, scope, cancellation) else checked
     }
 }

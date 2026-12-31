@@ -205,7 +205,7 @@ internal class QuadraticPortfolioInvocation(
         val source = requireNotNull(expected)
         return PortfolioWorker.ofIncumbents(arm.label, armId) {
             QuadraticSourceSearch(
-                arm.label, identity, source, AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
+                identity, source, AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
                 scope, ::acceptedIncumbent,
             ) { pool -> arm.minimize(allowance, sources.completion(slot, scope), pool) }
         }.bindSource(SourceWorkerBinding(identity, preparedPlan = plan, quadraticInvocation = source))

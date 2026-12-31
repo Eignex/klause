@@ -2,11 +2,9 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.engine.SearchEvent
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -49,7 +47,6 @@ internal class QuadraticIncumbentLedger(
     private var rootBound: QuadraticObjectiveBound? = null
     private var limit: AlgebraicReal? = null
     private var attained = false
-    private val proofs = mutableListOf<SourceDerivation>()
 
     fun better(left: AlgebraicReal, right: AlgebraicReal): Boolean = compared(left, right, sense) < 0
 
@@ -70,18 +67,12 @@ internal class QuadraticIncumbentLedger(
         listener?.invoke(SearchEvent.Incumbent(approximate))
     }
 
-    fun boundRoot(value: AlgebraicReal, strict: Boolean, proof: SourceDerivation) {
-        rootBound = QuadraticObjectiveBound(value, strict, certificate(proof, QuadraticClaim.Bound))
-    }
-
-    // Close a branch that holds nothing beyond the limits recorded for the others.
-    fun record(proof: SourceDerivation) {
-        proofs += proof
+    fun boundRoot(value: AlgebraicReal, strict: Boolean) {
+        rootBound = QuadraticObjectiveBound(value, strict, certificate(QuadraticClaim.Bound))
     }
 
     // Close a branch whose best objective is [value], in the direction of the recorded limits.
-    fun record(value: AlgebraicReal, closedAttained: Boolean, proof: SourceDerivation) {
-        proofs += proof
+    fun record(value: AlgebraicReal, closedAttained: Boolean) {
         val comparison = limit?.let { compared(value, it, limitSense) } ?: -1
         if (comparison < 0) {
             limit = value
@@ -100,27 +91,26 @@ internal class QuadraticIncumbentLedger(
         return true
     }
 
-    fun unbounded(proof: SourceDerivation): QuadraticOptimizationResult = QuadraticOptimizationResult.Unbounded(
-        requireNotNull(incumbent), certificate(proof, QuadraticClaim.Unbounded), sense, stats(),
+    fun unbounded(): QuadraticOptimizationResult = QuadraticOptimizationResult.Unbounded(
+        requireNotNull(incumbent), certificate(QuadraticClaim.Unbounded), sense, stats(),
     )
 
     // The result once the recorded branches cover the whole source.
     fun completed(stop: ExecutionControl): QuadraticOptimizationResult {
-        val coverage = QuadraticEngineDerivation.Branches(proofs)
         val best = limit ?: return QuadraticOptimizationResult.Infeasible(
-            certificate(coverage, QuadraticClaim.Infeasible), sense, stats(),
+            certificate(QuadraticClaim.Infeasible), sense, stats(),
         )
         val point = requireNotNull(incumbent)
         val value = if (limitSense == sense) best else algebraic().negate(best)
-        val bound = QuadraticObjectiveBound(value, !attained, certificate(coverage, QuadraticClaim.Bound))
+        val bound = QuadraticObjectiveBound(value, !attained, certificate(QuadraticClaim.Bound))
         if (attained) check(algebraic().compare(point.value, value) == 0)
         return when {
             stop() -> partial()
             attained -> QuadraticOptimizationResult.Optimal(
-                point, bound, certificate(coverage, QuadraticClaim.Optimal), sense, stats(),
+                point, bound, certificate(QuadraticClaim.Optimal), sense, stats(),
             )
             else -> QuadraticOptimizationResult.UnattainedLimit(
-                point, bound, certificate(coverage, QuadraticClaim.UnattainedLimit), sense, stats(),
+                point, bound, certificate(QuadraticClaim.UnattainedLimit), sense, stats(),
             )
         }
     }
@@ -138,8 +128,8 @@ internal class QuadraticIncumbentLedger(
             ?: QuadraticOptimizationResult.Unknown(rootBound, reason, sense, stats())
     }
 
-    private fun certificate(proof: SourceDerivation, claim: QuadraticClaim): QuadraticCertificate =
-        QuadraticCertificate.engine(identity, requireNotNull(scope), claim, proof)
+    private fun certificate(claim: QuadraticClaim): QuadraticCertificate =
+        QuadraticCertificate.engine(identity, requireNotNull(scope), claim)
 
     // Negative when [left] is the better value in [direction].
     private fun compared(left: AlgebraicReal, right: AlgebraicReal, direction: ObjectiveSense): Int =

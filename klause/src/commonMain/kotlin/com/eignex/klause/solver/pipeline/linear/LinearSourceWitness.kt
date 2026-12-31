@@ -17,7 +17,7 @@ internal fun SourceProofContext.linearWitnessVerifier(
 
 // Checks the point against the captured affine rows, then against whatever else the source declares.
 internal fun SourceProofContext.checkWitness(sample: Sample, cancellation: ExecutionControl): SourceEvidenceCheck {
-    val affine = LinearSourceSemanticsChecker(coordinates, premises.values.toList(), objective, objectiveConstant)
+    val affine = LinearSourceSemanticsChecker(coordinates, premises.values.toList())
         .witness(sample, scope, cancellation)
     if (affine != SourceEvidenceCheck.Checked) return affine
     return semanticsChecker?.witness(sample, scope, cancellation) ?: affine

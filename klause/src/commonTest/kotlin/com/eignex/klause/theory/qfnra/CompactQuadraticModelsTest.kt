@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-class ConvexPolynomialOptimumTest {
+class CompactQuadraticModelsTest {
     @Test
     fun `numerical reconstruction should retain an exact source affine boundary`() {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (>= x 2)) (check-sat)")

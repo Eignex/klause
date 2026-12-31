@@ -1,7 +1,6 @@
 package com.eignex.klause.result
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -23,15 +22,11 @@ sealed interface SolveResult {
     /** Snapshot of solver-side counters for this run; [SolveStats.EMPTY] from backends that record none. */
     val stats: SolveStats
 
-    /** Optional original-source claims and derivations; null when capture was not requested. */
-    val evidence: SourceResultEvidence?
-
     /** Satisfiable, carrying a model. */
     data class Sat(
         /** The satisfying assignment. */
         val assignment: Sample,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = assignment.semantics,
     ) : SolveResult
 
@@ -47,7 +42,6 @@ sealed interface SolveResult {
          * backend computes none.
          */
         val assumptionCore: Assumptions? = null,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = null,
     ) : SolveResult
 
@@ -56,7 +50,6 @@ sealed interface SolveResult {
         /** Why the result is indeterminate (e.g. timeout). */
         val reason: TerminationReason,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = null,
     ) : SolveResult
 }

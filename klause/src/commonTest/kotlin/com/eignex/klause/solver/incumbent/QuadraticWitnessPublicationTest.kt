@@ -2,13 +2,9 @@ package com.eignex.klause.solver.incumbent
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.evidence.QuadraticEngineSource
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.IntDomain
@@ -24,7 +20,9 @@ import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.pipeline.linear.checkWitness
 import com.eignex.klause.solver.result.QuadraticIncumbent
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,13 +52,7 @@ class QuadraticWitnessPublicationTest {
     private val scope = SourceScope(SourceRevision("original", "klause-ir-exact-v1"))
     private val context = assertNotNull(source.sourceProofContext(scope))
     private val sourceChecker: (Sample) -> SourceEvidenceCheck = { sample ->
-        SourceEvidenceVerifier(context).verify(
-            SourceEvidence(
-                scope,
-                SourceClaim.Witness(sample),
-                SourceDerivation.SourceWitness,
-            ),
-        )
+        context.checkWitness(sample, ExecutionControl.Never)
     }
 
     @Test

@@ -1,10 +1,6 @@
 package com.eignex.klause.solver.open
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -13,6 +9,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.linear.checkWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -38,20 +35,15 @@ class LinearSourceBindingTest {
         val context = assertNotNull(
             model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never),
         )
-        val verifier = SourceEvidenceVerifier(context)
         val feasible = Sample(BooleanArray(count) { it == 0 }, longArrayOf(1L))
         val infeasible = Sample(BooleanArray(count), longArrayOf(1L))
 
         assertEquals(
             SourceEvidenceCheck.Checked,
-            verifier.verify(
-                SourceEvidence(context.scope, SourceClaim.Witness(feasible), SourceDerivation.SourceWitness),
-            ),
+            context.checkWitness(feasible, ExecutionControl.Never),
         )
         assertIs<SourceEvidenceCheck.Rejected>(
-            verifier.verify(
-                SourceEvidence(context.scope, SourceClaim.Witness(infeasible), SourceDerivation.SourceWitness),
-            ),
+            context.checkWitness(infeasible, ExecutionControl.Never),
         )
     }
 

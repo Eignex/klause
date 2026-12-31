@@ -93,7 +93,7 @@ class SourceExecutionQualificationTest {
         val invocation = minimizedSum()
         val arithmetic = AlgebraicArithmetic()
         val certificate = QuadraticCertificate.attested(
-            ModelIdentity.of(Problem(0, 0, emptyArray(), emptyArray()), LinearObjective()), null, QuadraticClaim.Bound,
+            ModelIdentity.of(Problem(0, 0, emptyArray(), emptyArray()), LinearObjective()), QuadraticClaim.Bound,
         )
         val optimum = QuadraticOptimizationResult.Optimal(
             QuadraticIncumbent(point(1, 0), arithmetic.rational(BigFraction.ONE)),

@@ -93,7 +93,6 @@ class NonlinearIntegerPortfolioSourceArmTest {
         val completion = NonlinearIntegerInvocation(request, NonlinearIntegerTheoryParams(), FiniteEngine.BACKTRACK)
             .pointCompletion()
         val search = QuadraticSourceSearch(
-            "session",
             ModelIdentity.of(plan.originalSource, objective),
             assertNotNull(plan.quadraticEngineInvocation(objective, ObjectiveSense.MINIMIZE, Assumptions.None)),
             AlgebraicArithmetic(),
