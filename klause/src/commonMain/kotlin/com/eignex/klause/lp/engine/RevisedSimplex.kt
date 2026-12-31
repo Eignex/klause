@@ -1582,9 +1582,9 @@ internal class RevisedSimplex(
         if (!deferUnscaledSourceDiagnostics || (numerical.applied && depth == 0)) {
             recordSourceResiduals(beta, y)
         } else if (numerical.applied) {
-            if (!obj.isFinite()) throw LpScalingArithmeticException()
-            for (v in primal) if (!v.isFinite()) throw LpScalingArithmeticException()
-            for (v in y) if (!v.isFinite()) throw LpScalingArithmeticException()
+            if (!obj.isFinite() || primal.any { !it.isFinite() } || y.any { !it.isFinite() }) {
+                throw LpScalingArithmeticException()
+            }
         }
         return floatResult(basis, obj, y, primal, optimal = true)
     }
