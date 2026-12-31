@@ -115,74 +115,47 @@ internal object BoundedVariableElimination {
                 if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
             }
             if (currentControl()()) pauseAt(0L)
-            if (candidates.size <= 1 || minDeg == maxDeg) return@advance candidates.toIntArray()
-            bucketSortByDegree(candidates, degrees, minDeg, maxDeg, currentControl)
+            val n = candidates.size
+            val span = maxDeg - minDeg
+            if (n <= 1 || span == 0) return@advance candidates.toIntArray()
+            if (span > n) {
+                stableMergeSort(candidates.toIntArray(), IntArray(n), { a, b -> degrees[a] <= degrees[b] }) {
+                    if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+                }
+            } else {
+                countingSortByDegree(candidates, degrees, minDeg, span, currentControl)
+            }
         } ?: return null
         return if (control()) null else order
     }
 
-    // Counting sort over degrees shifted by minDeg, capped at candidates.size so high-degree outliers stay O(n)
-    // in memory and prefix-sum work while preserving ascending variable-ID tie-breaking.
-    private suspend fun WorkCursor<IntArray>.bucketSortByDegree(
+    private suspend fun WorkCursor<IntArray>.countingSortByDegree(
         candidates: IntArrayList,
         degrees: IntArray,
         minDeg: Int,
-        maxDeg: Int,
+        span: Int,
         currentControl: () -> ExecutionControl,
     ): IntArray {
         val n = candidates.size
-        val bucketLimit = minOf(maxDeg - minDeg, n)
-        val counts = IntArray(bucketLimit + 1)
-        var overflowCount = 0
+        val counts = IntArray(span + 1)
         for (i in 0 until n) {
-            val d = degrees[candidates[i]] - minDeg
-            if (d <= bucketLimit) counts[d]++ else overflowCount++
+            counts[degrees[candidates[i]] - minDeg]++
             if (currentControl().stoppedAfter()) pauseAt(0L)
         }
         var offset = 0
-        for (b in 0..bucketLimit) {
+        for (b in 0..span) {
             val count = counts[b]
             counts[b] = offset
             offset += count
             if (currentControl().stoppedAfter()) pauseAt(0L)
         }
         val out = IntArray(n)
-        val overflow = if (overflowCount > 0) IntArray(overflowCount) else null
-        var overflowPos = 0
         for (i in 0 until n) {
             val v = candidates[i]
-            val d = degrees[v] - minDeg
-            if (d <= bucketLimit) {
-                out[counts[d]++] = v
-            } else {
-                checkNotNull(overflow)[overflowPos++] = v
-            }
+            out[counts[degrees[v] - minDeg]++] = v
             if (currentControl().stoppedAfter()) pauseAt(0L)
-        }
-        if (overflow != null) {
-            appendOverflow(overflow, degrees, out, offset, currentControl)
         }
         return out
-    }
-
-    private suspend fun WorkCursor<IntArray>.appendOverflow(
-        overflow: IntArray,
-        degrees: IntArray,
-        out: IntArray,
-        offset: Int,
-        currentControl: () -> ExecutionControl,
-    ) {
-        val sorted = if (overflow.size <= 1) {
-            overflow
-        } else {
-            stableMergeSort(overflow, IntArray(overflow.size), { a, b -> degrees[a] <= degrees[b] }) {
-                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
-            }
-        }
-        for (i in sorted.indices) {
-            out[offset + i] = sorted[i]
-            if (currentControl().stoppedAfter()) pauseAt(0L)
-        }
     }
 
     private enum class Outcome { KEPT, ELIMINATED, STOPPED, REFUTED }
