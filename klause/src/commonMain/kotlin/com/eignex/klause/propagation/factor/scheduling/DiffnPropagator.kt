@@ -586,7 +586,8 @@ internal class DiffnPropagator(
             val j = cands[k]
             if (j == i) continue
             val pEndJ = pEndArr[j]
-            if (pEndJ < pMinI) continue
+            val oEndJ = oEndArr[j]
+            if (pEndJ < pMinI || oEndJ < oMinI) continue
             val pMaxJ = pMaxArr[j]
             val pEntry = if (movingPrimary != null && movingPEnd >= pMaxJ) {
                 Long.MIN_VALUE
@@ -594,8 +595,6 @@ internal class DiffnPropagator(
                 saturatedAdd(pMaxJ, oneMinusW)
             }
             if (pEntry > pMaxI || pEntry > pEndJ) continue
-            val oEndJ = oEndArr[j]
-            if (oEndJ < oMinI) continue
             val oMaxJ = oMaxArr[j]
             val oEntry = if (movingOrthogonal != null && movingOEnd >= oMaxJ) {
                 Long.MIN_VALUE
