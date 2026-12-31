@@ -5,9 +5,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongHashSet
 
 internal fun PropagationState.exportGlueClauses(
