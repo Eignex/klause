@@ -395,13 +395,10 @@ class SearchRun internal constructor(
         }
 
         private fun prepareListSplit(choices: List<SearchDecision>): SearchStep {
+            if (choices is BooleanAlternatives) return prepareBoolSplit(choices.preferred)
             if (session.consumeCancellationPollRequest() && session.cancelled()) return cancelled()
             if (choices.isEmpty()) return SearchStep.Refuted
             if (restartDue()) return SearchStep.Restart
-            if (choices is BooleanAlternatives) {
-                branchLiteral = choices.preferred
-                return SearchStep.Split
-            }
             branchLiteral = -1
             branches = choices
             return SearchStep.Split
@@ -1127,15 +1124,14 @@ fun interface BooleanBranching {
     /** Source-order Boolean variables with false before true. */
     class SourceOrder(private val numBoolVars: Int) : BooleanBranching {
         internal fun nextBooleanLiteral(context: SearchContext): Int {
-            if (context is SearchSession) {
-                val trail = context.trail
-                for (variable in 0 until numBoolVars) {
-                    if (trail.rawBoolValue(variable) < 0) return (variable shl 1) or 1
-                }
-                return NO_BOOLEAN_LITERAL
-            }
+            val trail = (context as? SearchSession)?.trail
             for (variable in 0 until numBoolVars) {
-                if (context.boolValue(variable) == null) return (variable shl 1) or 1
+                val unassigned = if (trail != null) {
+                    trail.rawBoolValue(variable) < 0
+                } else {
+                    context.boolValue(variable) == null
+                }
+                if (unassigned) return (variable shl 1) or 1
             }
             return NO_BOOLEAN_LITERAL
         }

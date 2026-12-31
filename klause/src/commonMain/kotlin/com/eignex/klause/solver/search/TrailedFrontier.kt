@@ -49,18 +49,9 @@ internal class TrailedFrontier(private val session: SearchSession) {
             return false
         }
 
-        fun reset(level: Int, decisions: List<SearchDecision>) {
+        fun reset(level: Int, decisions: List<SearchDecision> = emptyList(), preferredLiteral: Int = -1) {
             this.level = level
             this.decisions = decisions
-            this.preferredLiteral = -1
-            this.next = 0
-            completedMask = 0L
-            completedExtra?.clear()
-        }
-
-        fun resetBool(level: Int, preferredLiteral: Int) {
-            this.level = level
-            this.decisions = emptyList()
             this.preferredLiteral = preferredLiteral
             this.next = 0
             completedMask = 0L
@@ -80,23 +71,16 @@ internal class TrailedFrontier(private val session: SearchSession) {
 
     val empty: Boolean get() = depth == 0
 
-    fun split(decisions: List<SearchDecision>) {
+    fun split(decisions: List<SearchDecision>, preferredLiteral: Int = -1) {
         if (depth == frames.size) {
-            frames += Frame(session.decisionLevel, decisions)
+            frames += Frame(session.decisionLevel, decisions, preferredLiteral)
         } else {
-            frames[depth].reset(session.decisionLevel, decisions)
+            frames[depth].reset(session.decisionLevel, decisions, preferredLiteral)
         }
         depth++
     }
 
-    fun splitBool(preferredLiteral: Int) {
-        if (depth == frames.size) {
-            frames += Frame(session.decisionLevel, emptyList(), preferredLiteral)
-        } else {
-            frames[depth].resetBool(session.decisionLevel, preferredLiteral)
-        }
-        depth++
-    }
+    fun splitBool(preferredLiteral: Int) = split(emptyList(), preferredLiteral)
 
     private fun discardLast() {
         // Reuse the slot without keeping a discarded branch's alternatives alive.
@@ -147,18 +131,16 @@ internal class TrailedFrontier(private val session: SearchSession) {
     fun retainBooleanRoot(literal: Int, root: Int): Boolean {
         if (empty) return false
         val frame = frames.first()
-        if (frame.level != root || session.decisionLevel <= frame.level) return false
+        if (frame.level != root || session.decisionLevel <= frame.level ||
+            session.boolValue(literal ushr 1) != (literal and 1 == 0)
+        ) return false
         if (frame.preferredLiteral >= 0) {
-            if (frame.next !in 1..2) return false
-            val selected = frame.preferredLiteral xor (frame.next - 1)
-            if (selected != literal || session.boolValue(literal ushr 1) != (literal and 1 == 0)) return false
+            if (frame.next !in 1..2 || (frame.preferredLiteral xor (frame.next - 1)) != literal) return false
         } else {
             if (frame.decisions.size != 2) return false
             val selected = frame.decisions.getOrNull(frame.next - 1) as? SearchDecision.Bool ?: return false
             val opposite = frame.decisions.getOrNull(2 - frame.next) as? SearchDecision.Bool ?: return false
-            if (selected.literal != literal || opposite.literal != (literal xor 1) ||
-                session.boolValue(literal ushr 1) != (literal and 1 == 0)
-            ) return false
+            if (selected.literal != literal || opposite.literal != (literal xor 1)) return false
         }
         // The peer owns the complementary region; descendant frames and their charged work stay here.
         frames.removeAt(0)

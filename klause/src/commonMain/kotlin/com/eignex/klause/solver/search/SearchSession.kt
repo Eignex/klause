@@ -551,29 +551,22 @@ class SearchSession(
     }.iterator()
 
     /** Assert [decision], then run a shared propagation round. */
-    fun push(decision: SearchDecision): ComponentResult {
-        checkBindingCurrent()
-        lastPushCreatedLevel = false
-        rootConflict?.let { return it }
-        if (!owesPropagation) return recordAndDispatch(decision)
-        val settled = settleRetraction()
-        if (settled !is ComponentResult.Consistent) return settled
-        val result = recordAndDispatch(decision)
-        // Settling may already have made the decision true, and the caller still has its subtree to search.
-        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterDecision(decision)
-        return result
-    }
+    fun push(decision: SearchDecision): ComponentResult =
+        pushInternal({ recordAndDispatch(decision) }, { enterDecision(decision) })
 
-    internal fun pushBoolean(literal: Int): ComponentResult {
+    internal fun pushBoolean(literal: Int): ComponentResult =
+        pushInternal({ recordAndDispatchLiteral(literal, recorded = null) }, { enterBooleanDecision(literal) })
+
+    private inline fun pushInternal(dispatch: () -> ComponentResult, enter: () -> Unit): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
         rootConflict?.let { return it }
-        if (!owesPropagation) return recordAndDispatchLiteral(literal, recorded = null)
+        if (!owesPropagation) return dispatch()
         val settled = settleRetraction()
         if (settled !is ComponentResult.Consistent) return settled
-        val result = recordAndDispatchLiteral(literal, recorded = null)
+        val result = dispatch()
         // Settling may already have made the decision true, and the caller still has its subtree to search.
-        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterBooleanDecision(literal)
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enter()
         return result
     }
 
