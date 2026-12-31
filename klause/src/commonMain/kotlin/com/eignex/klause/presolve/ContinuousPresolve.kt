@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.ExecutionScope
 import kotlin.time.TimeSource
 
@@ -20,6 +21,7 @@ internal class ContinuousPresolve(
 ) {
     private val lane = if (base == null) PresolveLane.SOURCE else PresolveLane.FINITE
     private val current get() = checkNotNull(host.matrix)
+    private val published = AtomicCells.newReference(current)
     private val fired = linkedSetOf<PresolvePass>()
     private val pending = linkedSetOf<PresolvePass>()
     private val active = mutableSetOf<PresolvePass>()
@@ -103,6 +105,7 @@ internal class ContinuousPresolve(
         var copied = 0L
         var rowVisits = 0L
         var interrupted = false
+        var obsolete = false
 
         fun reset() {
             states[key(pass)] = MatrixPassState(base != null, passes, base).also {
@@ -113,8 +116,20 @@ internal class ContinuousPresolve(
 
         fun run(control: ExecutionControl) {
             val start = TimeSource.Monotonic.markNow()
-            val token = budget.orSpent(control)
-            val snapshot = input.fork(token) ?: return
+            // Eliminations and restrictions cannot be replayed. Keep independent deductions
+            // running, but stop a private rewrite as soon as its input has been superseded.
+            val stop = if (pass.preservesSolutionSet) control else control or ExecutionControl {
+                if (published.load() !== input) obsolete = true
+                obsolete
+            }
+            val token = budget.orSpent(stop)
+            val snapshot = input.fork(token) ?: run {
+                if (obsolete) {
+                    result = MatrixPassResult.INTERRUPTED
+                    output = input
+                }
+                return
+            }
             copied = budget.spent()
             if (pass == PresolvePass.SUBSUME_CLAUSES) snapshot.clauseEdits = mutableListOf()
             val local = context.withCancellation(token).withPresolveBudget(budget).also { it.passScope = null }
@@ -196,6 +211,7 @@ internal class ContinuousPresolve(
                     }
                     next != null -> {
                         host.publish(next, obs)
+                        published.store(next)
                         if (!stale) result.substitution?.let(host::rememberBinaryFixpoint)
                         if (!pass.keepsPriorDeductions(previous, next)) deductionEpoch++
                         fired.add(pass)
@@ -208,7 +224,7 @@ internal class ContinuousPresolve(
                 // An intervening publication can also have queued this pass through wake. Once
                 // all its edits are covered, wait for the next change before scheduling it again.
                 covered = edits?.fullyApplied == true && !result.interrupted && !task.interrupted
-                retry = stale && changed && !covered && retries.add(pass)
+                retry = stale && (changed || task.obsolete) && !covered && retries.add(pass)
                 if (retry) {
                     pending.add(pass)
                 } else {
@@ -248,6 +264,7 @@ internal class ContinuousPresolve(
                         if (edits != null) put("DiscardedEditWork", task.budget.spent())
                     }
                     if (stale) put("Stale", 1L)
+                    if (task.obsolete) put("Obsolete", 1L)
                     if (covered) put("Covered", 1L)
                     if (staleMiss) put("StaleMiss", 1L)
                     if (edits != null) put("StaleChange", 1L)
