@@ -319,35 +319,12 @@ internal class KnapsackCoverSeparator : CutSeparator {
             val i = bounded[pos]
             norm.ystar[i] / norm.spans[i].toDouble()
         }
-        val order = argsortBy(m) { left, right -> fill[right].compareTo(fill[left]) }
-        val inCover = BooleanArray(m)
         val termMax = LongArray(m) { pos ->
             val i = bounded[pos]
             mulExact(norm.weights[i], norm.spans[i])
         }
-        var coverCount = 0
-        var wsum = 0L
-        for (pos in order) {
-            inCover[pos] = true
-            coverCount++
-            wsum = addExact(wsum, termMax[pos])
-            if (wsum > norm.b) break
-        }
-        if (wsum <= norm.b) return null
-        val cover = IntArrayList(coverCount)
-        for (pos in 0 until m) if (inCover[pos]) cover.add(pos)
-        work.visit(coverCount.toLong() * searchCost(coverCount))
-        val minOrder = argsortBy(cover.size) { left, right ->
-            termMax[cover[left]].compareTo(termMax[cover[right]])
-        }
-        for (idx in minOrder) {
-            val pos = cover[idx]
-            if (wsum - termMax[pos] > norm.b) {
-                inCover[pos] = false
-                coverCount--
-                wsum -= termMax[pos]
-            }
-        }
+        val cover = minimalCover(termMax, norm.b, fill, work) ?: return null
+        val coverCount = cover.size
         val cOrig = IntArray(coverCount)
         val cWeights = LongArray(coverCount)
         val cSpans = LongArray(coverCount)
@@ -356,7 +333,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         var maxWeight = 0L
         var ci = 0
         for (pos in 0 until m) {
-            if (!inCover[pos]) continue
+            if (!cover.members[pos]) continue
             val orig = bounded[pos]
             cOrig[ci] = orig
             val w = norm.weights[orig]
@@ -369,7 +346,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
             ci++
         }
         if (skipPureBinaryCover && !hasNonBinary) return null
-        val lambda = subExact(wsum, norm.b)
+        val lambda = subExact(cover.weight, norm.b)
         if (lambda <= 0L || maxWeight <= 0L) return null
 
         // Try `maxWeight`, then all distinct cover weights ordered by fractionality (ties by weight), funding each
@@ -566,6 +543,36 @@ internal class KnapsackCoverSeparator : CutSeparator {
         }
     }
 
+    private class MinimalCover(val members: BooleanArray, val size: Int, val weight: Long)
+
+    private fun minimalCover(weights: LongArray, b: Long, fill: DoubleArray, work: SeparationWork): MinimalCover? {
+        val order = argsortBy(weights.size) { left, right -> fill[right].compareTo(fill[left]) }
+        val members = BooleanArray(weights.size)
+        var size = 0
+        var weight = 0L
+        for (i in order) {
+            members[i] = true
+            size++
+            weight = addExact(weight, weights[i])
+            if (weight > b) break
+        }
+        if (weight <= b) return null
+        // Reuse the fill order for the selected columns in row order, so equal weights break ties as in the row.
+        var next = 0
+        for (i in members.indices) if (members[i]) order[next++] = i
+        work.visit(size.toLong() * searchCost(size))
+        val lightest = argsortBy(size) { left, right -> weights[order[left]].compareTo(weights[order[right]]) }
+        for (position in lightest) {
+            val i = order[position]
+            if (weight - weights[i] > b) {
+                members[i] = false
+                size--
+                weight -= weights[i]
+            }
+        }
+        return MinimalCover(members, size, weight)
+    }
+
     // Null when all weights together fit the bound `b`. [groups] assigns each position its at-most-one clique.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     private inline fun liftedCoverWithDp(
@@ -578,32 +585,9 @@ internal class KnapsackCoverSeparator : CutSeparator {
     ): LiftedCover? {
         val k = weights.size
         work.visit(k.toLong() * searchCost(k))
-        val order = argsortBy(k) { left, right -> xstar[right].compareTo(xstar[left]) }
-        val inCover = BooleanArray(k)
-        var coverCount = 0
-        var wsum = 0L
-        for (i in order) {
-            inCover[i] = true
-            coverCount++
-            wsum = addExact(wsum, weights[i])
-            if (wsum > b) break
-        }
-        if (wsum <= b) return null
-        // Drop the lightest members while the sum still exceeds the bound.
-        val cover = IntArrayList(coverCount)
-        for (i in 0 until k) if (inCover[i]) cover.add(i)
-        work.visit(coverCount.toLong() * searchCost(coverCount))
-        val coverOrder = argsortBy(cover.size) { left, right ->
-            weights[cover[left]].compareTo(weights[cover[right]])
-        }
-        for (position in coverOrder) {
-            val i = cover[position]
-            if (wsum - weights[i] > b) {
-                inCover[i] = false
-                coverCount--
-                wsum -= weights[i]
-            }
-        }
+        val cover = minimalCover(weights, b, xstar, work) ?: return null
+        val inCover = cover.members
+        val coverCount = cover.size
         val rhs = (coverCount - 1).toLong()
         // αₖ = rhs − max{ Σ aᵢxᵢ : Σ wᵢxᵢ ≤ b − wₖ over lifted items, at most one per clique }.
         val positions = IntArrayList(coverCount)
