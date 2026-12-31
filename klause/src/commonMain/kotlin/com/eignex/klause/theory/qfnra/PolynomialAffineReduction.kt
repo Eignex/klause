@@ -7,6 +7,9 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.awaitResult
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 
 internal class PolynomialAffineReduction private constructor(
     val atoms: List<PolynomialAtom>,
@@ -160,15 +163,20 @@ internal class PolynomialAffineReduction private constructor(
                 inconsistent = awaitResult(preparePolynomialConsequenceRefutation(current, arithmetic))
                 if (inconsistent) conflictCore = currentSources?.let(::unionAllAtomIds)
             }
-            while (!inconsistent) {
-                val variable = affineCoordinate(current, realCount, arithmetic)
+            val counts = if (!inconsistent && current.isNotEmpty() && realCount > 0) {
+                AffineCoordinateCounts(realCount, arithmetic).also { it.addAll(current) }
+            } else {
+                null
+            }
+            while (!inconsistent && counts != null) {
+                val variable = counts.select()
                 if (variable < 0) break
-                val monomial = Monomial.of(mapOf(variable to 1))
+                val monomial = Monomial.variable(variable)
                 val coordinate = Polynomial.variable(variable)
                 val lower = ArrayList<AffineBound>()
                 val upper = ArrayList<AffineBound>()
-                val next = ArrayList<PolynomialAtom>()
-                val nextSources = if (currentSources != null) ArrayList<IntArray>() else null
+                val next = ArrayList<PolynomialAtom>(current.size)
+                val nextSources = if (currentSources != null) ArrayList<IntArray>(current.size) else null
                 for (idx in current.indices) {
                     arithmetic.step()
                     val atom = current[idx]
@@ -179,6 +187,7 @@ internal class PolynomialAffineReduction private constructor(
                         nextSources?.add(atomSource)
                         continue
                     }
+                    counts.remove(atom)
                     val remainder = arithmetic.subtract(atom.polynomial, arithmetic.scale(coordinate, coefficient))
                     val bound = AffineBound(
                         arithmetic.scale(remainder, coefficient.reciprocal().negated()),
@@ -188,6 +197,7 @@ internal class PolynomialAffineReduction private constructor(
                     val increasing = atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT
                     if ((coefficient.signum() > 0) == increasing) lower.add(bound) else upper.add(bound)
                 }
+                val retainedCount = next.size
                 // Pairwise bounds characterize the fibre, including strict or coincident endpoints.
                 for (a in lower) {
                     for (b in upper) {
@@ -200,11 +210,18 @@ internal class PolynomialAffineReduction private constructor(
                 }
                 arithmetic.step()
                 fibres.add(AffineFibre(variable, null, lower.toList(), upper.toList()))
-                val conjunction = awaitResult(preparePolynomialConjunction(next, arithmetic, nextSources))
-                current = conjunction.atoms
-                if (currentSources != null) currentSources = conjunction.sources
-                inconsistent = conjunction.inconsistent
-                if (inconsistent) conflictCore = conjunction.conflictCore
+                if (lower.isEmpty() || upper.isEmpty()) {
+                    // Dropping one-sided inequalities from a normalized conjunction leaves every other atom valid.
+                    current = next
+                    if (currentSources != null) currentSources = nextSources
+                } else {
+                    val conjunction = awaitResult(preparePolynomialConjunction(next, arithmetic, nextSources))
+                    current = conjunction.atoms
+                    if (currentSources != null) currentSources = conjunction.sources
+                    inconsistent = conjunction.inconsistent
+                    if (inconsistent) conflictCore = conjunction.conflictCore
+                    else counts.sync(next, retainedCount, current)
+                }
                 yield(null)
             }
             arithmetic.step()
@@ -285,48 +302,163 @@ private fun endpoint(
     return result
 }
 
-private fun affineCoordinate(atoms: List<PolynomialAtom>, realCount: Int, arithmetic: PolynomialArithmetic): Int {
-    val blocked = BooleanArray(realCount) {
-        arithmetic.step()
-        false
+private fun sameAtom(left: PolynomialAtom, right: PolynomialAtom): Boolean =
+    left.polynomial === right.polynomial && left.relation == right.relation
+
+// Incremental affine-occurrence counts and candidate heap across projections; heap keys stay at their last
+// refreshed score until refresh updates each dirty coordinate one at a time.
+private class AffineCoordinateCounts(
+    realCount: Int,
+    private val arithmetic: PolynomialArithmetic,
+) {
+    private val blocked = IntArray(realCount)
+    private val lower = IntArray(realCount)
+    private val upper = IntArray(realCount)
+    private val queued = BooleanArray(realCount)
+    private val dirty = IntArrayList()
+    private val heap = IntArray(realCount)
+    private val positions = IntArray(realCount) { -1 }
+    private val heapPairs = LongArray(realCount)
+    private val heapOccurrences = LongArray(realCount)
+    private var heapSize = 0
+
+    fun addAll(atoms: List<PolynomialAtom>) {
+        for (index in 0 until atoms.size) {
+            arithmetic.step()
+            adjustAtom(atoms[index], 1)
+        }
     }
-    val lower = IntArray(realCount) {
-        arithmetic.step()
-        0
+
+    fun remove(atom: PolynomialAtom) = adjustAtom(atom, -1)
+
+    fun sync(previous: List<PolynomialAtom>, previousSize: Int, updated: List<PolynomialAtom>) {
+        var oldIndex = 0
+        var newIndex = 0
+        while (oldIndex < previousSize && newIndex < updated.size) {
+            arithmetic.step()
+            val oldAtom = previous[oldIndex]
+            val newAtom = updated[newIndex]
+            when {
+                sameAtom(oldAtom, newAtom) -> {
+                    oldIndex++
+                    newIndex++
+                }
+                oldIndex + 1 < previousSize && sameAtom(previous[oldIndex + 1], newAtom) -> {
+                    adjustAtom(oldAtom, -1)
+                    oldIndex++
+                }
+                else -> {
+                    adjustAtom(oldAtom, -1)
+                    adjustAtom(newAtom, 1)
+                    oldIndex++
+                    newIndex++
+                }
+            }
+        }
+        while (oldIndex < previousSize) {
+            arithmetic.step()
+            adjustAtom(previous[oldIndex++], -1)
+        }
+        while (newIndex < updated.size) {
+            arithmetic.step()
+            adjustAtom(updated[newIndex++], 1)
+        }
     }
-    val upper = IntArray(realCount) {
-        arithmetic.step()
-        0
+
+    fun select(): Int {
+        refresh()
+        return if (heapSize == 0) -1 else heap[0]
     }
-    for (atom in atoms) {
-        arithmetic.step()
+
+    private fun adjustAtom(atom: PolynomialAtom, delta: Int) {
         val inequality = atom.relation != PolynomialRelation.EQ && atom.relation != PolynomialRelation.NE
         val increasing = atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT
-        for (term in atom.polynomial.terms) {
+        val terms = atom.polynomial.terms
+        for (termIndex in 0 until terms.size) {
             arithmetic.step()
-            val variables = term.monomial.variables
-            val affine = inequality && variables.size == 1 && term.monomial.exponent(variables.single()) == 1
-            for (variable in variables) {
+            val term = terms[termIndex]
+            val monomial = term.monomial
+            val variableCount = monomial.variableCount
+            if (variableCount == 0) continue
+            if (inequality && variableCount == 1 && monomial.degreeAt(0) == 1) {
+                val variable = monomial.variableAt(0)
                 arithmetic.step()
-                if (!affine) blocked[variable] = true
-                else if ((term.coefficient.signum() > 0) == increasing) lower[variable]++ else upper[variable]++
+                val target = if ((term.coefficient.signum() > 0) == increasing) lower else upper
+                target[variable] += delta
+                markDirty(variable)
+            } else {
+                for (varIndex in 0 until variableCount) {
+                    arithmetic.step()
+                    val variable = monomial.variableAt(varIndex)
+                    blocked[variable] += delta
+                    markDirty(variable)
+                }
             }
         }
     }
-    var best = -1
-    var bestPairs = Long.MAX_VALUE
-    var bestOccurrences = -1
-    for (variable in 0 until realCount) {
-        arithmetic.step()
-        val occurrences = lower[variable].toLong() + upper[variable]
-        val pairs = lower[variable].toLong() * upper[variable]
-        // Larger affine projections retain their original constraints for CAD.
-        if (blocked[variable] || occurrences == 0L || pairs > occurrences) continue
-        if (pairs < bestPairs || (pairs == bestPairs && occurrences > bestOccurrences)) {
-            best = variable
-            bestPairs = pairs
-            bestOccurrences = occurrences.toInt()
+
+    private fun markDirty(variable: Int) {
+        if (queued[variable]) return
+        queued[variable] = true
+        dirty.add(variable)
+    }
+
+    private fun refresh() {
+        for (index in 0 until dirty.size) {
+            arithmetic.step()
+            val variable = dirty[index]
+            queued[variable] = false
+            val occurrences = lower[variable].toLong() + upper[variable]
+            val pairs = lower[variable].toLong() * upper[variable]
+            // Larger affine projections retain their original constraints for CAD.
+            if (blocked[variable] > 0 || occurrences == 0L || pairs > occurrences) {
+                removeFromHeap(variable)
+            } else {
+                putInHeap(variable, pairs, occurrences)
+            }
+        }
+        dirty.truncateTo(0)
+    }
+
+    private fun putInHeap(variable: Int, pairs: Long, occurrences: Long) {
+        heapPairs[variable] = pairs
+        heapOccurrences[variable] = occurrences
+        if (positions[variable] < 0) place(variable, heapSize++)
+        siftHeapUp(positions[variable], ::ahead, ::swap) { arithmetic.step() }
+        siftHeapDown(positions[variable], heapSize, ::ahead, ::swap) { arithmetic.step() }
+    }
+
+    private fun removeFromHeap(variable: Int) {
+        val position = positions[variable]
+        if (position < 0) return
+        positions[variable] = -1
+        val moved = heap[--heapSize]
+        if (moved == variable) return
+        place(moved, position)
+        siftHeapUp(position, ::ahead, ::swap) { arithmetic.step() }
+        siftHeapDown(positions[moved], heapSize, ::ahead, ::swap) { arithmetic.step() }
+    }
+
+    private fun ahead(left: Int, right: Int): Boolean {
+        val a = heap[left]
+        val b = heap[right]
+        val leftPairs = heapPairs[a]
+        val rightPairs = heapPairs[b]
+        return when {
+            leftPairs != rightPairs -> leftPairs < rightPairs
+            heapOccurrences[a] != heapOccurrences[b] -> heapOccurrences[a] > heapOccurrences[b]
+            else -> a < b
         }
     }
-    return best
+
+    private fun swap(left: Int, right: Int) {
+        val variable = heap[left]
+        place(heap[right], left)
+        place(variable, right)
+    }
+
+    private fun place(variable: Int, position: Int) {
+        heap[position] = variable
+        positions[variable] = position
+    }
 }

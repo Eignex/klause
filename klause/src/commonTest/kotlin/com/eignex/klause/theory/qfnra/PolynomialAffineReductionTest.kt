@@ -219,4 +219,234 @@ class PolynomialAffineReductionTest {
         assertNotNull(algebraic.exactInteger(point.getValue(0)))
         assertEquals(BigFraction.MINUS_ONE, point.getValue(1).rational)
     }
+
+    @Test
+    fun `affine elimination unblocks a coordinate after pairwise term cancellation`() {
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val x1Sq = arithmetic.power(x1, 2)
+        val x2SqMinus4 = arithmetic.subtract(arithmetic.power(x2, 2), Polynomial.constant(BigFraction.ofLong(4)))
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.subtract(x0, x1Sq), PolynomialRelation.GE),
+            PolynomialAtom(
+                arithmetic.subtract(arithmetic.add(arithmetic.add(arithmetic.negate(x0), x1Sq), x1), Polynomial.ONE),
+                PolynomialRelation.GE,
+            ),
+            PolynomialAtom(
+                arithmetic.add(arithmetic.negate(x1), Polynomial.constant(BigFraction.ofLong(2))),
+                PolynomialRelation.GE,
+            ),
+            PolynomialAtom(x2SqMinus4, PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 3, arithmetic)
+            .asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(2, reduction.eliminatedCount)
+        assertEquals(listOf(PolynomialAtom(x2SqMinus4, PolynomialRelation.GE)), reduction.atoms)
+        val seed = QfNraAssignment(
+            BooleanArray(0),
+            listOf(
+                algebraic.rational(BigFraction.ZERO),
+                algebraic.rational(BigFraction.ZERO),
+                algebraic.rational(BigFraction.ofLong(2)),
+            ),
+        )
+        val point = reduction.prepareReconstruction(seed, arithmetic, algebraic)
+            .asSequence().filterNotNull().single()
+        for (atom in atoms) {
+            assertTrue(atom.holds(algebraic.signAt(atom.polynomial, point)))
+        }
+    }
+
+    @Test
+    fun `one sided affine elimination unblocks coupled nonlinear coordinates`() {
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val x2SqMinus1 = arithmetic.subtract(arithmetic.power(x2, 2), Polynomial.ONE)
+        val atoms = listOf(
+            PolynomialAtom(
+                arithmetic.subtract(arithmetic.add(x0, arithmetic.multiply(x1, x2)), Polynomial.ONE),
+                PolynomialRelation.GE,
+            ),
+            PolynomialAtom(x1, PolynomialRelation.GE),
+            PolynomialAtom(
+                arithmetic.add(arithmetic.negate(x1), Polynomial.constant(BigFraction.ofLong(3))),
+                PolynomialRelation.GE,
+            ),
+            PolynomialAtom(x2SqMinus1, PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 3, arithmetic)
+            .asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(2, reduction.eliminatedCount)
+        assertEquals(listOf(PolynomialAtom(x2SqMinus1, PolynomialRelation.GE)), reduction.atoms)
+        val seed = QfNraAssignment(
+            BooleanArray(0),
+            listOf(
+                algebraic.rational(BigFraction.ZERO),
+                algebraic.rational(BigFraction.ZERO),
+                algebraic.rational(BigFraction.ONE),
+            ),
+        )
+        val point = reduction.prepareReconstruction(seed, arithmetic, algebraic)
+            .asSequence().filterNotNull().single()
+        for (atom in atoms) {
+            assertTrue(atom.holds(algebraic.signAt(atom.polynomial, point)))
+        }
+    }
+
+    @Test
+    fun `pairwise merge into equation blocks one coordinate and unblocks another through remainders`() {
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val x3 = Polynomial.variable(3)
+        val x1PlusX2 = arithmetic.add(x1, x2)
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.subtract(x0, x1), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.subtract(arithmetic.negate(x0), x2), PolynomialRelation.GE),
+            PolynomialAtom(x1PlusX2, PolynomialRelation.GE),
+            PolynomialAtom(
+                arithmetic.subtract(
+                    arithmetic.add(arithmetic.multiply(x1PlusX2, x3), x3),
+                    Polynomial.ONE,
+                ),
+                PolynomialRelation.GE,
+            ),
+            PolynomialAtom(
+                arithmetic.add(arithmetic.negate(x3), Polynomial.constant(BigFraction.ofLong(2))),
+                PolynomialRelation.GE,
+            ),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 4, arithmetic)
+            .asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(2, reduction.eliminatedCount)
+        assertEquals(listOf(PolynomialAtom(x1PlusX2, PolynomialRelation.EQ)), reduction.atoms)
+        val seed = QfNraAssignment(
+            BooleanArray(0),
+            listOf(
+                algebraic.rational(BigFraction.ZERO),
+                algebraic.rational(BigFraction.ONE),
+                algebraic.rational(BigFraction.MINUS_ONE),
+                algebraic.rational(BigFraction.ZERO),
+            ),
+        )
+        val point = reduction.prepareReconstruction(seed, arithmetic, algebraic)
+            .asSequence().filterNotNull().single()
+        for (atom in atoms) {
+            assertTrue(atom.holds(algebraic.signAt(atom.polynomial, point)))
+        }
+    }
+
+    @Test
+    fun `affine coordinate selection prefers larger occurrence count when pair counts tie`() {
+        val arithmetic = PolynomialArithmetic()
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val sq = List(7) { arithmetic.power(Polynomial.variable(it + 2), 2) }
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.add(x0, x1), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(x0, sq[0]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x0), sq[1]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x0), sq[2]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x1), sq[3]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x1), sq[4]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x1), sq[5]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x1), sq[6]), PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 9, arithmetic)
+            .asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(1, reduction.eliminatedCount)
+        assertTrue(reduction.atoms.any { 0 in it.polynomial.variables })
+        assertTrue(reduction.atoms.none { 1 in it.polynomial.variables })
+    }
+
+    @Test
+    fun `affine coordinate selection prefers smaller index when pairs and occurrences tie`() {
+        val arithmetic = PolynomialArithmetic()
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val sq = List(6) { arithmetic.power(Polynomial.variable(it + 2), 2) }
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.add(x0, x1), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(x0, sq[0]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x0), sq[1]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x0), sq[2]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(x1, sq[3]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x1), sq[4]), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.negate(x1), sq[5]), PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 8, arithmetic)
+            .asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(1, reduction.eliminatedCount)
+        assertTrue(reduction.atoms.none { 0 in it.polynomial.variables })
+        assertTrue(reduction.atoms.any { 1 in it.polynomial.variables })
+    }
+
+    @Test
+    fun `affine inequality elimination reuses counts across unrelated inequalities`() {
+        val build = PolynomialArithmetic()
+        val affineCount = 60
+        val unrelatedCount = 240
+        val z0 = Polynomial.variable(affineCount)
+        val z1 = Polynomial.variable(affineCount + 1)
+        val z0Cube = build.power(z0, 3)
+        val z1Cube = build.power(z1, 3)
+        val realCount = affineCount + 2
+        val atoms = ArrayList<PolynomialAtom>(affineCount + unrelatedCount)
+        for (i in 0 until affineCount) {
+            val weight = BigFraction.ofLong((i + 1).toLong())
+            val poly = build.add(build.add(Polynomial.variable(i), z0Cube), Polynomial.constant(weight))
+            atoms.add(PolynomialAtom(poly, PolynomialRelation.GE))
+        }
+        for (j in 1..unrelatedCount) {
+            val weight = BigFraction.ofLong(j.toLong())
+            val poly = build.subtract(build.add(z0Cube, build.scale(z1Cube, weight)), Polynomial.constant(weight))
+            atoms.add(PolynomialAtom(poly, PolynomialRelation.GT))
+        }
+        val formula = PolynomialFormula.conjunction(atoms, build)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = ExecutionControl({ spent >= 100_000L }, meter)
+
+        val reduction = PolynomialAffineReduction.prepare(
+            formula, region, realCount, PolynomialArithmetic(cancellation),
+        ).asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(affineCount, reduction.eliminatedCount)
+        assertEquals(unrelatedCount, reduction.atoms.size)
+    }
 }
