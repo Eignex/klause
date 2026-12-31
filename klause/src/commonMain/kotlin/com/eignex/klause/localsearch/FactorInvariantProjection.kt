@@ -79,7 +79,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is BoxPacking -> BoxPackingInvariant(this)
 
-    is Diffn -> DiffnInvariant(xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, ::varToRectOf)
+    is Diffn -> DiffnInvariant(this)
 
     is Element -> if (isReal) RealElementInvariant(this) else ElementInvariant(idx, result, arr, arrIsVars, indexOffset)
 

@@ -3,8 +3,8 @@ package com.eignex.klause.localsearch.factor.scheduling
 import com.eignex.klause.factor.scheduling.DIFFN_RELOCATION_AFFECTED_CAP
 import com.eignex.klause.factor.scheduling.DIFFN_RELOCATION_PROBE_CAP
 import com.eignex.klause.factor.scheduling.DIFFN_RELOCATION_RECTANGLE_CAP
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.RELOCATION_MOVE_CAP
-import com.eignex.klause.factor.scheduling.beforeDiffnEnd
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move
@@ -12,13 +12,7 @@ import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
 
 internal class DiffnRelocations(
-    private val xs: IntArray,
-    private val ys: IntArray,
-    private val widths: LongArray,
-    private val heights: LongArray,
-    private val widthVars: IntArray?,
-    private val heightVars: IntArray?,
-    private val nonStrict: Boolean,
+    private val boxes: Diffn,
     factorId: Int,
     private val state: LocalSearchState,
     private val sink: MoveSink,
@@ -28,46 +22,38 @@ internal class DiffnRelocations(
     private val boundCompletion = EnvelopeCompletion(state, sink, factorId)
 
     fun propose() {
-        val start = state.rng.nextInt(xs.size)
+        val start = state.rng.nextInt(boxes.n)
         val axis = state.rng.nextBoolean()
-        repeat(DIFFN_RELOCATION_RECTANGLE_CAP.coerceAtMost(xs.size)) { offset ->
+        repeat(DIFFN_RELOCATION_RECTANGLE_CAP.coerceAtMost(boxes.n)) { offset ->
             if (emitted >= RELOCATION_MOVE_CAP || probes >= DIFFN_RELOCATION_PROBE_CAP) return
-            val i = (start + offset) % xs.size
-            val j = state.rng.nextInt(xs.size)
-            proposeAxis(
-                i,
-                j,
-                if (axis) xs else ys,
-                if (axis) widths else heights,
-                if (axis) widthVars else heightVars,
-            )
-            proposeAxis(
-                i,
-                j,
-                if (axis) ys else xs,
-                if (axis) heights else widths,
-                if (axis) heightVars else widthVars,
-            )
+            val i = (start + offset) % boxes.n
+            val j = state.rng.nextInt(boxes.n)
+            proposeAxis(i, j, axis)
+            proposeAxis(i, j, !axis)
         }
     }
 
-    private fun proposeAxis(i: Int, j: Int, positions: IntArray, sizes: LongArray, sizeVars: IntArray?) {
+    private fun proposeAxis(i: Int, j: Int, horizontal: Boolean) {
+        val positions = if (horizontal) boxes.xs else boxes.ys
+        val sizes = if (horizontal) boxes.widths else boxes.heights
+        val variables = if (horizontal) boxes.widthVars else boxes.heightVars
+        fun size(k: Int) = if (variables == null) sizes[k] else state.assignment.intValue(variables[k])
         val vi = positions[i]
         if (!sink.allowsInt(vi)) return
         val ci = state.assignment.intValue(vi)
-        offer(listOf(Move.IntSet(vi, state.rootDomains[vi].min)))
+        offer(Move.IntSet(vi, state.rootDomains[vi].min))
         if (i == j) return
         val vj = positions[j]
         val cj = state.assignment.intValue(vj)
-        val si = size(i, sizes, sizeVars, emptyList())
-        val sj = size(j, sizes, sizeVars, emptyList())
-        addExactOrNull(cj, sj)?.let { offer(listOf(Move.IntSet(vi, it))) }
-        subExactOrNull(cj, si)?.let { offer(listOf(Move.IntSet(vi, it))) }
-        offer(listOf(Move.IntSet(vi, cj)))
+        val si = size(i)
+        val sj = size(j)
+        addExactOrNull(cj, sj)?.let { offer(Move.IntSet(vi, it)) }
+        subExactOrNull(cj, si)?.let { offer(Move.IntSet(vi, it)) }
+        offer(Move.IntSet(vi, cj))
         // Reorder unequal footprints as one transition; either independent write can overlap.
         val lower = minOf(ci, cj)
-        addExactOrNull(lower, si)?.let { offer(listOf(Move.IntSet(vi, lower), Move.IntSet(vj, it))) }
-        addExactOrNull(lower, sj)?.let { offer(listOf(Move.IntSet(vj, lower), Move.IntSet(vi, it))) }
+        addExactOrNull(lower, si)?.let { offer(Move.IntSet(vi, lower), Move.IntSet(vj, it)) }
+        addExactOrNull(lower, sj)?.let { offer(Move.IntSet(vj, lower), Move.IntSet(vi, it)) }
         // Translate the pair without closing its internal gap.
         val roomI = subExactOrNull(ci, state.rootDomains[vi].min)
         val roomJ = subExactOrNull(cj, state.rootDomains[vj].min)
@@ -75,26 +61,22 @@ internal class DiffnRelocations(
             val shift = minOf(roomI, roomJ)
             if (shift > 0L) {
                 subExactOrNull(ci, shift)?.let { ti ->
-                    subExactOrNull(cj, shift)?.let { tj -> offer(listOf(Move.IntSet(vi, ti), Move.IntSet(vj, tj))) }
+                    subExactOrNull(cj, shift)?.let { tj -> offer(Move.IntSet(vi, ti), Move.IntSet(vj, tj)) }
                 }
             }
         }
     }
 
-    private fun offer(requested: List<Move.IntSet>) {
+    private fun offer(first: Move.IntSet, second: Move.IntSet? = null) {
         if (emitted >= RELOCATION_MOVE_CAP || probes >= DIFFN_RELOCATION_PROBE_CAP) return
-        val parts = ArrayList<Move.IntSet>(requested.size)
-        for (part in requested) {
-            val previous = parts.firstOrNull { it.varId == part.varId }
-            if (previous != null) {
-                if (previous.newValue != part.newValue) return
-                continue
-            }
-            if (requested.any { it.varId == part.varId && it.newValue != part.newValue }) return
-            if (state.assignment.intValue(part.varId) == part.newValue) continue
-            if (!sink.allowsInt(part.varId) || part.newValue !in state.rootDomains[part.varId]) return
-            parts.add(part)
+        if (second != null && first.varId == second.varId && first.newValue != second.newValue) return
+        val parts = ArrayList<Move.IntSet>(2)
+        fun add(part: Move.IntSet): Boolean {
+            if (state.assignment.intValue(part.varId) == part.newValue) return true
+            if (!sink.allowsInt(part.varId) || part.newValue !in state.rootDomains[part.varId]) return false
+            return parts.add(part)
         }
+        if (!add(first) || (second != null && first.varId != second.varId && !add(second))) return
         if (parts.isEmpty()) return
         probes++
         if (!feasible(parts)) return
@@ -103,46 +85,31 @@ internal class DiffnRelocations(
         emitted++
     }
 
-    private fun value(variable: Int, parts: List<Move.IntSet>): Long =
-        parts.firstOrNull { it.varId == variable }?.newValue ?: state.assignment.intValue(variable)
-
-    private fun size(i: Int, sizes: LongArray, variables: IntArray?, parts: List<Move.IntSet>): Long =
-        if (variables == null) sizes[i] else value(variables[i], parts)
-
     // Every rectangle reading a changed position or size needs checking against the same final
     // compound assignment. Bounded affected-set admission prevents partial geometry grading.
     private fun feasible(parts: List<Move.IntSet>): Boolean {
         val affected = IntArray(DIFFN_RELOCATION_AFFECTED_CAP)
         var count = 0
-        for (i in xs.indices) {
-            if (parts.none {
-                    it.varId == xs[i] || it.varId == ys[i] ||
-                        it.varId == widthVars?.get(i) || it.varId == heightVars?.get(i)
-                }
-            ) {
-                continue
-            }
+        for (i in 0 until boxes.n) {
+            if (parts.none { boxes.uses(i, it.varId) }) continue
             if (count == DIFFN_RELOCATION_AFFECTED_CAP) return false
             affected[count++] = i
         }
+        fun read(v: Int) = parts.firstOrNull { it.varId == v }?.newValue ?: state.assignment.intValue(v)
         for (index in 0 until count) {
             val i = affected[index]
-            val xi = value(xs[i], parts)
-            val yi = value(ys[i], parts)
-            val wi = size(i, widths, widthVars, parts)
-            val hi = size(i, heights, heightVars, parts)
-            for (j in xs.indices) {
-                if (j == i) continue
-                val wj = size(j, widths, widthVars, parts)
-                val hj = size(j, heights, heightVars, parts)
-                if (nonStrict && (wi == 0L || hi == 0L || wj == 0L || hj == 0L)) continue
-                val xj = value(xs[j], parts)
-                val yj = value(ys[j], parts)
-                if (!beforeDiffnEnd(xj, xi, wi) || !beforeDiffnEnd(xi, xj, wj)) continue
-                if (!beforeDiffnEnd(yj, yi, hi) || !beforeDiffnEnd(yi, yj, hj)) continue
-                return false
+            boxes.rectangle(i, ::read) { x, y, w, h ->
+                for (j in 0 until boxes.n) {
+                    if (j == i) continue
+                    boxes.rectangle(j, ::read) { xj, yj, wj, hj ->
+                        if (boxes.overlaps(x, y, w, h, xj, yj, wj, hj)) return false
+                    }
+                }
             }
         }
         return true
     }
+
+    private fun Diffn.uses(i: Int, v: Int): Boolean =
+        v == xs[i] || v == ys[i] || v == widthVars?.get(i) || v == heightVars?.get(i)
 }

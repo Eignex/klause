@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.scheduling
 
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.beforeDiffnEnd
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
@@ -28,26 +29,16 @@ import com.eignex.util.numbers.saturatedAdd
 // A compulsory-part sweep over both axes using minimum dimensions
 // (after N. Beldiceanu and M. Carlsson, "Sweep as a Generic Pruning Technique Applied to the
 // Non-overlapping Rectangles Constraint", CP 2001, https://doi.org/10.1007/3-540-45578-7_26).
-internal class DiffnPropagator(
-    val intVars: IntArray,
-    xs: IntArray,
-    ys: IntArray,
-    widths: LongArray,
-    heights: LongArray,
-    widthVars: IntArray?,
-    heightVars: IntArray?,
-    private val nonStrict: Boolean,
-    private val n: Int,
-    private val varSize: Boolean,
-    affineEnds: DiffnEnds?,
-) : CrossFactorPropagator {
-
-    private val x = Axis(xs, widths, widthVars, affineEnds?.x)
-    private val y = Axis(ys, heights, heightVars, affineEnds?.y)
+internal class DiffnPropagator(boxes: Diffn, affineEnds: DiffnEnds?) : CrossFactorPropagator {
+    val intVars = boxes.intVars
+    private val n = boxes.n
+    private val nonStrict = boxes.nonStrict
+    private val varSize = boxes.varSize
+    private val x = Axis(boxes.xs, boxes.widths, boxes.widthVars, affineEnds?.x)
+    private val y = Axis(boxes.ys, boxes.heights, boxes.heightVars, affineEnds?.y)
     private val coupledOrigins = if (varSize) findCoupledOrigins() else IntArray(0)
     private val disjointOrigins = hasDisjointOrigins()
-    private val hasDegenerateFixedSize = !varSize &&
-        (widths.any { it < 0L || (!nonStrict && it == 0L) } || heights.any { it < 0L || (!nonStrict && it == 0L) })
+    private val hasDegenerateFixedSize = !varSize && (x.degenerate(nonStrict) || y.degenerate(nonStrict))
 
     private class Axis(
         val origins: IntArray,
@@ -55,6 +46,8 @@ internal class DiffnPropagator(
         val sizeVars: IntArray?,
         private val ends: Array<DiffnEndBounds?>?,
     ) {
+        fun degenerate(nonStrict: Boolean): Boolean = sizes.any { it < 0L || (!nonStrict && it == 0L) }
+
         fun minimum(state: PropagationState, i: Int): Long =
             if (sizeVars == null) sizes[i] else state.intDomains[sizeVars[i]].min
 
