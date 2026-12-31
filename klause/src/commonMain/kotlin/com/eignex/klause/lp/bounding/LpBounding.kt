@@ -31,11 +31,13 @@ import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.lp.engine.checkedLpConflict
 import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactBits
+import com.eignex.klause.lp.engine.exactBound
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
+import com.eignex.klause.lp.engine.nodeDeductions
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.engine.observeLpClaim

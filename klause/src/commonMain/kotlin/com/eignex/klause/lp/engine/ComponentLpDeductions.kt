@@ -194,7 +194,7 @@ private class CompositeDeduction(
     private fun child(index: Int): LpDeductionCertificate =
         if (index == alternativeIndex) checkNotNull(alternative) else children[index].primary
 
-    override fun belongsTo(model: LpModel, observer: LpCertificationObserver?): Boolean = model.exactState === authority
+    override fun belongsTo(model: LpModel, observer: LpSolveObserver?): Boolean = model.exactState === authority
     override fun usesRationalArithmetic(): Boolean = true
     override fun integralObjectiveRows(): IntArray = IntArray(0)
     override fun fixingColumns(): IntArray? = parts.getOrNull(alternativeIndex)?.cols

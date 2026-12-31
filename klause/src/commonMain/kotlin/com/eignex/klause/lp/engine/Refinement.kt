@@ -583,9 +583,11 @@ private class RefinementRun(
 
     private fun feasibility() {
         val shifts = source.bounds.map { b ->
+            val lower = b.lower
+            val upper = b.upper
             when {
-                b.lower != null && b.lower.number.value.signum() > 0 -> b.lower.number.value
-                b.upper != null && b.upper.number.value.signum() < 0 -> b.upper.number.value
+                lower != null && lower.number.value.signum() > 0 -> lower.number.value
+                upper != null && upper.number.value.signum() < 0 -> upper.number.value
                 else -> BigFraction.ZERO
             }
         }

@@ -484,52 +484,6 @@ internal fun checkedLpUnboundedness(
     return if (improvement.signum() < 0) ExactLpUnboundedness(point, ray) else null
 }
 
-internal fun LpModel.exactShift(j: Int): BigFraction = exactState?.model?.column(j)?.origin?.value
-    ?: doubleView?.let { exactDouble(it.loShift[j]) }
-    ?: BigFraction.ofLong(loShift[j])
-
-internal fun LpModel.exactCost(j: Int): BigFraction = exactState?.model?.objective?.cost(j)?.value
-    ?: doubleView?.let { exactDouble(it.cost[j]) }
-    ?: BigFraction.ofLong(cost[j])
-
-internal fun LpModel.exactUpper(j: Int): BigFraction = exactState?.model?.column(j)?.bounds?.upper?.number?.value
-    ?: doubleView?.exactUpper(j)
-    ?: BigFraction.ofLong(upper[j])
-
-internal fun LpModel.exactRhs(i: Int): BigFraction = exactState?.model?.rhs(i)?.value
-    ?: doubleView?.exactRhs(i)
-    ?: BigFraction.ofLong(rhs[i])
-
-internal fun LpModel.exactConstant(): BigFraction = exactState?.model?.objective?.constant?.value
-    ?: doubleView?.exactObjConstant()
-    ?: BigFraction.ofLong(objConstant)
-
-internal fun LpModel.exactLower(j: Int): BigFraction = exactState?.model?.column(j)?.bounds?.lower?.number?.value
-    ?: doubleView?.exactLower(j)
-    ?: BigFraction.ofLong(lower[j])
-
-internal fun LpModel.exactBounds(j: Int): ExactLpBounds {
-    exactState?.model?.let { return it.effectiveBounds(j) }
-    val bounds = ExactLpBounds(
-        if (hasFiniteLower(j)) ExactLpSide(ExactLpNumber.of(exactLower(j))) else null,
-        if (hasFiniteUpper(j)) ExactLpSide(ExactLpNumber.of(exactUpper(j))) else null,
-    )
-    return if (j >= n && exactRowStrict(j - n) && bounds.lower?.number?.value?.isZero == true) {
-        bounds.copy(lower = bounds.lower.copy(strict = true))
-    } else {
-        bounds
-    }
-}
-
-internal fun ExactLpModel.effectiveBounds(column: Int): ExactLpBounds {
-    val bounds = column(column).bounds
-    if (column < n || !row(column - n).strict) return bounds
-    val lower = bounds.lower ?: return bounds
-    return if (lower.number.value.isZero) bounds.copy(lower = lower.copy(strict = true)) else bounds
-}
-
-private fun LpModel.exactRowStrict(row: Int): Boolean = exactState?.model?.row(row)?.strict ?: rowStrict[row]
-
 internal fun LpModel.withinExactBounds(j: Int, value: BigFraction, meter: RefinementMeter? = null): Boolean {
     val bounds = exactBounds(j)
     meter?.pointVisit(value)
@@ -549,61 +503,6 @@ internal fun LpModel.withinExactBounds(j: Int, value: BigFraction, meter: Refine
     }
     return true
 }
-
-internal fun LpModel.sourceObjective(value: BigFraction): BigFraction = exactState?.model?.objective?.let {
-    value * it.scale.value.reciprocal() + it.externalConstant.value
-} ?: value
-
-internal fun LpModel.finiteExactInput(cancellation: ExecutionControl = ExecutionControl.Never): Boolean {
-    if (cancellation()) return false
-    val stride = if (cancellation === ExecutionControl.Never) null else PollStride()
-    if (exactState != null) return exactState.model.n == n && exactState.model.m == m
-    if (n < 0 || m < 0 || n > Int.MAX_VALUE - m) return false
-    if (colContinuous.size != n ||
-        rowStrict.size != m || rowGlobal.size != m || rowPremises.size != m || tag.size != n || flippedRhs.size != m
-    ) {
-        return false
-    }
-    if (rowPremises.any {
-            it != null && (
-                it.vars.size != it.isUpper.size || it.vars.size != it.thresholds.size ||
-                    it.vars.any { variable -> variable < 0 } || it.boolLits.any { literal -> literal < 0 }
-                )
-        }
-    ) {
-        return false
-    }
-    val dv = doubleView
-    val pointers = dv?.colPtr ?: csc.colPtr
-    val rows = dv?.rowIdx ?: csc.rowIdx
-    val count = dv?.colVal?.size ?: csc.colVal.size
-    if (pointers.size != n + 1 || pointers[0] != 0 || pointers[n] != count || rows.size != count) return false
-    for (j in 0 until n) {
-        if (stride?.due() == true && cancellation()) return false
-        if (pointers[j] > pointers[j + 1] || pointers[j] < 0 || pointers[j + 1] > count) return false
-        var previous = -1
-        for (entry in pointers[j] until pointers[j + 1]) {
-            if (stride?.due() == true && cancellation()) return false
-            if (rows[entry] !in 0 until m || rows[entry] <= previous) return false
-            previous = rows[entry]
-        }
-    }
-    if (dv == null) {
-        return rhs.size == m && cost.size == numVars && lower.size == numVars && hasLower.size == numVars &&
-            upper.size == numVars && hasUpper.size == numVars && loShift.size == n &&
-            (0 until numVars).all { !(hasLower[it] && hasUpper[it]) || lower[it] <= upper[it] }
-    }
-    if (dv.inexactCoefficients) return false
-    return dv.rhs.size == m && dv.cost.size == numVars && dv.lower.size == numVars && dv.hasLower.size == numVars &&
-        dv.upper.size == numVars && dv.hasUpper.size == numVars && dv.loShift.size == n &&
-        dv.colVal.all { it.isFinite() } && dv.rhs.all { it.isFinite() } && dv.cost.all { it.isFinite() } &&
-        dv.loShift.all { it.isFinite() } && dv.objConstant.isFinite() &&
-        dv.lower.indices.all { !dv.hasLower[it] || dv.lower[it].isFinite() } &&
-        dv.upper.indices.all { !dv.hasUpper[it] || dv.upper[it].isFinite() } &&
-        (0 until numVars).all { !(dv.hasLower[it] && dv.hasUpper[it]) || dv.lower[it] <= dv.upper[it] }
-}
-
-internal fun exactDouble(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))
 
 internal fun LpModel.integerRayColumnCombination(column: Int, ray: LongArray, accumulator: Int128): BigFraction {
     if (column >= n) return BigFraction.ofLong(ray[column - n])
@@ -631,53 +530,6 @@ private fun LpModel.rationalRayColumnCombination(column: Int, ray: LongArray): B
         if (ray[row] != 0L) result += BigFraction.ofLong(ray[row]) * coefficient
     }
     return result
-}
-
-internal inline fun ExactLpModel.forEachRationalColumn(j: Int, action: (Int, BigFraction) -> Unit) {
-    if (j >= n) action(j - n, BigFraction.ONE)
-    else for (entry in columnEntries(j)) action(entry.row, entry.number.value)
-}
-
-internal inline fun LpModel.forEachRationalColumn(j: Int, action: (Int, BigFraction) -> Unit) {
-    if (j >= n) {
-        action(j - n, BigFraction.ONE)
-    } else {
-        val source = exactState?.model
-        if (source != null) {
-            source.forEachRationalColumn(j, action)
-            return
-        }
-        val dv = doubleView
-        if (dv == null) {
-            forEachInColumn(j) { row, a -> action(row, BigFraction.ofLong(a)) }
-        } else {
-            for (p in dv.colPtr[j] until dv.colPtr[j + 1]) action(dv.rowIdx[p], exactDouble(dv.colVal[p]))
-        }
-    }
-}
-
-internal fun LpModel.hasIntegralObjective(): Boolean {
-    if (!finiteExactInput()) return false
-    exactState?.model?.let { source ->
-        val scale = source.objective.scale.value.reciprocal()
-        var constant = source.objective.constant.value * scale + source.objective.externalConstant.value
-        for (j in 0 until numVars) {
-            val c = source.objective.cost(j).value * scale
-            if (c.isZero) continue
-            if (j >= n || !source.column(j).integral || !c.isInteger) return false
-            constant -= c * source.column(j).origin.value
-        }
-        return constant.isInteger
-    }
-    if (doubleView == null) return cost.indices.all { cost[it] == 0L || (it < n && !colContinuous[it]) }
-    var sourceConstant = exactConstant()
-    for (j in 0 until numVars) {
-        val c = exactCost(j)
-        if (c.isZero) continue
-        if (j >= n || colContinuous[j] || !c.isInteger) return false
-        sourceConstant -= c * exactShift(j)
-    }
-    return sourceConstant.isInteger
 }
 
 // A bounded value snapshot prevents sibling, objective and premise changes from reusing counters.
@@ -751,25 +603,4 @@ internal class LpCounterResults {
             admits(bound.value) && bound.dualMultipliers?.all(::admits) != false
         } != false
     }
-}
-
-internal fun exactLpStateKey(model: LpModel): ByteArray? {
-    model.exactState?.let { return LpExactCapture.stateKey(it) }
-    var size = model.n.toLong() * 16 + model.m.toLong() * 16 + model.csc.colVal.size.toLong() * 3
-    model.doubleView?.let { size += it.colVal.size.toLong() * 3 }
-    for (premises in model.rowPremises) {
-        if (premises != null) {
-            size += premises.vars.size.toLong() * 3 + premises.boolLits.size
-        }
-    }
-    if (size > MAX_EXACT_STATE_KEY_VALUES) return null
-    val captured = LpCapturedModel.captureOrNull(model) ?: return null
-    return CaptureWriter().apply { model(captured) }.toByteArray()
-}
-
-internal fun exactLpStateKey(model: ExactLpModel): ByteArray? {
-    if (model.keySize > MAX_EXACT_STATE_KEY_VALUES) return null
-    val state = LpExactState(model)
-    if (state.toWorkingModel() == null) return null
-    return LpExactCapture.stateKey(state)
 }

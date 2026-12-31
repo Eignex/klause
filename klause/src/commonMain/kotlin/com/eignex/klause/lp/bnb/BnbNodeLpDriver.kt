@@ -29,6 +29,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
+import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.lp.primal.LpDiveScope
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.stats.LpRoute

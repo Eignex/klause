@@ -126,12 +126,6 @@ internal fun nodeDualCertificate(
     return if (objectiveRows != null) IntegralObjectiveCertificate(selected, objectiveRows) else selected
 }
 
-internal inline fun <T : Any> unlessStopped(body: () -> T?): T? = try {
-    body()
-} catch (_: LpProjectionStop) {
-    null
-}
-
 private class IntegralObjectiveCertificate(
     private val certificate: LpDeductionCertificate,
     private val rows: IntArray,
@@ -552,7 +546,7 @@ internal class MixedDualBound(
     private val bound: BigFraction,
 ) : LpDeductionCertificate {
     override fun usesRationalArithmetic(): Boolean = true
-    override fun belongsTo(model: LpModel, observer: LpCertificationObserver?): Boolean = model.exactState === authority
+    override fun belongsTo(model: LpModel, observer: LpSolveObserver?): Boolean = model.exactState === authority
     override fun exactMultipliers(): List<BigFraction> = multipliers.toList()
     override fun exactMultiplier(row: Int): BigFraction = multipliers[row]
     override fun exactReducedCost(col: Int): BigFraction = reduced[col]

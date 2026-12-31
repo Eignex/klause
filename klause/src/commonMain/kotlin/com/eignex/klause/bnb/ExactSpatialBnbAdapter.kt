@@ -26,6 +26,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.lp.lp
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute

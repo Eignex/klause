@@ -284,8 +284,9 @@ class IntegerDualBoundTest {
     @Test
     fun `an inexact binary objective constant should not be accepted as zero`() {
         val model = LpBuilder().apply { addRealVar(0.0, 1.0, cost = 1.0) }.build(Sense.MINIMIZE)
-        model.doubleView!!.loShift[0] = 1e-10
-        model.doubleView.objConstant = 1e-10
+        val view = requireNotNull(model.doubleView)
+        view.loShift[0] = 1e-10
+        view.objConstant = 1e-10
 
         assertEquals(false, assertNotNull(rationalizeToIntegerModel(model, true)).objConstantExact)
         assertEquals(null, rationalizedDualLowerBoundCeil(model, doubleArrayOf()))

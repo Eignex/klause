@@ -277,8 +277,10 @@ internal class LeafRealSolver(
                 val weakens = (0 until staged.state.model.n).any { column ->
                     val previous = staged.state.model.column(column).bounds
                     val target = requested[column]
-                    previous.lower?.let { target.lower == null || it.strongerThan(target.lower, false) } == true ||
-                        previous.upper?.let { target.upper == null || it.strongerThan(target.upper, true) } == true
+                    val targetLower = target.lower
+                    val targetUpper = target.upper
+                    previous.lower?.let { targetLower == null || it.strongerThan(targetLower, false) } == true ||
+                        previous.upper?.let { targetUpper == null || it.strongerThan(targetUpper, true) } == true
                 }
                 if (weakens && !staged.resetRoot(cancellation)) return null
             }

@@ -1,0 +1,1080 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.immediateWork
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
+import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.numbers.BigFraction
+
+@InternalKlauseApi
+interface ComponentLpExactAttachment {
+    fun invalidatePart(index: Int)
+    fun remap(origins: IntArray)
+    fun clear()
+}
+
+// Blocks of columns coupled by shared rows solve as separate `LpModel`s and stitch into one full-model
+// `FloatLpResult`. Unlike a neighborhood restriction this is exact: no dropped row shares a variable with a kept one,
+// so the stitched optimum, primal and duals equal the monolithic solve's. An infeasible block's Farkas ray, zero on
+// the other blocks' rows, refutes the whole model. `isolated` columns sit at the bound their cost prefers; an infinite
+// preferred bound makes the LP unbounded, reported as a null result with an unbounded-candidate termination.
+// External warm-start handles are not split across blocks. Retained children keep their own bases; compatible
+// unchanged blocks also keep their result authority.
+@InternalKlauseApi
+class ComponentLpSolver(
+    model: LpModel,
+    parts: List<LpNeighborhood>,
+    solvers: List<LpSolver>,
+    val isolated: IntArray,
+    private val numericalDeductions: Boolean = false,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+) : RetainedComponentLpSolverCapability,
+    ResumableLpSolver,
+    TableauCutSolver {
+    var model: LpModel = model
+        private set
+    var parts: List<LpNeighborhood> = parts
+        private set
+    var solvers: List<LpSolver> = solvers
+        private set
+    private var reusable = arrayOfNulls<FloatLpResult>(parts.size)
+    val identity = Any()
+    val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
+    var exactAttachment: ComponentLpExactAttachment? = null
+    override val componentOwner: ComponentLpSolver get() = this
+    private var activeSolve: WorkCursor<FloatLpResult?>? = null
+    private var activeChild: LpSolver? = null
+    private var activeStaging: LpComponentStaging? = null
+    private var solveStarted = false
+    var queryAllowance: LpFloatAllowance? = null
+    private val certificationKey = if (model.exactState == null) exactLpStateKey(model) else null
+    var blockResults: List<FloatLpResult?>? = null
+        private set
+    private var solveOrder = smallestFirst(parts)
+    private var metrics = LpSolveMetrics()
+    override var lastDegenerateColumns: Int = 0
+        private set
+    override var lastColumns: Int = 0
+        private set
+    var lastReservedConstructionWork: Long = 0L
+        private set
+    var lastLocalEditDecline: LpComponentEditDecline? = null
+        private set
+    var constructionReportComplete = false
+        private set
+
+    var isClosed = false
+        private set
+    private var continuationTarget: Basis? = null
+    override var recessionDirection: DoubleArray? = null
+        private set
+    override var floatRecession: FloatLpRecession? = null
+        private set
+    override var solvedExactState: LpExactState? = null
+        get() = field.takeIf { activeSolve == null }
+        private set
+    override var lastTermination: LpFloatTermination? = null
+        private set
+
+    override fun discardRetainedBasis() {
+        if (activeSolve != null) return
+        reusable.fill(null)
+        for (child in solvers) (child as? RetainedLpSolver)?.discardRetainedBasis()
+    }
+
+    override val lastMetrics: LpSolveMetrics
+        get() {
+            val staged = activeStaging?.let { metrics + it.metrics } ?: metrics
+            return activeChild?.let { staged + it.lastMetrics } ?: staged
+        }
+    override val lastPivots: Int get() = lastMetrics.pivots
+    override val lastWorkOps: Long get() = lastMetrics.workOps
+    override val lastRefactorizations: Int get() = lastMetrics.refactorizations
+    override val currentWork: Long get() = metrics.workOps + (activeStaging?.work ?: 0L) +
+        when (val child = activeChild) {
+            is ResumableLpSolver -> child.currentWork
+            null -> 0L
+            else -> child.lastMetrics.workOps
+        }
+
+    override fun deferUnscaledSourceDiagnostics() {
+        for (solver in solvers) solver.deferUnscaledSourceDiagnostics()
+    }
+
+    private class FailedBlock(val part: LpNeighborhood, val ray: DoubleArray, val matchingState: Boolean)
+
+    private var failedBlock: FailedBlock? = null
+    private var liftedInfeasibleRay: DoubleArray? = null
+    override val infeasibleRay: DoubleArray?
+        get() {
+            val failed = failedBlock ?: return null
+            return liftedInfeasibleRay ?: DoubleArray(model.m).also { lifted ->
+                for (row in failed.ray.indices) lifted[failed.part.rows[row]] = failed.ray[row]
+                liftedInfeasibleRay = lifted
+            }
+        }
+
+    @Suppress("TooGenericExceptionCaught")
+    override fun close() {
+        if (isClosed) return
+        isClosed = true
+        val pending = activeSolve
+        activeSolve = null
+        var failure: Throwable? = null
+        try {
+            if (pending?.isAdvancing != true) pending?.close()
+        } catch (cleanup: Throwable) {
+            failure = cleanup
+        }
+        release(failure)
+        failure?.let { throw it }
+    }
+
+    private fun release(failure: Throwable?) {
+        clearRetained()
+        closeComponentSolvers(solvers, failure)
+    }
+
+    override fun solve(warm: Basis?): FloatLpResult? {
+        check(activeSolve == null) { "LP solve is suspended" }
+        queryAllowance?.let { return openSolve(it).complete() }
+        solveStarted = true
+        return immediateWork { invoke { s -> s.solve(null) } }
+    }
+
+    override fun solvePrimal(warm: Basis?): FloatLpResult? {
+        check(activeSolve == null) { "LP solve is suspended" }
+        solveStarted = true
+        val effective = queryAllowance
+        return immediateWork {
+            invoke(effective) { solver ->
+                if (effective != null && solver is PersistentLpSolver) {
+                    solver.withFloatAllowance(remainingAllowance(effective)) { solver.solvePrimal(null) }
+                } else {
+                    solver.solvePrimal(null)
+                }
+            }
+        }
+    }
+
+    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+        check(activeSolve == null) { "LP solve is suspended" }
+        solveStarted = true
+        val effective = allowance ?: queryAllowance
+        return immediateWork {
+            invoke(effective) { solver ->
+                check(solver is RetainedLpSolver)
+                solver.resolveBounds(remainingAllowance(effective))
+            }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> {
+        check(!isClosed && activeSolve == null) { "LP solve is closed or suspended" }
+        val effective = allowance ?: queryAllowance
+        return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
+            val reuse = solveStarted
+            solveStarted = true
+            invoke(effective) { child ->
+                checkpoint(metrics.workOps)
+                var started = false
+                try {
+                    if (child is ResumableLpSolver) {
+                        child.openSolve(remainingAllowance(effective), retainFundingStop).use { cursor ->
+                            activeChild = child
+                            started = true
+                            var step = cursor.advance(shouldPause = { shouldPause(currentWork) })
+                            while (step is WorkStep.Paused) {
+                                pauseAt(currentWork)
+                                step = cursor.advance(shouldPause = { shouldPause(currentWork) })
+                            }
+                            (step as WorkStep.Completed<FloatLpResult?>).value
+                        }
+                    } else {
+                        activeChild = child
+                        started = true
+                        if (reuse) {
+                            check(child is RetainedLpSolver)
+                            child.resolveBounds(remainingAllowance(effective))
+                        } else if (effective != null && child is PersistentLpSolver) {
+                            child.withFloatAllowance(remainingAllowance(effective)) { child.solve(null) }
+                        } else {
+                            child.solve(null)
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    if (started) metrics += child.lastMetrics
+                    throw failure
+                } finally {
+                    activeChild = null
+                }
+            }
+        }.also { activeSolve = it }
+    }
+
+    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean = adopt(state, token, null)
+
+    @Suppress("TooGenericExceptionCaught") // Retire every child when adoption fails, whatever the exception.
+    fun adopt(state: LpExactState, token: ExecutionControl, projection: LpProjectionMeter?): Boolean {
+        if (activeSolve != null) return false
+        val previous = model.exactState ?: return false
+        if (isClosed || !previous.sameMatrix(state) || token() || solvers.any { it !is RetainedLpSolver }) return false
+        val nextModel = state.ownerWorkingModel(projection ?: LpProjectionMeter(cancellation = token)) ?: return false
+        val changes = if (state.rows === previous.rows) state.projectedScalarChanges(model, nextModel) else null
+        val nextParts = ArrayList<LpNeighborhood>(parts.size)
+        for (part in parts) {
+            if (token()) return false
+            val affected = changes == null || part.readsScalarChange(changes, model.n)
+            nextParts += if (affected) part.rebindExact(state, token, projection) ?: return false else part
+        }
+        if (token()) return false
+        try {
+            for (index in solvers.indices) {
+                if (nextParts[index] !== parts[index]) {
+                    reusable[index] = null
+                    exactAttachment?.invalidatePart(index)
+                }
+                if (!(solvers[index] as RetainedLpSolver).adopt(
+                        checkNotNull(nextParts[index].model.exactState),
+                        token,
+                    )) {
+                    close()
+                    return false
+                }
+            }
+            if (token()) {
+                close()
+                return false
+            }
+        } catch (primary: Throwable) {
+            if (!isClosed) {
+                isClosed = true
+                release(primary)
+            }
+            throw primary
+        }
+        model = nextModel
+        parts = nextParts
+        clearEvidence()
+        return true
+    }
+
+    private fun clearEvidence() {
+        blockResults = null
+        solvedExactState = null
+        continuationTarget = null
+        recessionDirection = null
+        floatRecession = null
+        failedBlock = null
+        liftedInfeasibleRay = null
+        lastTermination = null
+    }
+
+    private fun clearRetained() {
+        clearEvidence()
+        reusable.fill(null)
+        exactAttachment?.clear()
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Child reporting preserves the preparation failure.
+    fun prepareLogicals(token: ExecutionControl, workLimit: Long): Basis? {
+        metrics = LpSolveMetrics()
+        constructionReportComplete = false
+        var constructionReports = 0
+        lastDegenerateColumns = 0
+        lastColumns = 0
+        val stop = token or ExecutionControl { workLimit > 0L && currentWork >= workLimit }
+        for (solver in solvers) {
+            val persistent = solver as? PersistentLpSolver ?: return null
+            activeChild = solver
+            var preparationFailure: Throwable? = null
+            val basis = try {
+                persistent.prepareLogicals(stop)
+            } catch (primary: Throwable) {
+                preparationFailure = primary
+                throw primary
+            } finally {
+                activeChild = null
+                preparationFailure.suppressing {
+                    val reported = persistent.lastMetrics
+                    metrics += reported
+                    if (reported.preparationOps > 0L) constructionReports++
+                    constructionReportComplete = constructionReports == solvers.size
+                }
+            }
+            if (basis == null || stop()) return null
+        }
+        return componentBasis()
+    }
+
+    @Suppress("TooGenericExceptionCaught") // New children are private until the complete local edit can publish.
+    fun appendLocalRows(
+        state: LpExactState,
+        token: ExecutionControl,
+        workLimit: Long,
+        admission: LpComponentAdmission? = null,
+        fork: ((LpSolver, LpModel, LpModel, Basis, ExecutionControl, LpComponentStaging) -> LpScalarFork?)? = null,
+        adoptScalars: ((LpSolver, LpModel, LpModel, ExecutionControl, LpComponentStaging) -> LpScalarAdoption?)? = null,
+        engine: (LpModel, ExecutionControl, Long) -> PersistentLpSolver,
+    ): Boolean {
+        check(!isClosed && activeSolve == null)
+        metrics = LpSolveMetrics()
+        lastReservedConstructionWork = 0L
+        lastLocalEditDecline = LpComponentEditDecline.UNAVAILABLE
+        val projection = LpProjectionMeter(
+            workLimit = workLimit.takeIf { it > 0L } ?: Long.MAX_VALUE, cancellation = token,
+        )
+        val planner = LpComponentRows(model, parts, state, token, projection)
+        val plan = try {
+            planner.plan(admission) ?: run {
+                lastLocalEditDecline = planner.decline
+                return false
+            }
+        } catch (_: LpProjectionStop) {
+            return declineProjection(token)
+        } finally {
+            metrics += LpSolveMetrics(workOps = projection.work)
+        }
+        lastLocalEditDecline = LpComponentEditDecline.CONSTRUCTION
+        val origins = IntArray(plan.parts.size) { index ->
+            plan.ancestors[index].singleOrNull()?.takeIf { plan.parts[index] === parts[it] } ?: -1
+        }
+        // A scalar edit can retain the solver without retaining its result authority.
+        val retained = BooleanArray(parts.size)
+        val scalarEdits = ArrayList<LpScalarAdoption>()
+        val replacements = ArrayList<LpSolver>()
+        val nextSolvers = ArrayList<LpSolver>(plan.parts.size)
+        var published = false
+        var scalarCommitStarted = false
+        var failure: Throwable? = null
+        try {
+            val stop = token or ExecutionControl { workLimit > 0L && currentWork >= workLimit }
+            for (index in plan.parts.indices) {
+                if (stop()) return false
+                if (origins[index] >= 0) {
+                    retained[origins[index]] = true
+                    nextSolvers += solvers[origins[index]]
+                    continue
+                }
+                val nextPart = plan.parts[index]
+                val ancestors = plan.ancestors[index]
+                val scalarAncestor = ancestors.singleOrNull()?.takeIf {
+                    nextPart.rows.contentEquals(parts[it].rows) && nextPart.cols.contentEquals(parts[it].cols)
+                }
+                if (scalarAncestor != null && adoptScalars != null) {
+                    val staging = LpComponentStaging(if (workLimit > 0L) workLimit - metrics.workOps else 0L, token)
+                    val adoption = try {
+                        adoptScalars(
+                            solvers[scalarAncestor], parts[scalarAncestor].model, nextPart.model, token, staging,
+                        )
+                    } catch (_: LpProjectionStop) {
+                        return declineProjection(token)
+                    } finally {
+                        metrics += staging.metrics
+                        lastReservedConstructionWork += staging.reservedConstructionWork
+                    }
+                    if (adoption != null) metrics += LpSolveMetrics(componentScalarStages = 1L)
+                    if (stop()) return false
+                    if (adoption != null) {
+                        scalarEdits.add(adoption)
+                        retained[scalarAncestor] = true
+                        nextSolvers += solvers[scalarAncestor]
+                        continue
+                    }
+                }
+                val warmProjection = LpProjectionMeter(
+                    workLimit = if (workLimit > 0L) workLimit - metrics.workOps else Long.MAX_VALUE,
+                    cancellation = token,
+                )
+                val warm = try {
+                    rowEditBasis(plan, index, warmProjection)
+                } catch (_: LpProjectionStop) {
+                    return declineProjection(token)
+                } finally {
+                    metrics += LpSolveMetrics(workOps = warmProjection.work)
+                }
+                if (stop()) return false
+                val staging = LpComponentStaging(if (workLimit > 0L) workLimit - metrics.workOps else 0L, token)
+                activeStaging = staging
+                try {
+                    val nextModel = nextPart.model
+                    val copied = if (scalarAncestor != null && warm != null) {
+                        fork?.invoke(solvers[scalarAncestor], parts[scalarAncestor].model,
+                            nextModel, warm, token, staging)
+                    } else null
+                    val remaining = if (copied == null) {
+                        staging.reserveConstruction(LpScalingView.constructionWorkBound(nextModel),
+                            simplexWorkspaceWork(nextModel.m, nextModel.numVars))
+                        staging.beginConstruction() ?: return false
+                    } else 0L
+                    metrics += when {
+                        ancestors.size > 1 -> LpSolveMetrics(componentJoinStages = 1L)
+                        scalarAncestor != null -> LpSolveMetrics(componentScalarStages = 1L)
+                        else -> LpSolveMetrics(componentRowStages = 1L)
+                    }
+                    var child: PersistentLpSolver? = null
+                    var preparationFailure: Throwable? = null
+                    val basis = try {
+                        val created = if (copied != null) copied.create() else engine(nextModel, token, remaining)
+                        created.also { candidate ->
+                            child = candidate
+                            replacements += candidate
+                            nextSolvers += candidate
+                            activeChild = candidate
+                        }.let { candidate ->
+                            if (warm == null) candidate.prepareLogicals(stop) else candidate.prepareBasis(warm, stop)
+                        }
+                    } catch (primary: Throwable) {
+                        preparationFailure = primary
+                        throw primary
+                    } finally {
+                        activeChild = null
+                        preparationFailure.suppressing {
+                            val reported = child?.lastMetrics?.let {
+                                if (copied != null) it.copy(preparationOps = 0L) else it
+                            }
+                            staging.recordConstruction(reported)
+                        }
+                    }
+                    if (basis == null || !basis.validFor(checkNotNull(plan.parts[index].model.exactState).model) ||
+                        stop()
+                    ) return false
+                    if (copied != null && (child as? RevisedSimplex)?.hasImportedFactors == true) {
+                        metrics += LpSolveMetrics(componentScalarCopies = 1L)
+                    }
+                } catch (_: LpProjectionStop) {
+                    return declineProjection(token)
+                } finally {
+                    activeStaging = null
+                    metrics += staging.metrics
+                    lastReservedConstructionWork += staging.reservedConstructionWork
+                }
+            }
+            if (token()) return false
+            val retired = publishRowEdits(plan, nextSolvers, origins, retained) {
+                if (token()) return false
+                scalarCommitStarted = scalarEdits.isNotEmpty()
+                scalarEdits.forEach { it.commit() }
+            }
+            published = true
+            metrics += LpSolveMetrics(componentScalarAdoptions = scalarEdits.size.toLong())
+            closeComponentSolvers(retired)
+            lastLocalEditDecline = null
+            return true
+        } catch (primary: Throwable) {
+            failure = primary
+            if (published || scalarCommitStarted) {
+                primary.suppressing { close() }
+            }
+            throw primary
+        } finally {
+            if (!published) closeComponentSolvers(replacements, failure)
+        }
+    }
+
+    private fun declineProjection(token: ExecutionControl): Boolean {
+        lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
+            LpComponentEditDecline.STOPPED
+        } else LpComponentEditDecline.PROJECTION_LIMIT
+        return false
+    }
+
+    private inline fun publishRowEdits(
+        plan: LpComponentRowPlan,
+        nextSolvers: List<LpSolver>,
+        origins: IntArray,
+        retained: BooleanArray,
+        commitScalarEdits: () -> Unit,
+    ): List<LpSolver> {
+        val retired = solvers.filterIndexed { index, _ -> !retained[index] }
+        val nextReusable = Array(plan.parts.size) { index -> origins[index].takeIf { it >= 0 }?.let { reusable[it] } }
+        val nextOrder = smallestFirst(plan.parts)
+        commitScalarEdits()
+        model = plan.model
+        parts = plan.parts
+        solvers = nextSolvers
+        reusable = nextReusable
+        exactAttachment?.remap(origins)
+        solveOrder = nextOrder
+        clearEvidence()
+        return retired
+    }
+
+    private fun rowEditBasis(plan: LpComponentRowPlan, index: Int, projection: LpProjectionMeter): Basis? {
+        val part = plan.parts[index]
+        val next = checkNotNull(part.model.exactState).model
+        val ancestors = plan.ancestors[index]
+        val dimensions = next.numVars.toLong() + next.m
+        val oldDimensions = ancestors.sumOf { parts[it].model.numVars.toLong() + parts[it].model.m }
+        projection.reserve(4L * (dimensions + oldDimensions), 32L * dimensions + 32L * oldDimensions, matrix = false)
+        if (ancestors.size == 1) {
+            val previous = parts[ancestors[0]]
+            return (solvers[ancestors[0]] as? PersistentLpSolver)?.retainedBasis()?.extended(
+                checkNotNull(previous.model.exactState).model, next,
+            )
+        }
+        for (column in part.cols.indices) plan.columnMap[part.cols[column]] = column
+        for (row in part.rows.indices) plan.rowMap[part.rows[row]] = row
+        val headings = IntArray(next.m) { next.n + it }
+        val seats = Array(next.numVars) { VarStatus.BASIC }
+        for (ancestor in ancestors) {
+            projection.poll()
+            val previous = parts[ancestor]
+            val basis = (solvers[ancestor] as? PersistentLpSolver)?.retainedBasis() ?: return null
+            if (!basis.validFor(checkNotNull(previous.model.exactState).model)) return null
+            fun column(local: Int): Int = if (local < previous.cols.size) {
+                plan.columnMap[previous.cols[local]]
+            } else next.n + plan.rowMap[previous.rows[local - previous.cols.size]]
+            for (local in basis.status.indices) seats[column(local)] = basis.status[local]
+            for (row in basis.basicVars.indices) {
+                headings[plan.rowMap[previous.rows[row]]] = column(basis.basicVars[row])
+            }
+        }
+        return Basis(headings, seats, captureEligible = false).takeIf { it.validFor(next) }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Clear the invocation reason for any child failure.
+    private suspend fun invoke(
+        allowance: LpFloatAllowance? = null,
+        op: suspend (LpSolver) -> FloatLpResult?,
+    ): FloatLpResult? = try {
+        stitch(allowance, op)
+    } catch (primary: Throwable) {
+        clearRetained()
+        throw primary
+    }
+
+    private fun remainingAllowance(allowance: LpFloatAllowance?): LpFloatAllowance? = allowance?.copy(
+        work = if (allowance.work > 0L) (allowance.work - metrics.workOps).coerceAtLeast(1L) else 0L,
+        iterations = if (allowance.iterations > 0) (allowance.iterations - metrics.pivots).coerceAtLeast(1) else 0,
+    )
+
+    private suspend fun stitch(
+        allowance: LpFloatAllowance?,
+        op: suspend (LpSolver) -> FloatLpResult?,
+    ): FloatLpResult? {
+        check(!isClosed)
+        clearEvidence()
+        metrics = LpSolveMetrics()
+        lastDegenerateColumns = 0
+        lastColumns = 0
+        solvedExactState = model.exactState
+        var objective = model.objConstantD
+        val primal = DoubleArray(model.n)
+        val duals = DoubleArray(model.m)
+        val status = Array(model.numVars) { VarStatus.AT_LOWER }
+        val basicVars = IntArray(model.m)
+        var basicAt = 0
+        var pivots = 0
+        var maxFill = 0.0
+        var maxDensity = 0.0
+        var maxDim = 0
+        val results = MutableList<FloatLpResult?>(parts.size) { null }
+        blockResults = results
+        var floatRay: DoubleArray? = null
+        fun liftedRay(): DoubleArray = floatRay ?: DoubleArray(model.n).also { floatRay = it }
+        fun isolatedRay(): DoubleArray =
+            recessionDirection ?: DoubleArray(model.n).also { recessionDirection = it }
+        for (j in isolated) {
+            val c = model.costD(j)
+            val shifted = if (numericalDeductions || model.exactState == null) {
+                val lower = if (model.hasFiniteLower(j)) model.lowerD(j) else Double.NEGATIVE_INFINITY
+                val upper = if (model.hasFiniteUpper(j)) model.upperD(j) else Double.POSITIVE_INFINITY
+                when {
+                    c < 0.0 && upper.isFinite() -> upper
+                    c > 0.0 && lower.isFinite() -> lower
+                    else -> {
+                        if (c != 0.0) {
+                            val ray = if (numericalDeductions) isolatedRay() else liftedRay()
+                            ray[j] = if (c < 0.0) 1.0 else -1.0
+                        }
+                        (-model.loShiftD(j)).coerceIn(lower, upper)
+                    }
+                }
+            } else {
+                (isolatedValue(j) ?: run {
+                    isolatedRay()[j] = if (c < 0.0) 1.0 else -1.0
+                    feasibleIsolatedValue(j)
+                }).toDouble()
+            }
+            status[j] = when {
+                model.fixed(j) -> VarStatus.FIXED
+                c < 0.0 && model.hasFiniteUpper(j) -> VarStatus.AT_UPPER
+                model.hasFiniteLower(j) && shifted == model.lowerD(j) -> VarStatus.AT_LOWER
+                model.hasFiniteUpper(j) && shifted == model.upperD(j) -> VarStatus.AT_UPPER
+                else -> VarStatus.FREE
+            }
+            primal[j] = shifted + model.loShiftD(j)
+            objective += c * shifted
+        }
+        for (k in solveOrder) {
+            val part = parts[k]
+            val reused = reusable[k]?.takeIf {
+                it.optimal && it.exactState === part.model.exactState &&
+                    solvers[k].solvedExactState === part.model.exactState
+            }
+            if (reused == null && allowance != null) {
+                lastTermination = when {
+                    allowance.work > 0L && metrics.workOps >= allowance.work -> LpFloatTermination.WORK
+                    allowance.iterations > 0 && metrics.pivots >= allowance.iterations -> LpFloatTermination.PIVOTS
+                    else -> null
+                }
+                if (lastTermination != null) return null
+            }
+            metrics += if (reused == null) LpSolveMetrics(componentSolves = 1) else LpSolveMetrics(componentReuses = 1)
+            val solved = reused ?: op(solvers[k])
+            // An unbounded block stands on its iterate and ray; the other blocks still solve to complete the point.
+            val recession = if (solved == null) blockRecession(k) else null
+            val r = solved ?: recession?.point ?: run {
+                metrics += solvers[k].lastMetrics
+                lastTermination = solvers[k].lastTermination
+                // A dual-unbounded block is a candidate infeasibility of the whole model: its float
+                // ray extends with zeros on the other blocks' rows.
+                val child = solvers[k]
+                child.infeasibleRay?.let { ray ->
+                    failedBlock = FailedBlock(part, ray, child.solvedExactState === part.model.exactState)
+                }
+                solvers[k].recessionDirection?.let { direction ->
+                    val full = DoubleArray(model.n)
+                    for (column in direction.indices) full[part.cols[column]] = direction[column]
+                    recessionDirection = full
+                }
+                if (recessionDirection != null) continuationTarget = componentBasis()
+                return null
+            }
+            if (part.model.exactState != null &&
+                (r.exactState !== part.model.exactState || solvers[k].solvedExactState !== part.model.exactState)
+            ) {
+                solvedExactState = null
+                return null
+            }
+            if (reused == null) {
+                metrics += solvers[k].lastMetrics
+                lastDegenerateColumns += solvers[k].lastDegenerateColumns
+                lastColumns += solvers[k].lastColumns
+            }
+            if (!r.optimal && lastTermination == null) lastTermination = solvers[k].lastTermination
+            recession?.direction?.forEachIndexed { column, step -> liftedRay()[part.cols[column]] = step }
+            if (recession == null) results[k] = r
+            if (part.model.exactState != null && r.optimal) reusable[k] = r
+            objective += r.objective - part.model.objConstantD
+            val sub = part.model
+            for (c in 0 until sub.n) {
+                primal[part.cols[c]] = r.primal[c]
+                status[part.cols[c]] = r.basis.status[c]
+            }
+            for (i in 0 until sub.m) {
+                duals[part.rows[i]] = r.duals[i]
+                status[model.slackCol(part.rows[i])] = r.basis.status[sub.n + i]
+            }
+            for (b in r.basis.basicVars) basicVars[basicAt++] = part.parentColumn(b, model.n)
+            if (reused == null) pivots += r.pivots
+            if (reused == null && r.luMaxFill > maxFill) maxFill = r.luMaxFill
+            if (reused == null && r.luMaxDensity > maxDensity) {
+                maxDensity = r.luMaxDensity
+                maxDim = r.luMaxDim
+            }
+        }
+        val basis = Basis(basicVars, status)
+        // A float optimum can violate an exact source row; continuation must retain its full-model target.
+        continuationTarget = basis
+        val isolatedRay = recessionDirection
+        if (isolatedRay != null || floatRay != null) {
+            lastTermination = LpFloatTermination.UNBOUNDED_CANDIDATE
+            val direction = liftedRay()
+            isolatedRay?.forEachIndexed { column, step -> if (step != 0.0) direction[column] = step }
+            val point = FloatLpResult(
+                Basis(basicVars.copyOf(), status.copyOf(), captureEligible = false),
+                model.objectiveD(objective),
+                DoubleArray(model.m),
+                primal,
+                pivots,
+                blocks = parts.size,
+                optimal = false,
+                exactState = model.exactState,
+            )
+            floatRecession = FloatLpRecession(point, direction)
+            return null
+        }
+        blockResults = results
+        if (results.all { it?.optimal == true }) lastTermination = LpFloatTermination.OPTIMAL_CANDIDATE
+        return FloatLpResult(
+            basis = basis,
+            objective = model.objectiveD(objective),
+            duals = duals,
+            primal = primal,
+            pivots = pivots,
+            luMaxFill = maxFill,
+            luMaxDensity = maxDensity,
+            luMaxDim = maxDim,
+            blocks = parts.size,
+            optimal = results.all { it?.optimal == true },
+            warmStarted = metrics.warmHits > 0,
+            refactorizations = lastRefactorizations,
+            exactState = model.exactState,
+        )
+    }
+
+    override fun numericalFarkasRay(
+        state: LpExactState,
+        cancellation: ExecutionControl,
+        canCheck: (Long) -> Boolean,
+        onAdditionalWork: (Long) -> Unit,
+    ): LpComponentRefutation? {
+        if (state !== model.exactState || !currentAuthority() || cancellation()) return null
+        val failed = failedBlock?.takeIf { it.matchingState } ?: return null
+        val child = failed.part.model
+        val liftWork = model.m.toLong() + child.m
+        if (!canCheck(child.farkasWorkBound(tuning.maxExactFarkasFolds) + liftWork)) return null
+        var checkedWork = 0L
+        val local = floatFarkasRay(child, failed.ray, cancellation, feasibilityTolerance, tuning) { checkedWork += it }
+        if (local == null || cancellation()) {
+            // A refused speculative check leaves the ordinary parent route pending.
+            onAdditionalWork(checkedWork)
+            return null
+        }
+        if (local.isEmpty()) return LpComponentRefutation(local, failed.part.cols)
+        onAdditionalWork(liftWork)
+        val lifted = LongArray(model.m)
+        for (row in local.indices) {
+            if (row % 256 == 0 && cancellation()) {
+                onAdditionalWork(checkedWork)
+                return null
+            }
+            lifted[failed.part.rows[row]] = local[row]
+        }
+        return LpComponentRefutation(lifted, failed.part.cols)
+    }
+
+    fun hasCurrentAuthority(): Boolean = currentAuthority()
+
+    private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {
+        solvedExactState === model.exactState
+    } else {
+        certificationKey?.let { exactLpStateKey(model)?.contentEquals(it) } == true
+    }
+
+    override fun tableauCuts(request: TableauCutRequest): TableauCuts {
+        if (!currentAuthority() || recessionDirection != null ||
+            blockResults?.all { it?.optimal == true } != true || request.empty
+        ) return TableauCuts.EMPTY
+        val gomory = ArrayList<Cut>()
+        val mir = ArrayList<Cut>()
+        var metrics = TableauCutMetrics()
+        for (index in parts.indices) {
+            val gomoryCap = request.gomoryCuts - gomory.size
+            val mirCap = request.mirCuts - mir.size
+            if ((gomoryCap == 0 && mirCap == 0) || request.cancellation()) break
+            val owner = solvers[index] as? TableauCutSolver ?: continue
+            val part = parts[index]
+            val local = owner.tableauCuts(TableauCutRequest(gomoryCap, mirCap, request.cancellation, request.charge))
+            metrics += local.metrics
+            liftLocalCuts(part, local.gomory, gomory, request.gomoryCuts)
+            liftLocalCuts(part, local.mir, mir, request.mirCuts)
+        }
+        return TableauCuts(gomory, mir, metrics)
+    }
+
+    private fun liftLocalCuts(part: LpNeighborhood, local: List<Cut>, into: MutableList<Cut>, maxCuts: Int) {
+        for (cut in local) {
+            if (into.size == maxCuts) return
+            val proof = cut.tableau ?: continue
+            if (proof.model !== part.model) continue
+            into += Cut(
+                cut.terms.remappedTerms { part.cols[it] }, cut.rel, cut.rhs,
+                tableau = TableauCutProvenance(
+                    model,
+                    proof.columns.map { it.copy(column = part.cols[it.column]) },
+                    proof.rows.map { row -> row.remap(part.rows[row.index]) { part.cols[it] } },
+                    proof.divisor, proof.mir, proof.reduction,
+                ),
+            )
+        }
+    }
+
+    fun isolatedValue(column: Int): BigFraction? {
+        val cost = model.exactCost(column)
+        val bounds = model.exactBounds(column)
+        if (!bounds.consistent) return null
+        if (cost.signum() < 0) return bounds.upper?.number?.value
+        if (cost.signum() > 0) return bounds.lower?.number?.value
+        return feasibleIsolatedValue(column)
+    }
+
+    private fun feasibleIsolatedValue(column: Int): BigFraction {
+        val bounds = model.exactBounds(column)
+        val lower = bounds.lower
+        val upper = bounds.upper
+        if (lower != null && upper != null) {
+            return (lower.number.value + upper.number.value) * BigFraction.ofLong(2L).reciprocal()
+        }
+        if (lower != null && (lower.number.value.signum() > 0 || lower.strict)) {
+            return lower.number.value + if (lower.strict) BigFraction.ONE else BigFraction.ZERO
+        }
+        if (upper != null && (upper.number.value.signum() < 0 || upper.strict)) {
+            return upper.number.value - if (upper.strict) BigFraction.ONE else BigFraction.ZERO
+        }
+        return BigFraction.ZERO
+    }
+
+    override fun continuationBasis(model: LpModel): Basis? {
+        if (model.exactState !== this.model.exactState || !currentAuthority()) return null
+        val basis = continuationTarget ?: return null
+        return Basis(basis.basicVars.copyOf(), basis.status.copyOf(), captureEligible = false)
+    }
+
+    private fun blockRecession(index: Int): FloatLpRecession? {
+        val child = solvers[index]
+        val state = parts[index].model.exactState
+        return child.floatRecession?.takeIf {
+            child.lastTermination == LpFloatTermination.UNBOUNDED_CANDIDATE &&
+                (state == null || child.solvedExactState === state)
+        }
+    }
+
+    private fun componentBasis(): Basis {
+        val status = Array(model.numVars) { column ->
+            when {
+                model.fixed(column) -> VarStatus.FIXED
+                model.hasFiniteLower(column) -> VarStatus.AT_LOWER
+                model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
+                else -> VarStatus.FREE
+            }
+        }
+        val basic = IntArray(model.m)
+        for (index in parts.indices) {
+            val part = parts[index]
+            val sub = part.model
+            val basis = solvers[index].continuationBasis(sub) ?: Basis(
+                IntArray(sub.m) { sub.slackCol(it) },
+                Array(sub.numVars) { if (it >= sub.n) VarStatus.BASIC else status[part.cols[it]] },
+            )
+            for (column in 0 until sub.numVars) status[part.parentColumn(column, model.n)] = basis.status[column]
+            for (row in basis.basicVars.indices) {
+                basic[part.rows[row]] = part.parentColumn(basis.basicVars[row], model.n)
+            }
+        }
+        return Basis(basic, status, captureEligible = false)
+    }
+}
+
+// Null for fewer than two row-coupled blocks. Empty structural rows form a separate logical-column child that keeps
+// their feasibility and objective authority.
+@InternalKlauseApi
+fun componentLpSolverOrNull(
+    model: LpModel,
+    cancellation: ExecutionControl,
+    engine: (LpModel, ExecutionControl) -> LpSolver,
+): ComponentLpSolverCapability? = componentLpSolverOrNull(model, cancellation, engine,
+    { parent, parts, solvers, isolated -> ComponentLpSolver(parent, parts, solvers, isolated) })
+
+@InternalKlauseApi
+fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
+    model: LpModel,
+    cancellation: ExecutionControl,
+    engine: (LpModel, ExecutionControl) -> LpSolver,
+    component: (LpModel, List<LpNeighborhood>, List<LpSolver>, IntArray) -> T,
+    projection: LpProjectionMeter? = null,
+): T? = componentLpSolverOrNull(model, cancellation, projection,
+    { part, token, _ -> engine(part, token) }, component)
+
+@Suppress("TooGenericExceptionCaught") // Construction owns every child it created, whatever the failure.
+@InternalKlauseApi
+fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
+    model: LpModel,
+    cancellation: ExecutionControl,
+    projection: LpProjectionMeter?,
+    engine: (LpModel, ExecutionControl, Int) -> LpSolver,
+    component: (LpModel, List<LpNeighborhood>, List<LpSolver>, IntArray) -> T,
+    accept: LpComponentAdmission? = null,
+    maxUnadmittedOwners: Int = LpEngineTuning.DEFAULT.maxUnadmittedComponentOwners,
+): T? {
+    val n = model.n
+    val m = model.m
+    if (n == 0 || m < 2) return null
+    if (accept != null) projection?.reserve(1L, 0L, matrix = false)
+    if (accept?.inspect(n, m, model.doubleView?.rowIdx?.size ?: model.csc.rowIdx.size) == false) return null
+    val rowIndex = model.rowIndex(projection)
+    projection?.reserve(5L * n + 4L * m + 4L * rowIndex.colIdx.size + 1L,
+        16L * n + 12L * m, matrix = true)
+    // Union-find over columns sharing a row.
+    val partition = IntDisjointSet(n)
+    val inRow = BooleanArray(n)
+    var rowOnlyRows = 0
+    for (i in 0 until m) {
+        if (cancellation()) return null
+        val from = rowIndex.rowPtr[i]
+        val to = rowIndex.rowPtr[i + 1]
+        if (from == to) {
+            rowOnlyRows++
+            continue
+        }
+        val root = partition.find(rowIndex.colIdx[from])
+        inRow[rowIndex.colIdx[from]] = true
+        for (p in from + 1 until to) {
+            val j = rowIndex.colIdx[p]
+            inRow[j] = true
+            partition.union(j, root)
+        }
+    }
+    // Order components by first-seen root; a model with a single row-coupled block stays monolithic.
+    val blockOf = IntArray(n) { -1 }
+    var blocks = 0
+    for (j in 0 until n) {
+        if (!inRow[j]) continue
+        val root = partition.find(j)
+        if (blockOf[root] < 0) blockOf[root] = blocks++
+    }
+    if (blocks < 2) {
+        accept?.accepts(LpComponentShape(blocks, m.toLong() * (n.toLong() + m + 1L),
+            m.toLong() * (n.toLong() + m + 1L),
+            128L * (rowIndex.colIdx.size.toLong() + n + m + blocks) + 4L * m))
+        return null
+    }
+
+    val children = blocks + if (rowOnlyRows > 0) 1 else 0
+    projection?.reserve(n.toLong() + m, 128L * children + 8L * (n.toLong() + m), matrix = true)
+    val blockCols = Array(children) { IntArrayList() }
+    for (j in 0 until n) if (inRow[j]) blockCols[blockOf[partition.find(j)]].add(j)
+    val blockRows = Array(children) { IntArrayList() }
+    for (i in 0 until m) {
+        val from = rowIndex.rowPtr[i]
+        val block = if (from == rowIndex.rowPtr[i + 1]) blocks else blockOf[partition.find(rowIndex.colIdx[from])]
+        blockRows[block].add(i)
+    }
+    projection?.reserve(1L, 64L, matrix = true)
+    val coarsened = LpComponentGroups(blockCols, blockRows, blocks).coarsen(
+        model, rowIndex, accept?.ownerMergeWork ?: 0L, cancellation, projection,
+    ) ?: return null
+    val groups = if (accept == null) {
+        coarsened.packExcessBlocks(model, rowIndex, maxUnadmittedOwners, cancellation, projection)
+            ?: return null
+    } else coarsened
+    if (accept != null) {
+        projection?.reserve(groups.columns.size.toLong() + 1L, 64L, matrix = false)
+        val cells = groups.rows.indices.sumOf { index ->
+            val rows = groups.rows[index].size.toLong()
+            rows * (groups.columns[index].size + rows + 1L)
+        }
+        val shape = LpComponentShape(
+            groups.blocks, m.toLong() * (n.toLong() + m + 1L), cells,
+            128L * (rowIndex.colIdx.size.toLong() + n + m + groups.columns.size) + 4L * m,
+        )
+        if (!accept.accepts(shape) || cancellation()) return null
+    }
+    if (groups.blocks < 2) return null
+    val isolated = IntArrayList()
+    for (j in 0 until n) if (!inRow[j]) isolated.add(j)
+
+    val parts = model.componentRestrictions(groups.columns, groups.rows, rowIndex, cancellation, projection)
+        ?: return null
+    val solvers = ArrayList<LpSolver>(parts.size)
+    var published = false
+    var failure: Throwable? = null
+    try {
+        for (part in parts) {
+            if (cancellation()) return null
+            solvers += engine(part.model, cancellation, rowOnlyRows)
+        }
+        if (cancellation()) return null
+        val owner = component(model, parts, solvers, isolated.toIntArray())
+        published = true
+        return owner
+    } catch (primary: Throwable) {
+        failure = primary
+        throw primary
+    } finally {
+        if (!published) closeComponentSolvers(solvers, failure)
+    }
+}
+
+@InternalKlauseApi
+data class LpComponentShape(
+    val blocks: Int,
+    val monolithicCells: Long,
+    val componentCells: Long,
+    val modeledBytes: Long,
+)
+
+private fun LpNeighborhood.readsScalarChange(changes: LpProjectedScalarChanges, columns: Int): Boolean {
+    fun contains(column: Int): Boolean = if (column < columns) {
+        cols.binarySearchInt(column) >= 0
+    } else {
+        rows.binarySearchInt(column - columns) >= 0
+    }
+    return changes.bounds.any(::contains) || changes.costs.any(::contains)
+}
+
+@InternalKlauseApi
+enum class LpComponentEditDecline {
+    COLUMNS,
+    ROW_COUNT,
+    MATRIX,
+    ROW_IDENTITY,
+    ROW_ONLY,
+    CROSS_BLOCK,
+    ADMISSION,
+    STOPPED,
+    PROJECTION_LIMIT,
+    REBIND_UNAVAILABLE,
+    CONSTRUCTION,
+    UNAVAILABLE,
+}
+
+// Structural decisions stay fixed for an owner so scalar edits can retain a declined inspection.
+@InternalKlauseApi
+fun interface LpComponentAdmission {
+    fun accepts(shape: LpComponentShape): Boolean
+    fun inspect(columns: Int, rows: Int, entries: Int): Boolean = true
+    fun declinedEdit(reason: LpComponentEditDecline) {}
+    val basisEntryLimit: Long get() = Long.MAX_VALUE
+    val basisWorkLimit: Long get() = Long.MAX_VALUE
+    val ownerMergeWork: Long get() = 0L
+}
+
+private fun LpModel.componentRestrictions(
+    blockCols: Array<IntArrayList>,
+    blockRows: Array<IntArrayList>,
+    rowIndex: LpRowIndex,
+    cancellation: ExecutionControl,
+    projection: LpProjectionMeter?,
+): List<LpNeighborhood>? {
+    val parts = ArrayList<LpNeighborhood>(blockCols.size)
+    // One scratch buffer for the whole split: a fresh IntArray(m) per component makes the split alone
+    // O(components x m), which on a model with many small components outweighs every restriction it
+    // performs. Polled per component too - without it a long split never observes the deadline, since
+    // the budget is only checked once a solver exists.
+    projection?.reserve(m.toLong(), 4L * m, matrix = true)
+    val rowMapScratch = IntArray(m) { -1 }
+    for (b in blockCols.indices) {
+        if (cancellation()) return null
+        val entries = (0 until blockRows[b].size).sumOf {
+            val row = blockRows[b][it]
+            (rowIndex.rowPtr[row + 1] - rowIndex.rowPtr[row]).toLong()
+        }
+        val dimensions = blockCols[b].size.toLong() + blockRows[b].size
+        projection?.reserve(8L * entries + dimensions + 1L,
+            128L * (entries + dimensions) + 64L, matrix = true)
+        parts.add(
+            restrictTo(blockCols[b], blockRows[b], colMap = null, copyCosts = true, rowMapScratch),
+        )
+    }
+    return parts
+}
+
+private fun smallestFirst(parts: List<LpNeighborhood>): List<Int> = parts.indices.sortedWith(
+    compareBy<Int> { parts[it].model.m.toLong() + parts[it].model.n }.thenBy { it },
+)
+
+// Releases every child. A failure under `primary` is suppressed instead of thrown.
+private fun closeComponentSolvers(solvers: List<LpSolver>, primary: Throwable? = null) {
+    if (primary == null) solvers.runAll { it.close() } else solvers.forEach { primary.suppressing { it.close() } }
+}

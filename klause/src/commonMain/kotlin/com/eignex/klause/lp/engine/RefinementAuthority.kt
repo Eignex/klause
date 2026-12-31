@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.BigRationalConflict
-import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.workScheduled
@@ -502,8 +501,8 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
             state.ownerWorkingModel(projection) ?: run {
                 meter.poll()
                 meter.stop(when (projection.decline) {
-                    ContinuationDecline.WORK -> LpRefinementDecline.WORK
-                    ContinuationDecline.ALLOCATION -> LpRefinementDecline.ALLOCATION
+                    LpProjectionDecline.WORK -> LpRefinementDecline.WORK
+                    LpProjectionDecline.ALLOCATION -> LpRefinementDecline.ALLOCATION
                     else -> LpRefinementDecline.PROJECTION
                 })
             }

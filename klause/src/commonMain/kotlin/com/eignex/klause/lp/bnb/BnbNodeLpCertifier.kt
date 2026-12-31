@@ -17,6 +17,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
+import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.lp
 import com.eignex.klause.stats.LpRoute
