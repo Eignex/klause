@@ -83,17 +83,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Element -> if (isReal) RealElementInvariant(this) else ElementInvariant(idx, result, arr, arrIsVars, indexOffset)
 
-    is GlobalCardinality -> GlobalCardinalityInvariant(
-        xs,
-        cover,
-        coverGroups,
-        countVars,
-        countLow,
-        countHigh,
-        closed,
-        presents,
-        { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
-    )
+    is GlobalCardinality -> GlobalCardinalityInvariant(this)
 
     is Increasing -> IncreasingInvariant(xs, gap)
 
@@ -107,10 +97,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost, symbolHi,
     )
 
-    is NValue -> NValueInvariant(
-        n, xs, mode, presents, exceptSet.toSet(),
-        { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
-    )
+    is NValue -> NValueInvariant(this)
 
     is Reified -> ReifiedInvariant(
         auxBoolVar,
@@ -189,8 +176,5 @@ private fun AllDifferent.allDifferentInvariantProjection(): Invariant {
     val except = if (exceptSet.isEmpty()) AllDifferentInvariant.NO_EXCEPT else {
         LongHashSet(exceptSet.size).also { set -> for (value in exceptSet) set.add(value) }
     }
-    return AllDifferentInvariant(
-        vars, presents, except, occurrences,
-        { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
-    )
+    return AllDifferentInvariant(vars, presents, except, occurrences)
 }
