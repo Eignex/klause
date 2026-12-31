@@ -685,42 +685,18 @@ class SearchSession(
 
     private fun dispatchBooleanLiteral(literal: Int): ComponentResult {
         val watches = booleanWatches
-        val result = if (watches != null) {
-            when {
-                watches.usesByteMasks -> dispatchWatchedByte(literal, watches)
-                watches.usesLongMasks -> dispatchWatchedLong(literal, watches)
-                else -> dispatchWatchedWide(literal, watches)
-            }
-        } else {
-            runComponents(assertionRecipients) { it.assertBoolean(literal, this) }
+        val result = when {
+            watches == null -> runComponents(assertionRecipients) { it.assertBoolean(literal, this) }
+            watches.usesByteMasks || watches.usesLongMasks -> dispatchWatchedMask(literal, watches)
+            else -> dispatchWatchedWide(literal, watches)
         }
         if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
 
-    private fun dispatchWatchedByte(literal: Int, watches: BooleanWatchIndex): ComponentResult {
+    private fun dispatchWatchedMask(literal: Int, watches: BooleanWatchIndex): ComponentResult {
         val variable = literal ushr 1
-        var remaining = watches.byteMaskOf(variable)
-        if (remaining == 0) return ComponentResult.Consistent
-        val recipients = assertionRecipients
-        val recipientCount = recipients.size
-        while (remaining != 0) {
-            val index = remaining.countTrailingZeroBits()
-            val component = recipients[index]
-            activeComponent = component
-            val result = component.assertBoolean(literal, this)
-            activeComponent = null
-            if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            val next = index + 1
-            if (next >= recipientCount) break
-            remaining = watches.byteMaskOf(variable) and (-1 shl next)
-        }
-        return ComponentResult.Consistent
-    }
-
-    private fun dispatchWatchedLong(literal: Int, watches: BooleanWatchIndex): ComponentResult {
-        val variable = literal ushr 1
-        var remaining = watches.longMaskOf(variable)
+        var remaining = watches.maskOf(variable)
         if (remaining == 0L) return ComponentResult.Consistent
         val recipients = assertionRecipients
         val recipientCount = recipients.size
@@ -733,7 +709,7 @@ class SearchSession(
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             val next = index + 1
             if (next >= recipientCount) break
-            remaining = watches.longMaskOf(variable) and (-1L shl next)
+            remaining = watches.maskOf(variable) and (-1L shl next)
         }
         return ComponentResult.Consistent
     }
@@ -797,8 +773,12 @@ class SearchSession(
             val result = if (pos >= 0) {
                 if (watches != null) {
                     when {
-                        watches.usesByteMasks -> deliverIndexedByteRange(queue, watches)
-                        watches.usesLongMasks -> deliverIndexedLongRange(queue, watches)
+                        watches.usesByteMasks -> deliverIndexedRange(
+                            queue, watches, { watches.byteMasks }, { it.size },
+                        ) { masks, index -> masks[index].toLong() and BooleanWatchIndex.BYTE_WATCH_MASK }
+                        watches.usesLongMasks -> deliverIndexedRange(
+                            queue, watches, { watches.longMasks }, { it.size },
+                        ) { masks, index -> masks[index] }
                         else -> deliverIndexedWideRange(queue, watches)
                     }
                 } else {
@@ -813,95 +793,21 @@ class SearchSession(
         return ComponentResult.Consistent
     }
 
-    private fun deliverIndexedByteRange(queue: SearchAssertionQueue, watches: BooleanWatchIndex): ComponentResult {
-        val sourceIndex = recipientIndexOf(queue.headSource)
-        val keepMask = if (sourceIndex < 0) {
-            BooleanWatchIndex.BYTE_WATCH_MASK
-        } else {
-            BooleanWatchIndex.BYTE_WATCH_MASK and (1 shl sourceIndex).inv()
-        }
-        val boolTrail = trail.boolTrail
-        var pos = queue.headPosition
-        while (true) {
-            val end = queue.headEnd
-            val masks = watches.byteMasks
-            val limit = masks.size
-            val sparse = watches.sparseMasks
-            if (limit == 0 && sparse == null) {
-                queue.popHead()
-                return ComponentResult.Consistent
-            }
-            var mask = 0
-            while (pos < end) {
-                val variable = boolTrail[pos] ushr 1
-                mask = if (variable < limit) {
-                    masks[variable].toInt() and keepMask
-                } else if (sparse != null) {
-                    sparse.getOrDefault(variable, 0L).toInt() and keepMask
-                } else {
-                    0
-                }
-                if (mask != 0) break
-                pos++
-            }
-            if (pos == end) {
-                queue.popHead()
-                return ComponentResult.Consistent
-            }
-            queue.advanceHeadPosition(pos)
-            val result = deliverWatchedByteLiteral(queue, watches, boolTrail[pos], mask, keepMask)
-            if (result !is ComponentResult.Consistent) return result
-            pos++
-            if (pos < queue.headEnd) {
-                queue.advanceHeadPosition(pos)
-            } else {
-                queue.popHead()
-                return ComponentResult.Consistent
-            }
-        }
-    }
-
-    private fun deliverWatchedByteLiteral(
+    private inline fun <M> deliverIndexedRange(
         queue: SearchAssertionQueue,
         watches: BooleanWatchIndex,
-        literal: Int,
-        initialMask: Int,
-        keepMask: Int,
+        denseMasks: () -> M,
+        size: (M) -> Int,
+        read: (M, Int) -> Long,
     ): ComponentResult {
-        val recipients = assertionRecipients
-        val recipientCount = recipients.size
-        val variable = literal ushr 1
-        var next = queue.headNextComponent
-        var remaining = if (next < recipientCount) initialMask and (-1 shl next) else 0
-        while (remaining != 0) {
-            val index = remaining.countTrailingZeroBits()
-            val component = recipients[index]
-            queue.headNextComponent = index
-            activeComponent = component
-            val result = component.assertBoolean(literal, this)
-            activeComponent = null
-            if (result !is ComponentResult.Consistent) {
-                if (result is ComponentResult.Conflict) queue.removeFirst()
-                return noteRootConflict(recordConflict(component, result))
-            }
-            next = index + 1
-            queue.headNextComponent = next
-            if (next >= recipientCount) break
-            // Re-read the mask so a watch registered during delivery still observes this literal.
-            remaining = (watches.byteMaskOf(variable) and keepMask) and (-1 shl next)
-        }
-        return ComponentResult.Consistent
-    }
-
-    private fun deliverIndexedLongRange(queue: SearchAssertionQueue, watches: BooleanWatchIndex): ComponentResult {
         val sourceIndex = recipientIndexOf(queue.headSource)
         val keepMask = if (sourceIndex < 0) -1L else (1L shl sourceIndex).inv()
         val boolTrail = trail.boolTrail
         var pos = queue.headPosition
         while (true) {
             val end = queue.headEnd
-            val masks = watches.longMasks
-            val limit = masks.size
+            val masks = denseMasks()
+            val limit = size(masks)
             val sparse = watches.sparseMasks
             if (limit == 0 && sparse == null) {
                 queue.popHead()
@@ -911,7 +817,7 @@ class SearchSession(
             while (pos < end) {
                 val variable = boolTrail[pos] ushr 1
                 mask = if (variable < limit) {
-                    masks[variable] and keepMask
+                    read(masks, variable) and keepMask
                 } else if (sparse != null) {
                     sparse.getOrDefault(variable, 0L) and keepMask
                 } else {
@@ -925,7 +831,7 @@ class SearchSession(
                 return ComponentResult.Consistent
             }
             queue.advanceHeadPosition(pos)
-            val result = deliverWatchedLongLiteral(queue, watches, boolTrail[pos], mask, keepMask)
+            val result = deliverWatchedMaskLiteral(queue, watches, boolTrail[pos], mask, keepMask)
             if (result !is ComponentResult.Consistent) return result
             pos++
             if (pos < queue.headEnd) {
@@ -937,7 +843,7 @@ class SearchSession(
         }
     }
 
-    private fun deliverWatchedLongLiteral(
+    private fun deliverWatchedMaskLiteral(
         queue: SearchAssertionQueue,
         watches: BooleanWatchIndex,
         literal: Int,
@@ -963,7 +869,8 @@ class SearchSession(
             next = index + 1
             queue.headNextComponent = next
             if (next >= recipientCount) break
-            remaining = (watches.longMaskOf(variable) and keepMask) and (-1L shl next)
+            // A watch registered during delivery still observes this literal.
+            remaining = (watches.maskOf(variable) and keepMask) and (-1L shl next)
         }
         return ComponentResult.Consistent
     }
