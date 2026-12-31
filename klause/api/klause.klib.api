@@ -5803,6 +5803,8 @@ final class com.eignex.klause.factor.bool/Clause : com.eignex.klause.ir/Factor, 
         final fun <get-relation>(): com.eignex.klause.ir/LinearOp // com.eignex.klause.factor.bool/Clause.relation.<get-relation>|<get-relation>(){}[0]
     final val size // com.eignex.klause.factor.bool/Clause.size|{}size[0]
         final fun <get-size>(): kotlin/Int // com.eignex.klause.factor.bool/Clause.size.<get-size>|<get-size>(){}[0]
+    final val structuralKeyWeight // com.eignex.klause.factor.bool/Clause.structuralKeyWeight|{}structuralKeyWeight[0]
+        final fun <get-structuralKeyWeight>(): kotlin/Int // com.eignex.klause.factor.bool/Clause.structuralKeyWeight.<get-structuralKeyWeight>|<get-structuralKeyWeight>(){}[0]
     final val variables // com.eignex.klause.factor.bool/Clause.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.bool/Clause.variables.<get-variables>|<get-variables>(){}[0]
 

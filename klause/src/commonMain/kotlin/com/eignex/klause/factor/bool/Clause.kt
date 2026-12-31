@@ -155,6 +155,8 @@ class Clause(literals: IntArray) :
     override val intVars: IntArray get() = emptyIntArray()
     override val boolVars: IntArray get() = clauseVariables(literals, sorted, tautological)
     override val variables: VarList get() = BoolVars(boolVars)
+    // Distinct literals name distinct variables unless both polarities occur. Avoid decoding the scope.
+    override val structuralKeyWeight: Int get() = if (tautological) boolVars.size else literals.size
 
     /** True iff every literal is a plain bool var (variable id `< numBoolVars`), memoised. */
     fun allLiteralsBool(numBoolVars: Int): Boolean {

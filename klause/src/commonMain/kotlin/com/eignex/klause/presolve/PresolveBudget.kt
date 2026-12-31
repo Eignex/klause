@@ -159,13 +159,7 @@ class PresolveBudget(
                 charge(problem.numFactors.toLong())
                 if (!mayUseNative) {
                     val units = problem.factors.size.toLong() +
-                        problem.factors.sumOf { factor ->
-                            if (factor is Clause && !factor.tautological) {
-                                factor.literals.size.toLong()
-                            } else {
-                                factor.structuralKeyWeight.toLong()
-                            }
-                        }
+                        problem.factors.sumOf { it.structuralKeyWeight.toLong() }
                     FactorEntries(units, 0L)
                 } else {
                     measureFactorEntries(problem.factors).also {
@@ -305,11 +299,10 @@ internal fun measureFactorEntries(factors: Array<Factor>): FactorEntries {
     var watchPostings = 0L
     var allClauses = true
     for (factor in factors) {
+        units += factor.structuralKeyWeight
         if (factor is Clause) {
-            units += if (!factor.tautological) factor.literals.size else factor.boolVars.size
             if (factor.literals.size != 1) watchPostings += 2L
         } else {
-            units += factor.structuralKeyWeight
             allClauses = false
         }
     }
