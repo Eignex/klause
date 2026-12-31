@@ -2,8 +2,11 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.NonlinearOperator
+import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class SpatialPropagatorTest {
     @Test
@@ -23,5 +26,30 @@ class SpatialPropagatorTest {
         )
 
         assertIs<SpatialPropagationResult.Conflict>(SpatialPropagator.propagateNumerical(graph, boxes))
+    }
+
+    @Test
+    fun `quotient scaled product tightens quotient bounds and forward repair to quotient tolerance`() {
+        val boxes = arrayOf(RealBox(1e-6, 1e-6), RealBox(-20.0, 20.0), RealBox(1e-6, 1e-6))
+        val graph = SpatialExpressionGraph(
+            columns = boxes.map { SpatialColumnSpec("c", BnbColumnKind.REAL, it.lower, it.upper) },
+            linearRows = emptyList(),
+            ops = listOf(
+                SpatialOpNode(
+                    0, NonlinearOperator.Product, intArrayOf(0, 1), 2, readsSlack = true, quotientDivisorArg = 0,
+                ),
+            ),
+            objective = null,
+        )
+
+        assertIs<SpatialPropagationResult.Tightened>(
+            SpatialPropagator.propagateNumerical(graph, boxes, operatorAbsTol = 1e-7),
+        )
+        assertTrue(boxes[1].lower >= 1.0 - 2e-7 && boxes[1].upper <= 1.0 + 2e-7, "got ${boxes[1]}")
+
+        val repaired = graph.repairForwardNumerical(doubleArrayOf(-9e-7, 0.5, -9e-7))
+        assertEquals(-9e-7, repaired[0])
+        assertTrue(abs(repaired[1] - 1.0) <= 1e-12)
+        assertEquals(-9e-7, repaired[2])
     }
 }

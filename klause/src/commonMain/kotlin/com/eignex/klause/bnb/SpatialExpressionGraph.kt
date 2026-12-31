@@ -112,7 +112,31 @@ internal class SpatialOpNode(
     val arguments: IntArray,
     val result: Int,
     val readsSlack: Boolean = true,
-)
+    val quotientDivisorArg: Int = -1,
+) {
+    val isQuotientProduct: Boolean
+        get() = quotientDivisorArg >= 0 && operator == NonlinearOperator.Product && arguments.size == 2
+
+    val quotientDivisorColumn: Int get() = arguments[quotientDivisorArg]
+
+    val quotientResultColumn: Int get() = arguments[1 - quotientDivisorArg]
+
+    fun effectiveOperatorAbsTol(boxes: Array<RealBox>, operatorAbsTol: Double): Double {
+        if (!readsSlack || operatorAbsTol <= 0.0) return 0.0
+        if (quotientDivisorArg < 0) return operatorAbsTol
+        val divBox = boxes[arguments[quotientDivisorArg]]
+        val maxDivMag = if (divBox.isBounded) {
+            maxOf(abs(divBox.lower), abs(divBox.upper))
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        return when {
+            maxDivMag >= 1.0 -> operatorAbsTol
+            maxDivMag == 0.0 -> 0.0
+            else -> (operatorAbsTol * maxDivMag).nextUp()
+        }
+    }
+}
 
 internal class SpatialObjective(
     val coefficients: DoubleArray,
@@ -223,20 +247,27 @@ internal class SpatialExpressionGraph(
         if (nOps == 0) return IntArray(0)
         val producer = IntArray(columns.size) { -1 }
         for ((idx, op) in ops.withIndex()) {
-            if (op.result in producer.indices && producer[op.result] < 0) {
-                producer[op.result] = idx
+            val produced = if (op.isQuotientProduct) op.quotientResultColumn else op.result
+            if (produced in producer.indices && producer[produced] < 0) {
+                producer[produced] = idx
             }
         }
         val inDegree = IntArray(nOps)
         val dependents = Array(nOps) { IntArrayList() }
         for ((idx, op) in ops.withIndex()) {
             val seen = IntHashSet()
-            for (arg in op.arguments) {
-                val prod = if (arg in producer.indices) producer[arg] else -1
+            fun addInput(col: Int) {
+                val prod = if (col in producer.indices) producer[col] else -1
                 if (prod >= 0 && prod != idx && seen.add(prod)) {
                     dependents[prod].add(idx)
                     inDegree[idx]++
                 }
+            }
+            if (op.isQuotientProduct) {
+                addInput(op.result)
+                addInput(op.quotientDivisorColumn)
+            } else {
+                for (arg in op.arguments) addInput(arg)
             }
         }
         val queue = IntArrayDeque(initialCapacity = nOps.coerceAtLeast(8))
@@ -272,6 +303,19 @@ internal class SpatialExpressionGraph(
         for (opIndex in topologicalOps) {
             if (stop()) break
             val op = ops[opIndex]
+            if (op.isQuotientProduct) {
+                val num = repaired[op.result]
+                val div = repaired[op.quotientDivisorColumn]
+                if (num.isFinite() && div.isFinite() && div != 0.0) {
+                    val quot = num / div
+                    if (quot.isFinite()) {
+                        val quotCol = op.quotientResultColumn
+                        val colSpec = columns[quotCol]
+                        repaired[quotCol] = quot.coerceIn(colSpec.lower, colSpec.upper)
+                    }
+                }
+                continue
+            }
             val argBoxes = List(op.arguments.size) { idx ->
                 val v = repaired[op.arguments[idx]]
                 if (v.isFinite()) RealBox.point(v) else RealBox.ENTIRE

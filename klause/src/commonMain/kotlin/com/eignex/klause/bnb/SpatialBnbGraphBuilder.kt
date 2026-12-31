@@ -244,8 +244,14 @@ internal object SpatialBnbGraphBuilder {
         val guardedRows = ArrayList<SpatialGuardedRow>()
         val ops = ArrayList<SpatialOpNode>()
 
-        fun addOp(operator: NonlinearOperator, arguments: IntArray, result: Int, readsSlack: Boolean = true) {
-            ops += SpatialOpNode(ops.size, operator, arguments, result, readsSlack = readsSlack)
+        fun addOp(
+            operator: NonlinearOperator,
+            arguments: IntArray,
+            result: Int,
+            readsSlack: Boolean = true,
+            quotientDivisorArg: Int = -1,
+        ) {
+            ops += SpatialOpNode(ops.size, operator, arguments, result, readsSlack, quotientDivisorArg)
         }
 
         fun termColumn(ref: Int): Int? = when {
@@ -520,14 +526,20 @@ internal object SpatialBnbGraphBuilder {
                             return SpatialBnbGraphResult.Unsupported
                         }
                         val other = if (choices.operand == factor.a) factor.b else factor.a
-                        addOp(NonlinearOperator.Product, intArrayOf(member, realOffset + other),
-                            realOffset + factor.result)
+                        val divArg = if (!factor.quotientTolerance) -1 else if (choices.operand == factor.a) 0 else 1
+                        addOp(
+                            NonlinearOperator.Product,
+                            intArrayOf(member, realOffset + other),
+                            realOffset + factor.result,
+                            quotientDivisorArg = divArg,
+                        )
                         continue
                     }
                     val colA = termColumn(factor.aRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
                     val opReadsSlack = origIdx in 0 until sourceFactorCount
+                    val divArg = if (factor.quotientTolerance) 0 else -1
                     if (colA == colB && !opReadsSlack && columns[colA].isBinary) {
                         linearRows += SpatialLinearRow(
                             columns = intArrayOf(colR, colA),
@@ -539,9 +551,9 @@ internal object SpatialBnbGraphBuilder {
                             exactUpper = BigFraction.ZERO,
                         )
                     } else if (colA == colB) {
-                        addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack)
+                        addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack, divArg)
                     } else {
-                        addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack)
+                        addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack, divArg)
                     }
                 }
                 is Power -> {

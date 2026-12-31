@@ -1743,10 +1743,18 @@ internal class SpatialBnbAdapter(
                 else -> 0.0
             }
             if (viol <= 0.0) continue
-            val scale = maxOf(1.0, abs(y), if (img.lower.isFinite()) abs(img.lower) else 0.0)
-            val norm = viol / scale
+            val quotientScale = if (op.quotientDivisorArg >= 0) {
+                val divMag = abs(primal[op.quotientDivisorColumn])
+                if (divMag > 0.0 && divMag < 1.0) divMag else 1.0
+            } else {
+                1.0
+            }
+            val effViol = viol / quotientScale
+            val imgMag = if (img.lower.isFinite()) abs(img.lower) else 0.0
+            val scale = maxOf(1.0, abs(y) / quotientScale, imgMag / quotientScale)
+            val norm = effViol / scale
             if (best == null || norm > best.normalizedViolation) {
-                best = OpViolation(idx, viol, scale, norm)
+                best = OpViolation(idx, effViol, scale, norm)
             }
         }
         return best
@@ -2437,10 +2445,16 @@ internal class SpatialBnbAdapter(
                 val yVal = primal[op.result]
                 val zeroOpSlack = !hasOperatorResidualSlack || !op.readsSlack
                 var rootPromotedForOp = false
+                val cutScale = if (op.quotientDivisorArg >= 0) {
+                    val divMag = abs(anchor[op.quotientDivisorArg])
+                    if (divMag.isFinite() && divMag < 1.0) divMag else 1.0
+                } else {
+                    1.0
+                }
                 for (cut in numericalEstimators(op, anchor, stop)) {
                     if (!cutMatchesNeed(need, cut)) continue
                     val viol = cut.violation(anchor, yVal)
-                    if (!viol.isFinite() || viol <= tol * maxOf(1.0, abs(cut.rhs))) continue
+                    if (!viol.isFinite() || viol <= tol * maxOf(cutScale, abs(cut.rhs))) continue
                     val isUncondConvex = isUnconditionallyGlobalConvexCut(op, cut)
                     val isRootBoxConvex = !isUncondConvex && op.arguments.size == 1 &&
                         isRootBoxGlobalConvexCut(op, cut)
@@ -2642,10 +2656,16 @@ internal class SpatialBnbAdapter(
             anchor[1] = primal[op.arguments[1]]
             val yVal = primal[op.result]
             val need = monotonicity[op.id]
+            val cutScale = if (op.quotientDivisorArg >= 0) {
+                val divMag = abs(anchor[op.quotientDivisorArg])
+                if (divMag.isFinite() && divMag < 1.0) divMag else 1.0
+            } else {
+                1.0
+            }
             for (cut in numericalEstimators(op, anchor = null, stop)) {
                 if (!cutMatchesNeed(need, cut)) continue
                 val viol = cut.violation(anchor, yVal)
-                if (!viol.isFinite() || viol <= tol * maxOf(1.0, abs(cut.rhs))) continue
+                if (!viol.isFinite() || viol <= tol * maxOf(cutScale, abs(cut.rhs))) continue
                 var normSq = cut.resultCoeff * cut.resultCoeff
                 for (c in cut.argCoeffs) normSq += c * c
                 val norm = sqrt(normSq)
@@ -3241,28 +3261,44 @@ internal class SpatialBnbAdapter(
         return copy
     }
 
+    private fun residualBandAbsTol(op: SpatialOpNode, point: DoubleArray): Double {
+        if (op.quotientDivisorArg < 0) return config.operatorResidualAbsTol
+        val divMag = abs(point.getOrElse(op.quotientDivisorColumn) { Double.NaN })
+        return when {
+            !divMag.isFinite() -> Double.NaN
+            op.isQuotientProduct -> when {
+                divMag == 0.0 -> Double.NaN
+                divMag > 1.0 -> config.operatorResidualAbsTol / divMag
+                else -> config.operatorResidualAbsTol
+            }
+            divMag < 1.0 -> config.operatorResidualAbsTol * divMag
+            else -> config.operatorResidualAbsTol
+        }
+    }
+
     private fun pullOperatorsIntoResidualBand(point: DoubleArray, repaired: DoubleArray): DoubleArray? {
         if (config.operatorResidualAbsTol <= 0.0 && config.operatorResidualRelTol <= 0.0) return null
         var copy: DoubleArray? = null
         for (op in graph.ops) {
             if (!op.readsSlack) continue
-            val resCol = op.result
-            if (resCol >= point.size || resCol >= repaired.size) continue
-            val v = point[resCol]
-            val f = repaired[resCol]
+            val targetCol = if (op.isQuotientProduct) op.quotientResultColumn else op.result
+            val absTol = residualBandAbsTol(op, point)
+            if (!absTol.isFinite() || targetCol >= point.size || targetCol >= repaired.size) continue
+            val v = point[targetCol]
+            val f = repaired[targetCol]
             if (!v.isFinite() || !f.isFinite()) continue
-            val tol = maxOf(config.operatorResidualAbsTol, config.operatorResidualRelTol * (abs(v) + abs(f)))
+            val tol = maxOf(absTol, config.operatorResidualRelTol * (abs(v) + abs(f)))
             val safeTol = tol * 0.95
             val diff = v - f
             if (abs(diff) > safeTol) {
                 val pulled = f + if (diff > 0.0) safeTol else -safeTol
-                val col = graph.columns[resCol]
+                val col = graph.columns[targetCol]
                 val lo = col.exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY
                 val hi = col.exactUpper?.toInwardUpperDouble() ?: Double.POSITIVE_INFINITY
                 val bounded = pulled.coerceIn(lo, hi)
                 if (bounded != v) {
                     if (copy == null) copy = point.copyOf()
-                    copy[resCol] = bounded
+                    copy[targetCol] = bounded
                 }
             }
         }
@@ -3284,7 +3320,8 @@ internal class SpatialBnbAdapter(
         } else {
             0.0
         }
-        val slack = maxOf(config.operatorResidualAbsTol, (effRel * yMag).nextUp())
+        val absSlack = op.effectiveOperatorAbsTol(nodeBoxes, config.operatorResidualAbsTol)
+        val slack = maxOf(absSlack, (effRel * yMag).nextUp())
         val delta = (abs(cut.resultCoeff) * slack).nextUp()
         return delta.takeIf { it.isFinite() }
     }

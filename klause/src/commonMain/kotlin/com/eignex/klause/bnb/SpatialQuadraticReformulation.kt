@@ -1045,11 +1045,17 @@ internal fun reformulateNumericalQuadratics(
     for (idx in graph.ops.indices) {
         if (!removedOps[idx]) {
             val op = graph.ops[idx]
-            finalOps.add(SpatialOpNode(finalOps.size, op.operator, op.arguments, op.result, op.readsSlack))
+            finalOps.add(
+                SpatialOpNode(
+                    finalOps.size, op.operator, op.arguments, op.result, op.readsSlack, op.quotientDivisorArg,
+                ),
+            )
         }
     }
     for (op in addedOps) {
-        finalOps.add(SpatialOpNode(finalOps.size, op.operator, op.arguments, op.result, op.readsSlack))
+        finalOps.add(
+            SpatialOpNode(finalOps.size, op.operator, op.arguments, op.result, op.readsSlack, op.quotientDivisorArg),
+        )
     }
     val finalObjective = updatedObjective?.let { obj ->
         if (obj.coefficients.size < columns.size) obj.resized(columns.size) else obj

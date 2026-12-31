@@ -29,6 +29,7 @@ class Product private constructor(
     internal val bRef: Int,
     internal val resultRef: Int,
     internal val finiteChoices: ProductChoices?,
+    internal val quotientTolerance: Boolean = false,
 ) : KeyedFactor(FactorKind.PRODUCT) {
     /** Numeric namespaces of a [Product] factor. */
     enum class Kind {
@@ -55,6 +56,11 @@ class Product private constructor(
         fun real(a: Int, b: Int, result: Int): Product =
             Product(Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result), null)
 
+        // Continuous division `quotient = numerator / divisor` posted as `divisor * quotient = numerator`,
+        // scaling its absolute feasibility slack by `min(1, |divisor|)` so tiny divisors keep quotient accuracy.
+        internal fun realQuotient(divisor: Int, quotient: Int, numerator: Int): Product =
+            Product(Term.ofRealVar(divisor), Term.ofRealVar(quotient), Term.ofRealVar(numerator), null, true)
+
         internal fun real(
             a: Int,
             b: Int,
@@ -62,9 +68,11 @@ class Product private constructor(
             operand: Int,
             values: DoubleArray,
             guards: IntArray? = null,
+            quotientTolerance: Boolean = false,
         ): Product = Product(
             Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result),
             ProductChoices(operand, values, guards),
+            quotientTolerance,
         )
 
         internal fun real(
@@ -72,7 +80,8 @@ class Product private constructor(
             b: Int,
             result: Int,
             choices: ProductChoices,
-        ): Product = Product(Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result), choices)
+            quotientTolerance: Boolean = false,
+        ): Product = Product(Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result), choices, quotientTolerance)
     }
 
     /** First operand coordinate id (integer for [Kind.INTEGER] and [Kind.MIXED], real for [Kind.REAL]). */
@@ -97,6 +106,7 @@ class Product private constructor(
             require(finiteChoices == null || finiteChoices.operand == a || finiteChoices.operand == b)
         } else {
             require(finiteChoices == null)
+            require(!quotientTolerance)
         }
     }
 
@@ -120,6 +130,7 @@ class Product private constructor(
         Term.remap(bRef, mapping),
         Term.remap(resultRef, mapping),
         finiteChoices?.remap(mapping),
+        quotientTolerance,
     )
 
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
@@ -149,13 +160,20 @@ class Product private constructor(
 
     override val structuralKeyWeight: Int
         get() = when (kind) {
-            Kind.REAL -> 3 + (finiteChoices?.let { 3 + it.size * (if (it.hasGuards) 2 else 1) } ?: 0)
+            Kind.REAL -> 4 + (finiteChoices?.let { 3 + it.size * (if (it.hasGuards) 2 else 1) } ?: 0)
             else -> super.structuralKeyWeight
         }
 
     internal override fun buildKey(sink: KeySink) {
         sink.termVar(resultRef)
-        sink.sortedTermVars(aRef, bRef)
+        if (quotientTolerance) {
+            sink.bool(true)
+            sink.termVar(aRef)
+            sink.termVar(bRef)
+        } else {
+            if (kind == Kind.REAL) sink.bool(false)
+            sink.sortedTermVars(aRef, bRef)
+        }
         finiteChoices?.let { choices ->
             sink.realVar(choices.operand)
             sink.int(choices.size)

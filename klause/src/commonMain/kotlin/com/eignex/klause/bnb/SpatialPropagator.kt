@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.OperandBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.divideUpper
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
@@ -397,13 +398,43 @@ internal object SpatialPropagator {
             refineStrictOperator(op, boxes, strictLower, strictUpper)
 
         private fun relaxed(op: SpatialOpNode, image: RealBox): RealBox =
-            if (op.readsSlack) relaxImageBox(image, operatorAbsTol, operatorRelTol) else image
+            if (op.readsSlack) relaxImageBox(image, op.effectiveOperatorAbsTol(boxes, operatorAbsTol), operatorRelTol)
+            else image
 
         override fun forward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): RealBox =
             relaxed(op, NonlinearFunctionTable.forwardNumerical(function, args) { stop.charge(1L) })
 
-        override fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): List<RealBox>? =
-            NonlinearFunctionTable.backwardNumerical(function, args, relaxed(op, boxes[op.result])) { stop.charge(1L) }
+        override fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): List<RealBox>? {
+            val images = NonlinearFunctionTable.backwardNumerical(
+                function, args, relaxed(op, boxes[op.result]),
+            ) { stop.charge(1L) } ?: return null
+            return if (op.isQuotientProduct) refineQuotientBackward(op, images) else images
+        }
+
+        @Suppress("ReturnCount")
+        private fun refineQuotientBackward(op: SpatialOpNode, images: List<RealBox>): List<RealBox>? {
+            val divArg = op.quotientDivisorArg
+            val divBox = images[divArg]
+            if (divBox.containsZero) return images
+            val minDivMag = minOf(abs(divBox.lower), abs(divBox.upper))
+            if (!(minDivMag > 0.0)) return images
+            val rawQuot = numericalQuotientBox(boxes[op.result], divBox)
+            val quotImage = if (op.readsSlack) {
+                val quotAbsTol = when {
+                    operatorAbsTol <= 0.0 -> 0.0
+                    minDivMag > 1.0 -> divideUpper(operatorAbsTol, minDivMag)
+                    else -> operatorAbsTol
+                }
+                relaxImageBox(rawQuot, quotAbsTol, operatorRelTol)
+            } else {
+                rawQuot
+            }
+            val quotArg = 1 - divArg
+            val narrowed = images[quotArg].intersect(quotImage)
+            if (narrowed.isEmpty) return null
+            if (narrowed == images[quotArg]) return images
+            return List(images.size) { k -> if (k == quotArg) narrowed else images[k] }
+        }
     }
 
     // Certified rational propagation. An operator is dirty once another row or operator moved one of its columns.

@@ -416,9 +416,12 @@ internal object SpatialNumericalPresolve {
                     if (op.arguments[k] == target) keep else op.arguments[k]
                 }
                 val newOp = if (op.operator == NonlinearOperator.Product && newArgs[0] == newArgs[1]) {
-                    SpatialOpNode(op.id, NonlinearOperator.Square, intArrayOf(newArgs[0]), op.result, op.readsSlack)
+                    val divArg = if (op.quotientDivisorArg >= 0) 0 else -1
+                    SpatialOpNode(
+                        op.id, NonlinearOperator.Square, intArrayOf(newArgs[0]), op.result, op.readsSlack, divArg,
+                    )
                 } else {
-                    SpatialOpNode(op.id, op.operator, newArgs, op.result, op.readsSlack)
+                    SpatialOpNode(op.id, op.operator, newArgs, op.result, op.readsSlack, op.quotientDivisorArg)
                 }
                 ops[opIdx] = newOp
             }
