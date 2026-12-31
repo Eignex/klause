@@ -14,61 +14,38 @@ internal fun Compiler.Builder.extension(e: XmlElement) {
     val conflicts = e.child("conflicts")?.textContent
     when {
         supports != null && supports.isBlank() -> postFalse()
-
         conflicts != null && conflicts.isBlank() -> Unit
-
-        supports != null -> postSupportTable(vars, supports)
-
-        conflicts != null -> postConflicts(vars, conflicts)
-
+        supports != null -> postTable(vars, supports, positive = true)
+        conflicts != null -> postTable(vars, conflicts, positive = false)
         else -> throw UnsupportedXcsp3Exception("extension without supports or conflicts")
     }
 }
 
-// Shared across a group's rows. [hi] is null for a fully ground table; [matchesAll] flags a fully unbounded row, which
-// matches every assignment: a support table then always holds and a conflict table never does.
-internal class RowTemplate(val matchesAll: Boolean, val tuples: LongArray, val hi: LongArray?)
-
-internal fun Compiler.Builder.postConflicts(vars: IntArray, text: String) {
-    val arity = vars.size
-    val tpl = rowTemplates.get(text) { buildRowTemplate(arity, text) }
-    if (tpl.matchesAll) {
-        postFalse()
-        return
+private fun Compiler.Builder.postTable(vars: IntArray, text: String, positive: Boolean) {
+    val rows = rowTemplates.get(text) { parseShortRows(text, vars.size).template(vars.size) }
+    when {
+        rows.matchesAll -> if (!positive) postFalse()
+        positive -> factors.add(Table(xs = vars, tuples = rows.lo, hi = rows.intervals))
+        rows.lo.isNotEmpty() -> factors.add(ConflictTable(xs = vars, tuples = rows.lo, hi = rows.intervals))
     }
-    if (tpl.tuples.isEmpty()) return
-    factors.add(ConflictTable(xs = vars, tuples = tpl.tuples, hi = tpl.hi))
 }
 
-internal fun Compiler.Builder.postSupportTable(vars: IntArray, text: String) {
-    val arity = vars.size
-    val tpl = rowTemplates.get(text) { buildRowTemplate(arity, text) }
-    if (tpl.matchesAll) return
-    factors.add(Table(xs = vars, tuples = tpl.tuples, hi = tpl.hi))
-}
+// Ground tuples need only one array. Group templates discard both arrays when a wildcard row matches everything.
+internal class ShortRows(val lo: LongArray, val intervals: LongArray?, val matchesAll: Boolean = false) {
+    val hi: LongArray get() = intervals ?: lo
+    val short: Boolean get() = intervals != null
 
-private fun Compiler.Builder.buildRowTemplate(arity: Int, text: String): RowTemplate {
-    val rows = parseShortRows(text, arity)
-    val n = rows.lo.size / arity
-    for (r in 0 until n) {
-        var allFree = true
-        for (c in 0 until arity) {
-            if (!(rows.lo[r * arity + c] == Long.MIN_VALUE && rows.hi[r * arity + c] == Long.MAX_VALUE)) {
-                allFree = false
-                break
+    fun template(arity: Int): ShortRows {
+        val count = lo.size / arity
+        val upper = intervals ?: return this
+        for (row in 0 until count) {
+            val start = row * arity
+            if ((start until start + arity).all { lo[it] == Long.MIN_VALUE && upper[it] == Long.MAX_VALUE }) {
+                return ShortRows(LongArray(0), null, matchesAll = true)
             }
         }
-        if (allFree) return RowTemplate(matchesAll = true, tuples = LongArray(0), hi = null)
+        return this
     }
-    return RowTemplate(matchesAll = false, tuples = rows.lo, hi = if (rows.short) rows.hi else null)
-}
-
-// Row-major inclusive cell bounds. A ground table carries no second array, since a multi-MB table would otherwise
-// pay a full duplicate; [hi] is then [lo]. Both arrays are read-only.
-internal class ShortRows(val lo: LongArray, private val intervals: LongArray?) {
-    val hi: LongArray get() = intervals ?: lo
-
-    val short: Boolean get() = intervals != null
 }
 
 // Unary tables may use the bare-value form (`0 1 2`, no parentheses).
@@ -76,7 +53,7 @@ internal fun Compiler.Builder.parseShortRows(text: String, arity: Int): ShortRow
     val bare = arity == 1 && '(' !in text
     // Size the cell arrays exactly to avoid transient copies from growable lists. Materialize `hi` only
     // after an interval cell appears, back-filling the points already read.
-    val cells = if (bare) countBareCells(text) else countTuples(text) * arity
+    val cells = if (bare) countBareCells(text) else text.count { it == '(' } * arity
     val lo = LongArray(cells)
     var intervals: LongArray? = null
     var k = 0
@@ -133,35 +110,12 @@ internal fun Compiler.Builder.parseShortRows(text: String, arity: Int): ShortRow
             addCell(start, i)
         }
     } else {
-        var i = 0
-        while (true) {
-            while (i < n && text[i] != '(') i++
-            if (i >= n) break
-            i++
-            var cellStart = i
-            var cells = 0
-            while (i < n && text[i] != ')') {
-                if (text[i] == ',') {
-                    addCell(cellStart, i)
-                    cells++
-                    cellStart = i + 1
-                }
-                i++
-            }
-            addCell(cellStart, i)
-            cells++
-            if (cells != arity) throw UnsupportedXcsp3Exception("tuple arity $cells != $arity")
-            if (i < n) i++ // past ')'
+        forEachTuple(text, ::addCell) { width ->
+            if (width != arity) throw UnsupportedXcsp3Exception("tuple arity $width != $arity")
         }
     }
     // A malformed table can produce fewer cells than the count promised; trim rather than leave zeros.
     return if (k == cells) ShortRows(lo, intervals) else ShortRows(lo.copyOf(k), intervals?.copyOf(k))
-}
-
-private fun countTuples(text: String): Int {
-    var count = 0
-    for (c in text) if (c == '(') count++
-    return count
 }
 
 private fun countBareCells(text: String): Int {
@@ -184,7 +138,7 @@ internal fun parseLongIn(text: String, from: Int, to: Int): Long = scanLong(
 private fun invalidTableInteger(text: String, from: Int, to: Int): Nothing =
     throw IllegalArgumentException("not a 64-bit integer in a tuple: '${text.substring(from, to)}'")
 
-internal inline fun forEachTuple(text: String, cell: (String) -> Unit, endRow: () -> Unit) {
+internal inline fun forEachTuple(text: String, cell: (Int, Int) -> Unit, endRow: (Int) -> Unit) {
     val n = text.length
     var i = 0
     while (true) {
@@ -192,15 +146,17 @@ internal inline fun forEachTuple(text: String, cell: (String) -> Unit, endRow: (
         if (i >= n) break
         i++
         var start = i
+        var width = 1
         while (i < n && text[i] != ')') {
             if (text[i] == ',') {
-                cell(text.substring(start, i).trim())
+                cell(start, i)
+                width++
                 start = i + 1
             }
             i++
         }
-        cell(text.substring(start, i).trim())
+        cell(start, i)
         if (i < n) i++ // past ')'
-        endRow()
+        endRow(width)
     }
 }

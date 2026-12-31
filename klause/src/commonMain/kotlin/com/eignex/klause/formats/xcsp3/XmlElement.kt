@@ -127,18 +127,21 @@ internal class XmlReader(private val reader: CharReader) {
     constructor(source: CharSource) : this(CharReader(source))
 
     fun parseDocument(): XmlElement {
-        skipMisc()
-        require(!reader.eof() && reader.peek() == '<'.code) { "expected root element" }
+        seekRoot()
         return parseElement().also {
             skipMisc()
             require(reader.eof()) { "unexpected content after root element" }
         }
     }
 
-    // Leaves the cursor inside the root, returning its tag name and reporting each attribute.
-    fun openRoot(onAttribute: ((String, String) -> Unit)? = null): String {
+    private fun seekRoot() {
         skipMisc()
         require(!reader.eof() && reader.peek() == '<'.code) { "expected root element" }
+    }
+
+    // Leaves the cursor inside the root, returning its tag name and reporting each attribute.
+    fun openRoot(onAttribute: ((String, String) -> Unit)? = null): String {
+        seekRoot()
         val tag = peekTagName()
         require(enterPeeked(onAttribute)) { "root element must not be empty" }
         return tag
@@ -147,30 +150,37 @@ internal class XmlReader(private val reader: CharReader) {
     // The next child's tag name with the cursor left at its `<`, or null after consuming the open element's
     // closing tag.
     fun nextChildTag(): String? {
+        if (hasChild(openElements.lastOrNull(), null)) return peekTagName()
+        openElements.removeLast()
+        return null
+    }
+
+    // Streamed containers skip inter-element whitespace. Materialized elements retain direct text.
+    private fun hasChild(tag: String?, text: StringBuilder?): Boolean {
         while (true) {
-            skipWs()
-            require(!reader.eof()) { "unterminated element (expected a child or closing tag)" }
-            if (reader.peek() != '<'.code) error("unexpected text between child elements")
+            if (text == null) skipWs()
+            require(!reader.eof()) { "unterminated element <$tag>" }
             when {
+                reader.peek() != '<'.code -> {
+                    if (text == null) error("unexpected text between child elements")
+                    text.append(readText('<'.code))
+                }
                 matches("<!--") -> skipUntilAfter("-->")
-
-                matches("<![CDATA[") -> skipUntilAfter("]]>")
-
                 matches("<?") -> skipUntilAfter("?>")
-
+                matches(CDATA_OPEN) -> {
+                    repeat(CDATA_OPEN.length) { reader.advance() }
+                    skipUntilAfter("]]>", text)
+                }
                 matches("</") -> {
                     reader.advance()
                     reader.advance()
                     val closeName = readName()
-                    val openName = openElements.removeLastOrNull()
-                        ?: throw IllegalArgumentException("unexpected closing tag </$closeName>")
-                    require(closeName == openName) { "mismatched closing tag </$closeName> for <$openName>" }
+                    require(closeName == tag) { "mismatched closing tag </$closeName> for <$tag>" }
                     skipWs()
                     expect('>')
-                    return null
+                    return false
                 }
-
-                else -> return peekTagName()
+                else -> return true
             }
         }
     }
@@ -232,68 +242,30 @@ internal class XmlReader(private val reader: CharReader) {
         }
         val text = StringBuilder()
         val children = ArrayList<XmlElement>()
-        while (true) {
-            require(!reader.eof()) { "unterminated element <$tag>" }
-            if (reader.peek() == '<'.code) {
-                when {
-                    matches("<!--") -> skipUntilAfter("-->")
-
-                    matches("<?") -> skipUntilAfter("?>")
-
-                    matches("<![CDATA[") -> {
-                        repeat(CDATA_OPEN.length) { reader.advance() }
-                        while (!reader.eof() && !matches("]]>")) appendCurrent(text)
-                        require(!reader.eof()) { "unterminated CDATA" }
-                        repeat(3) { reader.advance() }
-                    }
-
-                    matches("</") -> {
-                        reader.advance()
-                        reader.advance()
-                        val closeName = readName()
-                        require(closeName == tag) { "mismatched closing tag </$closeName> for <$tag>" }
-                        skipWs()
-                        expect('>')
-                        break
-                    }
-
-                    else -> children.add(parseElement())
-                }
-            } else {
-                val raw = StringBuilder()
-                while (!reader.eof() && reader.peek() != '<'.code) appendCurrent(raw)
-                text.append(decodeEntities(raw.toString()))
-            }
-        }
+        while (hasChild(tag, text)) children.add(parseElement())
         return XmlElement(tag, attrs, children, text.toString())
     }
 
     private fun readName(): String {
         skipWs()
-        val sb = StringBuilder()
-        while (!reader.eof()) {
-            val ch = reader.peek().toChar()
-            if (ch.isWhitespace() || ch in NAME_STOP) break
-            sb.append(ch)
-            reader.advance()
-        }
-        require(sb.isNotEmpty()) { "expected a name" }
-        return sb.toString()
+        return scanName("name", { reader.peek() }, { reader.advance() })
     }
 
-    // Lookahead only, so materializeChild/enterPeeked still start from the `<`.
+    // Lookahead leaves the cursor at the opening bracket.
     private fun peekTagName(): String {
+        var offset = 1
+        return scanName("tag name", { reader.peek(offset) }, { offset++ })
+    }
+
+    private inline fun scanName(label: String, peek: () -> Int, advance: () -> Unit): String {
         val sb = StringBuilder()
-        var i = 1
         while (true) {
-            val c = reader.peek(i)
-            if (c < 0) break
-            val ch = c.toChar()
-            if (ch.isWhitespace() || ch in NAME_STOP) break
-            sb.append(ch)
-            i++
+            val c = peek()
+            if (c < 0 || c.toChar().isWhitespace() || c.toChar() in NAME_STOP) break
+            sb.append(c.toChar())
+            advance()
         }
-        require(sb.isNotEmpty()) { "expected a tag name" }
+        require(sb.isNotEmpty()) { "expected a $label" }
         return sb.toString()
     }
 
@@ -301,11 +273,16 @@ internal class XmlReader(private val reader: CharReader) {
         val q = reader.peek()
         require(q == '"'.code || q == '\''.code) { "expected quoted attribute value" }
         reader.advance()
-        val sb = StringBuilder()
-        while (!reader.eof() && reader.peek() != q) appendCurrent(sb)
+        val value = readText(q)
         require(!reader.eof()) { "unterminated attribute value" }
         reader.advance()
-        return decodeEntities(sb.toString())
+        return value
+    }
+
+    private fun readText(delimiter: Int): String {
+        val raw = StringBuilder()
+        while (!reader.eof() && reader.peek() != delimiter) appendCurrent(raw)
+        return decodeEntities(raw.toString())
     }
 
     private fun expect(c: Char) {
@@ -322,13 +299,13 @@ internal class XmlReader(private val reader: CharReader) {
         return true
     }
 
-    private fun skipUntilAfter(lit: String) {
+    private fun skipUntilAfter(lit: String, text: StringBuilder? = null) {
         while (!reader.eof()) {
             if (matches(lit)) {
                 repeat(lit.length) { reader.advance() }
                 return
             }
-            reader.advance()
+            if (text == null) reader.advance() else appendCurrent(text)
         }
         throw IllegalArgumentException("unterminated '$lit'")
     }

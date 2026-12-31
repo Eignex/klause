@@ -2,7 +2,6 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
@@ -55,11 +54,14 @@ class Xcsp3TableTest {
             "${Long.MAX_VALUE - 1}..${Long.MAX_VALUE}" to Long.MAX_VALUE,
         )
         for ((interval, value) in intervals) {
-            val builder = Compiler.Builder()
-            builder.addVar("x", IntDomain(value, value))
-            builder.postConflicts(intArrayOf(0), interval)
+            val source = Xcsp3.parse("""
+                <instance>
+                  <variables><var id="x">$value</var></variables>
+                  <constraints><extension><list>x</list><conflicts>$interval</conflicts></extension></constraints>
+                </instance>
+            """.trimIndent())
 
-            val result = builder.build().problem.bake().solve()
+            val result = source.problem.bake().solve()
 
             assertTrue(result is SolveResult.Unsat, interval)
         }
