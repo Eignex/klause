@@ -1,88 +1,43 @@
 package com.eignex.klause.projection
 
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.objective.ObjectiveBoundFactor
-import com.eignex.klause.ir.AssignmentCheckCapability
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
-import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.ScoringProjection
-import com.eignex.klause.lp.BuiltInRelaxationProjectionProvider
-import com.eignex.klause.lp.LinearLpProjection
-import com.eignex.klause.lp.RelaxationBuilder
-import com.eignex.klause.lp.RelaxationProjection
-import com.eignex.klause.lp.relaxation.LpPreparationCache
-import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.FactorProjectionPreparation
-import com.eignex.klause.propagation.PropagationProjection
-import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.SelectedProjectionChecks
-import com.eignex.klause.theory.BuiltInEncoderProvider
-import com.eignex.klause.theory.Encoder
-import com.eignex.klause.theory.EncodingTarget
-import com.eignex.klause.theory.TheoryEncoding
 
 /**
  * Immutable source-associated mechanism selection. Factories are retained, never mutable workspaces;
  * each engine opens its own projections. Rewrites require a new binding; checked source deletions
- * can retain descriptors through their explicit factor mapping. LP template retention belongs to an
- * LP-owned preparation cache that compatible views inherit.
+ * can retain descriptors through their explicit factor mapping. Compatible views inherit role-owned
+ * preparation state carried by this selection.
  */
 class PreparedFactorProjections internal constructor(
     /** Canonical model whose factor indices these selections describe. */
     val problem: Problem,
     /** Selectors retained for a later source rewrite. */
     val providers: FactorProjectionProviders,
-    private val propagation: ProjectionTable<PropagationProjection?> = problem.captureRole(
-        providers.propagation === BuiltInPropagationProjectionProvider,
-        providers.propagation::select,
-    ),
-    private val scoring: ProjectionTable<ScoringProjection?> = problem.captureRole(
-        providers.scoring === BuiltInScoringProjectionProvider,
-        providers.scoring::select,
-    ),
-    private val relaxation: ProjectionTable<RelaxationProjection?> = problem.captureRole(
-        providers.relaxation === BuiltInRelaxationProjectionProvider,
-        providers.relaxation::select,
-    ),
-    private val encoders: Map<EncodingTarget, ProjectionTable<Encoder>> =
-        providers.encodingTargets.associateWith { target ->
-            ProjectionTable.capture(problem.numFactors, providers.encoder === BuiltInEncoderProvider) {
-                providers.encoder.select(problem.factors[it], target)
+    private val roleTables: Map<ProjectionRoleKey<*>, ProjectionTable<Any?>> =
+        providers.roles.mapValues { (_, binding) ->
+            ProjectionTable.capture(problem.numFactors, compact = binding.isBuiltIn) {
+                binding.selectValue(problem.factors[it])
             }
         },
-    // LP template retention, shared with the compatible views this selection was derived from.
-    internal val lpPreparation: LpPreparationCache = LpPreparationCache(),
-    private val uniformClauseModel: Boolean = false,
+    private val keyedRoleTables: Map<ProjectionKeyedRoleKey<*, *>, Map<Any, ProjectionTable<Any?>>> =
+        providers.keyedRoles.mapValues { (_, binding) ->
+            binding.keys.associateWith { subKey ->
+                ProjectionTable.capture(problem.numFactors, compact = binding.isBuiltIn) {
+                    binding.selectValue(problem.factors[it], subKey)
+                }
+            }
+        },
+    private val roleStates: Map<ProjectionRoleKey<*>, RolePreparationState> = freshRoleStates(providers),
+    private val uniformFastPath: UniformFactorFastPath? = null,
 ) {
-    /** Immutable whole-relation selection in this canonical source's factor namespace. */
-    fun encoder(factorId: Int, target: EncodingTarget): Encoder = encoders.getValue(target)[factorId]
+    private val localSlots = ProjectionSlotMap()
 
-    internal fun capturedEncoder(factorId: Int, target: EncodingTarget): Encoder? =
-        encoders[target]?.getOrNull(factorId)
-
-    internal fun encoderForRequest(factorId: Int, target: EncodingTarget): Encoder? {
-        val selected = capturedEncoder(factorId, target) ?: return null
-        if (target != EncodingTarget.LINEAR || selected.enforcesSource || problem.numRealVars != 0) return selected
-        val difference = capturedEncoder(factorId, EncodingTarget.DIFFERENCE)
-            ?.takeIf { it.enforcesSource } ?: return selected
-        return Encoder(difference.support) { factor, receiver ->
-            difference.install(factor, object : TheoryEncoding by receiver {
-                override val target: EncodingTarget get() = EncodingTarget.DIFFERENCE
-            })
-        }
-    }
-
-    internal fun hasCapturedTarget(target: EncodingTarget): Boolean = target in encoders
+    internal val uniformFastPathToken: Any? get() = uniformFastPath?.token
 
     private val declarations = run {
-        val prefix = minOf(propagation.uniformSpan, scoring.uniformSpan, relaxation.uniformSpan)
+        val prefix = roleTables.values.minOfOrNull { it.uniformSpan } ?: problem.numFactors
         when {
             problem.numFactors == 0 ->
                 ProjectionTable.capture(0, providers.usesBuiltInRoleProviders, ::declaration)
@@ -100,34 +55,52 @@ class PreparedFactorProjections internal constructor(
         }
     }
 
-    private fun declaration(id: Int) = describeRoles(propagation[id], scoring[id], relaxation[id])
-
-    internal val supportsPropagation: Boolean = declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }
-    internal val uniformDeclarations: Boolean get() = declarations.isUniform
-    internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
-    internal val allBuiltInClauses: Boolean =
-        uniformClauseModel || (nativePropagation && problem.factors.all { it is Clause })
-    internal val hasEncoderRequirements: Boolean = encoders.values.any { table ->
-        !table.all { it.requiredBooleans.isEmpty() && it.requiredIntegers.isEmpty() }
-    }
-    internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
-    internal val uniformExactScoring: Boolean
-        get() = problem.numFactors > 0 && builtInScoring &&
-            declarations.all { it.assignmentCheck == AssignmentCheckCapability.EXACT }
-    internal val builtInRelaxation: Boolean = providers.relaxation === BuiltInRelaxationProjectionProvider ||
-        relaxation.indices.all(::usesBuiltInRelaxation)
-
-    internal val originalChecks: SelectedProjectionChecks? = if (
-        !nativePropagation && problem.factors.indices.any { id ->
-            requiresOriginalCheck(id) && problem.factors[id].variables.reals.isEmpty() &&
-                problem.factors[id] !is ObjectiveBoundFactor
+    private fun declaration(id: Int): FactorExecutionCapabilities {
+        val builder = FactorCapabilityBuilder()
+        for ((key, table) in roleTables) {
+            providers.roles[key]?.contribute(table[id], builder)
         }
-    ) SelectedProjectionChecks(this) else null
-
-    internal val requiresRealSourceCheck: Boolean = problem.numRealVars != 0 && problem.factors.indices.any { id ->
-        problem.factors[id].variables.reals.isNotEmpty() &&
-            (declarations[id].propagationCheck != AssignmentCheckCapability.EXACT || !usesBuiltInRelaxation(id))
+        return builder.build()
     }
+
+    internal val uniformDeclarations: Boolean get() = declarations.isUniform
+
+    internal fun allCapabilities(predicate: (FactorExecutionCapabilities) -> Boolean): Boolean =
+        declarations.all(predicate)
+
+    internal fun <T> getOrComputeLocal(key: ProjectionSlotKey<T>, compute: () -> T): T =
+        localSlots.getOrCompute(key, compute)
+
+    internal fun rolePreparationState(key: ProjectionRoleKey<*>): RolePreparationState? = roleStates[key]
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <D : Any> roleTable(key: ProjectionRoleKey<D>): ProjectionTable<D?>? =
+        roleTables[key] as? ProjectionTable<D?>
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <D : Any> roleDescriptor(key: ProjectionRoleKey<D>, factorId: Int): D? =
+        roleTables[key]?.get(factorId) as D?
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <K : Any, D : Any> keyedRoleTables(
+        key: ProjectionKeyedRoleKey<K, D>,
+    ): Map<K, ProjectionTable<D>>? = keyedRoleTables[key] as? Map<K, ProjectionTable<D>>
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <K : Any, D : Any> keyedRoleTable(
+        key: ProjectionKeyedRoleKey<K, D>,
+        subKey: K,
+    ): ProjectionTable<D>? = keyedRoleTables[key]?.get(subKey) as? ProjectionTable<D>
+
+    internal fun <D : Any> withRoleTable(
+        key: ProjectionRoleKey<D>,
+        table: ProjectionTable<D?>,
+    ): PreparedFactorProjections = PreparedFactorProjections(
+        problem = problem,
+        providers = providers,
+        roleTables = roleTables + (key to table),
+        keyedRoleTables = keyedRoleTables,
+    )
 
     /** Retain selection only for the identical canonical source; rewrites select against their own factors. */
     fun forProblem(problem: Problem): PreparedFactorProjections =
@@ -135,13 +108,13 @@ class PreparedFactorProjections internal constructor(
 
     internal fun forEngineView(view: Problem): PreparedFactorProjections = when {
         view === problem -> this
-        hasSameOrderedFactors(view) -> bindOrderedView(view, lpPreparation.inheritedForIdenticalFactors())
-        else -> create(view, providers, lpPreparation = lpPreparation.inherited())
+        hasSameOrderedFactors(view) -> bindOrderedView(view, inheritRoleStates(identicalFactors = true))
+        else -> create(view, providers, roleStates = inheritRoleStates(identicalFactors = false))
     }
 
     internal fun projectedOnSameFactors(view: Problem): PreparedFactorProjections {
         require(hasSameOrderedFactors(view)) { "projection must retain the prepared coordinates and factor order" }
-        return bindOrderedView(view, lpPreparation.inherited())
+        return bindOrderedView(view, inheritRoleStates(identicalFactors = false))
     }
 
     // Array identity establishes order without a scan; separately owned arrays need reference checks
@@ -151,10 +124,20 @@ class PreparedFactorProjections internal constructor(
             view.numRealVars == problem.numRealVars && view.numFactors == problem.numFactors &&
             (view.factors === problem.factors || view.factors.indices.all { view.factors[it] === problem.factors[it] })
 
-    private fun bindOrderedView(view: Problem, preparation: LpPreparationCache): PreparedFactorProjections =
-        PreparedFactorProjections(
-            view, providers, propagation, scoring, relaxation, encoders, preparation, uniformClauseModel,
-        )
+    private fun bindOrderedView(
+        view: Problem,
+        inherited: Map<ProjectionRoleKey<*>, RolePreparationState>,
+    ): PreparedFactorProjections =
+        PreparedFactorProjections(view, providers, roleTables, keyedRoleTables, inherited, uniformFastPath)
+
+    private fun inheritRoleStates(identicalFactors: Boolean): Map<ProjectionRoleKey<*>, RolePreparationState> =
+        if (roleStates.isEmpty()) {
+            roleStates
+        } else {
+            roleStates.mapValues { (_, state) ->
+                if (identicalFactors) state.inheritedForIdenticalFactors() else state.inherited()
+            }
+        }
 
     internal fun projected(
         view: Problem,
@@ -164,21 +147,27 @@ class PreparedFactorProjections internal constructor(
         require(factorIndices.size == view.numFactors && factorIndices.all { it in problem.factors.indices }) {
             "projection factor mapping differs from its prepared source"
         }
-        return PreparedFactorProjections(view, providers,
-            propagation.projectUniformOrReselect(factorIndices.size, { it }) { propagation[factorIndices[it]] },
-            scoring.projectUniformOrReselect(factorIndices.size, { it }) { scoring[factorIndices[it]] },
-            relaxation.projectUniformOrReselect(factorIndices.size, { it }) { relaxation[factorIndices[it]] },
-            encoders.mapValues { (_, selected) ->
-                selected.projectUniformOrReselect(
-                    factorIndices.size,
-                    { if (remap == null) it else it.remapped(remap) },
-                ) {
-                    val encoder = selected[factorIndices[it]]
-                    if (remap == null) encoder else encoder.remapped(remap)
+        return PreparedFactorProjections(
+            problem = view,
+            providers = providers,
+            roleTables = roleTables.mapValues { (_, table) ->
+                table.projectUniformOrReselect(factorIndices.size, { it }) { table[factorIndices[it]] }
+            },
+            keyedRoleTables = keyedRoleTables.mapValues { (key, tables) ->
+                val binding = providers.keyedRoles[key]
+                tables.mapValues { (_, table) ->
+                    table.projectUniformOrReselect(
+                        factorIndices.size,
+                        { if (remap == null || binding == null) it else binding.remapValue(it, remap) },
+                    ) {
+                        val descriptor = table[factorIndices[it]]
+                        if (remap == null || binding == null) descriptor else binding.remapValue(descriptor, remap)
+                    }
                 }
             },
-            if (remap == null) lpPreparation.inherited() else LpPreparationCache(),
-            uniformClauseModel = uniformClauseModel && view.numFactors > 0)
+            roleStates = if (remap == null) inheritRoleStates(identicalFactors = false) else freshRoleStates(providers),
+            uniformFastPath = uniformFastPath.takeIf { view.numFactors > 0 },
+        )
     }
 
     internal fun retained(mapping: RetainedFactors): PreparedFactorProjections {
@@ -200,25 +189,29 @@ class PreparedFactorProjections internal constructor(
     }
 
     private fun appendSelections(view: Problem): PreparedFactorProjections {
-        if (uniformClauseModel &&
-            providers.usesBuiltInRoleProviders &&
-            providers.encoder === BuiltInEncoderProvider &&
+        val fastPath = uniformFastPath
+        if (fastPath != null &&
             problem.numFactors > 0 &&
-            (problem.numFactors until view.numFactors).all { view.factors[it] is Clause }
+            (problem.numFactors until view.numFactors).all { fastPath.matches(view.factors[it]) }
         ) {
-            return uniformClauses(view, providers, LpPreparationCache())
+            return uniformFactors(view, providers, freshRoleStates(providers), fastPath)
         }
         return keepingFirst(problem.numFactors, view)
     }
 
     // The first [kept] selections, with the later factors of [view] selected afresh.
     private fun keepingFirst(kept: Int, view: Problem): PreparedFactorProjections = PreparedFactorProjections(
-        view, providers,
-        propagation.keepingFirst(kept, view, providers.propagation::select),
-        scoring.keepingFirst(kept, view, providers.scoring::select),
-        relaxation.keepingFirst(kept, view, providers.relaxation::select),
-        encoders.mapValues { (target, selected) ->
-            selected.keepingFirst(kept, view) { providers.encoder.select(it, target) }
+        problem = view,
+        providers = providers,
+        roleTables = roleTables.mapValues { (key, table) ->
+            val binding = checkNotNull(providers.roles[key])
+            table.keepingPrefix(kept, view.numFactors) { binding.selectValue(view.factors[it]) }
+        },
+        keyedRoleTables = keyedRoleTables.mapValues { (key, tables) ->
+            val binding = checkNotNull(providers.keyedRoles[key])
+            tables.mapValues { (subKey, table) ->
+                table.keepingPrefix(kept, view.numFactors) { binding.selectValue(view.factors[it], subKey) }
+            }
         },
     )
 
@@ -226,115 +219,66 @@ class PreparedFactorProjections internal constructor(
         require(this.problem === problem) { "projection selection belongs to a different canonical source" }
     }
 
-    /** Inspect captured roles for a canonical factor; [encoder] reports arithmetic representation separately. */
+    /** Inspect captured roles for a canonical factor. */
     fun capabilities(factorId: Int): FactorExecutionCapabilities = declarations[factorId]
-
-    internal fun usesBuiltInPropagation(factorId: Int): Boolean = propagation[factorId]?.builtIn == true
-
-    internal fun usesBuiltInScoring(factorId: Int): Boolean = scoring[factorId]?.builtIn == true
 
     internal fun replacedLast(view: Problem): PreparedFactorProjections {
         require(view.numFactors == problem.numFactors && view.numFactors > 0)
         return keepingFirst(view.numFactors - 1, view)
     }
 
-    internal fun requiresOriginalScoringCheck(factorId: Int): Boolean = scoring[factorId]?.builtIn == false &&
-        scoring[factorId]?.assignmentCheck == AssignmentCheckCapability.SOURCE_CERTIFICATION &&
-        problem.factors[factorId].variables.reals.isEmpty() && problem.factors[factorId] !is ObjectiveBoundFactor
-
-    internal fun requiresOriginalCheck(factorId: Int): Boolean = propagation[factorId]?.builtIn == false &&
-        propagation[factorId]?.assignmentCheck != AssignmentCheckCapability.EXACT
-
-    internal fun forOriginalPointCheck(): PreparedFactorProjections? {
-        if (supportsPropagation) return this
-        val checks = propagation.reselect(problem.numFactors) { index ->
-            if (declarations[index].propagation != PropagationCapability.UNSUPPORTED) {
-                propagation[index]
-            } else {
-                val original = BuiltInPropagationProjectionProvider.select(problem.factors[index])
-                if (original?.assignmentCheck != AssignmentCheckCapability.EXACT) return null
-                original
-            }
-        }
-        return PreparedFactorProjections(problem, providers, checks, scoring, relaxation, encoders)
-    }
-
-    internal fun hasCompleteFiniteCheck(factorId: Int): Boolean =
-        declarations[factorId].propagationCheck == AssignmentCheckCapability.EXACT ||
-            (requiresOriginalCheck(factorId) && problem.factors[factorId].variables.reals.isEmpty() &&
-                BuiltInPropagationProjectionProvider.select(problem.factors[factorId])?.assignmentCheck ==
-                AssignmentCheckCapability.EXACT)
-
-    internal fun propagator(factorId: Int, preparation: FactorProjectionPreparation?): Propagator =
-        checkNotNull(propagation[factorId]) { "unsupported propagation route for factor $factorId" }
-            .create(problem.factors[factorId], preparation)
-
-    internal fun invariant(factorId: Int, domains: Array<IntDomain>?): Invariant =
-        checkNotNull(scoring[factorId]) { "unsupported local-search route for factor $factorId" }
-            .create(problem.factors[factorId], domains)
-
-    internal fun usesBuiltInRelaxation(factorId: Int): Boolean = relaxation[factorId]?.builtIn == true ||
-        (relaxation[factorId] == null &&
-            BuiltInRelaxationProjectionProvider.select(problem.factors[factorId]) == null)
-
-    internal fun emitRelaxation(factorId: Int, builder: RelaxationBuilder, linear: LinearLpProjection?) {
-        relaxation[factorId]?.emit(problem.factors[factorId], builder, linear)
-    }
-
     internal companion object {
-        // Built-in providers select identical descriptors for every Clause; scanning once avoids
-        // six full factor passes across large SAT/MaxSAT models.
+        // Built-in providers select identical descriptors for uniform factor models; scanning once avoids
+        // repeated full factor passes across large SAT/MaxSAT models.
         fun create(
             problem: Problem,
             providers: FactorProjectionProviders,
-            lpPreparation: LpPreparationCache = LpPreparationCache(),
+            roleStates: Map<ProjectionRoleKey<*>, RolePreparationState> = freshRoleStates(providers),
         ): PreparedFactorProjections {
-            if (providers.usesBuiltInRoleProviders &&
-                providers.encoder === BuiltInEncoderProvider &&
-                problem.numFactors > 0 &&
-                problem.factors.all { it is Clause }
-            ) {
-                return uniformClauses(problem, providers, lpPreparation)
+            val fastPath = providers.uniformFastPath
+            if (fastPath != null && problem.numFactors > 0 && problem.factors.all(fastPath.matches)) {
+                return uniformFactors(problem, providers, roleStates, fastPath)
             }
-            return PreparedFactorProjections(problem, providers, lpPreparation = lpPreparation)
+            return PreparedFactorProjections(problem, providers, roleStates = roleStates)
         }
 
-        private fun uniformClauses(
+        private fun freshRoleStates(
+            providers: FactorProjectionProviders,
+        ): Map<ProjectionRoleKey<*>, RolePreparationState> {
+            var states: MutableMap<ProjectionRoleKey<*>, RolePreparationState>? = null
+            for ((key, binding) in providers.roles) {
+                val factory = binding.createPreparationState ?: continue
+                val map = states ?: LinkedHashMap<ProjectionRoleKey<*>, RolePreparationState>().also { states = it }
+                map[key] = factory()
+            }
+            return states ?: emptyMap()
+        }
+
+        private fun uniformFactors(
             problem: Problem,
             providers: FactorProjectionProviders,
-            lpPreparation: LpPreparationCache,
+            roleStates: Map<ProjectionRoleKey<*>, RolePreparationState>,
+            fastPath: UniformFactorFastPath,
         ): PreparedFactorProjections {
             val sample = problem.factors[0]
             val count = problem.numFactors
             return PreparedFactorProjections(
                 problem = problem,
                 providers = providers,
-                propagation = ProjectionTable.uniform(count, compact = true, providers.propagation.select(sample)),
-                scoring = ProjectionTable.uniform(count, compact = true, providers.scoring.select(sample)),
-                relaxation = ProjectionTable.uniform(count, compact = true, providers.relaxation.select(sample)),
-                encoders = providers.encodingTargets.associateWith { target ->
-                    ProjectionTable.uniform(count, compact = true, providers.encoder.select(sample, target))
+                roleTables = providers.roles.mapValues { (_, binding) ->
+                    ProjectionTable.uniform(count, compact = true, binding.selectValue(sample))
                 },
-                lpPreparation = lpPreparation,
-                uniformClauseModel = true,
+                keyedRoleTables = providers.keyedRoles.mapValues { (_, binding) ->
+                    binding.keys.associateWith { subKey ->
+                        ProjectionTable.uniform(count, compact = true, binding.selectValue(sample, subKey))
+                    }
+                },
+                roleStates = roleStates,
+                uniformFastPath = fastPath,
             )
         }
     }
 }
 
-private inline fun <reified T> Problem.captureRole(
-    builtIn: Boolean,
-    selectFactor: (Factor) -> T?,
-): ProjectionTable<T?> = ProjectionTable.capture(numFactors, compact = builtIn) { selectFactor(factors[it]) }
-
-private inline fun <reified T> ProjectionTable<T>.keepingFirst(
-    kept: Int,
-    view: Problem,
-    select: (Factor) -> T,
-): ProjectionTable<T> = keepingPrefix(kept, view.numFactors) { select(view.factors[it]) }
-
 internal fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
-    (this as? BakedProblem)?.factorProjections
-
-internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =
-    attachedFactorProjections() ?: FactorProjectionProviders.Default.prepare(this)
+    attachedProjections as? PreparedFactorProjections

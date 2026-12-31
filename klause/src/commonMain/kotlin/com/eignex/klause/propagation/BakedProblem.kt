@@ -94,6 +94,8 @@ class BakedProblem internal constructor(
 ) {
     override val isBakedFiniteProjection: Boolean get() = true
 
+    override val attachedProjections: Any? get() = factorProjections
+
     // Only public calls use document ids. Nested searches, including counting cells, share the compact root.
     internal val compactRoot: BakedProblem by lazy {
         if (sourceLayout == null) this else overSameColumns(

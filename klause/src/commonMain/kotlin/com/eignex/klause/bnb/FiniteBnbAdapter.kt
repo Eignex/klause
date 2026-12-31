@@ -79,7 +79,7 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withCompactedModel
 import com.eignex.klause.lp.relaxation.withModel
-import com.eignex.klause.projection.selectedFactorProjections
+import com.eignex.klause.lp.requiresRealSourceCheck
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationResult
@@ -101,6 +101,7 @@ import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.leafLinearEncodingProvider
 import com.eignex.klause.theory.requiresRealCompletionSearch
+import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
@@ -2328,7 +2329,7 @@ internal class FiniteBnbAdapter(
                             sink.lp,
                             solveContext,
                             pricing,
-                            encodingProvider = problem.selectedFactorProjections().leafLinearEncodingProvider(),
+                            encodingProvider = problem.selectedEncoderProjections().leafLinearEncodingProvider(),
                         )
                     }
                 } else null

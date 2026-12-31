@@ -8,6 +8,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -83,7 +85,7 @@ class SelectedEncoderRequestTest {
         ))
         val integers = mapOf(SourceIntId(0) to bigIntOf(1), SourceIntId(1) to bigIntOf(2))
         val booleans = mapOf(SourceBoolId(0) to true, SourceBoolId(1) to false)
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         val model = assertNotNull(selected.linearTheoryModel(EncodingTarget.LINEAR,
             fixedIntegers = integers, fixedBooleans = booleans))
         val first = assertIs<EncodedTheoryFactor>(model.factors.first()).attribution
@@ -246,7 +248,7 @@ class SelectedEncoderRequestTest {
     fun `captured integer pins should respect source bounds and holes`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2).excludeValue(1)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)))
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         for (value in listOf(-1L, 1L, 3L)) {
             var decline: EncoderDecline? = null
 
@@ -262,7 +264,7 @@ class SelectedEncoderRequestTest {
     fun `an open source condition should not be limited by its finite fallback box`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)), openIntHi = booleanArrayOf(true))
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         val request = assertNotNull(selected.requestEncoders(EncodingTarget.LINEAR, listOf(0),
             fixedIntegers = mapOf(SourceIntId(0) to bigIntOf(7))))
 

@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationState
@@ -22,6 +21,7 @@ import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.componentPlan

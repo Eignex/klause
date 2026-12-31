@@ -23,7 +23,9 @@ internal fun PreparedFactorProjections.requestEncoders(
     onFailure: (EncoderFailure) -> Unit = {},
     onDecline: (EncoderDecline) -> Unit = {},
 ): SelectedEncoderRequest? {
-    require(hasCapturedTarget(target)) { "consumer target was not captured for this source" }
+    require(providers.encoder == null || hasCapturedTarget(target)) {
+        "consumer target was not captured for this source"
+    }
     return SelectedEncoderRequest.prepare(
         this, target, indices, fixedIntegers, fixedBooleans,
         cancellation, completeFiniteConditions, onDecline, onFailure,
@@ -75,6 +77,7 @@ internal class SelectedEncoderRequest private constructor(
                 return admission?.exhausted == true || polling.pollStop()
             }
             if (stop()) return decline(EncoderDecline.RESOURCE)
+            if (selection.providers.encoder == null) return decline(EncoderDecline.UNSUPPORTED, indices.firstOrNull())
             val source = selection.problem
             val integers = fixedIntegers.toMap()
             val booleans = fixedBooleans.toMap()

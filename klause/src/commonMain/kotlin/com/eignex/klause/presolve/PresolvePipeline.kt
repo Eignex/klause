@@ -16,7 +16,9 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.propagation.reusesBake
+import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport

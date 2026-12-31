@@ -7,6 +7,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
+import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -96,7 +98,7 @@ class ConditionedLinearEncodingTest {
             realUpper = doubleArrayOf(1.0, 1.0),
         )
 
-        val supported = FactorProjectionProviders.Default.prepare(source).conditionedLinearSupported(0)
+        val supported = FactorProjectionProviders.default().prepare(source).conditionedLinearSupported(0)
 
         assertFalse(supported)
     }
@@ -110,7 +112,7 @@ class ConditionedLinearEncodingTest {
             realUpper = doubleArrayOf(1.0, 4096.0),
         )
 
-        val supported = FactorProjectionProviders.Default.prepare(source).conditionedLinearSupported(0)
+        val supported = FactorProjectionProviders.default().prepare(source).conditionedLinearSupported(0)
 
         assertFalse(supported)
     }

@@ -12,7 +12,6 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.coordinateValues
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.PlannedSearch
@@ -29,6 +28,7 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.finiteLinear
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.solver.validation.verifyRealCoordinates

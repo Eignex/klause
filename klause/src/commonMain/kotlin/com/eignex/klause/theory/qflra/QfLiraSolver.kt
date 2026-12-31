@@ -38,7 +38,6 @@ import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.toStats
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.solution.snapshotValues
 import com.eignex.klause.solver.search.AssembledSearchModel
@@ -75,6 +74,7 @@ import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
@@ -167,7 +167,7 @@ class ExactLiraSearchComponent internal constructor(
     constructor(
         model: Problem,
         modelContribution: ((ExactLiraAssignment, SearchModel) -> Unit)? = null,
-    ) : this(model, model.selectedFactorProjections(), modelContribution = modelContribution)
+    ) : this(model, model.selectedEncoderProjections(), modelContribution = modelContribution)
 
     /** Open private exact state from the selected whole source relations. */
     constructor(

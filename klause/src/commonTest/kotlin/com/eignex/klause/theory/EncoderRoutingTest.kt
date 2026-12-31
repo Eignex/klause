@@ -38,7 +38,6 @@ import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
@@ -64,6 +63,7 @@ import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.PreparedExecutionKind

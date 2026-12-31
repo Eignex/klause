@@ -20,7 +20,9 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
@@ -69,7 +71,7 @@ class OpenSourcePreparationTest {
     fun `certified deletion should retain immutable rows with reduced source attribution`() {
         val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(unitRow, unitRow, Abs.real(0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(2.0, 2.0))
-        val projections = FactorProjectionProviders.Default.prepare(model)
+        val projections = FactorProjectionProviders.default().prepare(model)
         val captured = model.componentPlan(projections)
         val original = requireNotNull(captured.encodedTheoryFragment(model)).factors
             .filterIsInstance<EncodedTheoryFactor>().filter { it.attribution.sourceFactorIndex == 2 }
@@ -105,7 +107,7 @@ class OpenSourcePreparationTest {
                 Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0L),
                 Linear(longArrayOf(0, 0), intArrayOf(0, 2), LinearOp.EQ, 0L),
             ))
-        val projections = FactorProjectionProviders.Default.prepare(model)
+        val projections = FactorProjectionProviders.default().prepare(model)
         val captured = model.componentPlan(projections)
         assertTrue(captured.factorEncoded(0))
 
@@ -118,7 +120,7 @@ class OpenSourcePreparationTest {
     fun `uncertified deletion should prepare fresh rows`() {
         val model = repeatedRow()
         val reduced = model.withFactors(arrayOf(unitRow))
-        val projections = FactorProjectionProviders.Default.prepare(model)
+        val projections = FactorProjectionProviders.default().prepare(model)
         val captured = model.componentPlan(projections)
         val original = requireNotNull(captured.encodedTheoryFragment(model)).factors.first()
         val preparation = PreparedSource(model, reduced, false, null, emptyList(), SourceRebuilds.NONE, null)
@@ -131,7 +133,7 @@ class OpenSourcePreparationTest {
     @Test
     fun `deletion after resource declined capture should prepare complete rows`() {
         val model = repeatedRow()
-        val projections = FactorProjectionProviders.Default.prepare(model)
+        val projections = FactorProjectionProviders.default().prepare(model)
         val captured = model.componentPlan(projections, cancellation = ExecutionControl { true })
 
         val planned = model.planned(dependentRows, projections, captured)
@@ -144,7 +146,7 @@ class OpenSourcePreparationTest {
     @Test
     fun `a changed source should select a fresh plan despite identical factors`() {
         val model = refutable()
-        val projections = FactorProjectionProviders.Default.prepare(model)
+        val projections = FactorProjectionProviders.default().prepare(model)
         val captured = model.componentPlan(projections)
         val changed = Problem(numBoolVars = 0, intBounds = model.intBounds, factors = model.factors.copyOf())
 
@@ -157,7 +159,7 @@ class OpenSourcePreparationTest {
     @Test
     fun `a resource declined capture should retry planning under the current token`() {
         val model = refutable()
-        val projections = FactorProjectionProviders.Default.prepare(model)
+        val projections = FactorProjectionProviders.default().prepare(model)
         val captured = model.componentPlan(projections, cancellation = ExecutionControl { true })
         assertEquals(EncoderDecline.RESOURCE, captured.encodingDecline)
 

@@ -25,12 +25,15 @@ import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.allBuiltInClauses
+import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.conditionedLinearSupported
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
@@ -154,7 +157,7 @@ class PreparedSourcePlan private constructor(
         realCoordinates: List<Int> = ComponentIndices.range(sourceRealCount),
         operations: Set<ExecutionOperation> = sourceOperations,
         factorProjections: PreparedFactorProjections? = execution.componentPlan?.factorProjections
-            ?: execution.model?.let { FactorProjectionProviders.Default.prepare(it) },
+            ?: execution.model?.let { FactorProjectionProviders.default().prepare(it) },
     ) : this(
         PreparedSourceStructure(
             originalSource, execution, components, sourceBoolCount, sourceIntCount, sourceRealCount,
@@ -475,7 +478,7 @@ internal fun Problem.prepareExecutionPlan(
     maximize: Boolean,
     preferFinite: Boolean,
     providers: FactorProjectionProviders = (this as? BakedProblem)?.projectionProviders
-        ?: FactorProjectionProviders.Default,
+        ?: FactorProjectionProviders.default(),
     projections: PreparedFactorProjections = (this as? BakedProblem)?.factorProjections
         ?.takeIf { it.providers === providers } ?: providers.prepare(this),
     cancellation: ExecutionControl = ExecutionControl.Never,
@@ -553,9 +556,9 @@ internal fun Problem.requiresPolynomialCompletion(
         val hasDiscretePropagation = factor.variables.reals.isEmpty() &&
             projections.capabilities(index).propagation != PropagationCapability.UNSUPPORTED
         if (hasDiscretePropagation && !openInteger) continue
-        if (!projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
+        if (projections.capturedEncoder(index, EncodingTarget.LINEAR)?.enforcesSource != true &&
             !(openInteger && projections.conditionedLinearSupported(index)) &&
-            (projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource ||
+            (projections.capturedEncoder(index, EncodingTarget.POLYNOMIAL)?.enforcesSource == true ||
                 (factor is RealFunction && semantics.effective.feasibilityTolerance?.isExact == false)) &&
             (!hasDiscretePropagation || factor.intVars.any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) }) &&
             (!preferFinite || !finiteRealFactorSupported(index, projections))
@@ -666,7 +669,7 @@ internal fun Problem.preparePolynomialExecutionPlan(
     original: Any = this,
     objective: LinearObjective? = null,
     maximize: Boolean = false,
-    providers: FactorProjectionProviders = FactorProjectionProviders.Default,
+    providers: FactorProjectionProviders = FactorProjectionProviders.default(),
     projections: PreparedFactorProjections = providers.prepare(this),
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan {
@@ -850,7 +853,7 @@ internal fun NonlinearIntegerProblem.prepareExecutionPlan(
 
 /** Prepare native finite relations beside exact, incomplete function completion. */
 fun TranscendentalProblem.prepareExecutionPlan(
-    providers: FactorProjectionProviders = FactorProjectionProviders.Default,
+    providers: FactorProjectionProviders = FactorProjectionProviders.default(),
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan = factorModel?.let { prepareFactorCompletion(providers.prepare(it), cancellation) }
     ?: prepareTranscendentalExecutionPlan()

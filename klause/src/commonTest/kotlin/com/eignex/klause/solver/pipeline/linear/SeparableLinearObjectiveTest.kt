@@ -27,6 +27,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
@@ -98,7 +99,7 @@ class SeparableLinearObjectiveTest {
                 val view = assertNotNull(invocation.linearSource).view
                 assertEquals(if (exact) 10 else 6, view.model.numFactors)
                 assertEquals(4, view.model.numRealVars)
-                val layout = FactorProjectionProviders.Default.prepare(view.model)
+                val layout = FactorProjectionProviders.default().prepare(view.model)
                     .independentLayout(ExecutionControl.Never)
                 assertEquals(2, layout.groups.size)
 
@@ -366,7 +367,7 @@ class SeparableLinearObjectiveTest {
         val view = assertNotNull(
             lowerLinearSource(source, ProblemSettings(), numerical = false, ExecutionControl.Never),
         )
-        val layout = FactorProjectionProviders.Default.prepare(view.model)
+        val layout = FactorProjectionProviders.default().prepare(view.model)
             .independentLayout(ExecutionControl.Never)
         assertEquals(2, layout.groups.size)
 
@@ -402,7 +403,7 @@ class SeparableLinearObjectiveTest {
                 maximize = false,
             )
             val view = assertNotNull(invocation.linearSource).view
-            val layout = FactorProjectionProviders.Default.prepare(view.model)
+            val layout = FactorProjectionProviders.default().prepare(view.model)
                 .independentLayout(ExecutionControl.Never)
             assertEquals(2, layout.groups.size)
 
@@ -545,7 +546,7 @@ class SeparableLinearObjectiveTest {
         assertEquals(BigFraction.ONE, view.objectiveScale)
         assertEquals(4, view.model.numRealVars)
         assertEquals(view.constraintFactorCount + 2, view.model.numFactors)
-        val layout = FactorProjectionProviders.Default.prepare(view.model)
+        val layout = FactorProjectionProviders.default().prepare(view.model)
             .independentLayout(ExecutionControl.Never)
         assertEquals(2, layout.groups.size)
 

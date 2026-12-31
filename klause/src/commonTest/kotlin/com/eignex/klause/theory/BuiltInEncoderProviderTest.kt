@@ -22,6 +22,8 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.factor.compressViolation
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
+import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
@@ -121,7 +123,7 @@ class BuiltInEncoderProviderTest {
             realLower = doubleArrayOf(-5.0),
             realUpper = doubleArrayOf(5.0),
         )
-        val prepared = FactorProjectionProviders.Default.prepare(source)
+        val prepared = FactorProjectionProviders.default().prepare(source)
         for (k in 0L..3L) {
             val fragment = assertNotNull(
                 prepared.linearTheoryModel(

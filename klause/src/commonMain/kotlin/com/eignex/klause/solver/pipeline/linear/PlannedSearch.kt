@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.execution.PreparedSearchRegistration
 import com.eignex.klause.solver.execution.PreparedSearchRegistrations

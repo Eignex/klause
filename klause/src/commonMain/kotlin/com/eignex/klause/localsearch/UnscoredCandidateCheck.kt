@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
@@ -30,8 +29,8 @@ internal class UnscoredCandidateCheck(
             val rows = HashSet<ParityRowKey>()
             for (id in problem.factors.indices) {
                 val peer = problem.factors[id] as? Xor ?: continue
-                val capabilities = selection?.capabilities(id) ?: peer.executionCapabilities()
-                if (id in enforcingPeers || capabilities.assignmentCheck == AssignmentCheckCapability.EXACT) {
+                val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: peer.scoringAssignmentCheck()
+                if (id in enforcingPeers || assignmentCheck == AssignmentCheckCapability.EXACT) {
                     rows.add(parityRowKey(peer))
                 }
             }
@@ -40,14 +39,14 @@ internal class UnscoredCandidateCheck(
         problem.factors.indices.filter { id ->
             if (id in enforcingPeers) return@filter false
             val factor = problem.factors[id]
-            val capabilities = selection?.capabilities(id) ?: factor.executionCapabilities()
-            if (factor is GaussianXor && capabilities.assignmentCheck != AssignmentCheckCapability.EXACT) {
+            val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: factor.scoringAssignmentCheck()
+            if (factor is GaussianXor && assignmentCheck != AssignmentCheckCapability.EXACT) {
                 return@filter factor.constraints.any { row ->
                     val key = parityRowKey(row)
                     !(key.vars.isEmpty() && key.parity == 0) && key !in enforcedParityRows
                 }
             }
-            capabilities.assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
+            assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
                 selection?.requiresOriginalScoringCheck(id) == true
         }.toIntArray()
     }

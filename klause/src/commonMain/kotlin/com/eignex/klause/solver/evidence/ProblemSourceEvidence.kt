@@ -20,7 +20,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.rowsInto
-import com.eignex.klause.projection.executionCapabilities
+import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -174,7 +174,8 @@ fun Problem.sourceProofContext(
             }
             if (source.factors.any {
                     it.variables.reals.isEmpty() &&
-                        it.executionCapabilities().propagationCheck != AssignmentCheckCapability.EXACT
+                        BuiltInPropagationProjectionProvider.select(it)?.assignmentCheck !=
+                        AssignmentCheckCapability.EXACT
                 }
             ) return SourceEvidenceCheck.Unavailable("original finite factor has no complete source witness checker")
             if (cancellation()) return SourceEvidenceCheck.Unavailable("original-source check cancelled")

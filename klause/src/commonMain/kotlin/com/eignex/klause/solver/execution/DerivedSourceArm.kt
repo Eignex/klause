@@ -5,13 +5,13 @@ import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.IndependentCoordinates
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.extractGroupLayout
 import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.source.ColumnBlocks
 import com.eignex.klause.solver.source.SourceColumns
 import com.eignex.klause.solver.source.SourceCompletion

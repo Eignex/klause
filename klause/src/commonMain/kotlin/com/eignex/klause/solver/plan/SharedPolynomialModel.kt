@@ -23,6 +23,7 @@ import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.requestEncoders
@@ -259,7 +260,7 @@ internal class SharedPolynomialModel private constructor(
             for ((index, factor) in source.factors.withIndex()) {
                 if (stopped()) return null
                 if (participating[index]) continue
-                if (!projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource) continue
+                if (projections.capturedEncoder(index, EncodingTarget.POLYNOMIAL)?.enforcesSource != true) continue
                 for (id in factor.intVars) {
                     if (stopped()) return null
                     (intIncident[id] ?: IntArrayList(2).also { intIncident[id] = it }).add(index)

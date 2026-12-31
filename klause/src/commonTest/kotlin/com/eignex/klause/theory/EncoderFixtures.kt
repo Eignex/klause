@@ -11,6 +11,7 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.qfnra.PolynomialFormula

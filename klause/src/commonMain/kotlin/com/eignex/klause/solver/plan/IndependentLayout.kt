@@ -18,6 +18,9 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.IndependentComponentStats
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
+import com.eignex.klause.theory.capturedEncoder
+import com.eignex.klause.theory.encodingTargets
+import com.eignex.klause.theory.hasEncoderRequirements
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.stoppedAfter
@@ -114,7 +117,7 @@ private fun PreparedFactorProjections.independentGroups(
             if (!visit(1L + factor.variableVisits)) return null
             components.link(factor, index)
             for (target in targets) {
-                val encoder = encoder(index, target)
+                val encoder = capturedEncoder(index, target) ?: continue
                 for (id in encoder.requiredBooleans.keys) {
                     if (!visit()) return null
                     if (id.index !in 0 until source.numBoolVars) return emptyList()
@@ -334,7 +337,7 @@ private inline fun PreparedFactorProjections.readCoordinates(
         if (!scan.visit(1L + factor.variableVisits)) return false
         factor.forEachVariable(onBool, onInt, onReal)
         for (target in targets) {
-            val encoder = encoder(index, target)
+            val encoder = capturedEncoder(index, target) ?: continue
             for (id in encoder.requiredBooleans.keys) {
                 if (!scan.visit(1)) return false
                 onBool(id.index)

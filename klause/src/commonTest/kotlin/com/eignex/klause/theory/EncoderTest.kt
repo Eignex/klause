@@ -21,7 +21,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -38,6 +37,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.PreparedExecutionKind
 import com.eignex.klause.solver.plan.PreparedPlanDecline

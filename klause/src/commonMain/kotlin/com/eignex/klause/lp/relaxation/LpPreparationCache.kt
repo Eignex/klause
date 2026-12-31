@@ -3,7 +3,10 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.RelaxationProjectionRole
+import com.eignex.klause.lp.builtInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.RolePreparationState
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.concurrent.atomics.AtomicReference
@@ -16,18 +19,20 @@ internal class LpPreparationCache private constructor(
     private val rowScope: Any,
     private val sourceSlot: AtomicReference<LpPreparationState?>,
     private val finiteSlot: AtomicReference<LpPreparationState?>,
-) {
+) : RolePreparationState {
     constructor() : this(
-        LpPreparationNamespace(), Any(),
-        AtomicReference<LpPreparationState?>(null), AtomicReference<LpPreparationState?>(null),
+        LpPreparationNamespace(),
+        Any(),
+        AtomicReference<LpPreparationState?>(null),
+        AtomicReference<LpPreparationState?>(null),
     )
 
     // A fresh row layout token makes the next preparation validate the view's own factor identities.
-    fun inherited(): LpPreparationCache = LpPreparationCache(namespace, Any(), sourceSlot, finiteSlot)
+    override fun inherited(): LpPreparationCache = LpPreparationCache(namespace, Any(), sourceSlot, finiteSlot)
 
     // Sharing the row layout token lets template rebinding skip its identity scan, so only a caller that
     // checked the view's ordered factors are identical may use it.
-    fun inheritedForIdenticalFactors(): LpPreparationCache =
+    override fun inheritedForIdenticalFactors(): LpPreparationCache =
         LpPreparationCache(namespace, rowScope, sourceSlot, finiteSlot)
 
     private fun slot(problem: Problem): AtomicReference<LpPreparationState?> =
@@ -108,6 +113,9 @@ internal class LpPreparationCache private constructor(
     }
 }
 
+private fun PreparedFactorProjections.lpPreparationCache(): LpPreparationCache? =
+    rolePreparationState(RelaxationProjectionRole) as? LpPreparationCache
+
 internal fun PreparedFactorProjections.prepareLpTemplates(
     objective: LinearObjective?,
     token: ExecutionControl,
@@ -116,12 +124,13 @@ internal fun PreparedFactorProjections.prepareLpTemplates(
     earned: Boolean = false,
     compileBoundRows: Boolean = false,
     onWork: (Long) -> Unit = {},
-): LpPreparationTemplates? =
-    lpPreparation.prepare(this, objective, token, reuseIndexes, reuseMetadata, earned, compileBoundRows, onWork)
+): LpPreparationTemplates? = lpPreparationCache()?.prepare(
+    this, objective, token, reuseIndexes, reuseMetadata, earned, compileBoundRows, onWork,
+)
 
 // Funds later earned preparation with completed construction work.
 internal fun PreparedFactorProjections.recordLpConstruction(
     completedUnits: Long,
     token: ExecutionControl,
     onWork: (Long) -> Unit,
-): Boolean = lpPreparation.recordConstruction(this, completedUnits, token, onWork)
+): Boolean = lpPreparationCache()?.recordConstruction(this, completedUnits, token, onWork) == true

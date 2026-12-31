@@ -14,7 +14,7 @@ import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.MoveSource
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
-import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.WorkMeter
 
 // A failed repair can bump weights and restart the next pick without touching an operator score.

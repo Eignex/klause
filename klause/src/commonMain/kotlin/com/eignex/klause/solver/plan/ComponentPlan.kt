@@ -16,6 +16,7 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpIntId
+import com.eignex.klause.propagation.usesBuiltInPropagation
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -25,6 +26,8 @@ import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.RetainedLinearEncoding
 import com.eignex.klause.theory.conditionedLinearSupported
+import com.eignex.klause.theory.encoder
+import com.eignex.klause.theory.encoderForRequest
 import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.theory.qflra.supportsExactBooleanRelations
 import com.eignex.klause.theory.qflra.supportsExactLira
@@ -67,7 +70,7 @@ class ComponentPlan internal constructor(
     /** What left the model without a route, or null when it has one. */
     val unplaceable: UnplaceableColumn? = null,
     internal val factorProjections: PreparedFactorProjections = (source as? BakedProblem)?.factorProjections
-        ?: FactorProjectionProviders.Default.prepare(source),
+        ?: FactorProjectionProviders.default().prepare(source),
     private val encodingFactors: BooleanArray? = factorOwners?.let { owners ->
         BooleanArray(owners.size) { owners[it] == FactorOwner.THEORY }
     },
@@ -345,7 +348,7 @@ class ComponentPlan internal constructor(
         projections: PreparedFactorProjections?,
     ): RetainedLinearEncoding? =
         if (source === mapping.source && factorProjections === projections &&
-            projections.providers === FactorProjectionProviders.Default && encodingDecline == null &&
+            projections.providers.isBuiltInDefault && encodingDecline == null &&
             hasTheoryComponent && installedFragment != null
         ) RetainedLinearEncoding(mapping, installedTarget, installedFragment) else null
 
@@ -382,7 +385,7 @@ fun Problem.componentPlan(
     preferFinite: Boolean = false,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): ComponentPlan = componentPlan(
-    (this as? BakedProblem)?.factorProjections ?: FactorProjectionProviders.Default.prepare(this),
+    (this as? BakedProblem)?.factorProjections ?: FactorProjectionProviders.default().prepare(this),
     preferFinite, cancellation,
 )
 
@@ -445,7 +448,8 @@ internal fun Problem.buildComponentPlan(
         if (!eligible) allLinearEligible = false
     }
     val hasOpenInt = intOwners.any { it == IntVariableOwner.THEORY }
-    val customDifference = numRealVars == 0 && projections.providers.encoder !== BuiltInEncoderProvider
+    val customDifference = numRealVars == 0 && projections.providers.encoder != null &&
+        projections.providers.encoder !== BuiltInEncoderProvider
     val mayBeJointFinite = !preparationStopped && numRealVars == 0 && !hasOpenInt
     val allFactors = if (mayBeJointFinite && (allLinearEligible || customDifference)) factors.indices.toList() else null
     // Full-model LINEAR encoding is needed only for the pure-finite joint-theory route and only when every factor is

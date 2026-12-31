@@ -24,6 +24,8 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchExactIntValue
@@ -88,7 +90,7 @@ class SelectionEncoderTest {
         val cancellation = ExecutionControl(Cancellation { work >= 2 }, WorkMeter { work += it })
         val declines = mutableListOf<EncoderDecline>()
 
-        val installed = FactorProjectionProviders.Default.prepare(source).installLinearFactor(
+        val installed = FactorProjectionProviders.default().prepare(source).installLinearFactor(
             0,
             EncodingTarget.LINEAR,
             cancellation = cancellation,
@@ -152,7 +154,7 @@ class SelectionEncoderTest {
                 inertPropagation("The complete arithmetic peer enforces the source relation.")
             },
         )
-        for (providers in listOf(FactorProjectionProviders.Default, encoded)) {
+        for (providers in listOf(FactorProjectionProviders.default(), encoded)) {
             val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
 
             val result = plan.search(source, plan.cpSourceDomains(source)).use {
@@ -187,7 +189,7 @@ class SelectionEncoderTest {
             assertIs<SearchResult.Exhausted>(result)
             assertSame(relation, source.factors[0])
             val installed = assertNotNull(
-                FactorProjectionProviders.Default.prepare(source)
+                FactorProjectionProviders.default().prepare(source)
                     .installLinearFactor(0, EncodingTarget.LINEAR),
             )
             assertEquals(setOf(0), installed.map { it.attribution.sourceFactorIndex }.toSet())

@@ -19,6 +19,7 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.encoder
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -102,7 +103,7 @@ class PreparedFactorSupportTest(
     @Test
     fun `open integer polynomial traversal should require an enforcing owner for every source relation`() {
         val source = source(arrayOf(factor, Product.real(2, 2, 3)), open = true)
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         val nativeOnly = setOf(
             "exactRealEquality", "realFunction", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
             "globalCardinality", "nValue", "reified", "binPacking", "sort", "valuePrecedeChain",

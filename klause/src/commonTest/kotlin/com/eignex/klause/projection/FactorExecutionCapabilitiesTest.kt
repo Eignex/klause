@@ -25,13 +25,17 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
+import com.eignex.klause.localsearch.scoring
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.propagation
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.default
+import com.eignex.klause.solver.plan.executionCapabilities
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -49,7 +53,7 @@ class FactorExecutionCapabilitiesTest {
             numRealVars = 3, realLower = DoubleArray(3), realUpper = DoubleArray(3) { 1.0 })
 
         val direct = factor.executionCapabilities()
-        val captured = FactorProjectionProviders.Default.prepare(problem).capabilities(0)
+        val captured = FactorProjectionProviders.default().prepare(problem).capabilities(0)
 
         assertEquals(AssignmentCheckCapability.UNSUPPORTED, direct.propagationCheck)
         assertEquals(captured, direct)
@@ -178,7 +182,7 @@ class FactorExecutionCapabilitiesTest {
         )
         val problem = Problem(4, 4, Array(4) { IntDomain(0, 3) }, factors.map { it.first }.toTypedArray(),
             numRealVars = 3, realLower = DoubleArray(3), realUpper = DoubleArray(3) { 2.0 })
-        val providers = FactorProjectionProviders.Default
+        val providers = FactorProjectionProviders.default()
         val prepared = providers.prepare(problem)
 
         for ((id, entry) in factors.withIndex()) {
@@ -187,8 +191,8 @@ class FactorExecutionCapabilitiesTest {
             val name = "$id ${factor::class.simpleName}"
             assertEquals(expected, capabilities.copy(inertReason = null), name)
             assertEquals(capabilities, prepared.capabilities(id), name)
-            val propagation = assertNotNull(providers.propagation.select(factor))
-            val scoring = assertNotNull(providers.scoring.select(factor))
+            val propagation = assertNotNull(assertNotNull(providers.propagation).select(factor))
+            val scoring = assertNotNull(assertNotNull(providers.scoring).select(factor))
             assertEquals(expected.propagation == PropagationCapability.INERT, propagation.inertReason != null, name)
             assertEquals(expected.scoring == ScoringCapability.INERT, scoring.inertReason != null, name)
             assertEquals(

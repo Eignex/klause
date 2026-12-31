@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -34,7 +35,7 @@ class AllDifferentEncoderTest {
         val cancellation = ExecutionControl(Cancellation { charged > 1 }, WorkMeter { charged += it })
         val declines = mutableListOf<EncoderDecline>()
 
-        val installed = FactorProjectionProviders.Default.prepare(source).installLinearFactor(0,
+        val installed = FactorProjectionProviders.default().prepare(source).installLinearFactor(0,
             EncodingTarget.LINEAR, cancellation = cancellation, onDecline = declines::add)
 
         assertNull(installed)
@@ -49,7 +50,7 @@ class AllDifferentEncoderTest {
                 presents = intArrayOf(Lit.make(0, true), Lit.make(1, false)), exceptSet = longArrayOf(7))
             val source = Problem(2, 2, Array(2) { IntDomain(value, value) }, arrayOf<Factor>(relation,
                 Clause(intArrayOf(Lit.make(0, present))), Clause(intArrayOf(Lit.make(1, false)))))
-            val installed = assertNotNull(FactorProjectionProviders.Default.prepare(source)
+            val installed = assertNotNull(FactorProjectionProviders.default().prepare(source)
                 .linearTheoryModel(EncodingTarget.LINEAR))
 
             val result = BacktrackSolver.source(installed).solve(BacktrackParams(randomSeed = 0L))

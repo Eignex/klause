@@ -13,6 +13,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.buildComponentPlan
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline
@@ -88,12 +89,12 @@ internal fun PreparedSource.planned(
             val selection = budget.observePreparation(
                 PresolvePreparationStage.SOURCE_SELECTION, PresolveLane.SOURCE, model, token,
             ) { selectionToken, _ ->
-                val mapping = if (model === problem && projections?.providers === FactorProjectionProviders.Default) {
+                val mapping = if (model === problem && projections?.providers?.isBuiltInDefault == true) {
                     retainedFactors(selectionToken)
                 } else null
                 retained = mapping?.let { capturedPlan?.retainedEncoding(it, projections) }
                 if (retained != null) requireNotNull(projections).retained(requireNotNull(mapping))
-                else projections?.forEngineView(model) ?: FactorProjectionProviders.Default.prepare(model)
+                else projections?.forEngineView(model) ?: FactorProjectionProviders.default().prepare(model)
             }
             budget.observePreparation(
                 PresolvePreparationStage.SOURCE_OWNERSHIP, PresolveLane.SOURCE, model, token,

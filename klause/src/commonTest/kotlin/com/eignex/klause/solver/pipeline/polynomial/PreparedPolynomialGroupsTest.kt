@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.extractGroupLayout
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.util.ExecutionControl
@@ -34,7 +35,7 @@ class PreparedPolynomialGroupsTest {
         }
         factors.add(Product.real(0, 0, 1))
         val model = realProblem(nextBool, factors)
-        val selection = FactorProjectionProviders.Default.prepare(model)
+        val selection = FactorProjectionProviders.default().prepare(model)
         val layout = selection.independentLayout(ExecutionControl.Never)
         val groupLayout = assertNotNull(selection.extractGroupLayout(layout.groups, ExecutionControl.Never))
 
@@ -87,7 +88,7 @@ class PreparedPolynomialGroupsTest {
                 Product.real(0, 0, 1),
             ),
         )
-        val selection = FactorProjectionProviders.Default.prepare(model)
+        val selection = FactorProjectionProviders.default().prepare(model)
         val layout = selection.independentLayout(ExecutionControl.Never)
         val groupLayout = assertNotNull(selection.extractGroupLayout(layout.groups, ExecutionControl.Never))
 
@@ -113,7 +114,7 @@ class PreparedPolynomialGroupsTest {
         }
         factors.add(Product.real(0, 0, 1))
         val model = realProblem(blockCount, factors)
-        val selection = FactorProjectionProviders.Default.prepare(model)
+        val selection = FactorProjectionProviders.default().prepare(model)
         val layout = selection.independentLayout(ExecutionControl.Never)
         val groupLayout = assertNotNull(selection.extractGroupLayout(layout.groups, ExecutionControl.Never))
         var polls = 0

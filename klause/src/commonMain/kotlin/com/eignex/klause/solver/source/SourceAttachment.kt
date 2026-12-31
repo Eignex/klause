@@ -18,6 +18,7 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.plan.SourceDefinitionReferences
+import com.eignex.klause.solver.plan.default
 
 /** Borrowed canonical source structure with owned invocation metadata. */
 class SourceAttachment private constructor(
@@ -91,7 +92,7 @@ class SourceAttachment private constructor(
     internal val problem: Problem get() = requireNotNull(factorSource) { "source attachment contains a native formula" }
     internal val factorProblem: Problem? get() = factorSource
     internal val providers: FactorProjectionProviders get() = (factorSource as? BakedProblem)?.projectionProviders
-        ?: FactorProjectionProviders.Default
+        ?: FactorProjectionProviders.default()
     private val definitions = definitionHints.toList()
     private val search = searchHints?.captured()
 

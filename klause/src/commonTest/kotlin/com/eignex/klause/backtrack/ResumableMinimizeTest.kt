@@ -31,6 +31,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -53,7 +54,7 @@ class ResumableMinimizeTest {
             Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3L)),
                 LinearOp.GE, BigFraction.ONE),
         ), numRealVars = 1, realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake(FactorProjectionProviders.Default)
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake(FactorProjectionProviders.default())
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val params = BacktrackParams(randomSeed = 0L, toleranceCheck = FiniteSourceAcceptance({ false }, true))
 

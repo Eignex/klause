@@ -33,6 +33,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -200,7 +202,7 @@ class LpRetainedSourcesTest {
                     Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.GE, 2L * origin + 3L),
                 ), openIntHi = booleanArrayOf(false, open))
                 val consumer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L)),
-                    projections = FactorProjectionProviders.Default.prepare(problem),
+                    projections = FactorProjectionProviders.default().prepare(problem),
                     reuseSourceTemplates = templates, reuseTemplateMetadata = metadata)
                 val sources = LpRetainedSources(problem, consumer)
                 LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->

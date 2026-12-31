@@ -231,7 +231,7 @@ class SharedPolynomialModelTest {
         )
         var polls = 0
         val stop = ExecutionControl { ++polls > 15_000 }
-        val projections = FactorProjectionProviders.Default.prepare(source)
+        val projections = FactorProjectionProviders.default().prepare(source)
 
         val model = assertNotNull(SharedPolynomialModel.lower(source, null, projections, stop) {})
 
@@ -259,7 +259,7 @@ class SharedPolynomialModelTest {
             realLower = doubleArrayOf(0.0, 1.0),
             realUpper = doubleArrayOf(2.0, 4.0),
         )
-        val projections = FactorProjectionProviders.Default.prepare(source)
+        val projections = FactorProjectionProviders.default().prepare(source)
 
         val model = assertNotNull(SharedPolynomialModel.lower(source, null, projections, ExecutionControl.Never) {})
 

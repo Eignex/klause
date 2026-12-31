@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.plan
 
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.theory.BuiltInEncoderProvider

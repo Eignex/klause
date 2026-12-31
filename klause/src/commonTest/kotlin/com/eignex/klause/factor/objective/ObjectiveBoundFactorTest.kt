@@ -19,7 +19,6 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.factor.objective.FloatObjectiveBoundInvariant
 import com.eignex.klause.localsearch.factor.objective.ObjectiveBoundInvariant
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjection
@@ -32,6 +31,7 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals

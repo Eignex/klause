@@ -20,6 +20,8 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.openBounds
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
+import com.eignex.klause.propagation.withPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.pipeline.linear.search
@@ -371,5 +373,44 @@ class ComponentPlanTest {
         )
         assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, stopped.theoryPipeline)
         assertEquals(EncoderDecline.RESOURCE, stopped.encodingDecline)
+    }
+
+    @Test
+    fun `propagation only providers should plan finite models without an encoder role`() {
+        val cpOnly = FactorProjectionProviders.Empty.withPropagation(BuiltInPropagationProjectionProvider)
+        val finite = Problem(
+            1,
+            1,
+            arrayOf(IntDomain(0, 5)),
+            arrayOf<Factor>(
+                Clause(intArrayOf(Lit.make(0, true))),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+            ),
+        )
+
+        val finitePlan = finite.prepareExecutionPlan(cpOnly)
+
+        assertEquals(PreparedExecutionKind.FINITE_LINEAR, finitePlan.kind)
+        assertEquals(ProblemPipeline.FINITE_CP, finitePlan.componentPlan?.theoryPipeline)
+        assertTrue(finitePlan.capabilities.admission(ExecutionStrategy.COMPLETE).runnable)
+        assertFalse(finitePlan.capabilities.admission(ExecutionStrategy.LOCAL_SEARCH).runnable)
+    }
+
+    @Test
+    fun `propagation only providers should decline open models without an encoder role`() {
+        val cpOnly = FactorProjectionProviders.Empty.withPropagation(BuiltInPropagationProjectionProvider)
+        val open = Problem(
+            0,
+            1,
+            arrayOf(IntDomain(0, 1)),
+            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
+            openIntHi = booleanArrayOf(true),
+        )
+
+        val openPlan = open.prepareExecutionPlan(cpOnly)
+
+        assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, openPlan.componentPlan?.theoryPipeline)
+        assertEquals(EncoderDecline.UNSUPPORTED, openPlan.componentPlan?.encodingDecline)
+        assertFalse(openPlan.capabilities.admission(ExecutionStrategy.COMPLETE).runnable)
     }
 }

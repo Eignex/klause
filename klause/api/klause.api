@@ -6311,6 +6311,11 @@ public abstract interface class com/eignex/klause/localsearch/ScoringProjectionP
 	public abstract fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/localsearch/ScoringProjection;
 }
 
+public final class com/eignex/klause/localsearch/ScoringProjectionRoleKt {
+	public static final fun getScoring (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/localsearch/ScoringProjectionProvider;
+	public static final fun withScoring (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+}
+
 public final class com/eignex/klause/localsearch/TabuBook {
 	public fun <init> (Lcom/eignex/klause/ir/Problem;)V
 	public final fun getLastTouched ()[J
@@ -6916,6 +6921,11 @@ public final class com/eignex/klause/lp/RelaxationProjection {
 
 public abstract interface class com/eignex/klause/lp/RelaxationProjectionProvider {
 	public abstract fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/lp/RelaxationProjection;
+}
+
+public final class com/eignex/klause/lp/RelaxationProjectionRoleKt {
+	public static final fun getRelaxation (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/lp/RelaxationProjectionProvider;
+	public static final fun withRelaxation (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/lp/RelaxationProjectionProvider;)Lcom/eignex/klause/projection/FactorProjectionProviders;
 }
 
 public final class com/eignex/klause/lp/bounding/LpAutoConfig {
@@ -10241,26 +10251,15 @@ public final class com/eignex/klause/projection/FactorExecutionCapabilities {
 
 public final class com/eignex/klause/projection/FactorProjectionProviders {
 	public static final field Companion Lcom/eignex/klause/projection/FactorProjectionProviders$Companion;
-	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;)V
-	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;)V
-	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getEncoder ()Lcom/eignex/klause/theory/EncoderProvider;
-	public final fun getEncodingTargets ()Ljava/util/Set;
-	public final fun getPropagation ()Lcom/eignex/klause/propagation/PropagationProjectionProvider;
-	public final fun getRelaxation ()Lcom/eignex/klause/lp/RelaxationProjectionProvider;
-	public final fun getScoring ()Lcom/eignex/klause/localsearch/ScoringProjectionProvider;
 	public final fun prepare (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/projection/PreparedFactorProjections;
 }
 
 public final class com/eignex/klause/projection/FactorProjectionProviders$Companion {
-	public final fun getDefault ()Lcom/eignex/klause/projection/FactorProjectionProviders;
+	public final fun getEmpty ()Lcom/eignex/klause/projection/FactorProjectionProviders;
 }
 
 public final class com/eignex/klause/projection/PreparedFactorProjections {
 	public final fun capabilities (I)Lcom/eignex/klause/projection/FactorExecutionCapabilities;
-	public final fun encoder-yJKIlq4 (ILjava/lang/String;)Lcom/eignex/klause/theory/Encoder;
 	public final fun forProblem (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/projection/PreparedFactorProjections;
 	public final fun getProblem ()Lcom/eignex/klause/ir/Problem;
 	public final fun getProviders ()Lcom/eignex/klause/projection/FactorProjectionProviders;
@@ -10402,6 +10401,11 @@ public final class com/eignex/klause/propagation/PropagationProjection {
 
 public abstract interface class com/eignex/klause/propagation/PropagationProjectionProvider {
 	public abstract fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/propagation/PropagationProjection;
+}
+
+public final class com/eignex/klause/propagation/PropagationProjectionRoleKt {
+	public static final fun getPropagation (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/propagation/PropagationProjectionProvider;
+	public static final fun withPropagation (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/propagation/PropagationProjectionProvider;)Lcom/eignex/klause/projection/FactorProjectionProviders;
 }
 
 public abstract interface class com/eignex/klause/propagation/PropagationResult {
@@ -12780,6 +12784,12 @@ public final class com/eignex/klause/solver/plan/FactorOwner : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/FactorOwner;
 	public static fun values ()[Lcom/eignex/klause/solver/plan/FactorOwner;
+}
+
+public final class com/eignex/klause/solver/plan/FactorProjectionDefaultsKt {
+	public static final fun FactorProjectionProviders (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+	public static synthetic fun FactorProjectionProviders$default (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;ILjava/lang/Object;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+	public static final fun default (Lcom/eignex/klause/projection/FactorProjectionProviders$Companion;)Lcom/eignex/klause/projection/FactorProjectionProviders;
 }
 
 public final class com/eignex/klause/solver/plan/FiniteEngine : java/lang/Enum {
@@ -16258,6 +16268,14 @@ public final class com/eignex/klause/theory/EncoderFailure {
 	public final fun getMissingBooleans ()Ljava/util/Map;
 	public final fun getMissingIntegers ()Ljava/util/List;
 	public final fun getTarget-UtreXms ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/theory/EncoderProjectionRoleKt {
+	public static final fun encoder-18c20RA (Lcom/eignex/klause/projection/PreparedFactorProjections;ILjava/lang/String;)Lcom/eignex/klause/theory/Encoder;
+	public static final fun getEncoder (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/theory/EncoderProvider;
+	public static final fun getEncodingTargets (Lcom/eignex/klause/projection/FactorProjectionProviders;)Ljava/util/Set;
+	public static final fun withEncoder (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+	public static synthetic fun withEncoder$default (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;ILjava/lang/Object;)Lcom/eignex/klause/projection/FactorProjectionProviders;
 }
 
 public abstract interface class com/eignex/klause/theory/EncoderProvider {

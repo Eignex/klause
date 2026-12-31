@@ -44,6 +44,7 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.compactGroups
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
@@ -105,7 +106,7 @@ internal fun executeNumericalOpenLinear(
     }
     val workingModel = prepared.problem
     val selection = if (prepared.changed) {
-        FactorProjectionProviders.Default.prepare(workingModel)
+        FactorProjectionProviders.default().prepare(workingModel)
     } else {
         request.componentPlan.factorProjections.forEngineView(model)
     }

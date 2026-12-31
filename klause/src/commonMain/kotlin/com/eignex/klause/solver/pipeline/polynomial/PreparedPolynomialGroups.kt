@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.propagation.usesBuiltInPropagation
 import com.eignex.klause.solver.execution.DirectBoolWitness
 import com.eignex.klause.solver.plan.GroupCoordinates
 import com.eignex.klause.solver.plan.mergeGroups

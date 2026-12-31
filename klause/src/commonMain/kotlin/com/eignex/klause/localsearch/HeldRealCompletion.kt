@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.incumbent.Verification
@@ -21,6 +20,7 @@ import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCursor
@@ -48,7 +48,7 @@ internal class HeldRealCompletion(
     // Read for each candidate, since the coordinates the held ones fix can differ between discrete assignments. Null
     // when the control stops the read.
     private val held: (ExecutionControl) -> IntArray?,
-    private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
+    private val encoders: PreparedFactorProjections = problem.selectedEncoderProjections(),
     private val lpContext: LpSolveContext? = null,
 ) : ResumableCandidateCompletion, AutoCloseable {
     constructor(problem: Problem, held: IntArray) : this(problem, { held })

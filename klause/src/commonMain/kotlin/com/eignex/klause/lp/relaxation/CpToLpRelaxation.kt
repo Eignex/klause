@@ -28,10 +28,12 @@ import com.eignex.klause.lp.NumericalLinearRange
 import com.eignex.klause.lp.NumericalLinearRow
 import com.eignex.klause.lp.SharedIndexChoices
 import com.eignex.klause.lp.TunedRelaxationBuilder
+import com.eignex.klause.lp.builtInRelaxation
 import com.eignex.klause.lp.cut.CircuitArcModel
 import com.eignex.klause.lp.cut.SourceCut
 import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.emitLpRelaxation
+import com.eignex.klause.lp.emitRelaxation
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutProvenance
@@ -45,6 +47,7 @@ import com.eignex.klause.lp.statesBinary
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
+import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective

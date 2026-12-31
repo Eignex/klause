@@ -13,7 +13,6 @@ import com.eignex.klause.localsearch.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.localsearch.factor.arithmetic.LinearInvariant
 import com.eignex.klause.localsearch.factor.global.AffineDistinctInvariant
 import com.eignex.klause.localsearch.factor.global.AllDifferentInvariant
-import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
@@ -706,7 +705,7 @@ class LocalSearchState private constructor(
             val id = violated[index]
             val factor = problem.factors[id]
             if (factor.variables.reals.isEmpty() &&
-                (projection.selection?.capabilities(id) ?: factor.executionCapabilities()).assignmentCheck ==
+                (projection.selection?.capabilities(id)?.assignmentCheck ?: factor.scoringAssignmentCheck()) ==
                 AssignmentCheckCapability.EXACT
             ) return null
         }
