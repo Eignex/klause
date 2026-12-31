@@ -45,7 +45,8 @@ internal data class CutTuning(
     // Variables probed when building the cached implication graph; unprobed variables yield no implied-bound cuts.
     val maxImpliedBoundCandidates: Int = 512,
 
-    // Largest knapsack capacity the lifting DP of a cover runs on; larger covers emit unlifted minimal cover cuts.
+    // Largest cover right-hand side (`|C| - 1`) the value-indexed lifting DP runs on; larger covers emit unlifted
+    // minimal cover cuts. Indexing by value keeps lifting O(|lifted| * rhs) regardless of row capacity `b`.
     val maxCoverLiftCapacity: Long = 4096L,
 
     // Model cuts: separation and selection. Near-parallel cuts above derived `modelCutMaxCosine` (`1 -

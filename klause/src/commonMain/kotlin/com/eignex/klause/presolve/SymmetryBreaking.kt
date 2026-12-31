@@ -1064,6 +1064,15 @@ internal object SymmetryBreaking {
                 ?: continue
             for (i in 0 until candidates.size) {
                 if (cancellation()) break
+                // Keep enough remaining slice budget to ingest generators already verified so partial symmetry
+                // discovery posts its subgroup rather than discarding every generator on an interruption.
+                if (gens.isNotEmpty()) {
+                    val ingestReserve = saturatedAdd(
+                        saturatedMul(gens.size.toLong() + 1L, discreteCount.toLong()),
+                        discreteCount.toLong(),
+                    )
+                    if (cancellation.admission?.quotaAvailable?.let { it <= ingestReserve } == true) break
+                }
                 val v = candidates[i]
                 if (orbit.connected(rIdx, index.getOrDefault(v, 0))) continue
                 val sameBlock = blocks.compOf[v] == rBlock

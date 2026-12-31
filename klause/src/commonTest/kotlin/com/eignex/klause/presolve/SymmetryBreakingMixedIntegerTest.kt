@@ -169,4 +169,73 @@ class SymmetryBreakingMixedIntegerTest {
         assertTrue(result.interrupted)
         assertTrue(budget.spent() < n.toLong() * 2L, "expected preflight exit, spent ${budget.spent()}")
     }
+
+    @Test
+    fun `coupled binary grid with open continuous objective should post SymmetryHandling within tight budget`() {
+        // Compact b-ball structure: 4 rows x 3 cols binary grid y_{i,j}, 4 open-above continuous row-sum vars x_i,
+        // and 1 open-above continuous objective var z (min -z, z <= x_i, 2*x_i = sum_j y_{i,j}, sum_i y_{i,j} = 2).
+        val rows = 4
+        val cols = 3
+        val factors = buildList {
+            for (i in 0 until rows) {
+                add(
+                    Linear(
+                        intArrayOf(),
+                        doubleArrayOf(),
+                        intArrayOf(0, i + 1),
+                        doubleArrayOf(1.0, -1.0),
+                        LinearOp.LE,
+                        0.0,
+                    ),
+                )
+                val gridVars = IntArray(cols) { j -> i * cols + j }
+                val gridCoeffs = DoubleArray(cols) { -1.0 }
+                add(
+                    Linear(
+                        gridVars,
+                        gridCoeffs,
+                        intArrayOf(i + 1),
+                        doubleArrayOf(2.0),
+                        LinearOp.EQ,
+                        0.0,
+                    ),
+                )
+            }
+            for (j in 0 until cols) {
+                add(Linear(IntArray(rows) { 1 }, IntArray(rows) { i -> i * cols + j }, LinearOp.EQ, 2))
+            }
+        }
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = rows * cols,
+            intDomains = Array(rows * cols) { IntDomain(0, 1) },
+            factors = factors,
+            numRealVars = rows + 1,
+            realLower = DoubleArray(rows + 1) { 0.0 },
+            realUpper = DoubleArray(rows + 1) { Double.POSITIVE_INFINITY },
+        ).bake()
+        val objective = LinearObjective(realCoefficients = DoubleArray(rows + 1) { if (it == 0) -1.0 else 0.0 })
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val budget = PresolveBudget(250_000L)
+
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix = matrix,
+            cursor = matrix.newCursor(),
+            isFinite = true,
+            objectiveRealVars = setOf(0),
+            objective = objective,
+            useObjectiveSymmetry = true,
+            control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertTrue(result.changed, "expected SymmetryHandling on coupled b-ball grid within budget")
+        assertFalse(result.interrupted)
+        val addedSymmetry = (0 until matrix.slotCount)
+            .mapNotNull { slot ->
+                if (matrix.isLive(slot) && matrix.isNonLinear(slot)) matrix.factorOrNull(slot) else null
+            }
+            .filterIsInstance<SymmetryHandling>()
+        assertTrue(addedSymmetry.isNotEmpty(), "expected posted SymmetryHandling factor")
+        assertTrue(addedSymmetry.single().generators.size >= (rows - 1) + (cols - 1))
+    }
 }
