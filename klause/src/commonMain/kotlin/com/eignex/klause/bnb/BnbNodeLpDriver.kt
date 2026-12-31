@@ -310,14 +310,16 @@ internal class BnbNodeLpDriver(
         var lastUsedWarm = false
         fun attempt(basis: Basis?): Pair<LpFloatTermination?, FloatLpResult?> {
             val resuming = hasPendingFloat(node)
+            val resumedUsedLive = pendingFloatUsedLive
+            val resumedUsedWarm = pendingFloatUsedWarm
             if (!resuming) stats.observeSolve()
             val solved = solveCurrentFloat(node, basis, stop, allowance = allowance, pause = pause)
             val metrics = solver.lastMetrics
             stats.observeEngineCost(LpRoute.NODE, metrics)
             pivots += metrics.pivots
             if (resuming) {
-                lastUsedLive = pendingFloatUsedLive
-                lastUsedWarm = pendingFloatUsedWarm || metrics.warmHits > 0
+                lastUsedLive = resumedUsedLive
+                lastUsedWarm = resumedUsedWarm || metrics.warmHits > 0
             } else {
                 lastUsedLive = lastSolveUsedLive
                 lastUsedWarm = lastSolveUsedWarm || metrics.warmHits > 0 || basis != null
