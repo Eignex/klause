@@ -5,15 +5,15 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.linear.LinearRowSet
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.klause.localsearch.factor.bool.internals.reifiedDegree
 import com.eignex.klause.localsearch.factor.compressViolation
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.numeric.ceilDivLong
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

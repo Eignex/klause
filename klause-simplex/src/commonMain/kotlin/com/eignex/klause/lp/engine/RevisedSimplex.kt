@@ -10,10 +10,10 @@ import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.immediateWork
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.immediateWork
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs

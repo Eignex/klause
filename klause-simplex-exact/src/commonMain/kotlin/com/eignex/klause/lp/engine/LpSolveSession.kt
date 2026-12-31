@@ -3,10 +3,10 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.orFailureOf
 import com.eignex.klause.util.suppressSafely
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 
 @Suppress("TooGenericExceptionCaught") // Retire every owner while preserving primary and cleanup failures.
 @InternalKlauseApi

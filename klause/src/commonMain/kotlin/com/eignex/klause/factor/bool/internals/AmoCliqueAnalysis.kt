@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.bool.internals
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList

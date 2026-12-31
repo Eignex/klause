@@ -3,13 +3,13 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toOutwardLowerDouble
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.toOutwardLowerDouble
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

@@ -5,7 +5,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

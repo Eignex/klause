@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.numeric.MeasuredReal
 import com.eignex.util.numbers.BigFraction
 
 // Every float margin of witness validation, in one place so that each can be read against the others.

@@ -5,12 +5,12 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.treeHash
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.graph.foldTree
 import com.eignex.util.graph.graphsEqual
 import com.eignex.util.graph.postOrder

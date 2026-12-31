@@ -6,7 +6,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
 import com.eignex.util.arrays.emptyIntArray
 
 /**

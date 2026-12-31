@@ -28,6 +28,7 @@ import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.guideDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference

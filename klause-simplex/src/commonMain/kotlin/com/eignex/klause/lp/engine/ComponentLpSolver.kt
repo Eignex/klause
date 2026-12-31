@@ -2,13 +2,13 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
-import com.eignex.klause.util.immediateWork
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.withFinalizer
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
+import com.eignex.klause.util.work.immediateWork
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet

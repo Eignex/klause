@@ -22,7 +22,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.CheckedLongOverflowException
 
 internal class PumpComponentOwner(

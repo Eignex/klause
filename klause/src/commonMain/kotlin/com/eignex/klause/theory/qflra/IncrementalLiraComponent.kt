@@ -1,12 +1,12 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
-import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.asFraction
+import com.eignex.klause.ir.linear.ExactOrderedTerms
+import com.eignex.klause.ir.linear.asFraction
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator

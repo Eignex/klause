@@ -26,7 +26,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.lcmOrNull
+import com.eignex.klause.util.numeric.lcmOrNull
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExactOrNull
 import kotlin.math.abs

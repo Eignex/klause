@@ -13,8 +13,8 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceNumericalFunction
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.real.CircularFunction
 
 // Appends a free real column whose name is added to `names`, the names already taken.
 @InternalKlauseApi

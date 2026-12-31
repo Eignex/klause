@@ -15,9 +15,9 @@ import com.eignex.klause.solver.validation.decide
 import com.eignex.klause.stats.CompletionRefutationStage
 import com.eignex.klause.stats.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.saturatedAdd
 
 // An exact rational completion need not have a zero-violation floating representation.

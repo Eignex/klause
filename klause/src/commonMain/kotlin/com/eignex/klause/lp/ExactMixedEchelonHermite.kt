@@ -1,16 +1,16 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.ir.add
-import com.eignex.klause.ir.exactRow
+import com.eignex.klause.ir.linear.add
+import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.lp.lattice.LATTICE_WORK_WEIGHT
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.UnimodularTransform
 import com.eignex.klause.lp.lattice.hermiteNormalForm
 import com.eignex.klause.lp.lattice.sparseIntRow
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.commonRowDenominator
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.commonRowDenominator
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

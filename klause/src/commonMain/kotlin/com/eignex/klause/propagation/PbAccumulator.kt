@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.numeric.ceilDivLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

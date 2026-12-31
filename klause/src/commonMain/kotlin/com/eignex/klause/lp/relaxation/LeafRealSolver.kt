@@ -30,11 +30,11 @@ import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.MeasuredReal
-import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.numeric.MeasuredReal
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd

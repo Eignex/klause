@@ -34,12 +34,12 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet

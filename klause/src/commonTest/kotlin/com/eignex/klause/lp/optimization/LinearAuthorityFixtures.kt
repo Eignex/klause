@@ -4,7 +4,7 @@ import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.util.ExactRationalInequality
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertEquals
 

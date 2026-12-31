@@ -9,7 +9,7 @@ import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt

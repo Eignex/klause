@@ -1,7 +1,7 @@
 package com.eignex.klause.bound
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 

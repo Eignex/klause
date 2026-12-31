@@ -25,12 +25,12 @@ import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
-import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.commonRowDenominator
-import com.eignex.klause.util.rowDivisor
-import com.eignex.klause.util.scaledRowCoefficient
-import com.eignex.klause.util.sortedNonzeroRowColumns
+import com.eignex.klause.util.rows.SparseLongRow
+import com.eignex.klause.util.rows.commonRowDenominator
+import com.eignex.klause.util.rows.rowDivisor
+import com.eignex.klause.util.rows.scaledRowCoefficient
+import com.eignex.klause.util.rows.sortedNonzeroRowColumns
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

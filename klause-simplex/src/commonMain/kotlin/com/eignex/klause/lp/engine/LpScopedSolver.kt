@@ -4,11 +4,11 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.saturatedAdd
 
 @InternalKlauseApi

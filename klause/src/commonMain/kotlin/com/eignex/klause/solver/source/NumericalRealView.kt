@@ -23,7 +23,7 @@ import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 

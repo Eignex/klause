@@ -10,7 +10,7 @@ import com.eignex.klause.solver.execution.DirectBoolWitness
 import com.eignex.klause.solver.plan.GroupCoordinates
 import com.eignex.klause.solver.plan.mergeGroups
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.IntArrayList
 
 internal class PreparedPolynomialGroups(

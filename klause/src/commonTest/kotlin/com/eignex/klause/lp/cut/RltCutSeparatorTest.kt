@@ -12,8 +12,8 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toOutwardLowerDouble
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.toOutwardLowerDouble
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

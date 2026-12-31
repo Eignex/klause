@@ -63,7 +63,6 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.resources.SliceBudget
-import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.CandidateCompletion
@@ -78,11 +77,11 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.ceilingDouble
-import com.eignex.klause.util.floorDouble
-import com.eignex.klause.util.resumeOwned
+import com.eignex.klause.util.numeric.ceilingDouble
+import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.resumeOwned
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -229,7 +228,7 @@ internal class QuadraticIntegerOptimization(
         return true
     }
 
-    override fun countedWork(): Long = native.work + minOf(sink.search.searchWork, Long.MAX_VALUE - native.work)
+    override fun countedWork(): Long = native.work + minOf(sink.search.nodeCount, Long.MAX_VALUE - native.work)
 
     override fun advanceComplete(global: ExecutionControl, millis: Long, work: Long) {
         operation = global

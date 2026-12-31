@@ -18,7 +18,9 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.numeric.approximateDouble
+import com.eignex.klause.util.numeric.guideDouble
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.sqrt
 import kotlin.test.Test

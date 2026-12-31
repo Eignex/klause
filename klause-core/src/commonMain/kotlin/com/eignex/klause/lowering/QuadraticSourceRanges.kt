@@ -3,17 +3,17 @@ package com.eignex.klause.lowering
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceLogisticFunction
-import com.eignex.klause.ir.toNonlinearOperator
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.toNonlinearOperator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.finiteFloatInterval
-import com.eignex.klause.util.outwardInterval
-import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.numeric.finiteFloatInterval
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.outwardSum
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 

@@ -4,9 +4,9 @@ import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
-import com.eignex.klause.util.SparseCoefficients
-import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.forEachStored
+import com.eignex.klause.util.real.SparseCoefficients
+import com.eignex.klause.util.real.forEachStored
+import com.eignex.klause.util.work.awaitResult
 
 internal class ProjectionSubresultantCache(
     private val maxEntries: Int? = null,

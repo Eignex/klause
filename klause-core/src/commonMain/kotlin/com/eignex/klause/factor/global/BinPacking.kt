@@ -1,11 +1,11 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
 
 /**
  * Capacity-bounded bin packing over arbitrary 64-bit bin labels: for every bin `b` assigned to at least

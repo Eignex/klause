@@ -29,7 +29,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.TypedSearchValueKey
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt

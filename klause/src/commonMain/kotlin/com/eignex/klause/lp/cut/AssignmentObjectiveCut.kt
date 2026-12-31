@@ -5,7 +5,7 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.solver.search.DomainView
-import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap

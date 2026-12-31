@@ -1,19 +1,19 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactRowForm
-import com.eignex.klause.ir.ExactRowTermPool
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.exactForm
+import com.eignex.klause.ir.linear.ExactRowForm
+import com.eignex.klause.ir.linear.ExactRowTermPool
+import com.eignex.klause.ir.linear.exactForm
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.theory.rebindEncoding
-import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.ArithmeticExecution
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.minOf
 
 internal class PreparedExactLiraComponentFactory(

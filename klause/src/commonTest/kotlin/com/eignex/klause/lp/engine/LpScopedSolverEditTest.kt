@@ -5,8 +5,8 @@ import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl

@@ -2,14 +2,14 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.OrderedKeySink
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.OrderedKeySink
 
 /** A table over [xs] whose written rows a [Table] allows and a [ConflictTable] forbids. */
 sealed class TupleTable(

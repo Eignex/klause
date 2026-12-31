@@ -5,7 +5,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
 import com.eignex.util.collections.IntArrayList
 
 // The Booleans clause elimination may remove: objective-free, occurring only in clean all-Boolean clauses, and not

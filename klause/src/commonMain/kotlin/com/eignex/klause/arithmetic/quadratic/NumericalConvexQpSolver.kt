@@ -3,8 +3,8 @@ package com.eignex.klause.arithmetic.quadratic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.isExactProduct
-import com.eignex.klause.util.isExactSum
+import com.eignex.klause.util.numeric.isExactProduct
+import com.eignex.klause.util.numeric.isExactSum
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 import kotlin.math.max

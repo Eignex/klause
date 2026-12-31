@@ -2,11 +2,11 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 
 /** Exact membership of one source real in a finite set of authoritative binary64 values. */
 class RealFiniteDomain(

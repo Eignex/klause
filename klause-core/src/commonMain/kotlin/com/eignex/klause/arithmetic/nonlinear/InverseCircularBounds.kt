@@ -1,9 +1,9 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.outwardSum
+import com.eignex.klause.util.real.CircularFunction
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.sqrt

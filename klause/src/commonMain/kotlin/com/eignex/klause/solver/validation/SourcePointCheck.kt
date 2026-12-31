@@ -9,8 +9,8 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.numbers.BigFraction
 
 internal class SourceCheckEnded(val verdict: LinearSourceCheck) : Exception()

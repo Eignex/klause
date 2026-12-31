@@ -17,7 +17,7 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.sortedRowColumns
+import com.eignex.klause.util.rows.sortedRowColumns
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap

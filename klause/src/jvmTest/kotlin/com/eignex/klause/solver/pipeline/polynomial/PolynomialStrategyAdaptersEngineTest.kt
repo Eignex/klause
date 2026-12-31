@@ -16,7 +16,7 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

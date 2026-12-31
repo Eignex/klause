@@ -10,7 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

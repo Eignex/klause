@@ -1,6 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.awaitResult
 
 internal class PolynomialRemainder(divisors: List<Polynomial>, private val arithmetic: PolynomialArithmetic) {
     private val generators = HashMap<Int?, MutableList<RemainderDivisor>>()

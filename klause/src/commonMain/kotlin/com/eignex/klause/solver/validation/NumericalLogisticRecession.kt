@@ -8,9 +8,9 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.outwardInterval
-import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.tightSum
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.tightSum
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ln

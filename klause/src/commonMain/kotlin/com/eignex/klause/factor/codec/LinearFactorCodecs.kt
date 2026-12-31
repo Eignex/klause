@@ -7,8 +7,8 @@ import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.columnRef
 import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.linear.LinearRowSet
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE

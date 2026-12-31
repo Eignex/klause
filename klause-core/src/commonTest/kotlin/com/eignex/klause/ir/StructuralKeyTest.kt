@@ -1,5 +1,7 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.StructuralKeyBuilder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -42,12 +44,6 @@ class StructuralKeyTest {
 
         assertEquals(expected, actual)
     }
-
-    private fun key(expectedWords: Int): StructuralKey = StructuralKeyBuilder(expectedWords).apply {
-        int(7)
-        longs(LongArray(40) { it.toLong() })
-        sortedInts(intArrayOf(5, 1, 3))
-    }.build(FactorKind.TABLE)
 
     private fun words(expectedWords: Int): LongArray =
         StructuralKeyBuilder(expectedWords).apply { longs(LongArray(40) { it.toLong() }) }.buildWords()

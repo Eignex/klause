@@ -14,27 +14,6 @@ fun cancelledWhen(
     cancelled: () -> Boolean,
 ): ExecutionControl = PredicateExecutionControl(cancelled, deadlineOf, workScheduledOf, pollingOf)
 
-internal class CountingControl(
-    private val parent: ExecutionControl,
-    private val record: (Long) -> Unit,
-    private val includeAdmitted: Boolean,
-) : ExecutionControl() {
-    override fun isCancelled(): Boolean = parent()
-    override fun deadline() = parent.deadline()
-    override val workScheduled get() = !includeAdmitted && parent.workScheduled
-    override val accounting = WorkMeter { units ->
-        record(units)
-        parent.charge(units)
-    }
-    override val admission: ArithmeticWorkSource? get() {
-        if (!includeAdmitted) return null
-        val source = parent.admission ?: return null
-        return object : ArithmeticWorkSource by source {
-            override fun reserve(maximum: Int) = reserveWork(maximum, emptyList(), source) { record(it.toLong()) }
-        }
-    }
-}
-
 // Stays stopped once the owner has answered a stop.
 @InternalKlauseApi
 fun ExecutionControl.latched(): ExecutionControl {

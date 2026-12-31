@@ -10,7 +10,7 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.SweepResume
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet

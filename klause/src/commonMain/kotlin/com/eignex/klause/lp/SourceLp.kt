@@ -25,10 +25,10 @@ import com.eignex.klause.lp.engine.refinementCache
 import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.stats.SourceLpWorkStats
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction

@@ -6,7 +6,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.stats.SharingChannel
-import com.eignex.klause.util.floorDouble
+import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf

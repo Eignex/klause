@@ -55,7 +55,7 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.floorDouble
+import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi

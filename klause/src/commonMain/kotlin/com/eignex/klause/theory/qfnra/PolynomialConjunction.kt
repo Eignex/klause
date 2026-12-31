@@ -7,7 +7,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.awaitResult
 
 internal class PolynomialConjunction(
     val atoms: List<PolynomialAtom>,

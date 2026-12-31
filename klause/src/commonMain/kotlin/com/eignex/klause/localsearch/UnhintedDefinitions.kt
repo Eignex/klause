@@ -8,7 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.Companion.buildIntDef
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 
 internal fun unhintedDefinitionSweep(problem: Problem, cancellation: ExecutionControl): DefinitionalSweep? {
     return ScanMeter(cancellation).use { scan ->

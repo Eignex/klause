@@ -3,7 +3,7 @@ package com.eignex.klause.solver.objective
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.util.ceilingDouble
+import com.eignex.klause.util.numeric.ceilingDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 

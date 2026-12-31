@@ -2,7 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

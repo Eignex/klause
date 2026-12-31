@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.MutableIntObjectMap

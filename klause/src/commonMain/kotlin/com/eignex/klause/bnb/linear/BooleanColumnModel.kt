@@ -2,19 +2,18 @@ package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntegerRowRounding
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ToleranceRowScale
-import com.eignex.klause.ir.add
-import com.eignex.klause.ir.exactForm
-import com.eignex.klause.ir.exactRow
+import com.eignex.klause.ir.linear.ExactComparison
+import com.eignex.klause.ir.linear.IntegerRowRounding
+import com.eignex.klause.ir.linear.add
+import com.eignex.klause.ir.linear.exactForm
+import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
@@ -22,8 +21,9 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero

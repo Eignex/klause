@@ -1,8 +1,8 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 
 // Where an interrupted pass continues in its next slice, and how much of the matrix it had seen when it stopped.
 // Retained across rounds on one PresolveMatrix.

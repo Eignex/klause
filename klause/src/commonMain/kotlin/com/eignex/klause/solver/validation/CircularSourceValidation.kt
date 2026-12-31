@@ -3,10 +3,10 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.arithmetic.nonlinear.circularImage
 import com.eignex.klause.ir.SourceCircularFunction
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.outwardInterval
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.real.CircularFunction
+import com.eignex.klause.util.real.RationalInterval
 import com.eignex.util.numbers.BigFraction
 
 internal fun SourceCircularFunction.circularValueBounds(

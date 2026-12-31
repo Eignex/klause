@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.factor.bool.IndexedPresolveClausePropagator
-import com.eignex.klause.util.paused
+import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 

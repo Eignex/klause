@@ -24,8 +24,8 @@ import com.eignex.klause.solver.result.withStats
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.resumeOwned
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.resumeOwned
 import kotlin.time.TimeSource
 
 internal fun PolynomialTheoryRequest.prepareSource(

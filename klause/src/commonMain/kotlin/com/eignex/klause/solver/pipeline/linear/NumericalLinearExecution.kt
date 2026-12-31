@@ -8,7 +8,6 @@ import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -66,6 +65,7 @@ import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.latched
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random

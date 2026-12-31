@@ -13,8 +13,8 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CutSourceMap
-import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.sortedRowColumns
+import com.eignex.klause.util.rows.SparseLongRow
+import com.eignex.klause.util.rows.sortedRowColumns
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO

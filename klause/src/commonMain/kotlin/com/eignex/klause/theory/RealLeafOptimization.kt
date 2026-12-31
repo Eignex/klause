@@ -1,14 +1,14 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
-import com.eignex.klause.ir.ExactComparison
-import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.exactComparison
+import com.eignex.klause.ir.linear.ExactComparison
+import com.eignex.klause.ir.linear.ExactWitness
+import com.eignex.klause.ir.linear.exactComparison
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -38,10 +38,11 @@ import com.eignex.klause.solver.validation.RealCompletionOptimization
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.RealOptimizationStop
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
+import com.eignex.klause.util.work.counting
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds

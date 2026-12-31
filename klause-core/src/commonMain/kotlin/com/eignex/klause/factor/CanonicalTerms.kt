@@ -1,9 +1,9 @@
 package com.eignex.klause.factor
 
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.RealConsts
-import com.eignex.klause.util.columnOrder
-import com.eignex.klause.util.mergeColumns
+import com.eignex.klause.ir.structural.KeySink
+import com.eignex.klause.util.rows.columnOrder
+import com.eignex.klause.util.rows.mergeColumns
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.plus

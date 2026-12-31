@@ -21,8 +21,8 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.liftLogicalSource
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 
 internal class NlNumericalPolynomialSource(

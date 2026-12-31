@@ -3,7 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.numeric.ceilDivLong
 
 internal enum class PassOutcome {
     UNCHANGED,

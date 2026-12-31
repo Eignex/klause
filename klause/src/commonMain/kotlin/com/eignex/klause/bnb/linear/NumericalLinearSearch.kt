@@ -16,7 +16,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.exactRow
+import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.bnb.BnbDepthCadence
 import com.eignex.klause.lp.bnb.ReducedCostFixing
@@ -36,8 +36,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.gapAllowance
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo

@@ -3,13 +3,13 @@ package com.eignex.klause.evidence
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.integerUpperBound
+import com.eignex.klause.ir.linear.integerUpperBound
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.latched
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 
 /** An original-source inequality, optionally guarded by Boolean and exact integer source pins. */

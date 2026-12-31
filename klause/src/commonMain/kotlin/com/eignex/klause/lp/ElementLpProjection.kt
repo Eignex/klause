@@ -3,7 +3,7 @@ package com.eignex.klause.lp
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 

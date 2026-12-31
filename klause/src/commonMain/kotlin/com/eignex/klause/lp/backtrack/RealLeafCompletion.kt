@@ -27,8 +27,8 @@ import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a discrete leaf: the leaf LP first, then the exact searches for a leaf the LP

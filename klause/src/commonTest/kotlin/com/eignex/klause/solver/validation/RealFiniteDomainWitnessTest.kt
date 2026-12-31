@@ -7,8 +7,8 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertIs

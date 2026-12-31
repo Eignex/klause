@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
 
 /**
  * The values of [xs] must differ from every forbidden row of [tuples], stored row-major:

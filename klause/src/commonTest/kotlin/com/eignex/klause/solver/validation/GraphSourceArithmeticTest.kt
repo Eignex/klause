@@ -3,9 +3,9 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.arithmetic.real.certifiedOr
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertNotEquals

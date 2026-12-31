@@ -23,9 +23,9 @@ import com.eignex.klause.lp.lp
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.sumDown
+import com.eignex.klause.util.numeric.toOutwardLowerDouble
 import com.eignex.klause.util.outwardAddUpper
-import com.eignex.klause.util.sumDown
-import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil

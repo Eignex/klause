@@ -4,7 +4,7 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
-import com.eignex.klause.util.paused
+import com.eignex.klause.util.work.paused
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap

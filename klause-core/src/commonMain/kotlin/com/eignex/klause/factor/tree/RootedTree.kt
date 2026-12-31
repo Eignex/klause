@@ -2,8 +2,6 @@ package com.eignex.klause.factor.tree
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.litVars
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -11,6 +9,8 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 
 @InternalKlauseApi
 class RootedTree(

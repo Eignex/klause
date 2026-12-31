@@ -7,8 +7,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.util.toInwardLowerDouble
-import com.eignex.klause.util.toInwardUpperDouble
+import com.eignex.klause.util.numeric.toInwardLowerDouble
+import com.eignex.klause.util.numeric.toInwardUpperDouble
 import com.eignex.util.numbers.BigFraction
 
 // Every envelope bound is stated once. One Boolean selector picks an attaining branch with a reverse implied bound.

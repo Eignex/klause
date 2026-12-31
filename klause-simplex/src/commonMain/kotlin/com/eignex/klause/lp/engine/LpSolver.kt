@@ -3,7 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
 import com.eignex.util.numbers.BigFraction
 
 // Engine-local: consumers adapt it into their own statistics rather than making the kernel depend on solver results.

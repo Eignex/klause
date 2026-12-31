@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.linear.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise

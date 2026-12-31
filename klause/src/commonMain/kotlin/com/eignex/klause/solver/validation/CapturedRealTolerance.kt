@@ -9,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -17,13 +16,14 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.ToleranceRowScale
-import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.ir.linear.ExactComparison
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.numeric.MeasuredReal
+import com.eignex.klause.util.rows.ToleranceRowScale
+import com.eignex.klause.util.rows.absoluteRowSlack
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction

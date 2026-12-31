@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.ArithmeticResourceLimit
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 
 private val EXACT_DYADIC_SCALE = BigFraction.ofLong(EXACT_DYADIC_SCALE_DENOMINATOR)

@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.real.CircularFunction
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos

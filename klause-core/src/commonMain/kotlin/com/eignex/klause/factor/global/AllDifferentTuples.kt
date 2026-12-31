@@ -2,10 +2,10 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
 
 /**
  * Pairwise distinct ordered integer tuples. Coordinates may repeat within and across [tuples].

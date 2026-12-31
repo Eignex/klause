@@ -1,6 +1,6 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.real.CircularFunction
 import kotlin.math.atan
 import kotlin.math.tan
 import kotlin.test.Test
