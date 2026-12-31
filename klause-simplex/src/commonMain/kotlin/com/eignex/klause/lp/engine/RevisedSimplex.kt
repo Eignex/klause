@@ -126,7 +126,7 @@ class RevisedSimplex(
         private set
 
     internal override suspend fun checkpoint(progress: SolveProgress) {
-        if (activeSolve != null) pauseNumerical(progress.iterations)
+        if (activeSolve != null) pauseNumerical()
     }
 
     private val primalPhases = PrimalSimplexPhases(
@@ -302,19 +302,11 @@ class RevisedSimplex(
         }
     }
 
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> =
-        openSolve(allowance, retainFundingStop, warm = null)
-
-    override fun openSolve(
-        allowance: LpFloatAllowance?,
-        retainFundingStop: Boolean,
-        warm: Basis?,
-    ): WorkCursor<FloatLpResult?> {
+    override fun openSolve(allowance: LpFloatAllowance?, warm: Basis?): WorkCursor<FloatLpResult?> {
         check(activeSolve == null) { "LP solve is suspended" }
         return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val previous = solveControl.floatAllowance
             solveControl.floatAllowance = allowance
-            solveControl.retainFundingStop = retainFundingStop
             val reuse = warm == null && solveStarted
             val progress = SolveProgress()
             try {
@@ -323,38 +315,14 @@ class RevisedSimplex(
                 }
             } finally {
                 solveControl.floatAllowance = previous
-                solveControl.retainFundingStop = false
             }
         }.also { activeSolve = it }
     }
 
-    override fun promoteSolve(allowance: LpFloatAllowance): Boolean {
-        val previous = solveControl.floatAllowance ?: return false
-        val restartsShrink = allowance.restarts > 0 &&
-            (previous.restarts == 0 || allowance.restarts < previous.restarts)
-        if (activeSolve == null || allowance.work < previous.work ||
-            allowance.iterations < previous.iterations || restartsShrink
-        ) {
-            return false
-        }
-        solveControl.floatAllowance = allowance
-        return true
-    }
-
-    private suspend fun pauseNumerical(iterations: Long? = null) {
+    private suspend fun pauseNumerical() {
         val cursor = activeSolve ?: return
         solveControl.chargeWork()
         profiledCheckpoint { cursor.checkpoint(work.ops) }
-        while (solveControl.retainFundingStop && !cancellation()) {
-            val stop = when {
-                solveControl.workExhausted() -> LpFloatTermination.WORK
-                iterations != null && iterations >= solveControl.maxIterations -> LpFloatTermination.PIVOTS
-                else -> break
-            }
-            observations.termination = stop
-            profiledCheckpoint { cursor.pauseAt(work.ops) }
-            observations.termination = null
-        }
     }
 
     // An unenforced row's slack is pivoted into the basis and never leaves or re-enters, so the row only defines it.
@@ -1007,7 +975,7 @@ class RevisedSimplex(
                 if (perturbed) costPerturbation.clear()
                 when {
                     feasibilityOnly -> {
-                        pauseNumerical(progress.iterations)
+                        pauseNumerical()
                         CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
                     }
                     perturbed || progress.dualCarriedPricingUsed || dualPhase.dualFeasibilityUncertain ->
@@ -1157,7 +1125,7 @@ class RevisedSimplex(
             null -> Unit
             SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> {
                 progress.dualIterations--
-                pauseNumerical(progress.iterations)
+                pauseNumerical()
                 return CoreStepOutcome.Restart(null)
             }
             SimplexBasisRefactor.FAILED -> return CoreStepOutcome.Done(null)
@@ -1170,7 +1138,7 @@ class RevisedSimplex(
             val feasible = checkDualFeasibility(products, start, end, terminalPricing = true)
             terminalPricingStop()?.let { return stoppedBound(it, y) }
             if (!feasible) {
-                pauseNumerical(progress.iterations)
+                pauseNumerical()
                 return CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
             }
             start = end
@@ -1228,7 +1196,7 @@ class RevisedSimplex(
         progress.optimalResidualRecoveryTried = true
         basicValueCache.invalidate()
         clearNumericalPublication()
-        pauseNumerical(progress.iterations)
+        pauseNumerical()
         return when (refactorize(LpRefactorReason.NUMERICAL_RECOVERY)) {
             SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> CoreStepOutcome.Restart(enforced)
             SimplexBasisRefactor.FAILED -> CoreStepOutcome.Done(null)
@@ -2232,7 +2200,7 @@ class RevisedSimplex(
     // Zeros a tiny zero-cost FTRAN component only when every row touching that column stays within its own
     // row-local residual tolerance afterward, so genuine small rates alongside huge rates are preserved.
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    private suspend fun cleanNegligibleRecessionRates(ray: DoubleArray) {
+    private fun cleanNegligibleRecessionRates(ray: DoubleArray) {
         var rayMaxAbs = 0.0
         for (v in ray) {
             val a = abs(v)
@@ -2253,7 +2221,6 @@ class RevisedSimplex(
                     safe = false
                     break
                 }
-                if (solveControl.workExhausted()) pauseNumerical()
                 if (cancellation() || solveControl.workExhausted()) {
                     ray[col] = saved
                     return

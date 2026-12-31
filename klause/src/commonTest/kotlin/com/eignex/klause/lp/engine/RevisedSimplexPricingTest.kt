@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -28,26 +27,6 @@ class RevisedSimplexPricingTest {
             assertEquals(model.m, result.pivots)
             assertTrue(solver.lastMetrics.objectiveTransposeSolves < model.m + 1L)
             assertTrue(solver.lastMetrics.dualEnteringColumnEntries < model.m * (model.m + 1L))
-        }
-    }
-
-    @Test
-    fun `terminal dual pricing should resume after its work allowance is promoted`() {
-        val model = repeatedPricingModel()
-        val completedWork = RevisedSimplex(model).use { solver ->
-            assertNotNull(solver.solve())
-            solver.lastMetrics.workOps
-        }
-
-        RevisedSimplex(model).use { solver ->
-            solver.openSolve(LpFloatAllowance(completedWork - 1L, 100), retainFundingStop = true).use { cursor ->
-                assertEquals(WorkStep.Paused, cursor.advance())
-                assertEquals(LpFloatTermination.WORK, solver.lastTermination)
-                assertTrue(solver.promoteSolve(LpFloatAllowance(completedWork + 1L, 100)))
-                val step = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance())
-
-                assertEquals(15.0, assertNotNull(step.value).objective)
-            }
         }
     }
 

@@ -102,24 +102,6 @@ class RevisedSimplexTest {
     }
 
     @Test
-    fun `a cold start can await more iterations between feasibility repair and optimization`() {
-        val builder = LpBuilder()
-        val x = builder.addFreeVar(0, null, cost = -1)
-        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
-        val model = builder.build(Sense.MINIMIZE)
-
-        RevisedSimplex(model).use { solver ->
-            solver.openSolve(LpFloatAllowance(Long.MAX_VALUE, 1), retainFundingStop = true).use { cursor ->
-                assertIs<WorkStep.Paused>(cursor.advance())
-                assertTrue(solver.promoteSolve(LpFloatAllowance(Long.MAX_VALUE, 16)))
-                val result = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance()).value
-
-                assertEquals(13.0, assertNotNull(result).primal[x], 1e-9)
-            }
-        }
-    }
-
-    @Test
     fun `a cold start declines a refutation with a small eligible feasibility pivot`() {
         val builder = LpBuilder()
         val x = builder.addFreeVar(0, null, cost = -1)

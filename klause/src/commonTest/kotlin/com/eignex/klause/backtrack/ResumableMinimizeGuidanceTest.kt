@@ -165,7 +165,7 @@ class ResumableMinimizeGuidanceTest {
                     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = delegate.solve()
 
                     override fun openSolve(
-                        allowance: LpFloatAllowance?, retainFundingStop: Boolean,
+                        allowance: LpFloatAllowance?, warm: Basis?,
                     ): WorkCursor<FloatLpResult?> = WorkCursor {
                         while (true) {
                             pauses++
@@ -241,7 +241,7 @@ class ResumableMinimizeGuidanceTest {
 
                     override fun openSolve(
                         allowance: LpFloatAllowance?,
-                        retainFundingStop: Boolean,
+                        warm: Basis?,
                     ): WorkCursor<FloatLpResult?> = WorkCursor {
                         rootSolveRan = true
                         while (true) {

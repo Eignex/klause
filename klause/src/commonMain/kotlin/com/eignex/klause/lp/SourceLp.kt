@@ -99,10 +99,7 @@ internal class SourceLpBudget(
     val activeNanos: Long get() = total.activeNs
     val measuredPreparationWork: Long get() = total.preparationWork
     val measuredFloatWork: Long get() = total.floatWork
-    val measuredContinuationWork: Long get() = total.continuationWork
-    val measuredRefinementWork: Long get() = total.refinementWork
     val measuredBoundCertificationWork: Long get() = total.boundCertificationWork
-    val measuredConflictCertificationWork: Long get() = total.conflictCertificationWork
 
     private fun record(work: SourceLpWorkStats) {
         total = total.mergedWith(work)

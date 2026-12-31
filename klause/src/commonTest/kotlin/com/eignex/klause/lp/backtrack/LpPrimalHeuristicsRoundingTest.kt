@@ -542,7 +542,7 @@ class LpPrimalHeuristicsRoundingTest {
 
                         override fun openSolve(
                             allowance: LpFloatAllowance?,
-                            retainFundingStop: Boolean,
+                            warm: Basis?,
                         ): WorkCursor<FloatLpResult?> = WorkCursor {
                             advances++
                             pausedWork += 5_000L
