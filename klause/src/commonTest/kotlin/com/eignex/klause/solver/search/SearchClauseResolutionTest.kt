@@ -303,6 +303,7 @@ class SearchClauseResolutionTest {
         scratch.touched.add(3)
         val levels = intArrayOf(1, 1, 1, 2)
         val abstractLevels = (1L shl 1) or (1L shl 2)
+        var frames = 0
 
         val redundant = scratch.isRedundant(
             rootVar = 0,
@@ -314,7 +315,7 @@ class SearchClauseResolutionTest {
             allowSparse = false,
             trackPositions = false,
             maxAllowedLevel = Int.MAX_VALUE,
-            onFrame = {},
+            onFrame = { assertTrue(++frames <= 16, "cyclic traversal exceeded logical step bound") },
             onLiteral = { true },
             levelOf = { levels[it] },
             binaryAntecedentOf = { -1 },
