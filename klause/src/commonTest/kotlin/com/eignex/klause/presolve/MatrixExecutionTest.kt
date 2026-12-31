@@ -29,6 +29,7 @@ class MatrixExecutionTest {
     @Test
     fun `nested grants should admit only a fully funded prefix and charge actual visits`() {
         val budget = PresolveBudget(1000)
+        val perItem = 7L
         val token = budget.slice(40) or budget.slice(21)
         executionScope(2) { parent ->
             parent.forkJoin(2) { lane ->
@@ -38,9 +39,9 @@ class MatrixExecutionTest {
                     val end = batch.prefix(0, 8) { 10L }
                     assertEquals(2, end)
                     assertTrue(batch.analyze(0, end) { _, from, until, meter ->
-                        meter.charge((until - from) * 7L)
+                        meter.charge((until - from) * perItem)
                     })
-                    assertEquals(14L, budget.spent())
+                    assertEquals(end * perItem, budget.spent())
                     assertEquals(end, batch.prefix(end, 8) { 10L })
                 }
             }
@@ -51,20 +52,22 @@ class MatrixExecutionTest {
     fun `a failed child should settle charged work and discard publication`() {
         val budget = PresolveBudget(1000)
         val token = budget.slice(1000)
+        val failure = IllegalStateException()
+        val paid = 7L
         val caught = assertFailsWith<IllegalStateException> {
             MatrixExecution(2).run(token, tuning, 4) { workers ->
                 val batch = assertNotNull(workers)
                 val end = batch.prefix(0, 4) { 10L }
                 batch.analyze(0, end) { lane, _, _, meter ->
                     if (lane == 0) {
-                        meter.charge(7L)
-                        error("analysis failed")
+                        meter.charge(paid)
+                        throw failure
                     }
                 }
             }
         }
-        assertEquals("analysis failed", caught.message)
-        assertEquals(7L, budget.spent())
+        assertEquals(failure, caught)
+        assertEquals(paid, budget.spent())
     }
 
     @Test
@@ -77,8 +80,27 @@ class MatrixExecutionTest {
             assertFalse(batch.analyze(0, end) { _, from, limit, meter ->
                 meter.charge((limit - from).toLong())
             })
-            assertEquals(4L, budget.spent())
+            assertEquals(end.toLong(), budget.spent())
         }
+    }
+
+    @Test
+    fun `source preparation should use the solve width and preserve the serial grant`() {
+        val clauses = List(48) { i -> clause(pos(2 * i), neg(2 * i + 1)) }
+        val problem = Problem(96, 0, emptyArray(), clauses)
+        fun run(width: Int): PresolveBudget {
+            val budget = PresolveBudget(1000000)
+            val config = PresolveConfig.parse("off,+bce").withMatrixLanes(width).withEffort(maxRounds = 1)
+            val reduced = PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
+            assertFalse(reduced.infeasible)
+            assertTrue(reduced.problem.factors.isEmpty())
+            return budget
+        }
+        val serial = run(1)
+        val parallel = run(2)
+        assertEquals(serial.spent(), parallel.spent())
+        assertTrue(serial.invocations.all { it.matrixAnalysis.isEmpty() })
+        assertTrue(parallel.invocations.any { it.matrixAnalysis.values.any { value -> value > 0 } })
     }
 
     @Test

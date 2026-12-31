@@ -16569,6 +16569,9 @@ final class com.eignex.klause.stats/PresolveInvocationStats { // com.eignex.klau
         final fun <get-rowVisits>(): kotlin/Long // com.eignex.klause.stats/PresolveInvocationStats.rowVisits.<get-rowVisits>|<get-rowVisits>(){}[0]
     final val work // com.eignex.klause.stats/PresolveInvocationStats.work|{}work[0]
         final fun <get-work>(): kotlin/Long // com.eignex.klause.stats/PresolveInvocationStats.work.<get-work>|<get-work>(){}[0]
+
+    final var matrixAnalysis // com.eignex.klause.stats/PresolveInvocationStats.matrixAnalysis|{}matrixAnalysis[0]
+        final fun <get-matrixAnalysis>(): kotlin.collections/Map<kotlin/String, kotlin/Long> // com.eignex.klause.stats/PresolveInvocationStats.matrixAnalysis.<get-matrixAnalysis>|<get-matrixAnalysis>(){}[0]
 }
 
 final class com.eignex.klause.stats/PresolvePreparationStats { // com.eignex.klause.stats/PresolvePreparationStats|null[0]

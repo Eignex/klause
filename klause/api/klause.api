@@ -15565,6 +15565,7 @@ public final class com/eignex/klause/stats/PresolveInvocationStats {
 	public final fun getFixedColumns ()I
 	public final fun getInput ()Lcom/eignex/klause/stats/PresolveSizeStats;
 	public final fun getLane ()Lcom/eignex/klause/stats/PresolveLane;
+	public final fun getMatrixAnalysis ()Ljava/util/Map;
 	public final fun getNarrowedColumns ()I
 	public final fun getNativeWork ()J
 	public final fun getOutcome ()Lcom/eignex/klause/stats/PresolveInvocationOutcome;
