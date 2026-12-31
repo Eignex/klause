@@ -42,6 +42,10 @@ data class SmtSessionResult(
     }
 }
 
+private val defaultSessionDiagnostic: (String) -> Unit = {}
+private val defaultSessionOpenAppend: (String) -> SmtSessionSink = {
+    throw UnsupportedSmtException("no append destination is configured")
+}
 private val defaultSessionValidate: (List<SExpr>, ExecutionControl) -> Unit = ::validateSmtSessionSource
 
 /** Stateful SMT-LIB command processing over an injected, mode-neutral snapshot solver. */
@@ -65,10 +69,8 @@ class SmtLibSession private constructor(
         solve: (String) -> SmtSessionResult,
         respond: (String) -> Unit,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        diagnostic: (String) -> Unit = {},
-        openAppend: (String) -> SmtSessionSink = {
-            throw UnsupportedSmtException("no append destination is configured")
-        },
+        diagnostic: (String) -> Unit = defaultSessionDiagnostic,
+        openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
         version: String = "unknown",
         authors: String = "Eignex",
         validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
@@ -858,10 +860,8 @@ class SmtLibSession private constructor(
             solve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
             cancellation: ExecutionControl = ExecutionControl.Never,
-            diagnostic: (String) -> Unit = {},
-            openAppend: (String) -> SmtSessionSink = {
-                throw UnsupportedSmtException("no append destination is configured")
-            },
+            diagnostic: (String) -> Unit = defaultSessionDiagnostic,
+            openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
             version: String = "unknown",
             authors: String = "Eignex",
             checks: SmtCheckObserver = SmtCheckObserver.None,
@@ -885,10 +885,8 @@ class SmtLibSession private constructor(
             fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
             cancellation: ExecutionControl = ExecutionControl.Never,
-            diagnostic: (String) -> Unit = {},
-            openAppend: (String) -> SmtSessionSink = {
-                throw UnsupportedSmtException("no append destination is configured")
-            },
+            diagnostic: (String) -> Unit = defaultSessionDiagnostic,
+            openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
             version: String = "unknown",
             authors: String = "Eignex",
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
@@ -905,10 +903,8 @@ class SmtLibSession private constructor(
             fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
             cancellation: ExecutionControl = ExecutionControl.Never,
-            diagnostic: (String) -> Unit = {},
-            openAppend: (String) -> SmtSessionSink = {
-                throw UnsupportedSmtException("no append destination is configured")
-            },
+            diagnostic: (String) -> Unit = defaultSessionDiagnostic,
+            openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
             version: String = "unknown",
             authors: String = "Eignex",
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
@@ -949,10 +945,8 @@ class SmtLibSession private constructor(
             solve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
             cancellation: ExecutionControl = ExecutionControl.Never,
-            diagnostic: (String) -> Unit = {},
-            openAppend: (String) -> SmtSessionSink = {
-                throw UnsupportedSmtException("no append destination is configured")
-            },
+            diagnostic: (String) -> Unit = defaultSessionDiagnostic,
+            openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
             version: String = "unknown",
             authors: String = "Eignex",
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
