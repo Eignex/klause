@@ -13,6 +13,7 @@ import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CliModeOptionsTest {
@@ -237,7 +238,8 @@ class CliModeOptionsTest {
         assertMentions(
             cpOut, "%%%mzn-stat: solveTime=", "%%%mzn-stat: solutions=1", "%%%mzn-stat: nodes=", "%%%mzn-stat-end",
         )
-        assertTrue(cpOut.indexOf("==========") < cpOut.indexOf("%%%mzn-stat:"), cpOut)
+        assertTrue(cpOut.indexOf("----------") < cpOut.indexOf("%%%mzn-stat:"), cpOut)
+        assertFalse("==========" in cpOut.lines(), cpOut)
 
         val lsOut = captureStdout { main(arrayOf("-s", "-e", "ls", sat.absolutePath)) }
         assertMentions(lsOut, "%%%mzn-stat: solutions=1", "%%%mzn-stat: lsMoves=")

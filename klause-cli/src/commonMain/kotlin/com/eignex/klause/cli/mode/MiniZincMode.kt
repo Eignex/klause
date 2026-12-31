@@ -157,7 +157,7 @@ internal object MiniZincMode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol =
-            MiniZincOutput(sourceSemantics, floatSource)
+            MiniZincOutput(sourceSemantics, floatSource, enumerate = context.options.enumerate)
 
         override fun parseWitness(rendered: String): ParsedWitness = parseFlatZincWitness(rendered)
     }
@@ -166,8 +166,10 @@ internal object MiniZincMode : CliMode {
 internal class MiniZincOutput(
     private val sourceSemantics: EffectiveSourceSemantics? = null,
     private val floatSource: Boolean = false,
+    private val enumerate: Boolean = false,
 ) : ArithmeticOutput {
     private var context: VerdictContext = VerdictContext()
+    private var optimize = false
     private val integerScopeChanged = sourceSemantics?.let {
         it.declared.undeclaredIntegers != it.effective.undeclaredIntegers
     } == true
@@ -180,6 +182,7 @@ internal class MiniZincOutput(
     private val declarationScopeCovered = sourceSemantics?.coversDeclaredRanges() == true
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
+        this.optimize = optimize
         if (integerScopeChanged) announceBounds("unbounded-int-")
         if (realScopeChanged) announceBounds("unbounded-real-")
     }
@@ -241,9 +244,12 @@ internal class MiniZincOutput(
             }
         }
         when (flatZincSourceVerdict(verdict, qualified)) {
-            Verdict.SATISFIABLE, Verdict.OPTIMAL -> println("==========")
+            // FlatZinc reserves `==========` for a complete search: a proved optimum or an exhausted enumeration.
+            Verdict.SATISFIABLE -> if (enumerate && !optimize) println("==========")
 
-            // Incumbents already streamed; printing `==========` would falsely claim optimality.
+            Verdict.OPTIMAL -> println("==========")
+
+            // Incumbents or capped solutions already streamed; `==========` would falsely claim a complete search.
             Verdict.BEST_FOUND -> Unit
 
             Verdict.UNBOUNDED -> println("=====UNBOUNDED=====")

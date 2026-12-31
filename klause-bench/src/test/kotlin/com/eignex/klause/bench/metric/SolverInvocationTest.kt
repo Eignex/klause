@@ -453,6 +453,21 @@ class SolverInvocationTest {
         assertEquals(listOf(false, true), listOf(r.feasible, r.proven))
     }
 
+    @Test
+    fun `a MiniZinc satisfaction solution without completion line should record feasible without proven`() {
+        val r = SolverInvocation.invoke(
+            listOf("fake"),
+            SolverInvocation.Dialect.MINIZINC,
+            startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = "x = 1;\n----------\n") },
+        )
+
+        assertEquals(listOf(true, false), listOf(r.feasible, r.proven))
+        assertNull(r.objective)
+        assertNull(r.exactObjective)
+        assertNotNull(r.timeToBestMs)
+        assertEquals(r.timeToBestMs, r.timeToFirstFeasibleMs)
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `a MiniZinc UNBOUNDED verdict should record a proven unbounded verdict`(
