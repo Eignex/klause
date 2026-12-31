@@ -26,13 +26,9 @@ private fun renderDimacsModel(numVars: Int, boolValue: (Int) -> Boolean): String
 }
 
 internal class DimacsOutput(enumerate: Boolean = false) : BufferedBestOutput(streamEnumeratedWitness = enumerate) {
-    override val commentPrefix: String = "c"
-
     override fun statusLine(verdict: Verdict): String = when (verdict) {
         Verdict.SATISFIABLE, Verdict.OPTIMAL, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "s SATISFIABLE"
         Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
         Verdict.UNKNOWN -> "s UNKNOWN"
     }
-
-    override fun keepStat(key: String): Boolean = true
 }

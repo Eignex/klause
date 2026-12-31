@@ -16,7 +16,7 @@ internal abstract class BufferedBestOutput(
     protected var best: String? = null
     private var emittedWitness: String? = null
 
-    protected abstract val commentPrefix: String
+    protected open val commentPrefix: String get() = "c"
 
     protected open val streamObjective: Boolean = false
 
@@ -35,13 +35,9 @@ internal abstract class BufferedBestOutput(
 
     protected abstract fun statusLine(verdict: Verdict): String
 
-    protected abstract fun keepStat(key: String): Boolean
-
-    protected open fun onSolutionObjective(objective: Long?) = Unit
+    protected open fun keepStat(key: String): Boolean = true
 
     protected open fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> = lpStatPairs(stats)
-
-    protected open fun acceptsSourceWitness(): Boolean = true
 
     protected var context: VerdictContext = VerdictContext()
         private set
@@ -55,9 +51,7 @@ internal abstract class BufferedBestOutput(
     }
 
     final override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
-        if (!acceptsSourceWitness()) return
         best = rendered
-        onSolutionObjective(objective)
         val hasObjective = objective != null || continuousObjective != null
         if (!hasObjective && streamEnumeratedWitness) {
             emitWitness(rendered)
@@ -74,7 +68,6 @@ internal abstract class BufferedBestOutput(
     }
 
     final override fun onExactSolution(rendered: String, objective: BigFraction) {
-        if (!acceptsSourceWitness()) return
         best = rendered
         if (streamObjective) {
             println("$objectivePrefix${formatExactObjective(objective)}")
@@ -127,7 +120,6 @@ internal abstract class BufferedArithmeticOutput(
     protected open fun formatArithmeticObjective(objective: SourceValue): String = arithmeticObjectiveText(objective)
 
     final override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-        if (!acceptsSourceWitness()) return false
         val value = formatArithmeticObjective(objective)
         best = rendered
         if (streamObjective) println("$objectivePrefix$value")
