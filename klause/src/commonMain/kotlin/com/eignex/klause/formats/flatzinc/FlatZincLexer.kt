@@ -90,16 +90,19 @@ internal class FlatZincLexer(reader: CharReader) : ZincLexer(reader, outputModel
         val literal = text.toString()
         if (!floating) {
             val value = literal.toLongOrNull()
-                ?: throw FlatZincParseException("malformed int literal '$literal'", line, column)
+                ?: malformed("int", literal, column)
             return FznToken.IntLit(value, line, column)
         }
         val value = literal.toDoubleOrNull()
-            ?: throw FlatZincParseException("malformed float literal '$literal'", line, column)
+            ?: malformed("float", literal, column)
         if (!value.isFinite()) {
             throw FlatZincParseException("float literal '$literal' is outside the finite range", line, column)
         }
         return FznToken.FloatLit(value, line, column)
     }
+
+    private fun malformed(kind: String, literal: String, column: Int): Nothing =
+        throw FlatZincParseException("malformed $kind literal '$literal'", line, column)
 
     private fun radixInt(radix: Int, column: Int): FznToken.IntLit {
         take()
@@ -109,7 +112,7 @@ internal class FlatZincLexer(reader: CharReader) : ZincLexer(reader, outputModel
         val value = body.toLongOrNull(radix)
         if (value == null || peek().isLetterOrDigit() || peek() == '_') {
             val display = if (body.startsWith('-')) "-0$prefix${body.drop(1)}" else "0$prefix$body"
-            throw FlatZincParseException("malformed int literal '$display'", line, column)
+            malformed("int", display, column)
         }
         return FznToken.IntLit(value, line, column)
     }

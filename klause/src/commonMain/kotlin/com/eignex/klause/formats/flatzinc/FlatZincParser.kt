@@ -141,8 +141,11 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
             "true", "false" -> FznExpr.BoolLit(tok.keyword == "true")
             else -> tok.fail("unexpected keyword '${tok.keyword}' in expression")
         }
-        is FznToken.IntLit -> if (matchPunct("..")) FznExpr.IntRangeLit(tok.value, expectIntLit())
-            else FznExpr.IntLit(tok.value)
+        is FznToken.IntLit -> if (matchPunct("..")) {
+            FznExpr.IntRangeLit(tok.value, expectIntLit())
+        } else {
+            FznExpr.IntLit(tok.value)
+        }
         is FznToken.FloatLit -> FznExpr.FloatLit(tok.value)
         is FznToken.StringLit -> FznExpr.StringLit(tok.value)
         is FznToken.Ident -> {
