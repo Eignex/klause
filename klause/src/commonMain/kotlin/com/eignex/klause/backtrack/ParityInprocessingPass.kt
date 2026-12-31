@@ -26,6 +26,7 @@ internal class ParityInprocessingPass(
     override val spending = InprocessingSpending(InprocessingKind.Parity, tuning)
 
     private var initialAttempted = false
+    private var wideAttempted = false
     private var completedOnce = false
     private var lastScannedPins = -1
 
@@ -35,6 +36,7 @@ internal class ParityInprocessingPass(
 
     override fun reset() {
         initialAttempted = false
+        wideAttempted = false
         completedOnce = false
         lastScannedPins = -1
     }
@@ -63,9 +65,8 @@ internal class ParityInprocessingPass(
             .takeHighestOneBit()
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
-        val allowWide = session.problem.numIntVars == 0 ||
-            params.inprocessingRootWork != Long.MAX_VALUE ||
-            completedOnce
+        val allowWide = session.problem.numIntVars == 0 && !wideAttempted
+        if (allowWide) wideAttempted = true
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
         val wideLits = if (allowWide) IntArrayList() else null
         val wideOffsets = if (allowWide) IntArrayList().apply { add(0) } else null
@@ -324,15 +325,21 @@ internal class ParityInprocessingPass(
                 note(b, a, co)
             }
         }
-        val gateOfVar = IntArray(wVars) { -1 }
-        val gateLocal1 = IntArrayList()
-        val gateLocal2 = IntArrayList()
+        val candidates = ArrayList<Int>()
         for (a in best.indices) {
             val b = best[a]
             val co = top1[a]
+            if (b > a && best[b] == a && top2[a] < co && top2[b] < co) candidates.add(a)
+        }
+        candidates.sortByDescending { top1[it] }
+        val gateOfVar = IntArray(wVars) { -1 }
+        val gateLocal1 = IntArrayList()
+        val gateLocal2 = IntArrayList()
+        for (a in candidates) {
+            val b = best[a]
             val va = Lit.variable(a)
-            val vb = if (b >= 0) Lit.variable(b) else -1
-            if (b > a && best[b] == a && top2[a] < co && top2[b] < co && gateOfVar[va] < 0 && gateOfVar[vb] < 0) {
+            val vb = Lit.variable(b)
+            if (gateOfVar[va] < 0 && gateOfVar[vb] < 0) {
                 gateOfVar[va] = gateLit1.size
                 gateOfVar[vb] = gateLit1.size
                 gateLocal1.add(Lit.negate(a))
