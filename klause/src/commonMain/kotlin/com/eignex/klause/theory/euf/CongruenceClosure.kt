@@ -277,14 +277,12 @@ internal class CongruenceClosure {
         for (i in nextUse until end) {
             val app = uses[i]
             val newSig = packPair(rep[left[app]], rep[right[app]])
-            val existing = signatureTable.getOrDefault(newSig, -1)
-            if (existing >= 0) {
-                if (rep[app] != rep[existing]) enqueueMerge(app, existing, CONGRUENCE_REASON)
-            } else {
-                signatureTable.put(newSig, app)
+            val existing = signatureTable.putIfAbsent(newSig, app) {
                 trailInsertedSigKeys.add(newSig)
                 destination.add(app)
+                continue
             }
+            if (rep[app] != rep[existing]) enqueueMerge(app, existing, CONGRUENCE_REASON)
         }
         nextUse = end
     }
@@ -357,16 +355,11 @@ internal class CongruenceClosure {
         useList[rl].add(id)
         if (rr != rl) useList[rr].add(id)
         val sig = packPair(rl, rr)
-        val existing = signatureTable.getOrDefault(sig, -1)
         val insertedStart = trailInsertedSigKeys.size
-        if (existing >= 0) {
-            if (rep[id] != rep[existing]) {
-                enqueueMerge(id, existing, CONGRUENCE_REASON)
-            }
-        } else {
-            signatureTable.put(sig, id)
+        val existing = signatureTable.putIfAbsent(sig, id) {
             if (level > 0) trailInsertedSigKeys.add(sig)
         }
+        if (rep[id] != rep[existing]) enqueueMerge(id, existing, CONGRUENCE_REASON)
         if (level > 0) {
             undoLevel.add(level)
             undoRepA.add(rl)

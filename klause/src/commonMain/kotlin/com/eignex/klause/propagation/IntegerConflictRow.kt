@@ -11,9 +11,11 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
+import com.eignex.util.numbers.checkedAdd
+import com.eignex.util.numbers.checkedMul
+import com.eignex.util.numbers.checkedSub
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
@@ -21,9 +23,7 @@ import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -102,11 +102,10 @@ internal class IntegerConflictRow private constructor(
             if (budget == null) state.work++ else budget.spend()
             val domain = state.rowRootDomain(variables[index])
             val coefficient = compact[index]
-            val first = mulExactOrNull(coefficient, domain.min) ?: return false
-            val second = mulExactOrNull(coefficient, domain.max) ?: return false
-            if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
-                subExactOrNull(maxOf(first, second), minOf(first, second)) == null
-            ) return false
+            val first = checkedMul(coefficient, domain.min) { return false }
+            val second = checkedMul(coefficient, domain.max) { return false }
+            if (first == Long.MIN_VALUE || second == Long.MIN_VALUE) return false
+            checkedSub(maxOf(first, second), minOf(first, second)) { return false }
             val magnitude = maxOf(kotlin.math.abs(first), kotlin.math.abs(second))
             if (magnitude > remaining) return false
             remaining -= magnitude
@@ -205,8 +204,8 @@ internal class IntegerConflictRow private constructor(
             if (!coefficient.fitsLong()) return null
             val value = if (coefficient > BIG_ZERO) domains[index].min else domains[index].max
             state.checkIntegerWordWork(budget)
-            val contribution = mulExactOrNull(coefficient.toLongExact(), value) ?: return null
-            minimum = addExactOrNull(minimum, contribution) ?: return null
+            val contribution = checkedMul(coefficient.toLongExact(), value) { return null }
+            minimum = checkedAdd(minimum, contribution) { return null }
             contributions[index] = contribution
         }
         val upper = bound.toLongExact()
@@ -214,8 +213,8 @@ internal class IntegerConflictRow private constructor(
         for (index in variables.indices) {
             visit(state, budget)
             state.checkIntegerWordWork(budget)
-            val other = subExactOrNull(minimum, contributions[index]) ?: return null
-            val residual = subExactOrNull(upper, other) ?: return null
+            val other = checkedSub(minimum, contributions[index]) { return null }
+            val residual = checkedSub(upper, other) { return null }
             val coefficient = coefficients[index].toLongExact()
             if (residual == Long.MIN_VALUE && coefficient == -1L) return null
             visit(state, budget)
@@ -380,11 +379,11 @@ internal class IntegerConflictRow private constructor(
         var scalars = 0L
         var visits = 0L
         if (leftWord != 1L) scalars++
-        val firstExcess = mulExactOrNull(leftExcessWord, leftWord) ?: return -1L
+        val firstExcess = checkedMul(leftExcessWord, leftWord) { return -1L }
         if (rightWord != 1L) scalars++
-        val secondExcess = mulExactOrNull(rightExcessWord, rightWord) ?: return -1L
+        val secondExcess = checkedMul(rightExcessWord, rightWord) { return -1L }
         scalars++
-        var residual = addExactOrNull(firstExcess, secondExcess) ?: return -1L
+        var residual = checkedAdd(firstExcess, secondExcess) { return -1L }
         var i = 0
         var j = 0
         var hasTerm = variables.size != other.variables.size
@@ -414,20 +413,20 @@ internal class IntegerConflictRow private constructor(
                     if (hasTerm && live.min == live.max) continue
                     if (a == Long.MIN_VALUE || b == Long.MIN_VALUE) return -1L
                     if (leftWord != 1L) scalars++
-                    val aMagnitude = mulExactOrNull(kotlin.math.abs(a), leftWord) ?: return -1L
+                    val aMagnitude = checkedMul(kotlin.math.abs(a), leftWord) { return -1L }
                     if (rightWord != 1L) scalars++
-                    val bMagnitude = mulExactOrNull(kotlin.math.abs(b), rightWord) ?: return -1L
+                    val bMagnitude = checkedMul(kotlin.math.abs(b), rightWord) { return -1L }
                     visits++
                     val order = aMagnitude.compareTo(bMagnitude)
                     hasTerm = hasTerm || order != 0
                     if (live.min == live.max) continue
                     scalars++
-                    val width = subExactOrNull(live.max, live.min) ?: return -1L
+                    val width = checkedSub(live.max, live.min) { return -1L }
                     val cancelled = if (order <= 0) aMagnitude else bMagnitude
                     scalars++
-                    val correction = mulExactOrNull(cancelled, width) ?: return -1L
+                    val correction = checkedMul(cancelled, width) { return -1L }
                     scalars++
-                    residual = addExactOrNull(residual, correction) ?: return -1L
+                    residual = checkedAdd(residual, correction) { return -1L }
                 }
             }
         }
@@ -478,15 +477,15 @@ internal class IntegerConflictRow private constructor(
                 work++
                 bytes += 96L
                 val word = coefficients[i].toLongExact()
-                coefficient = if (left == 1L) word else mulExactOrNull(word, left) ?: return WORD_OVERFLOW
+                coefficient = if (left == 1L) word else checkedMul(word, left) { return WORD_OVERFLOW }
                 i++
             }
             if (j < other.variables.size && secondVariable == nextVariable) {
                 work += 2L
                 bytes += 192L
                 val word = other.coefficients[j].toLongExact()
-                val contribution = if (right == 1L) word else mulExactOrNull(word, right) ?: return WORD_OVERFLOW
-                coefficient = addExactOrNull(coefficient, contribution) ?: return WORD_OVERFLOW
+                val contribution = if (right == 1L) word else checkedMul(word, right) { return WORD_OVERFLOW }
+                coefficient = checkedAdd(coefficient, contribution) { return WORD_OVERFLOW }
                 j++
             }
             if (coefficient == 0L) continue
@@ -502,13 +501,13 @@ internal class IntegerConflictRow private constructor(
         }
         work += 2L
         bytes += 192L
-        val firstBound = mulExactOrNull(bound.toLongExact(), left) ?: return WORD_OVERFLOW
-        val secondBound = mulExactOrNull(other.bound.toLongExact(), right) ?: return WORD_OVERFLOW
+        val firstBound = checkedMul(bound.toLongExact(), left) { return WORD_OVERFLOW }
+        val secondBound = checkedMul(other.bound.toLongExact(), right) { return WORD_OVERFLOW }
         if (size == 0) {
             commitWordCharge(state, budget, work, bytes)
             return null
         }
-        val total = addExactOrNull(firstBound, secondBound) ?: return WORD_OVERFLOW
+        val total = checkedAdd(firstBound, secondBound) { return WORD_OVERFLOW }
         work += size.toLong() * 2L
         bytes += size.toLong() * 112L
         if (divisor != 1L) {
