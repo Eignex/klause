@@ -646,10 +646,10 @@ internal object Compiler {
             val a = divModOperand(args[0]) { linear(args[0]) }
             val divisor = linear(args[1])
             val b = if (divisor.isConstant()) {
-                if (divisor !is IntComb.Narrow) {
-                    throw UnsupportedXcsp3Exception("div/mod by an over-64-bit constant divisor")
+                if (divisor !is IntComb.Narrow || divisor.constant == 0L) {
+                    val reason = if (divisor is IntComb.Narrow) "zero" else "an over-64-bit constant"
+                    throw UnsupportedXcsp3Exception("div/mod by $reason divisor")
                 }
-                if (divisor.constant == 0L) throw UnsupportedXcsp3Exception("div/mod by zero divisor")
                 constVar(divisor.constant)
             } else {
                 val variable = divModOperand(args[1]) { divisor }
