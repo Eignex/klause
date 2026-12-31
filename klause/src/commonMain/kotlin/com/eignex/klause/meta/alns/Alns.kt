@@ -149,13 +149,13 @@ internal class Alns(
         val completer = (inner as? LocalSearchSolver)?.countingCompleter
         return object : StatelessSession<LocalSearchParams>(this) {
             override fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
-                problem.scopedApproximateCountWithCompleter(assumptions, config, completer)
+                solver.problem.scopedApproximateCountWithCompleter(assumptions, config, completer)
 
             override fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
-                problem.scopedExactCountWithCompleter(assumptions, config, completer)
+                solver.problem.scopedExactCountWithCompleter(assumptions, config, completer)
 
             override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
-                problem.scopedCountWithCompleter(assumptions, config, completer)
+                solver.problem.scopedCountWithCompleter(assumptions, config, completer)
         }
     }
 

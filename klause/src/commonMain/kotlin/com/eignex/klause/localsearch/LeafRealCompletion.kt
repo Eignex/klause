@@ -157,6 +157,8 @@ internal class LeafRealCompletion(
         problem.numIntVars == 0 && problem.numBoolVars == 0 && problem.numRealVars > 0 &&
         encoding.independentOfCandidate
 
+    override val refutesDiscreteLeaf: Boolean get() = true
+
     override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
         openContinuous(candidate, cancellation)
 

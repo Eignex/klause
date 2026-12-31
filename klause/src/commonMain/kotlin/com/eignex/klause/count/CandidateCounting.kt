@@ -100,9 +100,8 @@ private class CandidateCountingRelaxationProvider(
 
     override fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf = NoOpBacktrackRealLeaf
 
-    override fun openOptimization(request: BacktrackOptimizationRequest): BacktrackOptimizationRelaxation {
+    override fun openOptimization(request: BacktrackOptimizationRequest): BacktrackOptimizationRelaxation =
         throw UnsupportedOperationException("candidate counting provider supports satisfaction only")
-    }
 
     override fun standaloneWork(sink: SolveStatsSink?): Long = 0L
 }
