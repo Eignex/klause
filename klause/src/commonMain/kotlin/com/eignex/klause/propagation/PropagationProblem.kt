@@ -234,7 +234,7 @@ class PropagationProblem private constructor(
                 val watchedVarsByFactor = arrayOfNulls<IntHashSet>(problem.numFactors)
                 for (fid in enginePropagators.indices) {
                     val watches = enginePropagators[fid].initialIntEventWatches ?: continue
-                    val watched = IntHashSet(watches.size)
+                    val watched = IntHashSet(minOf(watches.size, problem.factors[fid].intVars.size))
                     for (watch in watches) watched.add(IntEvent.intVarOf(watch))
                     watchedVarsByFactor[fid] = watched
                 }

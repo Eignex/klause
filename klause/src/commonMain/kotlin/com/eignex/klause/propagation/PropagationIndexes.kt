@@ -38,7 +38,7 @@ internal class PropagationIndexes(
                         watched = arrayOfNulls<IntHashSet>(problem.numFactors)
                         yield(null)
                     }
-                    val vars = IntHashSet(watches.size)
+                    val vars = IntHashSet(minOf(watches.size, problem.factors[fid].intVars.size))
                     for (watch in watches) {
                         vars.add(IntEvent.intVarOf(watch))
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
