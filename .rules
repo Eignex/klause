@@ -267,7 +267,8 @@ Read `klause-bench/README.md` before benchmarking. In short:
 - The `util` layer includes `util.work` (work accounting and resumable operations), `util.numeric`
   (binary64 arithmetic and rounding), `util.real` (real-number representations) and `util.rows`
   (model-independent row operations). None reads the model or an engine. Core owns shared budget
-  contracts and node allowances. The solver module owns slice pricing, root accounting and stop reasons.
+  contracts, node allowances, slice budgets, work pricing, root accounting and stop reasons so every
+  engine module shares one scheduling currency.
 - `ir.structural` builds key payloads without reading models. `ir.linear` and `ir.nonlinear` interpret
   the common IR for their respective arithmetic families. Source models own their cached row scales.
 - `ir` owns engine-neutral literals, variable descriptions, remapping, structural keys, and per-role factor

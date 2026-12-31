@@ -214,7 +214,7 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
         val state = native.explanationState
         val row = requireNotNull(state.learned.integerRows).single()
         native.forgetLearnedClauses { index, _ ->
-            native.learnedClausePermanent(index) || state.learned.store[index] === row
+            native.learnedClausePermanent(index) || state.learned.rowAt(index) === row
         }
         val lateBound = state.atomVarGe(0, 3)
         val lateEquality = state.atomVarEq(0, 4)

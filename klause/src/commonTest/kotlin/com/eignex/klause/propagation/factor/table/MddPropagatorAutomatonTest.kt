@@ -34,12 +34,12 @@ class MddPropagatorAutomatonTest {
         state.currentLevel = 1
         check(state.tightenIntMax(0, 1))
         val factor = state.factorAt(0)
-        val left = checkNotNull(factor.explain(state, 0, prune(1), state.undo.size, 1))
+        val left = checkNotNull(factor.explain(state, 0, prune(1), state.undoSize, 1))
 
         state.undoTo(root)
         state.currentLevel = 1
         check(state.tightenIntMin(1, 2))
-        val right = checkNotNull(factor.explain(state, 0, prune(0), state.undo.size, 1))
+        val right = checkNotNull(factor.explain(state, 0, prune(0), state.undoSize, 1))
 
         assertEquals(listOf(0), left.map { state.atoms.intVar[Lit.variable(it)] })
         assertEquals(listOf(1), right.map { state.atoms.intVar[Lit.variable(it)] })

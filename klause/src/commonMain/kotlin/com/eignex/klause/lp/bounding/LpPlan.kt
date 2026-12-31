@@ -146,7 +146,7 @@ data class LpPlan(
      * Preemptive max-flow feasibility and makespan bound for the scheduling globals: prunes a node when the
      * tasks' energy cannot be packed preemptively into their windows, and lower-bounds the verified
      * makespan. Keys off the O(n) start-bound breakpoints, so it is horizon-independent. See
-     * [com.eignex.klause.bound.CumulativeFlowBound].
+     * `CumulativeFlowBound`.
      */
     val cumulativeFlow: Boolean = false,
     /** Run the [cumulativeFlow] check at one in every this-many pruning checks. Must be positive. */

@@ -217,7 +217,7 @@ class BoundsAllDifferentFilterTest {
         // Only 3 variables sit in [Long.MIN_VALUE, -1] (nowhere near 2^63); it must not be mistaken for a Hall set.
         val overflowPayload = intArrayOf(BOUNDS_HALL, 0, 3, 1, 0, 0)
         val overflowExplained = explainBoundsHall(
-            state, vars, { true }, overflowPayload, state.undo.size, state.currentLevel,
+            state, vars, { true }, overflowPayload, state.undoSize, state.currentLevel,
         )
         val overflowCited = state.citedAtoms(overflowExplained).toSet()
         // Fallback cites every non-root bound, including variable 3's upper bound <= 2 which a Hall set never cites.
@@ -231,10 +231,10 @@ class BoundsAllDifferentFilterTest {
             BOUNDS_HALL, 0, 3, 0, (Long.MAX_VALUE ushr 32).toInt(), Long.MAX_VALUE.toInt(),
         )
         assertTrue(
-            explainBoundsHall(state, vars, { true }, minBoundPayload, state.undo.size, state.currentLevel).isNotEmpty(),
+            explainBoundsHall(state, vars, { true }, minBoundPayload, state.undoSize, state.currentLevel).isNotEmpty(),
         )
         assertTrue(
-            explainBoundsHall(state, vars, { true }, maxBoundPayload, state.undo.size, state.currentLevel).isNotEmpty(),
+            explainBoundsHall(state, vars, { true }, maxBoundPayload, state.undoSize, state.currentLevel).isNotEmpty(),
         )
     }
 
@@ -255,7 +255,7 @@ class BoundsAllDifferentFilterTest {
         for (i in 1 until n) check(lowerState.tightenIntMin(n + i - 1, i.toLong()))
         val x = total - 1
         check(lowerState.tightenIntMin(x, (n - 1).toLong()) && lowerState.tightenIntMax(x, n.toLong()))
-        val lowerTrail = lowerState.undo.size
+        val lowerTrail = lowerState.undoSize
         lowerState.currentFactor = 0
         assertTrue(lowerState.factorAt(0).propagate(lowerState, 0))
         assertEquals(n.toLong(), lowerState.intDomains[x].min)

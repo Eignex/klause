@@ -171,7 +171,7 @@ class SubcircuitPropagatorTest {
 
         assertFalse(state.factorAt(0).propagate(state, 0))
 
-        val premise = state.exclusionLiteral(3, 3, state.undo.size)
+        val premise = state.exclusionLiteral(3, 3, state.undoSize)
         assertTrue(premise in state.factorAt(0).conflictReason(state, 0)!!)
         ConflictReasonOracle.assertEntailed(source, state, 0)
     }
