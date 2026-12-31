@@ -617,24 +617,18 @@ internal object OriginalClauseSubsumption {
         fun visit(): Boolean {
             if (stopped) return false
             if (meter != null) {
-                val available = admission?.quotaAvailable ?: budget?.remaining()
-                if (available != null && DEFAULT_PASS_WORK_WEIGHT > available) {
+                val remaining = budget?.remaining() ?: Long.MAX_VALUE
+                if (DEFAULT_PASS_WORK_WEIGHT > (admission?.quotaAvailableOr(remaining) ?: remaining)) {
                     stop()
                     return false
                 }
-                if ((visits and 63L) == 0L && cancellation()) {
-                    stop()
-                    return false
-                }
-                visits++
-                meter.charge(DEFAULT_PASS_WORK_WEIGHT)
-                return true
             }
             if ((visits and 63L) == 0L && cancellation()) {
                 stop()
                 return false
             }
             visits++
+            meter?.charge(DEFAULT_PASS_WORK_WEIGHT)
             return true
         }
 
