@@ -412,14 +412,31 @@ internal fun SmtLibProblem.withSourceWitnessValidation(): SmtLibProblem {
 }
 
 /** Render a source sort using SMT-LIB syntax. */
-fun SmtSort.toSmtLib(): String {
-    val root = this
-    return buildString {
-        val work = ArrayDeque<Any>()
-        work.addLast(root)
-        while (work.isNotEmpty()) {
-            when (val item = work.removeLast()) {
-                is String -> append(item)
+fun SmtSort.toSmtLib(): String = renderSmt(this)
+
+/** Render one reconstructed value using SMT-LIB syntax. */
+fun SmtValue.toSmtLib(): String = renderSmt(this)
+
+private fun renderSmt(root: Any): String = buildString {
+    val work = ArrayDeque<Any>()
+    fun application(name: String, arguments: List<Any>) {
+        if (arguments.isEmpty()) {
+            append(name)
+            return
+        }
+        append('(').append(name)
+        work.addLast(")")
+        for (argument in arguments.asReversed()) {
+            work.addLast(argument)
+            work.addLast(" ")
+        }
+    }
+
+    work.addLast(root)
+    while (work.isNotEmpty()) {
+        when (val item = work.removeLast()) {
+            is String -> append(item)
+            is SmtSort -> when (item) {
                 SmtSort.Bool -> append("Bool")
                 SmtSort.Int -> append("Int")
                 SmtSort.Real -> append("Real")
@@ -431,47 +448,23 @@ fun SmtSort.toSmtLib(): String {
                     work.addLast(" ")
                     work.addLast(item.index)
                 }
-                is SmtSort.Uninterpreted -> {
-                    if (item.arguments.isEmpty()) append(item.name) else {
-                        append('(').append(item.name)
-                        work.addLast(")")
-                        for (argument in item.arguments.asReversed()) {
-                            work.addLast(argument)
-                            work.addLast(" ")
-                        }
-                    }
-                }
+                is SmtSort.Uninterpreted -> application(item.name, item.arguments)
             }
-        }
-    }
-}
-
-/** Render one reconstructed value using SMT-LIB syntax. */
-fun SmtValue.toSmtLib(): String {
-    val root = this
-    return buildString {
-        val work = ArrayDeque<Any>()
-        work.addLast(root)
-        while (work.isNotEmpty()) {
-            when (val item = work.removeLast()) {
-                is String -> append(item)
+            is SmtValue -> when (item) {
                 is SmtValue.Boolean -> append(item.value)
                 is SmtValue.Integer ->
                     append(if (item.value.startsWith('-')) "(- ${item.value.drop(1)})" else item.value)
                 is SmtValue.Real -> append(item.term)
                 is SmtValue.BitVector -> append("#b${item.bits}")
-                is SmtValue.Uninterpreted -> append("(as ${item.identity} ${item.sort.toSmtLib()})")
-                is SmtValue.Application -> if (item.arguments.isEmpty()) append(item.constructor) else {
-                    append('(').append(item.constructor)
+                is SmtValue.Uninterpreted -> {
+                    append("(as ${item.identity} ")
                     work.addLast(")")
-                    for (argument in item.arguments.asReversed()) {
-                        work.addLast(argument)
-                        work.addLast(" ")
-                    }
+                    work.addLast(item.sort)
                 }
+                is SmtValue.Application -> application(item.constructor, item.arguments)
                 is SmtValue.Array -> {
                     repeat(item.entries.size) { append("(store ") }
-                    append("((as const ${item.sort.toSmtLib()}) ")
+                    append("((as const ")
                     for ((index, value) in item.entries.asReversed()) {
                         work.addLast(")")
                         work.addLast(value)
@@ -481,6 +474,8 @@ fun SmtValue.toSmtLib(): String {
                     }
                     work.addLast(")")
                     work.addLast(item.default)
+                    work.addLast(") ")
+                    work.addLast(item.sort)
                 }
                 is SmtValue.Function -> error("a function value requires its declaration")
             }
