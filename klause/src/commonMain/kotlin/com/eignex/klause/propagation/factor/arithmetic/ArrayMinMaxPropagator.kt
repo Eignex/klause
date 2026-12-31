@@ -47,14 +47,10 @@ internal class ArrayMinMaxPropagator(
             !tighten(state, result, inner, upper = !max, state.boundReason(innerVar, upper = !max))
         ) return false
         val limit = end(state.intDomains[result], max)
-        var premisesComputed = false
-        var premises: IntArray? = null
+        if (!beyond(outer, limit)) return true
+        val premises = state.boundReason(result, upper = max)
         for (i in xs) {
             if (!beyond(end(state.intDomains[i], max), limit)) continue
-            if (!premisesComputed) {
-                premises = state.boundReason(result, upper = max)
-                premisesComputed = true
-            }
             if (!tighten(state, i, limit, upper = max, premises)) return false
         }
         return true
