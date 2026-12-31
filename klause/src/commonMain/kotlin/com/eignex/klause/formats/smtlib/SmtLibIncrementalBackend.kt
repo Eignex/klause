@@ -796,135 +796,57 @@ internal class SmtLibIncrementalBackend(
             )
         }
 
-        private val NONLINEAR_LOGICS = setOf(
-            "QF_NRA",
-            "QF_NIA",
-            "QF_NIRA",
-            "QF_ANIA",
-            "QF_ANRA",
-            "QF_ANIRA",
-            "QF_DTNIA",
-            "QF_DTNRA",
-            "QF_DTNIRA",
-            "QF_ADTNIA",
-            "QF_ADTNRA",
-            "QF_ADTNIRA",
-            "QF_UFNIA",
-            "QF_UFNRA",
-            "QF_UFNIRA",
-            "QF_AUFNIA",
-            "QF_AUFNRA",
-            "QF_AUFNIRA",
-            "QF_UFDTNIA",
-            "QF_UFDTNRA",
-            "QF_UFDTNIRA",
-            "QF_AUFDTNIA",
-            "QF_AUFDTNRA",
-            "QF_AUFDTNIRA",
-            "QF_BVNIA",
-            "QF_BVNIRA",
-            "QF_ABVNIA",
-            "QF_ABVNIRA",
-            "QF_UFBVNIA",
-            "QF_UFBVNIRA",
-            "QF_AUFBVNIA",
-            "QF_AUFBVNIRA",
-            "QF_BVDTNIA",
-            "QF_DTBVNIA",
-            "QF_BVDTNIRA",
-            "QF_DTBVNIRA",
-            "QF_UFBVDTNIA",
-            "QF_UFDTBVNIA",
-            "QF_UFBVDTNIRA",
-            "QF_UFDTBVNIRA",
-            "QF_AUFBVDTNIA",
-            "QF_AUFDTBVNIA",
-            "QF_AUFBVDTNIRA",
-            "QF_AUFDTBVNIRA",
-        )
+        private val wordPrefixes = listOf("BV", "ABV", "UFBV", "AUFBV")
+        private val wordDatatypePrefixes = listOf("", "UF", "AUF")
+
+        private val NONLINEAR_LOGICS = buildSet {
+            addAll(listOf("QF_NRA", "QF_NIA", "QF_NIRA"))
+            for (prefix in listOf("A", "DT", "ADT", "UF", "AUF", "UFDT", "AUFDT")) {
+                for (suffix in listOf("NIA", "NRA", "NIRA")) add("QF_$prefix$suffix")
+            }
+            // Words combine with nonlinear integers or mixed arithmetic, but not pure nonlinear reals.
+            for (prefix in wordPrefixes) {
+                add("QF_${prefix}NIA")
+                add("QF_${prefix}NIRA")
+            }
+            for (prefix in wordDatatypePrefixes) {
+                for (suffix in listOf("NIA", "NIRA")) {
+                    add("QF_${prefix}BVDT$suffix")
+                    add("QF_${prefix}DTBV$suffix")
+                }
+            }
+        }
+
+        private fun MutableSet<String>.linear(prefix: String, differences: Boolean = false) {
+            add("QF_${prefix}LIA")
+            add("QF_${prefix}LRA")
+            add("QF_${prefix}LIRA")
+            if (differences) {
+                add("QF_${prefix}IDL")
+                add("QF_${prefix}RDL")
+            }
+        }
 
         // The logics whose theories the session decides. It takes any other name too, and judges the terms alone.
-        val SUPPORTED_LOGICS = setOf(
-            "ALL",
-            "QF_BV",
-            "QF_ABV",
-            "QF_UFBV",
-            "QF_AUFBV",
-            "QF_BVDT",
-            "QF_DTBV",
-            "QF_ABVDT",
-            "QF_ADTBV",
-            "QF_UFBVDT",
-            "QF_UFDTBV",
-            "QF_AUFBVDT",
-            "QF_AUFDTBV",
-            "QF_BVLIA",
-            "QF_BVLRA",
-            "QF_BVLIRA",
-            "QF_BVIDL",
-            "QF_BVRDL",
-            "QF_ABVLIA",
-            "QF_ABVLRA",
-            "QF_ABVLIRA",
-            "QF_UFBVLIA",
-            "QF_UFBVLRA",
-            "QF_UFBVLIRA",
-            "QF_AUFBVLIA",
-            "QF_AUFBVLRA",
-            "QF_AUFBVLIRA",
-            "QF_BVDTLIA",
-            "QF_BVDTLRA",
-            "QF_BVDTLIRA",
-            "QF_DTBVLIA",
-            "QF_DTBVLRA",
-            "QF_DTBVLIRA",
-            "QF_UFBVDTLIA",
-            "QF_UFBVDTLRA",
-            "QF_UFBVDTLIRA",
-            "QF_UFDTBVLIA",
-            "QF_UFDTBVLRA",
-            "QF_UFDTBVLIRA",
-            "QF_AUFBVDTLIA",
-            "QF_AUFBVDTLRA",
-            "QF_AUFBVDTLIRA",
-            "QF_AUFDTBVLIA",
-            "QF_AUFDTBVLRA",
-            "QF_AUFDTBVLIRA",
-            "QF_UF",
-            "QF_DT",
-            "QF_UFDT",
-            "QF_LRA",
-            "QF_LIA",
-            "QF_LIRA",
-            "QF_IDL",
-            "QF_RDL",
-            "QF_DTLIA",
-            "QF_DTLRA",
-            "QF_DTLIRA",
-            "QF_DTIDL",
-            "QF_DTRDL",
-            "QF_UFDTLIA",
-            "QF_UFDTLRA",
-            "QF_UFDTLIRA",
-            "QF_UFDTIDL",
-            "QF_UFDTRDL",
-            "QF_AX",
-            "QF_ADT",
-            "QF_AUFDT",
-            "QF_ALIA",
-            "QF_ALRA",
-            "QF_ALIRA",
-            "QF_AUFLIA",
-            "QF_AUFLRA",
-            "QF_AUFLIRA",
-            "QF_AUFDTLIA",
-            "QF_AUFDTLRA",
-            "QF_AUFDTLIRA",
-            "QF_UFLIA",
-            "QF_UFLRA",
-            "QF_UFLIRA",
-            "QF_UFIDL",
-            "QF_UFRDL",
-        ) + NONLINEAR_LOGICS
+        val SUPPORTED_LOGICS = buildSet {
+            add("ALL")
+            for (prefix in wordPrefixes) add("QF_$prefix")
+            for (prefix in listOf("", "A", "UF", "AUF")) {
+                add("QF_${prefix}BVDT")
+                add("QF_${prefix}DTBV")
+            }
+            for (prefix in wordPrefixes) linear(prefix, differences = prefix == "BV")
+            for (prefix in wordDatatypePrefixes) {
+                linear("${prefix}BVDT")
+                linear("${prefix}DTBV")
+            }
+            addAll(listOf("QF_UF", "QF_DT", "QF_UFDT", "QF_LRA", "QF_LIA", "QF_LIRA", "QF_IDL", "QF_RDL"))
+            linear("DT", differences = true)
+            linear("UFDT", differences = true)
+            addAll(listOf("QF_AX", "QF_ADT", "QF_AUFDT"))
+            for (prefix in listOf("A", "AUF", "AUFDT")) linear(prefix)
+            linear("UF", differences = true)
+            addAll(NONLINEAR_LOGICS)
+        }
     }
 }
