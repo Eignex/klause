@@ -1,6 +1,5 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.CpSearchComponent
@@ -9,7 +8,6 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
-import com.eignex.klause.propagation.VarKind
 import com.eignex.klause.propagation.learnedClause
 import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
@@ -198,7 +196,6 @@ internal class CpSatisfactionTraversal(
     private var initialization: Iterator<ComponentResult?>? = null
     private var deferredRoot = false
     private var currentAssumptions = params.assumptions
-    private var boundNativeLevel = 0
     private var seedConflict: PropagationResult.Unsat? = null
     val hasRootOutcome: Boolean get() = finite.rootOutcome != null
     val preparationPending: Boolean get() = sharedSession != null && run == null && finite.rootOutcome == null
@@ -283,21 +280,6 @@ internal class CpSatisfactionTraversal(
 
     fun componentWork(): Long = if (closed) retainedComponentWork else finite.componentWork()
 
-    fun splitLiteral(): Int? {
-        check(rebindable && !closed)
-        val (kind, variable) = cp.session.decisionAt(boundNativeLevel + 1) ?: return null
-        if (kind != VarKind.Bool || variable in currentAssumptions.bools) return null
-        return Lit.make(variable, cp.session.boolValue(variable) ?: return null)
-    }
-
-    fun retainPartition(literal: Int): Boolean {
-        check(rebindable && !closed && run != null && sharedSession == null && finite.rootOutcome == null)
-        require(!traversal.retainedRoot && splitLiteral() == literal)
-        if (!checkNotNull(run).retainBooleanRoot(literal)) return false
-        traversal.retainedRoot = true
-        return true
-    }
-
     val canAddIncrementalClauses: Boolean
         get() = rebindable && !closed && cp.session.usesNativeSat &&
             problem.numIntVars == 0 && problem.numRealVars == 0 &&
@@ -316,7 +298,6 @@ internal class CpSatisfactionTraversal(
         traversal.brancher.onBoolVarsGrown(newNumBoolVars)
         currentAssumptions = params.assumptions
         finite.rootOutcome = null
-        boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
         return true
     }
@@ -383,12 +364,10 @@ internal class CpSatisfactionTraversal(
         }
         if (outcome is SearchOutcome.BudgetCapped && slice?.pauses() == true) {
             finite.rootOutcome = null
-            boundNativeLevel = cp.session.decisionLevel
             run?.resetAtCurrentLevel()
             return false
         }
         finite.rootOutcome = outcome
-        boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
         if (run == null && finite.rootOutcome == null) {
             run = session.openRun(cp.session.numBoolVars, traversal, session.decisionLevel).also {
@@ -614,7 +593,7 @@ internal class CpSatisfactionTraversal(
 
             SearchRunEvent.Exhausted -> {
                 val unconditioned = currentAssumptions.isEmpty && currentAssumptions.deductions.isEmpty
-                val rootContradiction = !finite.binder.conditionsLearning && !traversal.retainedRoot && (
+                val rootContradiction = !finite.binder.conditionsLearning && (
                     unconditioned ||
                         (cp.lastConflict?.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
                             ?.let { it.isContradiction && it.backjumpLevel == 0 } == true
@@ -624,9 +603,8 @@ internal class CpSatisfactionTraversal(
                     finishQuery()
                     return SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
                 }
-                val total = currentAssumptions.numBools + currentAssumptions.numInts +
-                    (if (traversal.retainedRoot) 1 else 0)
-                val projected = if (coreProjection == null || traversal.retainedRoot) null else {
+                val total = currentAssumptions.numBools + currentAssumptions.numInts
+                val projected = if (coreProjection == null) null else {
                     cp.session.projectTreeCore(currentAssumptions, cp.lastConflict, coreProjection)
                 }
                 if (projected != null) noteCoreProjection("coreTreePremisesRemoved", total, projected.size)
@@ -710,7 +688,6 @@ private class CpSatisfactionTraversalPolicy(
     override fun interruptedCap(): SearchRunDisposition =
         if (pauses()) SearchRunDisposition.Pause else SearchRunDisposition.Continue
 
-    var retainedRoot = false
     private var activeMaxDecisions = params.decisionLimit
     private var activeNodeBudget = params.nodeBudget
 
@@ -779,7 +756,6 @@ private class CpSatisfactionTraversalPolicy(
     }
 
     fun resetScope(querySink: SolveStatsSink? = sink, queryParams: BacktrackParams? = null) {
-        retainedRoot = false
         queryDecisions = 0L
         if (querySink !== sink) sink = querySink
         if (queryParams != null) {

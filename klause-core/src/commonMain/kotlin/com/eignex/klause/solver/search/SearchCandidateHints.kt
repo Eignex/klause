@@ -40,10 +40,3 @@ class HintedBooleanBranching(private val delegate: BooleanBranching, private val
 @InternalKlauseApi
 fun BooleanBranching.preferring(hints: SearchCandidateHints): BooleanBranching =
     if (hints === SearchCandidateHints.None) this else HintedBooleanBranching(this, hints)
-
-@InternalKlauseApi
-fun SearchCandidateHints.followedBy(fallback: SearchCandidateHints): SearchCandidateHints = when {
-    this === SearchCandidateHints.None -> fallback
-    fallback === SearchCandidateHints.None -> this
-    else -> SearchCandidateHints { variable -> preferredBool(variable) ?: fallback.preferredBool(variable) }
-}

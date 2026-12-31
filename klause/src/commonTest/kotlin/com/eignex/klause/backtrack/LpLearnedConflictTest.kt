@@ -102,7 +102,6 @@ class LpLearnedConflictTest {
                     repeat(pauses) {
                         assertIs<SearchRunEvent.Paused>(run.next())
                         assertTrue(run.learnedPropagationPending)
-                        assertFalse(run.retainBooleanRoot(Lit.make(0, false)))
                         assertEquals(1, acceptedBefore)
                         assertEquals(0, acceptedAfter)
                         assertEquals(1, native.learnedClauseCount)
