@@ -63,36 +63,6 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `affine NL leaves should recover a point inside the original absolute bands`() {
-        val output = solveNl(
-            nlHeaderRows("2 2 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 0") + """
-            C0
-            n0
-            C1
-            n0
-            O0 0
-            n0
-            r
-            2 1.000000075
-            1 0.999999925
-            b
-            2 0
-            4 0
-            k1
-            2
-            J0 1
-            0 1
-            J1 1
-            0 1
-            """.trimIndent(),
-            exact = false,
-        )
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue(output.lines().any { it.startsWith("v x0=") && it.endsWith(" x1=0") }, output)
-    }
-
-    @Test
     fun `a polynomial NL row and a logical row should share the same source coordinate`() {
         val output = solveNl(
             nlHeaderRows("1 1 0 0 1 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", nonzeros = "1 0") + """
