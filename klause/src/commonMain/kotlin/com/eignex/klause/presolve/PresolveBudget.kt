@@ -276,12 +276,15 @@ class PresolveBudget(
         override val accounting: WorkMeter get() = nativeMeter
         private val source: ArithmeticWorkSource = object : ArithmeticWorkSource {
             override val quotaOwner: Any get() = this@PresolveBudget
-            override val quotaRemaining get() = (remaining() - floor).coerceAtLeast(0L)
-            override val quotaAvailable get() = (quotaRemaining - reserved).coerceAtLeast(0L)
+            private val left get() = (remaining() - floor).coerceAtLeast(0L)
+            private val available get() = (left - reserved).coerceAtLeast(0L)
+            override val quotaRemaining get() = left
+            override val quotaAvailable get() = available
+            // Per-literal admission would otherwise box both nullable quota reads.
+            override fun quotaAvailableOr(fallback: Long): Long = available
             override val exhausted get() = remaining() <= floor
             override fun reserve(maximum: Int): WorkReservation? {
                 require(maximum > 0)
-                val available = quotaAvailable
                 val granted = minOf(maximum.toLong(), available).toInt()
                 if (granted == 0) return null
                 reserved += granted

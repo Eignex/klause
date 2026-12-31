@@ -8,6 +8,7 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolvePreparationStats
 import com.eignex.klause.stats.PresolveSizeStats
+import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedMul
@@ -204,10 +205,12 @@ internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
     return work < available
 }
 
-internal fun ExecutionControl.fitsPresolveWork(work: Long): Boolean {
-    val available = admission?.quotaAvailable ?: presolveBudget()?.remaining() ?: return true
-    if (work <= available) return true
-    presolveBudget()?.activeInvocation?.interrupted = true
+internal fun ExecutionControl.fitsPresolveWork(work: Long): Boolean = admission.fitsPresolveWork(work, presolveBudget())
+
+internal fun ArithmeticWorkSource?.fitsPresolveWork(work: Long, budget: PresolveBudget?): Boolean {
+    val remaining = budget?.remaining() ?: Long.MAX_VALUE
+    if (work <= (this?.quotaAvailableOr(remaining) ?: remaining)) return true
+    budget?.activeInvocation?.interrupted = true
     return false
 }
 

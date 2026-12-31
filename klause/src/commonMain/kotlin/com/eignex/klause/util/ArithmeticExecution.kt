@@ -7,6 +7,7 @@ internal interface ArithmeticWorkSource {
     val quotaOwner: Any? get() = null
     val quotaRemaining: Long? get() = null
     val quotaAvailable: Long? get() = quotaRemaining
+    fun quotaAvailableOr(fallback: Long): Long = quotaAvailable ?: fallback
     val exhausted: Boolean
     fun reserve(maximum: Int): WorkReservation?
 }
