@@ -351,7 +351,7 @@ private fun FiniteSolveRequest.preparationRequest(
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
-        presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
+        presolveConfig = (if (weighted) presolveConfig.forWeightedClauses() else presolveConfig).withMatrixLanes(cores),
         explicitPresolveConfig = explicitPresolveConfig,
         solutionSetSensitive = solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),

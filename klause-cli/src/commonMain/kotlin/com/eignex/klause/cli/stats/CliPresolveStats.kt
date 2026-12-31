@@ -83,6 +83,9 @@ private fun presolveLedgerStatPairs(effort: PresolveEffortStats): List<Pair<Stri
         add(prefix + "NarrowedColumns" to "${calls.sumOf { it.narrowedColumns.toLong() }}")
         add(prefix + "FixedColumns" to "${calls.sumOf { it.fixedColumns.toLong() }}")
         add(prefix + "RowVisits" to "${calls.sumOf { it.rowVisits }}")
+        for (metric in calls.flatMap { it.matrixAnalysis.keys }.distinct()) {
+            add("matrixAnalysis_${key}_$metric" to "${calls.sumOf { it.matrixAnalysis[metric] ?: 0L }}")
+        }
         addAll(presolveSizeStatPairs(prefix + "Input", calls.map { it.input }))
         addAll(presolveSizeStatPairs(prefix + "Output", calls.map { it.output }))
     }

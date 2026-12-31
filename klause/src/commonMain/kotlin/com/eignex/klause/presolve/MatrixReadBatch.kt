@@ -2,12 +2,34 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 
-// One caller borrows matrix data for a prefix ending at the first proposed edit, stop or range end.
-// The posting index is deliberately absent. Preparing a posting can compact it and belongs to the caller.
-internal class MatrixReadBatch(private val matrix: PresolveMatrix) {
+// A read phase borrows matrix data until every analysis joins. Posting maintenance and edits belong
+// to the coordinator. The serial scan also validates the read boundary before each edit.
+internal class MatrixReadBatch(private val matrix: PresolveMatrix, val workers: MatrixWorkers? = null) {
+    // The coordinator has prepared this list. Even a zero-degree lookup must not trigger index cleanup.
+    fun preparedSlots(variable: Int, meter: MatrixMeter): IntArray {
+        val raw = matrix.occurrences.rawBoolSlotList(variable) ?: return IntArray(0)
+        meter.charge(1L + raw.size)
+        val slots = IntArray(raw.size)
+        var used = 0
+        for (i in 0 until raw.size) {
+            val slot = raw[i]
+            if (matrix.isLive(slot)) slots[used++] = slot
+        }
+        return if (used == slots.size) slots else slots.copyOf(used)
+    }
+
+    fun analyze(start: Int, end: Int, action: (Int, Int, Int, MatrixMeter) -> Unit): Boolean {
+        beginRead()
+        val completed = checkNotNull(workers).analyze(start, end, action)
+        endRead()
+        return completed
+    }
+
     private val head = matrix.newCursor()
 
     fun clauseLiterals(slot: Int): IntArray? = (matrix.factorOrNull(slot) as? Clause)?.literals
+
+    fun integerRow(slot: Int): MatrixRow.LongRow? = matrix.rowOrNull(slot) as? MatrixRow.LongRow
 
     fun boolDegree(variable: Int): Int = matrix.occurrences.boolDegree(variable)
 

@@ -30,7 +30,7 @@ import com.eignex.util.numbers.saturatedMul
  * [ExecutionControl.accounting], so work charged through them lands here without the budget being threaded
  * beside the token.
  *
- * Presolve runs on one thread, and so does every charge.
+ * Only the coordinator charges this budget, including settlement of joined analysis batches.
  */
 class PresolveBudget(
     /** Work units the phase may spend in all. */

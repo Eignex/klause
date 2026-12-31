@@ -94,6 +94,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -129,6 +130,7 @@ internal class OpenPortfolio(
     private val completeOnly: Boolean = false,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val sourceArms: List<SourceSolveArm> = emptyList(),
+    private val scope: ExecutionScope? = null,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val rationalLimit = AtomicReference<BigFraction?>(null)
@@ -186,6 +188,7 @@ internal class OpenPortfolio(
             factories.boundTo(binding),
             PortfolioInvocationControls(
                 parallelism = lanes,
+                executionScope = scope,
                 seed = seed,
                 cancellation = lifetime.includingStop( cancellation),
                 nodeBudget = theoryParams.nodeBudget,
@@ -330,6 +333,7 @@ internal class OpenPortfolio(
         val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
         val controls = PortfolioInvocationControls(
             parallelism = lanes,
+            executionScope = scope,
             seed = seed,
             cancellation = stop,
             nodeBudget = theoryParams.nodeBudget,

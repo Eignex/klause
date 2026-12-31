@@ -32,6 +32,8 @@ class PresolveContext(
     /** Whether reconstruction must reach every source solution, as a score presolve cannot read requires. */
     val solutionCoverage: Boolean = false,
 ) {
+    internal var analysis: MatrixExecution? = null
+
     // Carried internally so real objective variables stay protected across copy() without altering the public ABI.
     private var protectedRealVars: Set<Int> = emptySet()
 
@@ -122,6 +124,7 @@ class PresolveContext(
             it.protectedRealVars = this.protectedRealVars
             it.objectiveRealCoeffs = this.objectiveRealCoeffs
         }
+        it.analysis = analysis
         it.allowRealColumnReductions = this.allowRealColumnReductions
     }
 

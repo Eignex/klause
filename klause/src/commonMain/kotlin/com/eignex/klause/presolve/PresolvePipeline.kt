@@ -96,6 +96,7 @@ object PresolvePipeline {
                 realCoeffs = linearObjective?.realCoefficientValues?.takeIf { it.isNotEmpty() },
             )
             .withPresolveBudget(presolveBudget)
+            .also { it.analysis = config.analysis }
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
         val phaseControl = phaseCancellation(cancellation, presolveBudget)
         val hasDiscrete = problem.numBoolVars > 0 || problem.numIntVars > 0
@@ -188,6 +189,7 @@ object PresolvePipeline {
         )
             .withBakeConfig(bakeConfig)
             .withPresolveBudget(presolveBudget)
+            .also { it.analysis = config.analysis }
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
         val harvestPlan = if (config.resolved(PresolvePass.LP_HARVEST, context)) {
             LpPlan(bounding = true, variableShaving = true, objectiveShaving = true)

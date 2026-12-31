@@ -40,6 +40,8 @@ import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 import kotlin.time.TimeSource
 
 internal object OpenTheoryPipeline {
@@ -102,14 +104,27 @@ internal object OpenTheoryPipeline {
         tuning: EngineTuning = EngineTuning.DEFAULT,
         sourceArms: List<SourceSolveArm> = emptyList(),
     ): OpenTheoryExecution {
-        val portfolio = OpenPortfolio(request.model, request, params, seed = params.randomSeed, lanes = cores,
-            sourceObjective = values, publication = publication, completeOnly = completeOnly, tuning = tuning,
-            sourceArms = sourceArms)
-        val stop = params.cancellation.includingStop( params.timeout)
-        val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
-        val optimum = portfolio.minimize(objective, integralMinimizer(request, objective, tuning.lp), stop)
-        val evidence = portfolio.provedLimit?.let { OpenEvidence(limitBound = it) } ?: OpenEvidence()
-        return OpenTheoryExecution.Optimize(optimum, evidence)
+        val stop = params.cancellation.includingStop(params.timeout)
+        // The exact theory may defer source preparation to its first portfolio slice. Both levels
+        // must submit to the same lanes even when every other arm is already running.
+        fun solve(scope: ExecutionScope?): OpenTheoryExecution {
+            val source = if (scope == null) request else request.withPresolve(
+                request.presolveConfig.withMatrixLanes(cores, scope), request.solutionSetSensitive,
+                request.presolveCancellation, request.presolveBudget,
+            )
+            val portfolio = OpenPortfolio(source.model, source, params, seed = params.randomSeed, lanes = cores,
+                sourceObjective = values, publication = publication, completeOnly = completeOnly, tuning = tuning,
+                sourceArms = sourceArms, scope = scope)
+            val objective = source.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
+            val optimum = portfolio.minimize(objective, integralMinimizer(source, objective, tuning.lp), stop)
+            val evidence = portfolio.provedLimit?.let { OpenEvidence(limitBound = it) } ?: OpenEvidence()
+            return OpenTheoryExecution.Optimize(optimum, evidence)
+        }
+        return if (cores > 1 && request.presolveConfig.analysis != null && !stop.workScheduled) {
+            executionScope(cores, ::solve)
+        } else {
+            solve(null)
+        }
     }
 
     private fun heuristicExecution(

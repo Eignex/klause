@@ -69,6 +69,12 @@ internal const val PROBE_LIFT_WORK_WEIGHT: Long = 32L
 // individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")
 internal data class PresolveTuning(
+    // A cap of one isolates batch overhead on a multi-core allocation. One-core solves stay serial.
+    val matrixWorkers: Int = Int.MAX_VALUE,
+    // Limit pending proposals and the interval between coordinator stop checks. Short tails run inline.
+    val matrixBatchSize: Int = 512,
+    // Require several cache lines of pending candidates to amortize publication and join.
+    val matrixMinCandidates: Int = 32,
     // Round schedule. The fixpoint is almost always reached well before; reaching this cap exits the round loop and
     // hands the partially reduced model to search. abortFraction stops rounds once relative reduction drops below it.
     val maxPresolveRounds: Int = 16,
@@ -150,6 +156,7 @@ internal data class PresolveTuning(
     }
 
     private fun validateScheduleAndBudgets() {
+        require(matrixWorkers > 0 && matrixBatchSize >= 2 && matrixMinCandidates >= 2)
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
         require(abortFraction.isFinite() && abortFraction in 0.0..1.0) { "abortFraction must be in [0, 1]" }
         require(rerunChangeFraction.isFinite() && rerunChangeFraction in 0.0..1.0) {

@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.util.emphasisOf
 import com.eignex.klause.util.parseEmphasisSpec
+import com.eignex.util.concurrent.ExecutionScope
 
 // Public preset defaults for bake-time SAC `propagate` call caps on PresolveEmphasis; pipeline execution
 // additionally bounds integer SAC work through a PresolveBudget slice.
@@ -121,6 +122,14 @@ class PresolveConfig(
     fun probeTotalBudget(): Int =
         probeTotalBudgetOverride ?: tuningValue.probeTotalBudget ?: emphasis.probeTotalBudget
 
+    internal var analysis: MatrixExecution? = null
+        private set
+
+    internal fun withMatrixLanes(cores: Int, scope: ExecutionScope? = null): PresolveConfig =
+        if (cores <= 1 && analysis == null) this else copyWith().also {
+            it.analysis = if (cores > 1) MatrixExecution(cores, scope) else null
+        }
+
     internal fun withTuning(tuning: PresolveTuning): PresolveConfig {
         if (tuning == tuningValue) return this
         val resolvedMaxRounds = if (maxRoundsExplicit) maxRounds else defaultMaxRounds(emphasis, overrides, tuning)
@@ -166,6 +175,7 @@ class PresolveConfig(
         abortFraction,
         maxRounds,
     ).also {
+        it.analysis = analysis
         it.tuningValue = tuning
         it.maxRoundsExplicit = maxRoundsExplicit
         it.abortFractionExplicit = abortFractionExplicit

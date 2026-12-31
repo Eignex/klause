@@ -72,4 +72,8 @@ class PresolveInvocationStats internal constructor(
     val nativeWork: Long = 0L,
     /** Counted matrix row visits recorded during this invocation. */
     val rowVisits: Long = 0L,
-)
+) {
+    /** Physical batch measurements, excluded from deterministic work and model signatures. */
+    var matrixAnalysis: Map<String, Long> = emptyMap()
+        internal set
+}

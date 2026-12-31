@@ -93,7 +93,7 @@ internal fun executePolynomialRoute(
                 )
             }
             original.prepareSource(
-                presolveConfig ?: PresolveConfig.DEFAULT,
+                (presolveConfig ?: PresolveConfig.DEFAULT).withMatrixLanes(cores),
                 protection,
                 presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
                 invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
@@ -141,7 +141,7 @@ internal fun executePolynomialRoute(
             else -> null
         }
         original.prepareSource(
-            presolveConfig ?: PresolveConfig.DEFAULT,
+            (presolveConfig ?: PresolveConfig.DEFAULT).withMatrixLanes(cores),
             protection,
             presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
             invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),

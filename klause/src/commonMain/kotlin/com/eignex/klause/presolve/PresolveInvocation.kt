@@ -48,6 +48,7 @@ internal class PresolveInvocation(
     var fixedColumns = 0
     var outputOccurrences: Long? = null
     var rowVisits = 0L
+    var matrixAnalysis: Map<String, Long> = emptyMap()
 }
 
 internal fun Problem.presolveSize() = PresolveSizeStats(factors.size, numBoolVars, numIntVars, reals = numRealVars)
@@ -104,7 +105,7 @@ internal fun <T> PresolveBudget?.observe(
             fixedColumns = invocation.fixedColumns,
             nativeWork = invocation.nativeWork,
             rowVisits = invocation.rowVisits,
-        ))
+        ).also { it.matrixAnalysis = invocation.matrixAnalysis })
     }
 }
 

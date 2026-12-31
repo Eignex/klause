@@ -172,6 +172,9 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
 internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema(
     engine = "presolve",
     fields = listOf(
+        intTuningField("matrix-workers", min = 1) { t, v -> t.copy(matrixWorkers = v) },
+        intTuningField("matrix-batch-size", min = 2) { t, v -> t.copy(matrixBatchSize = v) },
+        intTuningField("matrix-min-candidates", min = 2) { t, v -> t.copy(matrixMinCandidates = v) },
         intTuningField("max-presolve-rounds", min = 0) { t, v -> t.copy(maxPresolveRounds = v) },
         doubleTuningField("abort-fraction", min = 0.0, max = 1.0) { t, v -> t.copy(abortFraction = v) },
         doubleTuningField("rerun-change-fraction", min = 0.0, max = 1.0) { t, v ->
