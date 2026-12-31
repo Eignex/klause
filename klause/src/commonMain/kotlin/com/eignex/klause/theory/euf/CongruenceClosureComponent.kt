@@ -71,11 +71,10 @@ class CongruenceClosureComponent : SearchComponent {
     private val distinctGroupsByRep = ArrayList<IntArrayList>()
     private val lateDistinctConstants = ArrayList<LateDistinct>()
     private var nextAutoDistinctGroup = INITIAL_AUTO_DISTINCT_GROUP
-    private val eqWatchTrailedLevel = IntArrayList()
     private val eqWatchUndoEntries = LongArrayList()
-    private val eqWatchUndoFrameLevels = IntArrayList()
-    private val eqWatchUndoFrameStarts = IntArrayList()
+    private val eqWatchUndoFrames = LongArrayList()
     private var eqWatchUndoTopLevel = 0
+    private var eqWatchUndoLastRep = -1
     private val watchUndoLevel = IntArrayList()
     private val watchUndoKind = IntArrayList()
     private val watchUndoA = IntArrayList()
@@ -536,7 +535,6 @@ class CongruenceClosureComponent : SearchComponent {
         termSorts.add(sort)
         distinctGroupsByRep.add(IntArrayList(0))
         eqWatchesByRep.add(IntArrayList(2))
-        eqWatchTrailedLevel.add(0)
         diseqsByRep.add(IntArrayList(2))
         check(termSorts.size == id + 1)
     }
@@ -554,13 +552,13 @@ class CongruenceClosureComponent : SearchComponent {
         val repL = cc.find(watch.lhs)
         val repR = cc.find(watch.rhs)
         val listL = eqWatchesByRep[repL]
-        if (level > 0 && eqWatchTrailedLevel[repL] != level) {
+        if (level > 0 && (level != eqWatchUndoTopLevel || repL != eqWatchUndoLastRep)) {
             trailEqWatchList(repL, listL.size, level)
         }
         listL.add(watchIndex)
         if (repR != repL) {
             val listR = eqWatchesByRep[repR]
-            if (level > 0 && eqWatchTrailedLevel[repR] != level) {
+            if (level > 0 && (level != eqWatchUndoTopLevel || repR != eqWatchUndoLastRep)) {
                 trailEqWatchList(repR, listR.size, level)
             }
             listR.add(watchIndex)
@@ -735,29 +733,41 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun transferEqualityWatches(repA: Int, repB: Int, level: Int, context: SearchContext): MergeResult {
         val watchesA = eqWatchesByRep[repA]
-        if (mergeWatches.next >= watchesA.size) return MergeResult.Complete
+        var cursor = mergeWatches.next
+        val sizeA = watchesA.size
+        if (cursor >= sizeA) return MergeResult.Complete
         val watchesB = eqWatchesByRep[repB]
-        // Record each survivor's pre-level length at most once per decision level;
-        // late registrations between interrupted slices append in order and unwind with the same cutoff.
-        var needsTrail = level > 0 && eqWatchTrailedLevel[repB] != level
-        return mergeWatches.transfer(watchesA, context) { idx ->
-            val watch = eqWatches[idx]
-            if (!cc.areEqual(watch.lhs, watch.rhs)) {
-                if (needsTrail) {
-                    trailEqWatchList(repB, watchesB.size, level)
-                    needsTrail = false
+        val oldSizeB = watchesB.size
+        // Trail the survivor's starting length once per transfer (or pause) unless the trail top
+        // already owns this survivor at the same level, preserving interleaved registration order.
+        val canTrail = level > 0 && (level != eqWatchUndoTopLevel || repB != eqWatchUndoLastRep)
+        while (cursor < sizeA) {
+            val end = cursor + minOf(sizeA - cursor, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+            for (i in cursor until end) {
+                val idx = watchesA[i]
+                val watch = eqWatches[idx]
+                if (!cc.areEqual(watch.lhs, watch.rhs)) {
+                    watchesB.add(idx)
+                } else if (context.litTruth(watch.literal) != true) {
+                    queuePropagation(watch.literal, watch.lhs, watch.rhs)
                 }
-                watchesB.add(idx)
-            } else if (context.litTruth(watch.literal) != true) {
-                queuePropagation(watch.literal, watch.lhs, watch.rhs)
             }
-            null
+            val count = end - cursor
+            cursor = end
+            mergeWatches.next = end
+            chargeContext(count.toLong())
+            if (context.cancelled()) {
+                if (canTrail && watchesB.size > oldSizeB) trailEqWatchList(repB, oldSizeB, level)
+                return MergeResult.Paused
+            }
         }
+        if (canTrail && watchesB.size > oldSizeB) trailEqWatchList(repB, oldSizeB, level)
+        return MergeResult.Complete
     }
 
     private fun trailEqWatchList(rep: Int, oldSize: Int, level: Int) {
         if (level != eqWatchUndoTopLevel) openEqWatchUndoFrame(level)
-        eqWatchTrailedLevel[rep] = level
+        eqWatchUndoLastRep = rep
         eqWatchUndoEntries.add(CongruenceClosure.packPair(rep, oldSize))
     }
 
@@ -765,28 +775,28 @@ class CongruenceClosureComponent : SearchComponent {
         check(level > eqWatchUndoTopLevel) {
             "equality watch undo level $level regressed below $eqWatchUndoTopLevel"
         }
-        eqWatchUndoFrameLevels.add(level)
-        eqWatchUndoFrameStarts.add(eqWatchUndoEntries.size)
+        eqWatchUndoFrames.add(CongruenceClosure.packPair(level, eqWatchUndoEntries.size))
         eqWatchUndoTopLevel = level
     }
 
     private fun retractEqWatchUndo(decisionLevel: Int) {
-        var frame = eqWatchUndoFrameLevels.size - 1
-        while (frame >= 0 && eqWatchUndoFrameLevels[frame] > decisionLevel) {
+        var frame = eqWatchUndoFrames.size - 1
+        var targetSize = eqWatchUndoEntries.size
+        while (frame >= 0) {
+            val packed = eqWatchUndoFrames[frame]
+            if ((packed ushr Int.SIZE_BITS).toInt() <= decisionLevel) break
+            targetSize = packed.toInt()
             frame--
         }
-        val firstPoppedFrame = frame + 1
-        val targetSize = eqWatchUndoFrameStarts[firstPoppedFrame]
         for (pos in eqWatchUndoEntries.size - 1 downTo targetSize) {
             val entry = eqWatchUndoEntries[pos]
-            val rep = (entry ushr Int.SIZE_BITS).toInt()
-            eqWatchesByRep[rep].truncateTo(entry.toInt())
-            eqWatchTrailedLevel[rep] = 0
+            eqWatchesByRep[(entry ushr Int.SIZE_BITS).toInt()].truncateTo(entry.toInt())
         }
         eqWatchUndoEntries.truncateTo(targetSize)
-        eqWatchUndoFrameLevels.truncateTo(firstPoppedFrame)
-        eqWatchUndoFrameStarts.truncateTo(firstPoppedFrame)
-        eqWatchUndoTopLevel = if (firstPoppedFrame > 0) eqWatchUndoFrameLevels[firstPoppedFrame - 1] else 0
+        val keepFrames = frame + 1
+        eqWatchUndoFrames.truncateTo(keepFrames)
+        eqWatchUndoTopLevel = if (keepFrames > 0) (eqWatchUndoFrames[keepFrames - 1] ushr Int.SIZE_BITS).toInt() else 0
+        eqWatchUndoLastRep = -1
     }
 
     private fun pushWatchUndo(level: Int, kind: Int, a: Int, b: Int) {
