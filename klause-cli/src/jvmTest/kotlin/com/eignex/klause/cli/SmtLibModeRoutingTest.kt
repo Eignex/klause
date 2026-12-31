@@ -195,6 +195,8 @@ class SmtLibModeRoutingTest {
             "(= (- x x) 0.00000001)" to null,
             "(or false (not (= (- x x) 0.0000005)))" to null,
             "(< (- x x) 0.00000095)" to null,
+            "(distinct (- x x) 0.0000005)" to null,
+            "(or false (distinct x (+ x 1.0) (+ x 0.0000005)))" to null,
             "(< (- x x) 0.5)" to "sat",
             "(= (- x x) 0.5)" to "unsat",
         )
