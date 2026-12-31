@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntHashSet
 
 // Typed integer-domain change events, the scheduling substrate for advisor-style incremental propagation
 // (M. Z. Lagerkvist, C. Schulte, "Advisors for Incremental Propagation", CP 2007,
@@ -43,31 +42,21 @@ internal object IntEvent {
     // The bound kinds are the first two slots of each variable's event block.
     private fun watches(vars: IntArray, fromKind: Int, toKind: Int): IntArray {
         if (vars.isEmpty()) return emptyIntArray()
-        val kinds = toKind - fromKind
-        val small = vars.size <= 8
-        if (small || strictlyIncreasing(vars)) {
-            val out = IntArray(vars.size * kinds)
-            var w = 0
-            for (i in vars.indices) {
-                if (small && seenEarlier(vars, i)) continue
-                val v = vars[i]
-                for (kind in fromKind until toKind) out[w++] = pack(v, kind)
+        var ordered = vars
+        var count = vars.size
+        if (!strictlyIncreasing(vars)) {
+            ordered = vars.sortedArray()
+            count = 1
+            for (i in 1 until ordered.size) {
+                if (ordered[i] != ordered[count - 1]) ordered[count++] = ordered[i]
             }
-            return if (w == out.size) out else out.copyOf(w)
         }
-        val distinct = IntHashSet(minOf(vars.size, 1024))
-        for (v in vars) distinct.add(v)
-        val out = IntArray(distinct.size * kinds)
+        val out = IntArray(count * (toKind - fromKind))
         var w = 0
-        distinct.forEach { v ->
-            for (kind in fromKind until toKind) out[w++] = pack(v, kind)
+        for (i in 0 until count) {
+            for (kind in fromKind until toKind) out[w++] = pack(ordered[i], kind)
         }
         return out
-    }
-
-    private fun seenEarlier(vars: IntArray, i: Int): Boolean {
-        for (j in 0 until i) if (vars[j] == vars[i]) return true
-        return false
     }
 
     private fun strictlyIncreasing(vars: IntArray): Boolean {
