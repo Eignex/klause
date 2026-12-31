@@ -5,6 +5,7 @@ import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.cleanupOnFailure
 import kotlin.coroutines.cancellation.CancellationException
 
 /** A checked interpretation retained until the assertion context changes. */
@@ -108,8 +109,7 @@ class SmtLibSession private constructor(
     private val queryDefinitions = ArrayList<SExpr.SList>()
 
     // The query definitions over abstract values, which mean something in the current model only.
-    private val modelDefinitions = ArrayList<SExpr.SList>()
-    private val modelDefinitionNames = HashSet<String>()
+    private val modelDefinitions = LinkedHashMap<String, SExpr.SList>()
     private var modelScopeModel: SmtSessionModel? = null
     private var syncedAbstractCount = 0
 
@@ -163,11 +163,10 @@ class SmtLibSession private constructor(
                 "set-option" -> setOption(command)
                 "get-option" -> {
                     command.size(2)
-                    val key = command.keyword(1)
+                    val key = command.optionKey()
                     val value = when (key) {
                         ":regular-output-channel" -> SExpr.Atom(smtSessionString(channels.name(false)))
                         ":diagnostic-output-channel" -> SExpr.Atom(smtSessionString(channels.name(true)))
-                        ":interactive-mode" -> options[":produce-assertions"] ?: defaultOption(":produce-assertions")
                         else -> options[key] ?: defaultOption(key)
                     }
                     channels.regular(value?.smtText() ?: "unsupported")
@@ -181,14 +180,9 @@ class SmtLibSession private constructor(
                 }
                 "get-info" -> getInfo(command)
                 "declare-sort", "declare-sort-parameter", "define-sort", "declare-const", "define-const", "declare-fun",
-                "define-fun", "define-fun-rec", "define-funs-rec", "declare-datatype", "declare-datatypes" -> {
-                    addCommand(command)
-                    started = true
-                    invalidate()
-                    success()
-                }
+                "define-fun", "define-fun-rec", "define-funs-rec", "declare-datatype", "declare-datatypes",
                 "assert", "minimize", "maximize" -> {
-                    command.size(2)
+                    if (head in TERM_COMMANDS) command.size(2)
                     addCommand(command)
                     started = true
                     invalidate()
@@ -200,15 +194,11 @@ class SmtLibSession private constructor(
                     if (count > 1_000_000 - scopes.size) fail("assertion stack resource limit")
                     val previousSize = scopes.size
                     val mark = sessionScope.mark()
-                    var committed = false
-                    try {
+                    cleanupOnFailure({ while (scopes.size > previousSize) scopes.removeAt(scopes.lastIndex) }) {
                         repeat(count) {
                             checkpoint()
                             scopes += Scope(scopeMark = mark)
                         }
-                        committed = true
-                    } finally {
-                        if (!committed) while (scopes.size > previousSize) scopes.removeAt(scopes.lastIndex)
                     }
                     if (count > 0) {
                         incremental?.onPush(count)
@@ -334,39 +324,31 @@ class SmtLibSession private constructor(
         answered.observations.forEach(::comment)
     }
 
-    private fun modelCommands(): List<SExpr.SList> = buildList {
+    private fun commands(limit: Int = scopes.size, declarationsOnly: Boolean = false): List<SExpr.SList> = buildList {
         logic?.let(::add)
-        for (scope in scopes) {
-            for (entry in scope.entries) {
-                val head = entry.command.headText
-                if (head != "assert" && head != "minimize" && head != "maximize") add(entry.command)
+        for (index in 0 until limit) {
+            for (entry in scopes[index].entries) {
+                if (!declarationsOnly || entry.command.headText !in TERM_COMMANDS) add(entry.command)
             }
         }
     }
+
     private fun assertedTerms(): List<SExpr> = scopes.flatMap { scope ->
-        scope.entries.filter { it.command.headText == "assert" }.map { it.command.items[1] }
+        scope.entries.mapNotNull { if (it.command.headText == "assert") it.command.items[1] else null }
     }
-    private fun commands(limit: Int = scopes.size): List<SExpr.SList> = buildList {
-        logic?.let(::add)
-        for (index in 0 until limit) scopes[index].entries.forEach { add(it.command) }
-    }
-    private fun assertions(): List<SExpr> = scopes.flatMap { scope ->
-        scope.entries.mapNotNull { it.assertionSource }
-    }
+
+    private fun assertions(): List<SExpr> = scopes.flatMap { scope -> scope.entries.mapNotNull { it.assertionSource } }
+
     private fun addCommand(command: SExpr.SList) {
         val head = command.atom(0)
-        val mark = sessionScope.mark()
-        var committed = false
-        val prepared = try {
-            prepareSmtSessionCommand(sessionScope, command, cancellation).also { committed = true }
-        } finally {
-            if (!committed) sessionScope.rollback(mark)
+        val prepared = sessionScope.scoped(commitOnSuccess = true) {
+            prepareSmtSessionCommand(sessionScope, command, cancellation)
         }
         prepared.forEachIndexed { index, normalized ->
             val named = index != prepared.lastIndex
             val assertion = command.items.getOrNull(1)?.takeIf { head == "assert" && !named }
             val assertionName = assertion?.let(::topLevelAssertionName)
-            val global = enabled(":global-declarations") && (named || head !in setOf("assert", "minimize", "maximize"))
+            val global = enabled(":global-declarations") && (named || head !in TERM_COMMANDS)
             declarationScope(global).entries += Entry(normalized, global, assertion, named, assertionName)
             incremental?.onCommand(normalized, global, assertionName)
         }
@@ -383,38 +365,33 @@ class SmtLibSession private constructor(
             logic?.let(scope::command)
         }
 
+    private fun SExpr.SList.optionKey(): String = when (val key = keyword(1)) {
+        ":interactive-mode" -> ":produce-assertions"
+        else -> key
+    }
+
     private fun setOption(command: SExpr.SList) {
         command.size(3)
-        val original = command.keyword(1)
-        val key = if (original == ":interactive-mode") ":produce-assertions" else original
+        val key = command.optionKey()
         if (key in START_OPTIONS && started) fail("$key may be set only in start mode")
         when (key) {
-            ":print-success", ":produce-models", ":produce-assertions",
-            ":produce-assignments", ":global-declarations",
-            ":produce-unsat-cores", ":produce-unsat-assumptions" -> {
-                if (command.atom(2) !in setOf("true", "false")) fail("$key expects a Boolean")
-                options[key] = command.items[2]
-                success()
-            }
-            ":random-seed", ":reproducible-resource-limit", ":verbosity" -> {
-                command.nonNegativeLong(2)
-                options[key] = command.items[2]
-                success()
-            }
+            in BOOLEAN_OPTIONS -> if (command.atom(2) !in setOf("true", "false")) fail("$key expects a Boolean")
+            in NUMERIC_OPTIONS -> command.nonNegativeLong(2)
             ":regular-output-channel", ":diagnostic-output-channel" -> {
-                val destination = smtSessionStringValue(command.items[2])
-                channels.select(destination, key == ":diagnostic-output-channel")
-                success()
+                channels.select(smtSessionStringValue(command.items[2]), key == ":diagnostic-output-channel")
+                return success()
             }
-            else -> channels.regular("unsupported")
+            else -> return channels.regular("unsupported")
         }
+        options[key] = command.items[2]
+        success()
     }
 
     private fun getInfo(command: SExpr.SList) {
         command.size(2)
         val key = command.keyword(1)
         if (key == ":all-statistics") {
-            val current = result ?: fail("no check-sat result is available")
+            val current = checkedResult()
             channels.regular(formatSmtStatistics(current.statistics))
             return
         }
@@ -425,7 +402,7 @@ class SmtLibSession private constructor(
             ":error-behavior" -> "continued-execution"
             ":assertion-stack-levels" -> scopes.lastIndex.toString()
             ":reason-unknown" -> {
-                val current = result ?: fail("no check-sat result is available")
+                val current = checkedResult()
                 if (current.status != "unknown") fail("the last result was not unknown")
                 current.reasonUnknown?.let(::smtSessionString) ?: "incomplete"
             }
@@ -437,41 +414,32 @@ class SmtLibSession private constructor(
     private fun check(command: SExpr.SList, head: String) {
         checks.started()
         command.size(if (head == "check-sat") 1 else 2)
-        val assumptions = if (head == "check-sat") emptyList() else
+        val assumptions = if (head == "check-sat") null else
             (command.items[1] as? SExpr.SList)?.items ?: fail("expected assumption formulas")
         val mark = sessionScope.mark()
         val global = enabled(":global-declarations")
         val target = declarationScope(global)
         val previousEntries = target.entries.size
         var committed = false
-        var checkAssumptions: List<Pair<SExpr, SExpr>>? = null
+        val checkAssumptions: List<Pair<SExpr, SExpr>>?
         val solved = try {
-            val prepared = if (head == "check-sat") {
-                null
-            } else {
-                prepareSmtSessionQueries(sessionScope, assumptions, cancellation).also { queries ->
-                    for (term in queries.terms) {
-                        if (sessionScope.termSort(term) != SmtSort.Bool) {
-                            fail("source symbol or expression sort is invalid in its lexical scope")
-                        }
-                    }
+            val prepared = prepareSmtSessionQueries(sessionScope, assumptions.orEmpty(), cancellation)
+            for (term in prepared.terms) {
+                if (sessionScope.termSort(term) != SmtSort.Bool) {
+                    fail("source symbol or expression sort is invalid in its lexical scope")
                 }
             }
-            if (head == "check-sat-assuming") {
-                checkAssumptions = assumptions.zip(prepared!!.terms)
-            }
-            if (prepared != null && prepared.definitions.isNotEmpty()) {
-                target.entries += prepared.definitions.map { Entry(it, global, named = true) }
-            }
+            checkAssumptions = assumptions?.zip(prepared.terms)
+            target.recordDefinitions(prepared.definitions, global)
             val incrementalOutcome = if (incremental != null && incremental.isActive() && isDefaultValidator() &&
                 !enumeratesModels
             ) {
                 incremental.checkSat(
-                    assumptions = prepared?.terms.orEmpty(),
-                    extraDefinitions = prepared?.definitions.orEmpty(),
+                    assumptions = prepared.terms,
+                    extraDefinitions = prepared.definitions,
                     globalDefinitions = global,
                     assertions = ::assertedTerms,
-                    modelCommands = ::modelCommands,
+                    modelCommands = { commands(declarationsOnly = true) },
                     reproducibleResourceLimit = reproducibleResourceLimit,
                     minimizeCore = enabled(":produce-unsat-cores") || enabled(":produce-unsat-assumptions"),
                     controls = queryControls(),
@@ -484,7 +452,7 @@ class SmtLibSession private constructor(
                 onIncrementalResult?.invoke(incrementalOutcome.result)
                 incrementalOutcome
             } else {
-                val source = if (prepared == null || prepared.terms.isEmpty()) {
+                val source = if (prepared.terms.isEmpty()) {
                     commands()
                 } else {
                     commands() + prepared.terms.map { assertion(it) }
@@ -492,11 +460,7 @@ class SmtLibSession private constructor(
                 if (!isDefaultValidator()) validate(source, cancellation)
                 val settled = settle(incrementalOutcome) { solve(this, source + smtForm("check-sat")) }
                 committed = true
-                if (prepared != null && prepared.definitions.isNotEmpty()) {
-                    for (definition in prepared.definitions) {
-                        incremental?.onCommand(definition, global, assertionName = null)
-                    }
-                }
+                registerDefinitions(prepared.definitions, global)
                 settled
             }
         } finally {
@@ -592,54 +556,33 @@ class SmtLibSession private constructor(
         if (terms.items.isEmpty()) fail("get-value expects at least one term")
         val current = model()
         syncModelValues(current)
-        val mark = sessionScope.mark()
-        var committed = false
-        val prepared: SmtSessionQueries
-        val pairs: List<String>
-        val ofModel = ArrayList<SExpr.SList>()
+        val ofModel = LinkedHashMap<String, SExpr.SList>()
         val lasting = ArrayList<SExpr.SList>()
-        try {
-            prepared = sessionScope.withActiveModelValues {
+        val queries: SmtSessionQueries
+        val pairs = sessionScope.scoped(commitOnSuccess = true) {
+            queries = sessionScope.withActiveModelValues {
                 prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
             }
-            val definitions = queryDefinitions + prepared.definitions
-            pairs = prepared.terms.mapIndexed { index, term ->
+            val definitions = queryDefinitions + queries.definitions
+            val values = queries.terms.mapIndexed { index, term ->
                 "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
-            if (prepared.definitions.isNotEmpty()) {
-                classifyQueryDefinitions(prepared.definitions, ofModel, lasting)
+            sessionScope.withActiveModelValues {
+                for (definition in queries.definitions) {
+                    val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
+                    if (free.any { sessionScope.hasModelValue(it) || it in modelDefinitions || it in ofModel }) {
+                        ofModel[smtSymbol(definition.atom(1))] = definition
+                    } else lasting += definition
+                }
             }
-            committed = true
-        } finally {
-            if (!committed) sessionScope.rollback(mark)
+            values
         }
-        modelDefinitions += ofModel
-        ofModel.mapTo(modelDefinitionNames, ::definedSymbol)
-        addQueryDefinitions(lasting)
-        queryDefinitions += prepared.definitions
+        modelDefinitions.putAll(ofModel)
+        val global = enabled(":global-declarations")
+        declarationScope(global).recordDefinitions(lasting, global)
+        registerDefinitions(lasting, global)
+        queryDefinitions += queries.definitions
         channels.regular(pairs.joinToString(" ", "(", ")"))
-    }
-
-    private fun classifyQueryDefinitions(
-        definitions: List<SExpr.SList>,
-        ofModel: MutableList<SExpr.SList>,
-        lasting: MutableList<SExpr.SList>,
-    ) {
-        val addedModelNames = HashSet<String>()
-        sessionScope.withActiveModelValues {
-            for (definition in definitions) {
-                val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
-                val dependsOnModel = free.any {
-                    sessionScope.hasModelValue(it) || it in modelDefinitionNames || it in addedModelNames
-                }
-                if (dependsOnModel) {
-                    addedModelNames += definedSymbol(definition)
-                    ofModel += definition
-                } else {
-                    lasting += definition
-                }
-            }
-        }
     }
 
     private fun syncModelValues(current: SmtSessionModel) {
@@ -658,19 +601,18 @@ class SmtLibSession private constructor(
 
     private fun forgetQueries() {
         queryDefinitions.clear()
-        for (definition in modelDefinitions) sessionScope.forget(definedSymbol(definition))
+        for (name in modelDefinitions.keys) sessionScope.forget(name)
         modelDefinitions.clear()
-        modelDefinitionNames.clear()
         sessionScope.clearModelValues()
         modelScopeModel = null
         syncedAbstractCount = 0
     }
 
-    private fun definedSymbol(definition: SExpr.SList): String = smtSymbol(definition.atom(1))
+    private fun Scope.recordDefinitions(definitions: List<SExpr.SList>, global: Boolean) {
+        for (definition in definitions) entries += Entry(definition, global, named = true)
+    }
 
-    private fun addQueryDefinitions(definitions: List<SExpr.SList>) {
-        val global = enabled(":global-declarations")
-        declarationScope(global).entries += definitions.map { Entry(it, global, named = true) }
+    private fun registerDefinitions(definitions: List<SExpr.SList>, global: Boolean) {
         for (definition in definitions) incremental?.onCommand(definition, global, assertionName = null)
     }
 
@@ -679,7 +621,7 @@ class SmtLibSession private constructor(
         if (!enabled(":produce-assignments")) fail("assignment production is disabled")
         val current = model(requireProduction = false)
         val lasting = scopes.flatMap { scope -> scope.entries.filter { it.named }.map { it.command } }
-        val pairs = (lasting + modelDefinitions).mapNotNull { definition ->
+        val pairs = (lasting + modelDefinitions.values).mapNotNull { definition ->
             val name = definition.items[1]
             if (definition.items[3] == SExpr.Atom("Bool")) {
                 "(${name.smtText()} ${current.evaluate(smtWithDefinitions(name, queryDefinitions))})"
@@ -690,8 +632,7 @@ class SmtLibSession private constructor(
 
     private fun getObjectives(command: SExpr.SList) {
         command.size(1)
-        val current = result ?: fail("no check-sat result is available")
-        if (current.status == "unsat") fail("the last result was unsat")
+        val current = modelResult()
         val objective = objectiveSource
         if (objective == null) {
             channels.regular("(objectives)")
@@ -704,15 +645,20 @@ class SmtLibSession private constructor(
         channels.regular("(objectives (${objective.smtText()} $value))")
     }
 
-    private fun requireUnsat() {
-        val current = result ?: fail("no check-sat result is available")
-        if (current.status != "unsat") fail("the last result was not unsat")
+    private fun checkedResult(): SmtSessionResult = result ?: fail("no check-sat result is available")
+
+    private fun modelResult(): SmtSessionResult = checkedResult().also {
+        if (it.status == "unsat") fail("the last result was unsat")
+    }
+
+    private fun SExpr.SList.requireUnsat(option: String) {
+        size(1)
+        if (!enabled(option)) fail("$option is disabled")
+        if (checkedResult().status != "unsat") fail("the last result was not unsat")
     }
 
     private fun getUnsatCore(command: SExpr.SList) {
-        command.size(1)
-        if (!enabled(":produce-unsat-cores")) fail(":produce-unsat-cores is disabled")
-        requireUnsat()
+        command.requireUnsat(":produce-unsat-cores")
         val entries = scopes.flatMap { it.entries }
         val selected = cachedUnsatCoreIndices ?: computeUnsatCoreIndices(entries).also {
             cachedUnsatCoreIndices = it
@@ -721,9 +667,7 @@ class SmtLibSession private constructor(
     }
 
     private fun getUnsatAssumptions(command: SExpr.SList) {
-        command.size(1)
-        if (!enabled(":produce-unsat-assumptions")) fail(":produce-unsat-assumptions is disabled")
-        requireUnsat()
+        command.requireUnsat(":produce-unsat-assumptions")
         val assumptions = lastCheckAssumptions ?: fail("the last check was not check-sat-assuming")
         val selected = cachedUnsatAssumptionIndices ?: computeUnsatAssumptionIndices(assumptions).also {
             cachedUnsatAssumptionIndices = it
@@ -754,41 +698,31 @@ class SmtLibSession private constructor(
             val indices = cachedUnsatAssumptionIndices ?: all.indices.toList()
             indices.map { assertion(all[it].second) }
         }.orEmpty()
-        return quickXplainUnsatCore(
-            candidates = candidates,
-            isUnsat = { subset ->
-                solve(this, constraints(entries, subset.toHashSet()) + activeAssumptions + smtForm("check-sat"))
-                    .status == "unsat"
-            },
-            checkpoint = ::checkpoint,
-        )
+        return minimizeCore(candidates) { subset -> constraints(entries, subset.toHashSet()) + activeAssumptions }
     }
 
     private fun computeUnsatAssumptionIndices(assumptions: List<Pair<SExpr, SExpr>>): List<Int> {
         val base = constraints(scopes.flatMap { it.entries }, cachedUnsatCoreIndices?.toHashSet())
-        return quickXplainUnsatCore(
-            candidates = assumptions.indices.toList(),
-            isUnsat = { subset ->
-                solve(this, base + subset.map { assertion(assumptions[it].second) } + smtForm("check-sat"))
-                    .status == "unsat"
-            },
-            checkpoint = ::checkpoint,
-        )
+        return minimizeCore(assumptions.indices.toList()) { subset ->
+            base + subset.map { assertion(assumptions[it].second) }
+        }
     }
+
+    private fun minimizeCore(candidates: List<Int>, script: (List<Int>) -> List<SExpr.SList>): List<Int> =
+        quickXplainUnsatCore(candidates, { subset ->
+            solve(this, script(subset) + smtForm("check-sat")).status == "unsat"
+        }, ::checkpoint)
 
     private fun model(requireProduction: Boolean = true): SmtSessionModel {
         if (requireProduction && !enabled(":produce-models")) fail("model production is disabled")
-        val current = result ?: fail("no check-sat result is available")
-        if (current.status == "unsat") fail("the last result was unsat")
+        val current = modelResult()
         return current.model ?: fail("the last result has no available model")
     }
 
-    private fun enabled(key: String): Boolean = (options[key] ?: defaultOption(key)) == SExpr.Atom("true")
+    private fun enabled(key: String): Boolean = (options[key] as? SExpr.Atom)?.text == "true"
     private fun defaultOption(key: String): SExpr? = when (key) {
-        ":print-success", ":produce-models", ":produce-assertions", ":global-declarations", ":produce-proofs",
-        ":produce-unsat-cores", ":produce-unsat-assumptions",
-        ":produce-assignments", ":interactive-mode" -> SExpr.Atom("false")
-        ":random-seed", ":reproducible-resource-limit", ":verbosity" -> SExpr.Atom("0")
+        in BOOLEAN_OPTIONS, ":produce-proofs" -> SExpr.Atom("false")
+        in NUMERIC_OPTIONS -> SExpr.Atom("0")
         else -> null
     }
     private fun success() {
@@ -963,9 +897,11 @@ class SmtLibSession private constructor(
             }, cancellation)
         }
 
-        private val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",
-            ":global-declarations", ":random-seed",
-            ":produce-proofs", ":produce-unsat-cores", ":produce-unsat-assumptions")
+        private val TERM_COMMANDS = setOf("assert", "minimize", "maximize")
+        private val BOOLEAN_OPTIONS = setOf(":print-success", ":produce-models", ":produce-assertions",
+            ":produce-assignments", ":global-declarations", ":produce-unsat-cores", ":produce-unsat-assumptions")
+        private val NUMERIC_OPTIONS = setOf(":random-seed", ":reproducible-resource-limit", ":verbosity")
+        private val START_OPTIONS = BOOLEAN_OPTIONS - ":print-success" + setOf(":produce-proofs", ":random-seed")
     }
 }
 
@@ -1039,13 +975,7 @@ private fun isShareableTermList(node: SExpr.SList): Boolean {
 }
 
 private fun hasNamedAttribute(annotation: SExpr.SList): Boolean {
-    var index = 2
-    while (index < annotation.items.size) {
-        val keyword = (annotation.items[index++] as? SExpr.Atom)?.text
-        if (keyword == ":named") return true
-        val next = annotation.items.getOrNull(index)
-        if (next != null && !(next is SExpr.Atom && next.text.startsWith(':'))) index++
-    }
+    annotation.forEachAttribute { key, _ -> if (key == ":named") return true }
     return false
 }
 
