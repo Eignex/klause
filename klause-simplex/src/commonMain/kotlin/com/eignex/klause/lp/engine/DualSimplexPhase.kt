@@ -1395,8 +1395,7 @@ internal class DualSimplexPhase(
             }
         }
         val leadingRange = artificialBounds.boundRange(model, numerical, leadingCol)
-        val leadingCanFlip =
-            eligSize > 1 && leadingRange < Double.MAX_VALUE && leadingMag * leadingRange < delta - tolerance
+        val leadingCanFlip = eligSize > 1 && !finishesStep(leadingMag, leadingRange, delta)
         if (!leadingCanFlip) {
             val remaining = maxOf(delta, 0.0)
             val best = if (secondRatio > harrisBound) {
@@ -1418,6 +1417,12 @@ internal class DualSimplexPhase(
         }
     }
 
+    // Whether a column can cover the `remaining` violation without leaving its range. The walk that passes breakpoints
+    // and the choice among the columns after it ask this alike: a column that stops the walk and is then refused leaves
+    // no entering column, which reads as infeasible.
+    private fun finishesStep(magnitude: Double, range: Double, remaining: Double): Boolean =
+        range == Double.MAX_VALUE || magnitude * range >= remaining - tolerance
+
     private fun singleHarrisCandidate(
         column: Int,
         magnitude: Double,
@@ -1426,8 +1431,7 @@ internal class DualSimplexPhase(
         theoryCandidates: IntArrayList,
     ): Int {
         theoryCandidates.clear()
-        val canFinish = range == Double.MAX_VALUE || magnitude * range >= remaining - tolerance
-        if (!canFinish) return -1
+        if (!finishesStep(magnitude, range, remaining)) return -1
         if (magnitude >= theoryPivotFloor) theoryCandidates.add(column)
         return column
     }
@@ -1457,8 +1461,7 @@ internal class DualSimplexPhase(
             if (ratio > harrisBound) continue
             val mag = abs(pivotRowEntry[cand])
             val candRange = artificialBounds.boundRange(model, numerical, cand)
-            val canFinish = candRange == Double.MAX_VALUE || mag * candRange >= remaining - tolerance
-            if (canFinish) {
+            if (finishesStep(mag, candRange, remaining)) {
                 if (mag > bestMag || (mag == bestMag && ratio < bestRatio)) {
                     bestMag = mag
                     bestRatio = ratio
@@ -1555,10 +1558,10 @@ internal class DualSimplexPhase(
                 for (idx in equalStart until greaterStart) {
                     val col = elig[idx]
                     val range = artificialBounds.boundRange(model, numerical, col)
-                    val cap = abs(pivotRowEntry[col]) * range
+                    val magnitude = abs(pivotRowEntry[col])
                     val last = idx == size - 1
-                    if (!last && range < Double.MAX_VALUE && acc + cap < target) {
-                        acc += cap
+                    if (!last && !finishesStep(magnitude, range, delta - acc)) {
+                        acc += magnitude * range
                     } else {
                         return finish(idx, delta - acc)
                     }
@@ -1595,10 +1598,10 @@ internal class DualSimplexPhase(
         for (idx in lo until hi) {
             val col = elig[idx]
             val range = artificialBounds.boundRange(model, numerical, col)
-            val cap = abs(pivotRowEntry[col]) * range
+            val magnitude = abs(pivotRowEntry[col])
             val last = idx == size - 1
-            if (!last && range < Double.MAX_VALUE && acc + cap < target) {
-                acc += cap
+            if (!last && !finishesStep(magnitude, range, delta - acc)) {
+                acc += magnitude * range
             } else {
                 return finish(idx, delta - acc)
             }
