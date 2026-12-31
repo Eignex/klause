@@ -433,9 +433,9 @@ class LpScalingTest {
     }
 
     @Test
-    fun `numerical scaling flushes subnormal vector underflow while exact scaling declines`() {
+    fun `scaling declines subnormal vector underflow in both numerical and exact modes`() {
         val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 1.0, cost = 1.0)
+        val x = builder.addRealVar(-Double.MIN_VALUE, 1.0, cost = 1.0)
         val y = builder.addRealVar(0.0, 1.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1e6, 1e6), Relation.LE, 2.0 * Double.MIN_VALUE)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
@@ -445,9 +445,8 @@ class LpScalingTest {
         val numerical = LpScalingView.create(model, LpScalingOptions(numericalMode = true))
         val exact = LpScalingView.create(model, LpScalingOptions(numericalMode = false))
 
-        assertTrue(numerical.applied)
-        assertTrue(numerical.rowExponents[0] < 0)
-        assertEquals(0.0, numerical.rhsD(0), 0.0)
+        assertFalse(numerical.applied)
+        assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, numerical.metrics.decline)
         assertFalse(exact.applied)
         assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, exact.metrics.decline)
     }
