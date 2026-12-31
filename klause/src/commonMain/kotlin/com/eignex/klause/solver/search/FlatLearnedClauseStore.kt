@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -35,7 +34,6 @@ internal class FlatLearnedClauseStore(
 
     // What watching, implying and undoing a literal touch stays out of the rows, in one dense array a field: reaching a
     // row costs several cache misses once a search holds many clauses.
-    private val coreIds = DynamicBits()
     private var markBits = ByteArray(0)
 
     // How many current assignments cite each clause as their reason.
@@ -49,7 +47,7 @@ internal class FlatLearnedClauseStore(
     // markBits cache (16 = PURE_BOOL, 64 = MISMATCHED_LEVEL_PIN). All other mark bits come from LearnedRowStage.
     private object StoreMark {
         const val ATTACHED = 16
-        const val FREED = 64
+        const val CORE = 64
     }
 
     // Order-independent signature hash table for clause deduplication, with doubly-linked chains for O(1) unlink.
@@ -284,7 +282,6 @@ internal class FlatLearnedClauseStore(
         row[at + Column.BUCKET_PREV] = -1
         row[at + Column.BUCKET_NEXT] = -1
         row[at + Column.BUCKET] = -1
-        coreIds[id] = false
         reasonCounts[id] = 0
         markBits[id] = 0
         forgetWatches(id)
@@ -307,7 +304,7 @@ internal class FlatLearnedClauseStore(
     // Core clauses stay out of the reduction buckets for their entire remaining lifetime.
     private fun settle(id: Int) {
         rows[id, LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
-        coreIds.set(id)
+        addMark(id, StoreMark.CORE)
     }
 
     private fun forgetWatches(id: Int) {
@@ -392,7 +389,6 @@ internal class FlatLearnedClauseStore(
         check(size == 0)
         clauses.trimTo(0)
         rows.truncateTo(0)
-        coreIds.reset()
         permanentCount = 0
         retiredSlots = 0
         sigCount = 0
@@ -881,7 +877,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun noteUsed(id: Int) {
-        if (coreIds[id]) return
+        if (hasMark(id, StoreMark.CORE)) return
         rows[id, Column.USE_EPOCH] = useEpoch.toInt()
         keepAsUsed(id)
     }
@@ -1278,10 +1274,9 @@ internal class FlatLearnedClauseStore(
         while (reclaimClauseCursor < reclaimIdBoundary) {
             val id = reclaimClauseCursor
             budget.fund(1L)
-            if (isRetired(id) && !hasMark(id, StoreMark.FREED) &&
-                rows.admission(id) < reclaimRetireCutoff
-            ) {
-                addMark(id, StoreMark.FREED)
+            if (isRetired(id) && rows.admission(id) < reclaimRetireCutoff) {
+                // A free id must stay beyond every retirement cutoff until renewal gives it a new serial.
+                rows.setAdmission(id, Long.MAX_VALUE)
                 freeClauseIds.add(id)
                 retiredSlots--
             }
