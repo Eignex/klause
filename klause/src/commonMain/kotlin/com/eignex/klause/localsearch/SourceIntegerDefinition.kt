@@ -19,14 +19,14 @@ internal fun sourceIntegerDefinition(problem: Problem, hint: DefinitionHint.Inte
         is DefinitionHint.Linear -> hint.inputs
         else -> return null
     }
-    val variables = inputs.mapNotNull { it.variableOrNull() }
-    if (variables.any { it !in 0 until problem.numIntVars }) return null
+    val reads = inputs.mapNotNullTo(LinkedHashSet()) { it.variableOrNull() }
+    if (reads.any { it !in 0 until problem.numIntVars }) return null
     val outputSlot = if (hint is DefinitionHint.Linear) {
         if (hint.coefficients.size != inputs.size) return null
         inputs.indices.singleOrNull { inputs[it].variableOrNull() == hint.output } ?: return null
     } else -1
     if (hint is DefinitionHint.Linear && hint.coefficients[outputSlot] == 0L) return null
-    val operands = inputs.map { it.nativeOperand() }.toTypedArray()
+    val operands = Array(inputs.size) { inputs[it].nativeOperand() }
     val node = if (wordArithmeticPermitted(problem, hint, inputs, outputSlot)) {
         when (hint) {
             is DefinitionHint.Abs -> FunctionalObjective.Abs(hint.output, operands[0])
@@ -35,17 +35,17 @@ internal fun sourceIntegerDefinition(problem: Problem, hint: DefinitionHint.Inte
             is DefinitionHint.Power -> FunctionalObjective.Power(hint.output, operands[0], hint.exponent)
             is DefinitionHint.Plus -> FunctionalObjective.Plus(hint.output, operands[0], operands[1])
             is DefinitionHint.Linear -> {
-                val selected = inputs.indices.filter { it != outputSlot }
+                fun inputIndex(i: Int) = if (i < outputSlot) i else i + 1
                 FunctionalObjective.Lin(
                     hint.output, hint.coefficients[outputSlot],
-                    LongArray(selected.size) { hint.coefficients[selected[it]] },
-                    Array(selected.size) { operands[selected[it]] }, hint.bound,
+                    LongArray(inputs.size - 1) { hint.coefficients[inputIndex(it)] },
+                    Array(inputs.size - 1) { operands[inputIndex(it)] }, hint.bound,
                 )
             }
         }
     } else CapturedIntegerDefinition(hint, operands, outputSlot)
-    val reads = inputs.indices.filter { it != outputSlot }.mapNotNull { inputs[it].variableOrNull() }
-    return SweepNode.IntDef(node, reads.distinct().toIntArray())
+    if (outputSlot >= 0) reads.remove(hint.output)
+    return SweepNode.IntDef(node, reads.toIntArray())
 }
 
 @Suppress("CyclomaticComplexMethod", "LongMethod")
