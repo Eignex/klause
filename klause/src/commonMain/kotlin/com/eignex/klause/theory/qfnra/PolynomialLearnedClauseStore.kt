@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.NONZERO_SIGNS
@@ -37,37 +38,41 @@ internal class PolynomialLearnedClauseStore(
         arithmetic: PolynomialArithmetic,
     ) {
         if (clauses.size >= maxClauses || atoms.isEmpty()) return
-        val collected = LinkedHashSet<PolynomialAtom>(atoms.size)
-        val extraFixed = if (fixed.isEmpty()) null else LinkedHashSet<Int>()
-        for (i in atoms.indices) {
-            arithmetic.step()
-            val atom = atoms[i]
-            if (atom.polynomial.variables.isEmpty()) {
-                if (!atom.constantTruth()) return
-                continue
-            }
-            if (extraFixed != null) {
-                for (v in atom.polynomial.variables) {
-                    arithmetic.step()
-                    if (v in fixed) extraFixed.add(v)
-                }
-            }
-            collected.add(canonicalAtom(atom, arithmetic))
-            if (collected.size > maxWidth) return
-        }
-        if (extraFixed != null && extraFixed.isNotEmpty()) {
-            for (v in extraFixed) {
+        try {
+            val collected = LinkedHashSet<PolynomialAtom>(atoms.size)
+            val extraFixed = if (fixed.isEmpty()) null else LinkedHashSet<Int>()
+            for (i in atoms.indices) {
                 arithmetic.step()
-                val eq = PolynomialAtom(
-                    arithmetic.subtract(Polynomial.variable(v), Polynomial.constant(fixed.getValue(v))),
-                    PolynomialRelation.EQ,
-                )
-                collected.add(canonicalAtom(eq, arithmetic))
+                val atom = atoms[i]
+                if (atom.polynomial.variables.isEmpty()) {
+                    if (!atom.constantTruth()) return
+                    continue
+                }
+                if (extraFixed != null) {
+                    for (v in atom.polynomial.variables) {
+                        arithmetic.step()
+                        if (v in fixed) extraFixed.add(v)
+                    }
+                }
+                collected.add(canonicalAtom(atom, arithmetic))
                 if (collected.size > maxWidth) return
             }
+            if (extraFixed != null && extraFixed.isNotEmpty()) {
+                for (v in extraFixed) {
+                    arithmetic.step()
+                    val eq = PolynomialAtom(
+                        arithmetic.subtract(Polynomial.variable(v), Polynomial.constant(fixed.getValue(v))),
+                        PolynomialRelation.EQ,
+                    )
+                    collected.add(canonicalAtom(eq, arithmetic))
+                    if (collected.size > maxWidth) return
+                }
+            }
+            if (collected.isEmpty() || !seen.add(collected)) return
+            clauses.add(collected.toList())
+        } catch (_: PolynomialResourceLimit) {
+            return
         }
-        if (collected.isEmpty() || !seen.add(collected)) return
-        clauses.add(collected.toList())
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
@@ -78,6 +83,8 @@ internal class PolynomialLearnedClauseStore(
         condition: PolynomialCondition,
         state: PolynomialBooleanPropagation,
         arithmetic: PolynomialArithmetic,
+        eliminatedVariables: Set<Int> = emptySet(),
+        substituteForward: ((Polynomial) -> Polynomial)? = null,
     ): Boolean {
         if (clauses.isEmpty()) return true
         val atomToFalseLit = HashMap<PolynomialAtom, Int>(atoms.size * 2)
@@ -93,7 +100,8 @@ internal class PolynomialLearnedClauseStore(
                     PolynomialBooleanPropagation.lit(nodeIdx, PolynomialFormula.TRUE)
             }
         }
-        val polyCache = if (fixed.isEmpty()) null else HashMap<Polynomial, Polynomial>()
+        val useForward = substituteForward != null && eliminatedVariables.isNotEmpty()
+        val polyCache = if (fixed.isEmpty() && !useForward) null else HashMap<Polynomial, Polynomial>()
         val lits = IntArrayList(maxWidth)
         for (cIdx in clauses.indices) {
             arithmetic.step()
@@ -104,9 +112,20 @@ internal class PolynomialLearnedClauseStore(
             for (aIdx in clause.indices) {
                 arithmetic.step()
                 val raw = clause[aIdx]
-                val specialized = if (polyCache != null && hasAnyFixed(raw.polynomial, fixed, arithmetic)) {
-                    val poly = specializePoly(raw.polynomial, fixed, polyCache, arithmetic)
-                    PolynomialAtom(poly, raw.relation)
+                val needsRewrite = polyCache != null && (
+                    hasAnyFixed(raw.polynomial, fixed, arithmetic) ||
+                        (useForward && hasAnyVar(raw.polynomial, eliminatedVariables, arithmetic))
+                    )
+                val specialized = if (needsRewrite) {
+                    val rewritten = try {
+                        rewritePoly(
+                            raw.polynomial, fixed, eliminatedVariables, substituteForward, polyCache, arithmetic,
+                        )
+                    } catch (_: PolynomialResourceLimit) {
+                        applicable = false
+                        break
+                    }
+                    PolynomialAtom(rewritten, raw.relation)
                 } else {
                     raw
                 }
@@ -121,7 +140,16 @@ internal class PolynomialLearnedClauseStore(
                     satisfied = true
                     break
                 }
-                val lookup = if (specialized === raw) raw else canonicalAtom(specialized, arithmetic)
+                val lookup = if (specialized === raw) {
+                    raw
+                } else {
+                    try {
+                        canonicalAtom(specialized, arithmetic)
+                    } catch (_: PolynomialResourceLimit) {
+                        applicable = false
+                        break
+                    }
+                }
                 val lit = atomToFalseLit[lookup]
                 if (lit == null) {
                     applicable = false
@@ -161,18 +189,40 @@ private fun hasAnyFixed(
     return false
 }
 
-private fun specializePoly(
+private fun hasAnyVar(
+    polynomial: Polynomial,
+    variables: Set<Int>,
+    arithmetic: PolynomialArithmetic,
+): Boolean {
+    for (v in polynomial.variables) {
+        arithmetic.step()
+        if (v in variables) return true
+    }
+    return false
+}
+
+@Suppress("LongParameterList")
+private fun rewritePoly(
     polynomial: Polynomial,
     fixed: Map<Int, BigFraction>,
+    eliminatedVariables: Set<Int>,
+    substituteForward: ((Polynomial) -> Polynomial)?,
     cache: HashMap<Polynomial, Polynomial>,
     arithmetic: PolynomialArithmetic,
 ): Polynomial {
     cache[polynomial]?.let { return it }
     var current = polynomial
-    for (v in polynomial.variables) {
-        arithmetic.step()
-        val value = fixed[v] ?: continue
-        current = arithmetic.substitute(current, v, Polynomial.constant(value))
+    if (substituteForward != null && eliminatedVariables.isNotEmpty() &&
+        hasAnyVar(current, eliminatedVariables, arithmetic)
+    ) {
+        current = substituteForward(current)
+    }
+    if (fixed.isNotEmpty()) {
+        for (v in current.variables) {
+            arithmetic.step()
+            val value = fixed[v] ?: continue
+            current = arithmetic.substitute(current, v, Polynomial.constant(value))
+        }
     }
     cache[polynomial] = current
     return current

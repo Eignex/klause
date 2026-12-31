@@ -62,9 +62,10 @@ internal const val QFNRA_REGION_COMPONENT_CACHE_LIMIT: Int = MAX_SHARED_SUBRESUL
 // without affecting soundness or completeness.
 internal const val MAX_SHARED_THEORY_CLAUSES: Int = QFNRA_CDCL_LEARNED_LIMIT
 
-// Maximum literal count for a theory conflict core promoted to cross-node sharing so compact cores prune across the
-// tree without bloating per-node clause import; wider cores stay local to their node's Boolean region search.
-internal const val MAX_SHARED_THEORY_CLAUSE_WIDTH: Int = 16
+// Maximum literal count for a theory conflict core promoted to cross-node sharing so compact and medium-sized
+// component cores prune across the tree without bloating per-node clause import; wider cores stay local to their
+// node's Boolean region search.
+internal const val MAX_SHARED_THEORY_CLAUSE_WIDTH: Int = 64
 
 // Initial work allowance for per-region exact FBBT and LP refutation inside QfNraQuery, sized to one quarter of
 // INITIAL_POLYNOMIAL_BOUND_WORK so forced-atom envelope pruning cannot starve the first region's exact LP check to

@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.solver.search.BooleanRegionChecks
@@ -31,6 +32,8 @@ internal class PolynomialBooleanRegions(
     private val fixed: Map<Int, BigFraction> = emptyMap(),
     private val condition: PolynomialCondition = PolynomialCondition(),
     private val onSignConflictCore: ((List<PolynomialAtom>) -> Unit)? = null,
+    private val eliminatedVariables: Set<Int> = emptySet(),
+    private val substituteForward: ((Polynomial) -> Polynomial)? = null,
 ) {
     private val state = PolynomialBooleanPropagation(
         nodes = nodes,
@@ -134,7 +137,10 @@ internal class PolynomialBooleanRegions(
     private fun initialize(): Boolean {
         if (!state.initialize()) return false
         if (arithmeticPruning && !state.assignConstantAtoms(atoms)) return false
-        if (sharedClauses != null && !sharedClauses.importInto(nodes, atoms, fixed, condition, state, arithmetic)) {
+        if (sharedClauses != null && !sharedClauses.importInto(
+                nodes, atoms, fixed, condition, state, arithmetic, eliminatedVariables, substituteForward,
+            )
+        ) {
             return false
         }
         return true

@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
@@ -461,6 +462,7 @@ internal class QfNraQuery(
         }
         yield(null)
         initRegionStats()
+        val (eliminatedVariables, forwardSub) = forwardSubstitution(rootReduction, formulaReduction)
         val regionSearch = reducedFormula.booleanRegionSearch(
             arithmetic,
             progress,
@@ -473,6 +475,8 @@ internal class QfNraQuery(
             onSignConflictCore = sharedClauses?.let { store ->
                 { coreAtoms -> store.record(coreAtoms, emptyMap(), arithmetic) }
             },
+            eliminatedVariables = eliminatedVariables,
+            substituteForward = forwardSub,
         )
         val outcome = awaitResult(
             exploreRegions(
@@ -491,6 +495,32 @@ internal class QfNraQuery(
         )
         yield(outcome)
     }.iterator()
+
+    private fun forwardSubstitution(
+        rootReduction: PolynomialFormulaReduction?,
+        formulaReduction: PolynomialFormulaReduction,
+    ): Pair<Set<Int>, ((Polynomial) -> Polynomial)?> {
+        val rootElim = rootReduction?.eliminatedVariables.orEmpty()
+        val nodeElim = formulaReduction.eliminatedVariables
+        return when {
+            rootElim.isEmpty() && nodeElim.isEmpty() -> Pair(emptySet(), null)
+            rootElim.isEmpty() -> Pair(nodeElim) { poly -> formulaReduction.substituteForward(poly, arithmetic) }
+            nodeElim.isEmpty() -> {
+                val root = checkNotNull(rootReduction)
+                Pair(rootElim) { poly -> root.substituteForward(poly, arithmetic) }
+            }
+            else -> {
+                val root = checkNotNull(rootReduction)
+                val merged = HashSet<Int>(rootElim.size + nodeElim.size).apply {
+                    addAll(rootElim)
+                    addAll(nodeElim)
+                }
+                Pair(merged) { poly ->
+                    formulaReduction.substituteForward(root.substituteForward(poly, arithmetic), arithmetic)
+                }
+            }
+        }
+    }
 
     private fun initRegionStats() {
         work.equationalRootLevels = work.equationalRootLevels ?: 0

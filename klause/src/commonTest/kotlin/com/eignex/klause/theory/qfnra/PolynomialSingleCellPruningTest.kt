@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -186,11 +187,12 @@ class PolynomialSingleCellPruningTest {
             return work.liftedCells
         }
 
-        val shortLifts = runChain(intermediates = 3)
-        val longLifts = runChain(intermediates = 8)
+        val shortIntermediates = 3
+        val longIntermediates = 8
+        val shortLifts = runChain(intermediates = shortIntermediates)
+        val longLifts = runChain(intermediates = longIntermediates)
 
-        // Adding 5 intermediate levels adds only 5 final valid lifts (not 10 lifts from failed x0 = 0 descent).
-        assertTrue(longLifts - shortLifts <= 5L)
+        assertTrue(longLifts - shortLifts <= (longIntermediates - shortIntermediates).toLong())
     }
 
     @Test
@@ -218,7 +220,7 @@ class PolynomialSingleCellPruningTest {
     }
 
     @Test
-    fun `branch and bound with shared clauses proves multi Boolean nonlinear integer unsat and sat`() {
+    fun `branch and bound with shared clauses proves multi Boolean nonlinear integer unsat`() {
         val unsatSource = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const y Int) (declare-const z Int) " +
                 "(assert (and (>= x 1) (<= x 4) (>= y 1) (<= y 4) " +
@@ -227,7 +229,10 @@ class PolynomialSingleCellPruningTest {
         ).integerSource()
         val unsatExec = OpenTheoryPipeline.execute(unsatSource.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
         assertIs<OpenTheoryResult.Unsat>(unsatExec.result)
+    }
 
+    @Test
+    fun `branch and bound with shared clauses finds witness on multi Boolean nonlinear integer sat`() {
         val satSource = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const y Int) (declare-const b Bool) " +
                 "(assert (or (and b (= (* x x) 2)) (and (not b) (= (* x y) 6) (>= x 2) (<= x 3))))",
@@ -239,8 +244,52 @@ class PolynomialSingleCellPruningTest {
         assertEquals(parseBigInt("6"), xv * yv)
     }
 
+    @Test
+    fun `equational conflict prefers real atom rejection over integer gap stepping`() {
+        fun runGapVsAtom(upper: Long): Long {
+            val x0 = Polynomial.variable(0)
+            val x1 = Polynomial.variable(1)
+            val bound = Polynomial.constant(BigFraction.ofLong(upper))
+            val boundSq = Polynomial.constant(BigFraction.ofLong(upper * upper))
+            val lowerX1 = Polynomial.constant(BigFraction.ofLong(upper))
+            val atoms = listOf(
+                PolynomialAtom(x0, PolynomialRelation.GE),
+                PolynomialAtom(arithmetic.subtract(x0, bound), PolynomialRelation.LE),
+                PolynomialAtom(arithmetic.subtract(arithmetic.power(x0, 2), boundSq), PolynomialRelation.LE),
+                PolynomialAtom(
+                    arithmetic.subtract(arithmetic.scale(x1, BigFraction.ofLong(2)), x0),
+                    PolynomialRelation.EQ,
+                ),
+                PolynomialAtom(arithmetic.subtract(x1, lowerX1), PolynomialRelation.GE),
+            )
+            val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+            val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+            val work = QfNraWork(QfNraParams())
+            val searchArith = PolynomialArithmetic(work)
+
+            val outcome = prepareSingleCellCadSearch(
+                formula = formula,
+                region = region,
+                realCount = 2,
+                arithmetic = searchArith,
+                algebraic = AlgebraicArithmetic(searchArith),
+                work = work,
+                fixed = emptyMap(),
+                integerCoordinates = setOf(0, 1),
+            ).complete()
+
+            assertNull(outcome.point)
+            return work.projectedPolynomials
+        }
+
+        val smallProj = runGapVsAtom(upper = 20L)
+        val largeProj = runGapVsAtom(upper = 200L)
+        assertTrue(smallProj > 0L)
+        assertEquals(smallProj, largeProj)
+    }
+
     private fun runQuery(
-        source: SmtLibPolynomial,
+        source: SmtLibPolynomialProblem,
         params: QfNraParams,
         condition: PolynomialCondition,
         integers: Set<Int>,

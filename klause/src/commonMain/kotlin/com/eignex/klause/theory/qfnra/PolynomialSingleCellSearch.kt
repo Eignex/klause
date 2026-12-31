@@ -321,11 +321,12 @@ private class SingleCellCadSolver(
             for (rootIdx in eqRoots.indices) {
                 arithmetic.step()
                 val candidate = eqRoots[rootIdx]
-                val rej = if (enforceInteger && algebraic.exactInteger(candidate) == null) {
-                    RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
-                } else {
-                    findRejectorAtPoint(level, candidate, ready, emptyList(), skipAtom = eq)
-                }
+                val rej = findRejectorAtPoint(level, candidate, ready, emptyList(), skipAtom = eq)
+                    ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
+                        RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
+                    } else {
+                        null
+                    }
                 if (rej == null) return conflictLevel
                 rejectors[rootIdx] = rej
             }
@@ -393,11 +394,12 @@ private class SingleCellCadSolver(
             for (rootIdx in orderedRoots) {
                 arithmetic.step()
                 val candidate = eqRoots[rootIdx]
-                val rej = if (enforceInteger && algebraic.exactInteger(candidate) == null) {
-                    RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
-                } else {
-                    findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
-                }
+                val rej = findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
+                    ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
+                        RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
+                    } else {
+                        null
+                    }
                 if (rej == null) {
                     chosen = candidate
                     break

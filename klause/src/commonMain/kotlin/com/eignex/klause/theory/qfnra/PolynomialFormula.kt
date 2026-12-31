@@ -61,12 +61,16 @@ internal class PolynomialFormula private constructor(
         fixed: Map<Int, BigFraction> = emptyMap(),
         condition: PolynomialCondition = PolynomialCondition(),
         onSignConflictCore: ((List<PolynomialAtom>) -> Unit)? = null,
+        eliminatedVariables: Set<Int> = emptySet(),
+        substituteForward: ((Polynomial) -> Polynomial)? = null,
     ): PolynomialBooleanRegions = PolynomialBooleanRegions(
         nodes, root, atoms, arithmetic, progress, onConflict, arithmeticPruning,
         sharedClauses = sharedClauses,
         fixed = fixed,
         condition = condition,
         onSignConflictCore = onSignConflictCore,
+        eliminatedVariables = eliminatedVariables,
+        substituteForward = substituteForward,
     )
 
     // Prepares an assumption-tracked CDCL formula over this base formula plus explicit condition assumptions.
