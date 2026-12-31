@@ -9,8 +9,8 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -47,7 +47,6 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.source.EngineTuning
@@ -265,13 +264,8 @@ internal class NonlinearIntegerInvocation(
         )
     }
 
-    fun worker(
-        strategy: ExecutionStrategy,
-        slot: PortfolioWorkerSlot,
-        armId: Int = strategy.arm,
-        label: String = "${strategy.labelPrefix}+exact-nia",
-        lsArm: LocalSearchArm? = null,
-    ): PortfolioWorker {
+    fun worker(spec: StrategyArmSpec, slot: PortfolioWorkerSlot): PortfolioWorker {
+        val (strategy, armId, label, lsArm) = spec
         val identity = ModelIdentity.of(source)
         if (strategy == ExecutionStrategy.COMPLETE) {
             return PortfolioWorker.ofSolve(

@@ -5,9 +5,9 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.engine.mapResults
-import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -24,7 +24,6 @@ import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
@@ -222,32 +221,29 @@ internal class FiniteTranscendentalWorker(
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
 
-    fun worker(
-        strategy: ExecutionStrategy,
-        slot: PortfolioWorkerSlot,
-        identity: ModelIdentity,
-        armId: Int = strategy.arm,
-        lsArm: LocalSearchArm? = null,
-    ): PortfolioWorker = when (strategy) {
-        ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
-            "${strategy.labelPrefix}+finite-functions", armId,
-            search.backtrack().session().deepeningSource(), backtrack,
-        ).bindEvidence(identity)
-        ExecutionStrategy.LOCAL_SEARCH -> {
-            val label = lsArm?.let { "ls/${it.label}+finite-functions" } ?: "${strategy.labelPrefix}+finite-functions"
-            PortfolioWorker.of(
-                label, armId, search.localSearch(arm = lsArm).session().publishingSource(), local,
-                withInstructionBudget = { p, units -> p.withinInstructions(units) })
-                .bindEvidence(identity, provesResults = false)
+    fun worker(spec: StrategyArmSpec, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker =
+        when (val strategy = spec.strategy) {
+            ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
+                "${strategy.labelPrefix}+finite-functions", spec.armId,
+                search.backtrack().session().deepeningSource(), backtrack,
+            ).bindEvidence(identity)
+            ExecutionStrategy.LOCAL_SEARCH -> {
+                val label = spec.lsArm?.let { "ls/${it.label}+finite-functions" }
+                    ?: "${strategy.labelPrefix}+finite-functions"
+                PortfolioWorker.of(
+                    label, spec.armId, search.localSearch(arm = spec.lsArm).session().publishingSource(), local,
+                    withInstructionBudget = { p, units -> p.withinInstructions(units) })
+                    .bindEvidence(identity, provesResults = false)
+            }
+            ExecutionStrategy.ALNS -> {
+                val open = search.openWitness(slot)
+                PortfolioWorker.ofSolve(
+                    "${strategy.labelPrefix}+finite-functions", spec.armId, countsInstructions = true,
+                    resumable = { open().publishSource() },
+                ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
+            }
+            ExecutionStrategy.MIXED -> error("admission supplies participating arms")
         }
-        ExecutionStrategy.ALNS -> {
-            val open = search.openWitness(slot)
-            PortfolioWorker.ofSolve("${strategy.labelPrefix}+finite-functions", armId, countsInstructions = true,
-                resumable = { open().publishSource() },
-            ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
-        }
-        ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-    }
 
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult =
         search.witness(stop, instructions).publishSource()

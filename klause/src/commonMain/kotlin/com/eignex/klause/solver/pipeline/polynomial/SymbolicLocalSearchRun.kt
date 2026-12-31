@@ -11,14 +11,11 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.withSourceWitness
-import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
@@ -89,44 +86,6 @@ internal fun SymbolicLocalSearchModel.sourceCompletion(
                 Completion.Refuted(refutingFactors?.invoke(candidate) ?: emptyIntArray(), work = work)
             }
             NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
-        }
-    }
-}
-
-internal data class StrategyArmSpec(
-    val strategy: ExecutionStrategy,
-    val armId: Int,
-    val label: String,
-    val lsArm: LocalSearchArm? = null,
-)
-
-// Fans out [ExecutionStrategy.LOCAL_SEARCH] across ranked catalog recipes when a multi-core portfolio has room for
-// multiple heuristic workers; single-core runs retain one arm with the route's default label and lead recipe.
-internal fun expandStrategyArms(
-    strategies: List<ExecutionStrategy>,
-    cores: Int,
-    suffix: String,
-    lsArms: List<LocalSearchArm>,
-): List<StrategyArmSpec> {
-    if (cores <= 1 || ExecutionStrategy.LOCAL_SEARCH !in strategies || lsArms.isEmpty()) {
-        return strategies.map { StrategyArmSpec(it, it.arm, "${it.labelPrefix}+$suffix") }
-    }
-    val lsCount = if (ExecutionStrategy.COMPLETE in strategies) maxOf(1, cores - 1) else cores
-    if (lsCount <= 1) {
-        return strategies.map { StrategyArmSpec(it, it.arm, "${it.labelPrefix}+$suffix") }
-    }
-    var nextArmId = 0
-    return buildList {
-        for (strategy in strategies) {
-            if (strategy != ExecutionStrategy.LOCAL_SEARCH) {
-                add(StrategyArmSpec(strategy, nextArmId++, "${strategy.labelPrefix}+$suffix"))
-            } else {
-                for (i in 0 until lsCount) {
-                    val arm = lsArms[i % lsArms.size]
-                    val tag = if (i >= lsArms.size) "-${i + 1}" else ""
-                    add(StrategyArmSpec(strategy, nextArmId++, "ls/${arm.label}+$suffix$tag", lsArm = arm))
-                }
-            }
         }
     }
 }

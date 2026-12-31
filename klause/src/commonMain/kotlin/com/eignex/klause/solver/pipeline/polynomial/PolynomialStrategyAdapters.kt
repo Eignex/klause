@@ -8,10 +8,9 @@ import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationResources
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
-import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
@@ -32,6 +31,8 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -90,7 +91,7 @@ internal class PolynomialStrategyAdapters(
     fun sourceFactories(first: Int, binding: EngineInvocation): List<PortfolioArmFactory> =
         sourceArmFactories(sourceArms, first, binding, ::sourceArmParams) { slot, limits ->
             polynomialPointCompletion(limits.cancellation) {
-                adapter(slot, workerParams(slot), binding)
+                adapter(slot, params.forSlot(slot), binding)
             }
         }
 
@@ -99,11 +100,6 @@ internal class PolynomialStrategyAdapters(
         nodeBudget = slot.nodeBudget,
         randomSeed = slot.seed,
         cancellation = scope.workerCancellation(slot),
-    )
-
-    private fun workerParams(slot: PortfolioWorkerSlot): PolynomialStrategyParams = params.copy(
-        backtrack = slot.backtrack(params.backtrack),
-        localSearch = slot.localSearch(params.localSearch),
     )
 
     private fun hasFreeDiscreteVars(): Boolean {
@@ -162,28 +158,38 @@ internal class PolynomialStrategyAdapters(
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
             val workerBinding = EngineInvocation(plan, identity, objective, params.assumptions, executionAssumptions)
-            strategyArmFactory(
-                plan, strategy, route = "exact-nra", identity, executionAssumptions,
-                binding = { SourceWorkerBinding(workerBinding, provesResults = it) },
+            spec.factory(
+                workerBinding, executionAssumptions,
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
-                armId = spec.armId,
-                label = spec.label,
             ) { slot ->
-                adapter(slot, workerParams(slot), workerBinding)
-                    .worker(strategy, objective, slot, spec.armId, spec.label, spec.lsArm)
+                adapter(slot, params.forSlot(slot), workerBinding).worker(spec, objective, slot)
             }
         }
         val sources = if (objective == null) sourceFactories(armSpecs.maxOf { it.armId } + 1, binding) else emptyList()
         val complete = engine == FiniteEngine.BACKTRACK
         val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
         val budget = params.nodeBudget(engine)
-        return PortfolioInvocation(plan, factories + sources,
+        return binding.polynomialPortfolio(factories + sources,
             PortfolioInvocationControls(parallelism = parallelism,
                 seed = seed ?: 0, cancellation = cancellation,
                 nodeBudget = budget, reseedStaleThreshold = 0),
-            PortfolioEvidence(identity, polynomialWitnessVerifier(binding, cancellation))
-                .bindInvocation(binding, cancellation), objective) { workers ->
-            routePortfolioPolicy(workers, profile, leadWithComplete = objective == null)
-        }
+            profile, objective)
     }
 }
+
+internal fun PolynomialStrategyParams.forSlot(slot: PortfolioWorkerSlot): PolynomialStrategyParams = copy(
+    backtrack = slot.backtrack(backtrack),
+    localSearch = slot.localSearch(localSearch),
+)
+
+internal fun EngineInvocation.polynomialPortfolio(
+    factories: List<PortfolioArmFactory>,
+    controls: PortfolioInvocationControls,
+    profile: ProblemProfile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false),
+    objective: LinearObjective? = null,
+): PortfolioInvocation = PortfolioInvocation(
+    preparedPlan, factories, controls,
+    PortfolioEvidence(model, polynomialWitnessVerifier(this, controls.cancellation))
+        .bindInvocation(this, controls.cancellation),
+    objective,
+) { routePortfolioPolicy(it, profile, leadWithComplete = objective == null) }

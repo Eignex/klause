@@ -2,13 +2,9 @@ package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.PortfolioEvidence
-import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.routePortfolioPolicy
-import com.eignex.klause.portfolio.strategyArmFactory
+import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.execution.sourceArmFactories
@@ -21,16 +17,14 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
-import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
-import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
+import com.eignex.klause.solver.pipeline.polynomial.forSlot
+import com.eignex.klause.solver.pipeline.polynomial.polynomialPortfolio
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceSolveArm
-import com.eignex.klause.stats.ProblemClass
-import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
@@ -63,14 +57,7 @@ internal class NonlinearIntegerPortfolio(
             lanes: ExecutionScope?,
         ): NonlinearIntegerInvocation {
             val native = quota(slot)
-            val strategyParams = polynomial.strategy
-            val controls = params.copy(
-                polynomial = polynomial.copy(cancellation = native.polynomial, maximumWork = null,
-                    strategy = strategyParams.copy(backtrack = slot.backtrack(strategyParams.backtrack),
-                        localSearch = slot.localSearch(strategyParams.localSearch))),
-                maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
-                maximumMoves = slot.heuristicAllowance(params.maximumMoves), nodeBudget = slot.nodeBudget,
-            )
+            val controls = params.forWorker(slot, native)
             return NonlinearIntegerInvocation(request, controls, engine, binding, tuning, lanes).also { worker ->
                 slot.own(AutoCloseable { native.observe(worker.nativeStats) })
             }
@@ -83,16 +70,10 @@ internal class NonlinearIntegerPortfolio(
             LocalSearchCatalog.nonlinearArms(Kind.CSP),
         )
         val engines = armSpecs.map { spec ->
-            val strategy = spec.strategy
-            strategyArmFactory(
-                plan, strategy, route = "exact-nia", identity, binding.assumptions,
-                binding = { SourceWorkerBinding(binding, provesResults = it) },
-                armId = spec.armId,
-                label = spec.label,
-            ) { slot ->
-                val worker = opened(slot, strategy.engine, execution)
+            spec.factory(binding) { slot ->
+                val worker = opened(slot, spec.strategy.engine, execution)
                 workers += worker
-                worker.worker(strategy, slot, spec.armId, spec.label, spec.lsArm)
+                worker.worker(spec, slot)
             }
         }
         // Behind the engines, whose seeds follow their places.
@@ -110,18 +91,14 @@ internal class NonlinearIntegerPortfolio(
         val seed = if (engine == FiniteEngine.BACKTRACK) strategy.backtrack.randomSeed
         else strategy.localSearch.randomSeed
         val budget = params.nodeBudget ?: strategy.nodeBudget(engine)
-        val profile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false)
-        val invocation = PortfolioInvocation(plan, factories,
+        val invocation = binding.polynomialPortfolio(factories,
             // The complete arm splits its own frontier. Extra seats would repeat its root.
             PortfolioInvocationControls(
                 parallelism = if (execution == null) cores else minOf(cores, factories.size),
                 executionScope = execution,
                 seed = seed ?: 1L, cancellation = scope.polynomial,
                 nodeBudget = budget, reseedStaleThreshold = 0),
-            PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.polynomial))
-                .bindInvocation(binding, scope.polynomial)) {
-            routePortfolioPolicy(it, profile, leadWithComplete = true)
-        }
+        )
         val result = invocation.use { it.solve(scope.polynomial) }
         val published = result.openResult(::nonlinearIntegerAssignment) { reason ->
             if (polynomial.timeout()) TerminationReason.Timeout
@@ -130,3 +107,14 @@ internal class NonlinearIntegerPortfolio(
         return PolynomialTheoryExecution(published, scope.polynomialStats, workers.firstNotNullOfOrNull { it.resource })
     }
 }
+
+internal fun NonlinearIntegerTheoryParams.forWorker(
+    slot: PortfolioWorkerSlot,
+    scope: QuadraticNativeScope,
+): NonlinearIntegerTheoryParams = copy(
+    polynomial = polynomial.copy(cancellation = scope.polynomial, maximumWork = null,
+        strategy = polynomial.strategy.forSlot(slot)),
+    maximumCandidates = slot.nativeAllowance(maximumCandidates),
+    maximumMoves = slot.heuristicAllowance(maximumMoves),
+    nodeBudget = slot.nodeBudget,
+)
