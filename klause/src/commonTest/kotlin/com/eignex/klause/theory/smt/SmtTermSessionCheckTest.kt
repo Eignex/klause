@@ -35,7 +35,7 @@ class SmtTermSessionCheckTest {
             smt.assertFormula(smt.le(smt.mulNonlinear(side, side), smt.realConst(3L)))
             val (verdict, pauses) = pausingAtEveryDecision(smt)
             assertIs<SmtTermCheckResult.Unsatisfiable>(verdict)
-            assertTrue(pauses > smt.lastCheckDecisions)
+            assertTrue(pauses > smt.checks.decisions)
         }
     }
 

@@ -110,7 +110,7 @@ class IncrementalNonlinearComponentTest {
             val stop = ExecutionControl(Cancellation { work >= 2_000L }, WorkMeter { work += it })
             val verdict = s.checkSat(queryCancellation = stop, maxDecisions = 64L)
             assertIs<SmtTermCheckResult.Unknown>(verdict)
-            assertFalse(s.lastCheckProbeExhausted)
+            assertFalse(s.checks.probeExhausted)
         }
     }
 
@@ -124,7 +124,7 @@ class IncrementalNonlinearComponentTest {
 
             val verdict = s.checkSatWithProbe(probe = SmtProbeLimits(maxRefinements = 4))
             assertIs<SmtTermCheckResult.Unknown>(verdict)
-            assertTrue(s.lastCheckProbeExhausted)
+            assertTrue(s.checks.probeExhausted)
         }
     }
 
