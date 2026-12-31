@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.factor.global.internals.ValueIds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
@@ -18,7 +19,6 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.graph.MinCostAssignment
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -181,14 +181,12 @@ internal class LagrangianBound(
         if (!applicable) return LagrangianOutcome(null, completed = true, workSpent = 0L)
 
         val meter = BoundWorkMeter(cancellation, workBudget)
-        val blockValueIndex = Array(numBlocks) { MutableLongIntMap() }
-        val blockValueList = Array(numBlocks) { LongArrayList() }
+        val blockValues = Array(numBlocks) { ValueIds() }
         val varSpans = arrayOfNulls<IntSpan>(vars.size)
         var maxEdgePairs = 0
         for (j in 0 until numBlocks) {
             var options = 0L
-            val index = blockValueIndex[j]
-            val list = blockValueList[j]
+            val ids = blockValues[j]
             for (pos in blockStart[j] until blockStart[j + 1]) {
                 val dom = session.intDomain(vars[pos])
                 val span = dom.spanOrNull(meter.remaining)
@@ -198,19 +196,19 @@ internal class LagrangianBound(
                 }
                 varSpans[pos] = span
                 options = saturatedAdd(options, span.size.toLong())
+                // Seed the compact range without a separate pass. Later values outside it keep their sparse ids.
+                if (pos == blockStart[j]) ids.initCompact(dom.min, dom.max)
                 var count = 0
                 span.forEachValue { value ->
                     if ((++count and 0xFFF) == 0 && meter.pollCancelled()) {
                         return LagrangianOutcome(null, completed = false, workSpent = meter.spent)
                     }
-                    if (!index.containsKey(value)) {
-                        index.put(value, list.size)
-                        list.add(value)
-                    }
+                    ids.idFor(value)
                 }
             }
             val size = blockStart[j + 1] - blockStart[j]
-            if (list.size < size) {
+            val valueCount = ids.valueOfId.size
+            if (valueCount < size) {
                 return LagrangianOutcome(
                     LagrangianResult(
                         prune = true,
@@ -223,7 +221,7 @@ internal class LagrangianBound(
                     workSpent = meter.spent,
                 )
             }
-            val edgePairs = saturatedAdd(saturatedAdd(size.toLong(), list.size.toLong()), options)
+            val edgePairs = saturatedAdd(saturatedAdd(size.toLong(), valueCount.toLong()), options)
             if (edgePairs > (Int.MAX_VALUE / 2).toLong() || !meter.canAfford(edgePairs)) {
                 return LagrangianOutcome(null, completed = false, workSpent = meter.spent)
             }
@@ -241,7 +239,7 @@ internal class LagrangianBound(
             val steps = if (incumbent.isFinite()) iterations else 1
             val edges = MinCostAssignment.Edges(maxEdgePairs)
             for (step in 0 until steps) {
-                val eval = evaluate(blockValueIndex, blockValueList, varSpans, adjustedWeights, edges, p, meter)
+                val eval = evaluate(blockValues, varSpans, adjustedWeights, edges, p, meter)
                 if (eval.stopped) {
                     completed = false
                     break
@@ -282,8 +280,7 @@ internal class LagrangianBound(
     // Adjusted coefficients `Wᵢ = Q·cᵢ + Σ_r p_r·a_ri`; infeasible as soon as any block is.
     @Suppress("LongParameterList")
     private fun evaluate(
-        blockValueIndex: Array<MutableLongIntMap>,
-        blockValueList: Array<LongArrayList>,
+        blockValues: Array<ValueIds>,
         varSpans: Array<IntSpan?>,
         adjustedWeights: LongArray,
         edges: MinCostAssignment.Edges,
@@ -309,15 +306,16 @@ internal class LagrangianBound(
         for (j in 0 until numBlocks) {
             val lo = blockStart[j]
             val size = blockStart[j + 1] - lo
-            val assign = MinCostAssignment(size, blockValueList[j].size, edges)
-            if (!addBlockOptions(assign, lo, size, blockValueIndex[j], varSpans, adjustedWeights, meter)) {
+            val ids = blockValues[j]
+            val assign = MinCostAssignment(size, ids.valueOfId.size, edges)
+            if (!addBlockOptions(assign, lo, size, ids, varSpans, adjustedWeights, meter)) {
                 return Eval(feasible = false, stopped = true, cost = 0L, values = values)
             }
             val res = assign.solve { work -> meter.charge(work) }
             if (res.stopped) return Eval(feasible = false, stopped = true, cost = 0L, values = values)
             if (!res.feasible) return Eval(feasible = false, stopped = false, cost = 0L, values = values)
             totalCost = addExact(totalCost, res.cost)
-            for (idx in 0 until size) values[lo + idx] = blockValueList[j][res.assignedValue[idx]]
+            for (idx in 0 until size) values[lo + idx] = ids.valueOfId[res.assignedValue[idx]]
         }
         return Eval(feasible = true, stopped = false, cost = totalCost, values = values)
     }
@@ -327,7 +325,7 @@ internal class LagrangianBound(
         assign: MinCostAssignment,
         lo: Int,
         size: Int,
-        valueIndex: MutableLongIntMap,
+        ids: ValueIds,
         varSpans: Array<IntSpan?>,
         adjustedWeights: LongArray,
         meter: BoundWorkMeter,
@@ -340,7 +338,7 @@ internal class LagrangianBound(
             var count = 0
             span.forEachValue { value ->
                 if ((++count and 0xFFF) == 0 && meter.pollCancelled()) return false
-                assign.addOption(idx, valueIndex.getOrDefault(value, -1), mulExact(w, value))
+                assign.addOption(idx, ids.find(value), mulExact(w, value))
             }
         }
         return true
