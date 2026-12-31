@@ -99,6 +99,24 @@ class ContinuousPresolveTest {
     }
 
     @Test
+    fun `a lone writer can wake another group after idle helpers leave`() = executionScope(4) { scope ->
+        val ready = ArrayDeque(listOf(1, 2))
+        val published = mutableListOf<Int>()
+        PassQueue<Int>(scope, ExecutionControl.Never).run(
+            stopped = { false },
+            next = { ready.removeFirstOrNull() },
+            short = { false },
+            analyze = { _, _ -> },
+            commit = {
+                published.add(it)
+                if (published.size == 2) ready.addAll(listOf(3, 4, 5))
+            },
+            abandon = { error("abandoned a funded pass") },
+        )
+        assertEquals(listOf(1, 2, 3, 4, 5), published.sorted())
+    }
+
+    @Test
     fun `a stopped queue should settle all admitted work without publishing`() = executionScope(2) { scope ->
         val grants = ArrayDeque(listOf(1, 2, 3))
         val returned = mutableListOf<Int>()

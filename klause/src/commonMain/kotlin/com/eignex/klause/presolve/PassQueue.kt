@@ -5,6 +5,7 @@ import com.eignex.klause.util.yieldWorker
 import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.guarded
 
 // Only the submitting lane calls next and commit. A task stays outstanding from admission through
 // publication, including time in either queue. No lane waits for a helper that has not started.
@@ -29,6 +30,7 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
     ) {
         val outstanding = mutableSetOf<T>()
         var initial: T? = null
+        var draining = false
         fun fill(starting: Boolean = false) {
             while (outstanding.size < scope.parallelism && !stopped()) {
                 val task = next() ?: break
@@ -43,7 +45,10 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
 
         fun worker() {
             while (!workerStop()) {
-                val task = lock.withLock { ready.removeFirstOrNull() }
+                val task = lock.guarded {
+                    if (draining) return
+                    ready.removeFirstOrNull()
+                }
                 if (task == null) {
                     yieldWorker()
                 } else {
@@ -58,6 +63,7 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
             try {
                 val firstTask = initial
                 if (firstTask != null) {
+                    initial = null
                     if (inlineStop()) return
                     analyze(firstTask, inlineStop)
                     if (inlineStop()) return
@@ -66,10 +72,16 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
                     fill()
                 }
                 while (outstanding.isNotEmpty() && !inlineStop()) {
-                    val result = lock.withLock { done.removeFirstOrNull() }
+                    val result = lock.guarded {
+                        // Only the last publication can unlock more work. Release idle helpers
+                        // to the solve scope while the coordinator continues to poll cancellation.
+                        if (outstanding.size == 1) draining = true
+                        done.removeFirstOrNull()
+                    }
                     if (result != null) {
                         outstanding.remove(result)
                         commit(result)
+                        if (outstanding.isEmpty()) return
                         fill()
                         continue
                     }
@@ -98,10 +110,15 @@ internal class PassQueue<T : Any>(private val scope: ExecutionScope, stop: Execu
 
         try {
             fill(starting = true)
-            if (outstanding.isNotEmpty()) {
+            while (outstanding.isNotEmpty()) {
+                draining = false
+                closed.store(0)
                 scope.forkJoin(minOf(scope.parallelism, outstanding.size)) { lane ->
                     if (lane == 0) coordinate() else worker()
                 }
+                if (outstanding.isNotEmpty()) break
+                // A last writer can wake several passes. Recruit helpers again after the join.
+                fill()
             }
         } finally {
             // forkJoin joins running children on failure before their private meters can be read.
