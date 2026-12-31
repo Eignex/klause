@@ -112,7 +112,9 @@ private class MatrixRoundHost(
     var matrix: PresolveMatrix? = null
         private set
     private val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase)
-    override val window = if (!stop.workScheduled && initialCtx.presolveBudget != null && initialCtx.passScope != null) {
+    override val window = if (!stop.workScheduled && initialCtx.presolveBudget != null &&
+        initialCtx.passScope != null
+    ) {
         PassWindow(passes, isFinite, finiteBase, initialCtx.presolveBudget, checkNotNull(initialCtx.passScope), tuning)
     } else null
 

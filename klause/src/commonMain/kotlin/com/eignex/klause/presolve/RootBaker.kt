@@ -162,6 +162,7 @@ object RootBaker {
             if (config.probeIntBounds || config.probeIntHoles) add(PresolvePass.PROBE_INT_BOUNDS)
             if (config.probeIntHoles) add(PresolvePass.PROBE_INT_HOLES)
         }
+
         // A fresh run keeps the serial ordering and weights for any suffix invalidated by a deduction.
         class Order {
             val weights by lazy { DoubleArray(problem.numFactors) { 1.0 } }

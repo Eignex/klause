@@ -476,8 +476,8 @@ object PresolvePipeline {
             currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible
-            val harvestResult = if (infeasible) null else speculative ?:
-                harvestPass(pre.problem, currentObjective, cancellation)
+            val harvestResult = if (infeasible) null else speculative
+                ?: harvestPass(pre.problem, currentObjective, cancellation)
             harvestResult?.let {
                 harvestStats = harvestStats.mergedWith(it.stats)
             }

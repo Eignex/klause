@@ -58,7 +58,7 @@ class PassWindowTest {
     }
 
     @Test
-    fun `a stopped window should charge the discarded trials and keep the original model`() = executionScope(2) { scope ->
+    fun `a stopped window should charge discarded trials without publishing`() = executionScope(2) { scope ->
         val matrix = assertNotNull(PresolveMatrixCodec.load(source))
         val budget = PresolveBudget(1_000_000L)
         val passes = listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)
