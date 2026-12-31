@@ -79,7 +79,13 @@ internal object ComparisonProvenance {
         sha256(Reports.json.encodeToString(hashes).toByteArray())
 
     private const val PREFIX = "com/eignex/klause/bench/"
-    private val SOLVER_MODULES = listOf("klause", "klause-core", "klause-simplex", "klause-cli")
+    private val SOLVER_MODULES = listOf(
+        "klause",
+        "klause-core",
+        "klause-simplex",
+        "klause-simplex-exact",
+        "klause-cli",
+    )
 
     private val CLI_RECORDING_PATH = Regex(
         """(?m)^("?-XX:StartFlightRecording=filename=)[^,"\r\n]*/out/report/cli\.jfr(?=[,"\r\n]|$)""",

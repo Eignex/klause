@@ -85,7 +85,18 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["harness", "catalog", "library", "solver", "solver-core", "solver-simplex", "solver-cli"])
+    @ValueSource(
+        strings = [
+            "harness",
+            "catalog",
+            "library",
+            "solver",
+            "solver-core",
+            "solver-simplex",
+            "solver-simplex-exact",
+            "solver-cli",
+        ],
+    )
     fun `comparison identities separate harness and library changes from solver revisions`(
         kind: String,
         @TempDir root: File,
@@ -95,8 +106,9 @@ class ComparisonProvenanceTest {
         val solver = root.resolve("klause-jvm-SNAPSHOT.jar")
         val solverCore = root.resolve("klause-core-jvm-SNAPSHOT.jar")
         val solverSimplex = root.resolve("klause-simplex-jvm-SNAPSHOT.jar")
+        val solverSimplexExact = root.resolve("klause-simplex-exact-jvm-SNAPSHOT.jar")
         val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
-        val classpath = listOf(harness, library, solver, solverCore, solverSimplex, solverCli)
+        val classpath = listOf(harness, library, solver, solverCore, solverSimplex, solverSimplexExact, solverCli)
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
                 jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
@@ -110,6 +122,7 @@ class ComparisonProvenanceTest {
             "library" -> library
             "solver-core" -> solverCore
             "solver-simplex" -> solverSimplex
+            "solver-simplex-exact" -> solverSimplexExact
             "solver-cli" -> solverCli
             else -> solver
         }
@@ -136,6 +149,7 @@ class ComparisonProvenanceTest {
             "solver",
             "solver-core",
             "solver-simplex",
+            "solver-simplex-exact",
             "solver-cli",
             "aot-cache",
             "aot-release",
@@ -150,6 +164,7 @@ class ComparisonProvenanceTest {
                 "lib/klause-jvm-SNAPSHOT.jar" to "solver",
                 "lib/klause-core-jvm-SNAPSHOT.jar" to "solver-core",
                 "lib/klause-simplex-jvm-SNAPSHOT.jar" to "solver-simplex",
+                "lib/klause-simplex-exact-jvm-SNAPSHOT.jar" to "solver-simplex-exact",
                 "lib/klause-cli-jvm-SNAPSHOT.jar" to "solver-cli",
                 "lib/klause-cli.aot" to "cache",
                 "lib/klause-cli.aot.release" to "release",
@@ -161,6 +176,7 @@ class ComparisonProvenanceTest {
             "solver" -> "lib/klause-jvm-SNAPSHOT.jar"
             "solver-core" -> "lib/klause-core-jvm-SNAPSHOT.jar"
             "solver-simplex" -> "lib/klause-simplex-jvm-SNAPSHOT.jar"
+            "solver-simplex-exact" -> "lib/klause-simplex-exact-jvm-SNAPSHOT.jar"
             "solver-cli" -> "lib/klause-cli-jvm-SNAPSHOT.jar"
             "aot-cache" -> "lib/klause-cli.aot"
             "aot-release" -> "lib/klause-cli.aot.release"
