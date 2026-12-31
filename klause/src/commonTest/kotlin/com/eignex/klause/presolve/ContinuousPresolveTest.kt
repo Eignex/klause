@@ -152,6 +152,31 @@ class ContinuousPresolveTest {
     }
 
     @Test
+    fun `probing should keep a forced literal after an independent dual fix`() {
+        val model = Problem(3, 0, emptyArray(), listOf(
+            clause(pos(0), pos(1)), clause(pos(0), neg(1)), clause(neg(0), pos(1), pos(2)),
+        ))
+        val base = assertNotNull(PresolveMatrixCodec.load(model))
+        base.freeze()
+        val probe = PresolvePass.PROBE
+        val dual = PresolvePass.DUAL_FIX
+        val state = MatrixPassState(false, listOf(probe, dual))
+        val earlier = assertNotNull(base.fork(ExecutionControl.Never))
+        val head = assertNotNull(base.fork(ExecutionControl.Never))
+        probe.applyMatrix(earlier, state, PresolveContext.EMPTY, ExecutionControl.Never)
+        dual.applyMatrix(head, state, PresolveContext.EMPTY, ExecutionControl.Never)
+        assertFalse(head.columns.isBoolPinned(0))
+        assertEquals(true, head.columns.boolValueOrNull(2))
+        head.freeze()
+
+        val edits = MatrixReductions(probe, base, earlier)
+        val merged = assertNotNull(edits.replay(head, dual.keepsPriorDeductions(base, head), ExecutionControl.Never))
+        assertEquals(true, merged.columns.boolValueOrNull(0))
+        assertEquals(true, merged.columns.boolValueOrNull(2))
+        assertNull(MatrixReductions(dual, base, head).replay(base, true, ExecutionControl.Never))
+    }
+
+    @Test
     fun `independent bounds should intersect across versions until a column rewrite`() {
         val model = intProblem(arrayOf(IntDomain(0, 9), IntDomain(0, 9)))
         val base = assertNotNull(PresolveMatrixCodec.load(model))

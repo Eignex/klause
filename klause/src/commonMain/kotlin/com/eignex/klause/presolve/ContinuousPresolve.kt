@@ -26,7 +26,7 @@ internal class ContinuousPresolve(
     private val visits = mutableMapOf<PresolvePass, Int>()
     private val retries = mutableSetOf<PresolvePass>()
     private var reserved = 0L
-    private var coordinates = 0L
+    private var deductionEpoch = 0L
     private var refuted = false
     private var tasksNs = 0L
     private var maxVisits = 0
@@ -79,7 +79,7 @@ internal class ContinuousPresolve(
 
     private inner class Trial(val pass: PresolvePass, val share: Long) {
         val input = current
-        val epoch = coordinates
+        val epoch = deductionEpoch
         val budget = PresolveBudget(share).also { it.tuning = tuning }
         val state = states.getOrPut(key(pass)) { MatrixPassState(base != null, passes, base) }
         private val recovered = state.recoveredIntegerStructure
@@ -139,6 +139,7 @@ internal class ContinuousPresolve(
         val stale = task.input !== current
         var retained = false
         var edits: MatrixReductions? = null
+        var staleMiss = false
         parent.observe(pass, lane, host::currentSize) { observation ->
             val obs = checkNotNull(observation)
             obs.recordEntries(current.liveSlotCount.toLong() + current.liveTermCount)
@@ -151,6 +152,7 @@ internal class ContinuousPresolve(
                 val changed = result.changed ||
                     !output.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)
                 val conflict = result.infeasible || output.infeasible
+                staleMiss = stale && !changed && !conflict && !result.interrupted && !task.interrupted
                 val next = when {
                     conflict -> null
                     !changed -> null
@@ -161,7 +163,7 @@ internal class ContinuousPresolve(
                         // A replay must not spend any other outstanding pass's grant.
                         val room = (free() - task.budget.spent()).coerceAtLeast(0L)
                         val token = parent.sliceWithoutStopObservation(room) or stop
-                        reductions.replay(current, task.epoch == coordinates, token)
+                        reductions.replay(current, task.epoch == deductionEpoch, token)
                     }
                 }
                 if (stop.presolveStoppedImmediately()) {
@@ -179,9 +181,7 @@ internal class ContinuousPresolve(
                     next != null -> {
                         val previous = current
                         host.publish(next, obs)
-                        if (!pass.preservesSolutionSet || previous.numBoolVars != next.numBoolVars ||
-                            previous.objective !== next.objective || next.columns.intColumnsWidened
-                        ) coordinates++
+                        if (!pass.keepsPriorDeductions(previous, next)) deductionEpoch++
                         fired.add(pass)
                         obs.record(PassOutcome.CHANGED)
                         wake(previous, pass)
@@ -216,6 +216,8 @@ internal class ContinuousPresolve(
                         put("DiscardedWork", task.budget.spent())
                     }
                     if (stale) put("Stale", 1L)
+                    if (staleMiss) put("StaleMiss", 1L)
+                    if (edits != null) put("StaleChange", 1L)
                     if (retained && edits != null) put("Rebased", 1L)
                     put("MergedEdits", if (retained) edits?.merged?.toLong() ?: 0L else 0L)
                     put("Conflicts", edits?.conflicts?.toLong() ?: 0L)
@@ -245,3 +247,9 @@ internal class ContinuousPresolve(
         }
     }
 }
+
+// A dual fix selects a subset of the original solutions. Every necessary bound still holds in
+// that subset. The reverse is unsafe: a stale dual choice may conflict with a newer choice.
+internal fun PresolvePass.keepsPriorDeductions(before: PresolveMatrix, after: PresolveMatrix): Boolean =
+    (preservesSolutionSet || this == PresolvePass.DUAL_FIX) && before.numBoolVars == after.numBoolVars &&
+        before.objective === after.objective && !after.columns.intColumnsWidened
