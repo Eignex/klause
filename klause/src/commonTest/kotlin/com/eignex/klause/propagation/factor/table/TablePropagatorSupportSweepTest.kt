@@ -190,6 +190,7 @@ class TablePropagatorSupportSweepTest {
         resumable.levelToDecisionVar.add(0)
         resumable.currentLevel = 1
         check(resumable.tightenIntMax(0, 0L))
+        resumable.beginSeedFixpoint().forEach { }
         resumable.currentFactor = 0
         val factor = resumable.factorAt(0)
         var finished = false
