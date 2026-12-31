@@ -361,6 +361,7 @@ internal abstract class WatchedLiteralPool(
 ) {
     @JvmField
     protected val clauses = ClausePages()
+
     // Keep the reclamation boundary independent of which pages have actually received a watch.
     protected var denseWatchCount = initialDense
         private set
