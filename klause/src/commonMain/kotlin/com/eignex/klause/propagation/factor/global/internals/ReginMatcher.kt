@@ -134,10 +134,7 @@ internal class ReginCache(
 
     fun fixpointHolds(state: PropagationState, vars: IntArray): Boolean {
         if (pendingCuts != null && holdsPendingCuts(state, vars)) return false
-        val lv = lastVars ?: return false
-        if (lv !== vars && !lv.contentEquals(vars)) return false
-        for (i in vars.indices) if (lastDoms[i] !== state.intDomains[vars[i]]) return false
-        return true
+        return state.matchesRows(vars, lastVars, lastDoms)
     }
 
     fun recordFixpoint(state: PropagationState, vars: IntArray) {
@@ -269,6 +266,13 @@ internal class ReginCache(
     var conflict: AllDifferentConflict? = null
 }
 
+internal fun PropagationState.matchesRows(vars: IntArray, rows: IntArray?, domains: Array<out IntDomain?>?): Boolean {
+    if (domains == null || rows == null) return false
+    if (rows !== vars && !rows.contentEquals(vars)) return false
+    for (i in vars.indices) if (domains[i] !== intDomains[vars[i]]) return false
+    return true
+}
+
 // A paused row and its matching belong to this exact vector of immutable domains.
 private class ReginRows(state: PropagationState, val vars: IntArray) {
     val domains = Array(vars.size) { state.intDomains[vars[it]] }
@@ -279,8 +283,7 @@ private class ReginRows(state: PropagationState, val vars: IntArray) {
     private var filling = false
 
     fun holds(state: PropagationState, current: IntArray): Boolean =
-        (vars === current || vars.contentEquals(current)) &&
-            vars.indices.all { domains[it] === state.intDomains[vars[it]] }
+        state.matchesRows(current, vars, domains)
 
     fun refresh(state: PropagationState) {
         if (filling) values[row] = emptyIntArray()

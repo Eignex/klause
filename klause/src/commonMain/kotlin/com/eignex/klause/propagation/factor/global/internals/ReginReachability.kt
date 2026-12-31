@@ -96,13 +96,8 @@ internal class ReginHallCuts private constructor(
         for (i in vars.indices) doms[i] = state.intDomains[vars[i]]
     }
 
-    fun holdsDomains(state: PropagationState, vars: IntArray): Boolean {
-        if (level != state.currentLevel) return false
-        if (inc.vars !== vars && !inc.vars.contentEquals(vars)) return false
-        val doms = expectedDomains ?: return false
-        for (i in vars.indices) if (doms[i] !== state.intDomains[vars[i]]) return false
-        return true
-    }
+    fun holdsDomains(state: PropagationState, vars: IntArray): Boolean =
+        level == state.currentLevel && state.matchesRows(vars, inc.vars, expectedDomains)
 
     fun holds(state: PropagationState, vars: IntArray, currentPremises: IntArray): Boolean =
         holdsDomains(state, vars) && premises.contentEquals(currentPremises)
