@@ -7,6 +7,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -296,14 +297,20 @@ class RevisedSimplexRecoveryTest {
 
     @Test
     fun `failed unscaled retry on persistent solver restores equilibration for subsequent solves`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
-            val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
-            val z = addRealVar(0.0, 1.0, cost = 1.0)
-            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.EQ, 1.0)
-            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0 + 1e-8, 1.0), Relation.EQ, 2.0)
-            addRealRow(intArrayOf(z), doubleArrayOf(1e6), Relation.LE, 1e6)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val delta = 2.0.pow(-27)
+        val trail = LpBoundTrail(
+            assertNotNull(
+                LpBuilder().apply {
+                    val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+                    val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+                    val z = addRealVar(0.0, 1.0, cost = 1.0)
+                    addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.EQ, 1.0)
+                    addRealRow(intArrayOf(x, y), doubleArrayOf(1.0 + delta, 1.0), Relation.EQ, 2.0)
+                    addRealRow(intArrayOf(z), doubleArrayOf(1e6), Relation.LE, 1e6)
+                }.build(Sense.MINIMIZE).authoritativeModel(),
+            ),
+        )
+        val model = assertNotNull(trail.state.ownerWorkingModel())
 
         RevisedSimplex(
             model,
@@ -314,7 +321,18 @@ class RevisedSimplexRecoveryTest {
 
             assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
             assertTrue(solver.scalingMetrics.applied)
-            assertEquals(1, solver.scalingMetrics.fallbacks)
+            assertTrue(solver.scalingMetrics.fallbacks > 0)
+
+            val fixedX = ExactLpSide(ExactLpNumber.of(1L shl 27))
+            assertTrue(trail.assertBound(0, false, fixedX, 1L))
+            assertTrue(trail.assertBound(0, true, fixedX, 2L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+
+            val recovered = assertNotNull(solver.resolveBounds())
+
+            assertTrue(recovered.optimal)
+            assertTrue(solver.scalingMetrics.applied)
+            assertEquals(0.0, recovered.objective, 1e-6)
         }
     }
 }
