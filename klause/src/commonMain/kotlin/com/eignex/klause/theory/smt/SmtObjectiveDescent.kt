@@ -124,7 +124,7 @@ internal class SmtObjectiveDescent(
             readStanding()
             val least = checkNotNull(best)
             val reach = session.checks.optimum
-            if (reach?.best == BranchOptimum.Unbounded) return SmtDescentEnd.Unbounded
+            if (reach?.best is BranchOptimum.Unbounded) return SmtDescentEnd.Unbounded
             val limit = (reach?.best as? BranchOptimum.Limit)?.bound
             val known = refuted
             if (limit != null && known != null && limit <= known) return SmtDescentEnd.Unattained

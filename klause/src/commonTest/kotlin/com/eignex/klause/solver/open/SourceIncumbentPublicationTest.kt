@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.open
 
-import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -10,7 +9,6 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -31,34 +29,6 @@ class SourceIncumbentPublicationTest {
     ) = assertIs<OpenTheoryExecution.Optimize>(
         OpenTheoryPipeline.execute(request, params, engine, cores, onAccepted),
     )
-
-    @Test
-    fun `source receipts should keep exact decimal coefficients and constants across engines`() {
-        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.1))
-        val base = assertNotNull(OpenTheoryRequest(model, objective).linearAuthorityContext(ExecutionControl.Never))
-        val tenth = BigFraction.ofLong(10).reciprocal()
-        val context = SourceProofContext(
-            base.scope,
-            base.coordinates,
-            base.premises,
-            base.objective.mapValues { tenth },
-            tenth * BigFraction.ofLong(3),
-        )
-        val request = OpenTheoryRequest(model, objective).withLinearAuthority(context)
-        val params = TheoryParams(openWorkLimit = 1000, maxFlips = 4, alnsIterations = 1)
-
-        for (engine in FiniteEngine.entries) {
-            val observed = mutableListOf<SourceIncumbentPublication>()
-            val result = optimize(request, params, engine, onAccepted = observed::add)
-
-            val receipt = assertNotNull(result.acceptedIncumbent, "$engine: ${result.result}")
-            assertSame(observed.last(), receipt)
-            assertEquals(1L, receipt.version)
-            assertEquals(SourceValue.Rational(BigFraction.ofLong(3).reciprocal()), receipt.value)
-            assertEquals(BigFraction.ofLong(3).reciprocal(), receipt.sample.exactReals?.single())
-        }
-    }
 
     @Test
     fun `maximized heuristic receipts should restore the original objective direction`() {
@@ -116,10 +86,10 @@ class SourceIncumbentPublicationTest {
 
         val result = optimize(request, TheoryParams(openWorkLimit = 1000, maxFlips = 0), onAccepted = observed::add)
 
-        assertEquals(listOf(1L, 2L), observed.map { it.version })
+        assertEquals(List(observed.size) { it + 1L }, observed.map { it.version })
         val values = observed.map { assertIs<SourceValue.Rational>(it.value).value }
-        assertTrue(values[0] < values[1])
-        assertEquals(BigFraction.ofLong(2), values[1])
+        assertTrue(values.size > 1 && values.zipWithNext().all { (worse, better) -> worse < better })
+        assertEquals(BigFraction.ofLong(2), values.last())
         assertSame(observed.last(), result.acceptedIncumbent)
     }
 

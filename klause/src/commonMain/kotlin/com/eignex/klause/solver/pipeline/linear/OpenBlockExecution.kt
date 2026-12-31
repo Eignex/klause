@@ -1,10 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.rationalBound
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.ObjectiveAdjustment
@@ -183,7 +178,7 @@ internal fun composeOpenBlocks(
             is OpenTheoryExecution.Optimize -> {
                 if (solved.result is OpenTheoryOptimum.Unbounded) {
                     ray = true
-                    blocks[index].extractLocalDirection(solved)?.let { direction = blocks[index].liftDirection(it) }
+                    solved.evidence.recessionDirection?.let { direction = blocks[index].liftDirection(it) }
                 }
                 solved.result.optimumTurn()
             }
@@ -226,22 +221,6 @@ internal fun composeOpenBlocks(
     ))
 }
 
-private fun IndependentSourceProjection.extractLocalDirection(
-    solved: OpenTheoryExecution.Optimize,
-): List<BigFraction>? {
-    solved.evidence.recessionDirection?.let { return it }
-    val claim = solved.result.linearResult?.terminal?.claim as? SourceClaim.Ray ?: return null
-    val dir = claim.direction
-    return List(reals.size + ints.size) { index ->
-        val coordinate = if (index < reals.size) {
-            SourceCoordinate(SourceCoordinate.Kind.Real, index)
-        } else {
-            SourceCoordinate(SourceCoordinate.Kind.Integer, index - reals.size)
-        }
-        dir[coordinate] ?: BigFraction.ZERO
-    }
-}
-
 private fun OpenTheoryOptimum.optimumTurn(): BlockTurn = when (this) {
     is OpenTheoryOptimum.Infeasible -> BlockTurn("UNSAT", stats, refutes = true)
     is OpenTheoryOptimum.Unbounded -> BlockTurn("UNBOUNDED", stats, witness)
@@ -250,10 +229,7 @@ private fun OpenTheoryOptimum.optimumTurn(): BlockTurn = when (this) {
         if (incumbent == null) "UNKNOWN" else "BEST_FOUND",
         stats,
         incumbent,
-        linearResult?.bound?.takeIf {
-            it.scope.condition == SourceCondition() && it.scope.objective?.sense == ObjectiveSense.MINIMIZE
-        }?.rationalBound,
-        reason,
+        reason = reason,
     )
     is OpenTheoryOptimum.ExactOptimal -> BlockTurn("UNKNOWN", stats, reason = TerminationReason.RepresentationDeclined)
 }

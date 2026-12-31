@@ -86,7 +86,7 @@ internal fun PreparedSourceInvocation.conclude(
 
 // Maximizes a tenth of an open integer column that a row holds to 3. A distinct extension keeps the source from
 // binding a linear authority, so its proved optimum carries no linear result.
-internal fun exactOpenMaximumWithoutLinearResult(): PreparedSourceInvocation {
+internal fun exactOpenMaximum(): PreparedSourceInvocation {
     val distinct = LinearSourceExtension.Logical(
         listOf(
             LinearSourcePredicate.Distinct(

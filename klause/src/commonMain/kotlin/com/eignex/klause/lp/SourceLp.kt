@@ -575,13 +575,20 @@ internal fun pairedSourceLowerBounds(
     return SourcePairedBounds(lower, oppositeRows)
 }
 
+// Whether the cone of some rows holds a direction along which an objective strictly decreases.
+internal sealed interface DescendingDirection {
+    data class Found(val direction: List<BigFraction>) : DescendingDirection
+    data object None : DescendingDirection
+}
+
+// Null when undecided.
 internal fun sourceDescendingDirection(
     rows: List<ExactRationalInequality>,
     activity: ExactRationalInequality,
     variables: Int,
     cancellation: ExecutionControl,
     budget: SourceLpBudget,
-): Boolean? {
+): DescendingDirection? {
     return budget.run(rows, variables, cancellation, additional = listOf(listOf(activity))) { token ->
         val homogeneous = (rows + activity).map {
             ExactRationalInequality(
@@ -592,8 +599,10 @@ internal fun sourceDescendingDirection(
         }
         SourceLp(homogeneous, variables, budget, { UNIT_BOX }).use { cone ->
             val result = cone.solve(token, activity = rows.size) ?: return@run null
-            if (result.witness?.objective?.let { it < BigFraction.ZERO } == true) return@run true
-            false.takeIf { result.lowerBound?.let { it >= BigFraction.ZERO } == true }
+            if (result.witness?.objective?.let { it < BigFraction.ZERO } == true) {
+                return@run result.exactPrimal?.let { DescendingDirection.Found(it.take(variables)) }
+            }
+            DescendingDirection.None.takeIf { result.lowerBound?.let { it >= BigFraction.ZERO } == true }
         }
     }
 }

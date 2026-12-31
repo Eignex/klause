@@ -4,12 +4,11 @@ import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.TIME_STATS
 import com.eignex.klause.cli.stats.solveStatPairs
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
@@ -42,6 +41,7 @@ internal class StructuredOutput(
 ) : OutputProtocol {
     private val sourcePolicy = sourceSemantics?.takeIf { it.hasOverrides }?.let(::sourcePolicyFields)
     private var optimize = false
+    private var sense = ObjectiveSense.MINIMIZE
     private var verdict: Verdict? = null
     private var context = VerdictContext()
     private var latestObjective: String? = null
@@ -54,6 +54,7 @@ internal class StructuredOutput(
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
         this.optimize = optimize
+        sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     }
 
     override fun onVerdictContext(context: VerdictContext) {
@@ -81,10 +82,8 @@ internal class StructuredOutput(
         }
     }
 
-    override fun onLinearResult(result: LinearOptimizationResult) {
-        val claim = result.terminal?.claim as? SourceClaim.Limit ?: return
-        val sense = result.scope.objective?.sense ?: return
-        bound = ObjectiveBoundInfo(sense.boundDirection, arithmeticObjectiveText(claim.value), strict = true)
+    override fun onUnattainedLimit(bound: SourceBound) {
+        this.bound = ObjectiveBoundInfo(sense.boundDirection, arithmeticObjectiveText(bound.value), bound.strict)
     }
 
     override fun onLinearSourceResult(result: SourceExecutionResult) {

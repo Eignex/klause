@@ -30,9 +30,9 @@ internal class BranchCell(
         return budget.run(part.rows, columns, cancellation) { token ->
             if (!part.point.satisfiesSourceRows(part.rows, token)) return@run null
             val direction = exactRow(part.activity, BigFraction.ZERO)
-            when (sourceDescendingDirection(part.rows, direction, columns, token, budget)) {
-                true -> Optimum(BranchOptimum.Unbounded, null)
-                false -> part.bounded(token, budget)
+            when (val found = sourceDescendingDirection(part.rows, direction, columns, token, budget)) {
+                is DescendingDirection.Found -> Optimum(BranchOptimum.Unbounded(found.direction), null)
+                DescendingDirection.None -> part.bounded(token, budget)
                 null -> null
             }
         } ?: UNDECIDED
@@ -43,7 +43,7 @@ internal class BranchCell(
         val floor = when (relaxed) {
             is BranchOptimum.Attained -> relaxed.objective
             is BranchOptimum.Limit -> relaxed.bound
-            BranchOptimum.Unbounded, BranchOptimum.Undecided -> null
+            is BranchOptimum.Unbounded, BranchOptimum.Undecided -> null
         }
         val integers = realColumns until point.size
         val integral = relaxed is BranchOptimum.Attained && integers.all { relaxed.point[it].isInteger }

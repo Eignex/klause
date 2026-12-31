@@ -13,6 +13,6 @@ internal data class OpenEvidence(
     val recessionDirection: List<BigFraction>? = null,
     // The bound that closed the gap of an incumbent whose value has no rational representation.
     val nonrationalGapBound: BigFraction? = null,
-    // Exact unattained minimized infimum proved without an affine authority context.
+    // The minimized infimum that the run proved unattained.
     val limitBound: BigFraction? = null,
 )

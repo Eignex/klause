@@ -2,8 +2,8 @@ package com.eignex.klause.cli.output
 
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
@@ -93,7 +93,8 @@ internal interface OutputProtocol {
 
     fun onQuadraticResult(result: QuadraticOptimizationResult) {}
 
-    fun onLinearResult(result: LinearOptimizationResult) {}
+    // The bound that the objective approaches and no point attains.
+    fun onUnattainedLimit(bound: SourceBound) {}
 
     fun onLinearSourceResult(result: SourceExecutionResult) {}
 }

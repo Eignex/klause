@@ -1,13 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearSourceObjective
@@ -16,7 +10,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.LinearSourceConclusion
@@ -93,21 +86,6 @@ class SourceExecutionQualificationTest {
         val answer = assertIs<SourceAnswer.Incumbent>(answerTo(nativeOptimum(point(1, 0), BigFraction.ZERO)))
 
         assertEquals(SourceValue.Rational(BigFraction.ONE), answer.value)
-    }
-
-    @Test
-    fun `a linear proof of another value should leave its point an incumbent`() {
-        val scope = SourceScope(SourceRevision("working", "exact"),
-            objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))
-        val proof = SourceEvidence(scope, SourceClaim.Optimal(point(0, 0), SourceValue.Rational(BigFraction.ZERO)),
-            SourceDerivation.SourceWitness)
-        val linear = LinearOptimizationResult(scope, proof, null, point(1, 0), BigFraction.ONE,
-            TerminationReason.SearchExhausted, SolveStats.EMPTY)
-        val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
-            OpenTheoryAssignment.Sampled(point(1, 0)), BigFraction.ONE, SolveStats.EMPTY, linear,
-        ))
-
-        assertIs<SourceAnswer.Incumbent>(answerTo(native))
     }
 
     @Test

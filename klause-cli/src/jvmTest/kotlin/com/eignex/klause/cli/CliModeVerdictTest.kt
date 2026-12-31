@@ -1,6 +1,5 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
@@ -12,6 +11,7 @@ import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.mode.SmtSessionOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.smtLibSemantics
@@ -23,8 +23,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -159,15 +158,11 @@ class CliModeVerdictTest {
                 semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous, undeclaredReals = bounds,
                     feasibilityTolerance = SourceTolerance()),
             )
-            val result = BacktrackSolver.source(program.problem).optimizeOpen(
-                LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            )
-            val linear = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(result).result.linearResult)
 
             val out = captureStdout {
                 MiniZincOutput(sourceSemantics = program.semantics).apply {
                     begin(optimize = true, maximize = false)
-                    onLinearResult(linear)
+                    onUnattainedLimit(SourceBound(SourceValue.Rational(BigFraction.ZERO), strict = true))
                 }
             }
 

@@ -1,33 +1,19 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.bnb.linear.verifyTerminal
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.linearAuthorityContext
-import com.eignex.klause.solver.pipeline.linear.RationalTheoryDescent
 import com.eignex.klause.solver.pipeline.mpsSemantics
 import com.eignex.klause.solver.pipeline.oneOver
 import com.eignex.klause.solver.pipeline.solveUnpresolved
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.linearWorkingPlan
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import org.junit.runner.RunWith
@@ -67,42 +53,5 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
 
         val expected = if (sense == ObjectiveSense.MINIMIZE) 7L else 21L
         assertEquals(BigFraction.of(bigIntOf(expected), bigIntOf(8)), result.linearSource?.incumbent?.objective)
-    }
-
-    @Test
-    fun `a lowered fractional objective should close its source gap before integer branching`() {
-        val sign = if (sense == ObjectiveSense.MINIMIZE) 1L else -1L
-        val source = LinearSourceProblem(
-            listOf(sourceVariable("x", true, 0L)),
-            listOf(LinearSourceRow(sourceTerms(0 to 1L), lower = oneOver(2))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0,
-                SemanticRational.of(bigIntOf(sign), bigIntOf(10)))),
-                constant = SemanticRational.of(bigIntOf(sign), bigIntOf(20)), sense = sense),
-            mpsSemantics(SourceTolerance(oneOver(10_000_000)), OptimalityTolerance(oneOver(20))),
-        )
-        val invocation = prepareSource(
-            source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
-        )
-        val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
-        val request = route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
-            assertNotNull(invocation.linearSource).workingGapTolerance()).withPresolve(PresolveConfig.NONE)
-        val context = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
-        val point = Sample(booleanArrayOf(), longArrayOf(1))
-        val objective = assertNotNull(request.minimizedObjective)
-
-        val authority = RationalTheoryDescent(request.model, objective, TheoryParams(), context,
-            gapTolerance = request.withLinearAuthority(context).gapTolerance,
-            external = { point to objective.evaluateExact(point) }).use { descent ->
-            assertIs<MinimizeResult.Optimal>(descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
-            assertNotNull(descent.linearResult)
-        }
-
-        assertTrue(authority.gapClosed)
-        assertEquals(0L, authority.stats.openTheory.openTheoryDecisions)
-        val bound = assertIs<SourceClaim.Bound>(assertNotNull(authority.bound).claim)
-        assertEquals(BigFraction.ofLong(2 * sign), assertIs<SourceValue.Rational>(bound.value).value)
-        assertSame(source.semantics, authority.semantics)
-        assertIs<Verification.Accepted<*, *>>(authority.verifyTerminal(context, ExecutionControl.Never,
-            gapTolerance = request.gapTolerance))
     }
 }

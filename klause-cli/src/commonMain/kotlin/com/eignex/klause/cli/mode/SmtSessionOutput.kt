@@ -10,14 +10,14 @@ import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.solveStatPairs
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.SmtSessionResult
 import com.eignex.klause.formats.smtlib.smtObjectiveText
 import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
@@ -80,15 +80,9 @@ internal class SmtSessionOutput(
         bound?.let { observations += objectiveBoundFields(result.sense, smtObjectiveText(it.value), it.strict) }
     }
 
-    override fun onLinearResult(result: LinearOptimizationResult) {
-        val sense = result.scope.objective?.sense
-        val claim = result.terminal?.claim
-        linearLimit = if (claim is SourceClaim.Limit) sense.unattainedStatus else null
-        val bound = when (claim) {
-            is SourceClaim.Optimal -> SourceClaim.Bound(claim.value)
-            is SourceClaim.Limit -> SourceClaim.Bound(claim.value, strict = true)
-            else -> result.bound?.claim as? SourceClaim.Bound
-        } ?: return
+    override fun onUnattainedLimit(bound: SourceBound) {
+        val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
+        linearLimit = sense.unattainedStatus
         observations += objectiveBoundFields(sense, smtObjective(bound.value), bound.strict)
     }
 

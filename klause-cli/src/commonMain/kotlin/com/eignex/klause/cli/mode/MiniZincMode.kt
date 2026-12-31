@@ -29,7 +29,6 @@ import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.searchStatPairs
 import com.eignex.klause.cli.stats.timeStatPairs
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.FlatZincSolutionWriter
 import com.eignex.klause.formats.flatzinc.OznApplier
@@ -41,7 +40,7 @@ import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.io.useSource
@@ -104,6 +103,7 @@ internal class MiniZincOutput(
 ) : OutputProtocol {
     private var context: VerdictContext = VerdictContext()
     private var optimize = false
+    private var sense = ObjectiveSense.MINIMIZE
     private val integerScopeChanged = sourceSemantics?.let {
         it.declared.undeclaredIntegers != it.effective.undeclaredIntegers
     } == true
@@ -117,6 +117,7 @@ internal class MiniZincOutput(
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
         this.optimize = optimize
+        sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
         if (integerScopeChanged) announceBounds("unbounded-int-")
         if (realScopeChanged) announceBounds("unbounded-real-")
     }
@@ -151,11 +152,7 @@ internal class MiniZincOutput(
         }
     }
 
-    override fun onLinearResult(result: LinearOptimizationResult) {
-        val claim = result.terminal?.claim as? SourceClaim.Limit ?: return
-        val sense = result.scope.objective?.sense ?: return
-        unattainedLimit(claim.value, sense, strict = true)
-    }
+    override fun onUnattainedLimit(bound: SourceBound) = unattainedLimit(bound.value, sense, bound.strict)
 
     private fun unattainedLimit(value: SourceValue, sense: ObjectiveSense, strict: Boolean) {
         if (declarationScopeChanged) return

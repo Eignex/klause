@@ -14,6 +14,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
@@ -39,6 +40,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.EncoderDecline
+import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
 internal object OpenTheoryPipeline {
@@ -107,8 +109,7 @@ internal object OpenTheoryPipeline {
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
         val optimum = portfolio.minimize(objective, integralMinimizer(request, objective, tuning.lp), stop)
-        val evidence = portfolio.provedLimit?.let { OpenEvidence(limitBound = it) } ?: OpenEvidence()
-        return OpenTheoryExecution.Optimize(optimum, evidence)
+        return optimum.withEvidence(portfolio.provedLimit)
     }
 
     private fun heuristicExecution(
@@ -187,7 +188,7 @@ internal object OpenTheoryPipeline {
         }
         val stop = params.cancellation.includingStop(params.timeout)
         val layout = request.componentPlan.factorProjections.independentLayout(stop, request.presolveBudget)
-        if (layout.groups.size > 1 && request.linearContext == null) {
+        if (layout.groups.size > 1) {
             solveOpenBlocks(
                 request, layout, params, engine, cores, values, publication, tuning, sourceArms,
             )?.let { return it }
@@ -336,28 +337,23 @@ internal object OpenTheoryPipeline {
     ): OpenTheoryExecution {
         val objective = request.minimizedObjective
         if (objective == null) return OpenTheoryExecution.Satisfy(engineFor(request, tuning.lp).solve(params))
-        val context = values?.context
+        val scope = values?.context?.scope
         val binding = EngineInvocation(request.preparedPlan, ModelIdentity.of(request.model, objective), objective,
-            scope = context?.scope, condition = context?.scope?.condition)
+            scope = scope, condition = scope?.condition)
         val stop = params.cancellation.includingStop(params.timeout)
-        if (context == null) {
-            val integral = integralMinimizer(request, objective, tuning.lp)
-            if (integral != null) {
-                return integral.descent(params).use { descent ->
-                    val outcome = driveToCompletion {
-                        descent.runSlice(stop, Long.MAX_VALUE, -1) { assignment, _ ->
-                            values?.publish(assignment.toSample(request.model, binding), publication)
-                        }
+        integralMinimizer(request, objective, tuning.lp)?.let { integral ->
+            return integral.descent(params).use { descent ->
+                driveToCompletion {
+                    descent.runSlice(stop, Long.MAX_VALUE, -1) { assignment, _ ->
+                        values?.publish(assignment.toSample(request.model, binding), publication)
                     }
-                    OpenTheoryExecution.Optimize(outcome)
-                }
+                }.withEvidence()
             }
         }
         return RationalTheoryDescent(
             request.model,
             objective,
             params,
-            context,
             publicationInvocation = binding,
             gapTolerance = request.gapTolerance,
             tuning = tuning,
@@ -367,18 +363,17 @@ internal object OpenTheoryPipeline {
                     values?.publish(incumbent.sample, publication)
                 }
             }
-            val authority = descent.linearResult
-            val folded = if (authority == null) {
-                result.openOptimum(objective, descent.objectiveGapBound, descent.unboundedWitness)
-            } else requireNotNull(values).completed(
-                authority, stop,
-                if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled)
-            val evidence = if (authority == null && descent.provedLimit != null) {
-                OpenEvidence(limitBound = descent.provedLimit)
-            } else OpenEvidence()
-            OpenTheoryExecution.Optimize(folded, evidence)
+            result.openOptimum(objective, descent.objectiveGapBound, descent.unbounded)
+                .withEvidence(descent.provedLimit)
         }
     }
+
+    // `limit` is the unattained infimum the run proved.
+    private fun OpenTheoryOptimum.withEvidence(limit: BigFraction? = null): OpenTheoryExecution =
+        OpenTheoryExecution.Optimize(this, OpenEvidence(
+            recessionDirection = (this as? OpenTheoryOptimum.Unbounded)?.direction?.ifEmpty { null },
+            limitBound = limit,
+        ))
 
     private inline fun <T : Any> driveToCompletion(step: () -> T?): T {
         while (true) step()?.let { return it }

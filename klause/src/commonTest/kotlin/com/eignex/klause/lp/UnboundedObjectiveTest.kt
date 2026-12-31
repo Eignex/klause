@@ -12,6 +12,7 @@ import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class UnboundedObjectiveTest {
@@ -45,7 +46,7 @@ class UnboundedObjectiveTest {
             onWork = {},
         )
 
-        assertEquals(true, unbounded)
+        assertIs<DescendingDirection.Found>(unbounded)
     }
 
     @Test
@@ -70,7 +71,7 @@ class UnboundedObjectiveTest {
             onWork = {},
         )
 
-        assertEquals(true, unbounded)
+        assertIs<DescendingDirection.Found>(unbounded)
     }
 
     @Test
@@ -96,7 +97,7 @@ class UnboundedObjectiveTest {
             onWork = {},
         )
 
-        assertEquals(false, unbounded)
+        assertEquals(DescendingDirection.None, unbounded)
     }
 
     @Test

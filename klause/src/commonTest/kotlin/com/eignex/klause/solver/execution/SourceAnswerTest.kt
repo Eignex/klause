@@ -27,9 +27,8 @@ import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.SUMMED_FACTORS
-import com.eignex.klause.solver.pipeline.exactOpenMaximumWithoutLinearResult
+import com.eignex.klause.solver.pipeline.exactOpenMaximum
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeRoute
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
@@ -97,12 +96,11 @@ class SourceAnswerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an exact open maximum without a linear result should be answered as the source states it`() {
-        val invocation = exactOpenMaximumWithoutLinearResult()
+    fun `an exact open maximum should be answered as the source states it`() {
+        val invocation = exactOpenMaximum()
 
         val result = invocation.executeRoute()
 
-        assertNull(assertIs<OpenTheoryExecution.Optimize>(assertLinear(result)).result.linearResult)
         assertEquals(SourceValue.Rational(tenths(3)), optimalValue(result))
     }
 

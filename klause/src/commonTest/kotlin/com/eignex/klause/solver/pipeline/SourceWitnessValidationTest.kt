@@ -229,7 +229,6 @@ class SourceWitnessValidationTest {
                     val optimum = assertIs<OpenTheoryOptimum.Bounded>(
                         assertIs<OpenTheoryExecution.Optimize>(evidence.execution).result)
                     assertNull(optimum.incumbent)
-                    assertNull(optimum.linearResult)
                 }
                 is NativeEvidence.Quadratic ->
                     assertIs<QuadraticOptimizationResult.Unknown>(evidence.execution.result)

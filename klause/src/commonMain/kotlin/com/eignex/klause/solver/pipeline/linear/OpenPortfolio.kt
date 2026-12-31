@@ -48,7 +48,6 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.execution.forWorker
@@ -129,6 +128,10 @@ internal class OpenPortfolio(
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val rationalLimit = AtomicReference<BigFraction?>(null)
+
+    // The proved bound of a descent that closed the declared gap.
+    private val gapBound = AtomicReference<BigFraction?>(null)
+
     val provedLimit: BigFraction? get() = rationalLimit.load()
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
     private val presolve = request?.presolveCancellation?.phaseCeiling
@@ -214,6 +217,7 @@ internal class OpenPortfolio(
             return OpenTheoryOptimum.Bounded(null, null, it, SolveStats.EMPTY)
         }
         descentVerdict.store(null)
+        gapBound.store(null)
         require(minimizer == null || objective.realCoefficientValues.none { it != 0.0 }) {
             "the theory's descent minimizes no continuous column"
         }
@@ -225,9 +229,8 @@ internal class OpenPortfolio(
             stop,
         )
         val context = sourceValues.context
-        val integral = minimizer.takeIf { context == null }
-        val rational = request != null && integral == null
-        val firstSourceArm = if (integral != null || rational) 1 else 0
+        val rational = request != null && minimizer == null
+        val firstSourceArm = if (minimizer != null || rational) 1 else 0
         val firstLocalArm = firstSourceArm + sourceArms.size
         val localSearch = localSearchFactories(firstLocalArm, stop, objective)
         val incumbents = sourceValues.incumbents()
@@ -239,19 +242,8 @@ internal class OpenPortfolio(
             scope = context?.scope,
             condition = context?.scope?.condition,
         )
-        val linear = context?.let {
-            OpenLinearPortfolioResults(
-                binding,
-                it,
-                sourceValues,
-                incumbents,
-                stop,
-                theoryParams.timeout,
-                request?.gapTolerance,
-            )
-        }
         val factories = buildList {
-            integral?.let { source ->
+            minimizer?.let { source ->
                 add(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
                         descentWorker(source, slot) { pooled ->
@@ -264,33 +256,26 @@ internal class OpenPortfolio(
             if (rational) {
                 add(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-                        val retained = AtomicReference<LinearPortfolioSearch?>(null)
-                        val worker = PortfolioWorker.ofMinimize("theory/exact-rational-descent", 0, resumable = {
+                        PortfolioWorker.ofMinimize("theory/exact-rational-descent", 0, resumable = {
                             val descent = RationalTheoryDescent(
                                 sourceModel,
                                 objective,
                                 workerParams(slot),
-                                context,
                                 publicationInvocation = binding,
                                 gapTolerance = request.gapTolerance,
                                 tuning = tuning,
                             ) {
-                                incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
+                                incumbents.exchange.current()?.assignment
                             }
-                            if (linear == null) {
-                                UnboundedRationalSearch(descent) { (sample, exact) ->
-                                    descentVerdict.compareAndSet(
-                                        null,
-                                        OpenTheoryOptimum.Unbounded(assignmentOf(sample), exact, SolveStats.EMPTY),
-                                    )
-                                }
-                            } else {
-                                OpenLinearPortfolioSearch(LinearPortfolioSearch(descent, binding).also(retained::store))
-                            }
+                            ReportedRationalSearch(descent, onUnbounded = { ray ->
+                                descentVerdict.compareAndSet(
+                                    null,
+                                    OpenTheoryOptimum.Unbounded(assignmentOf(ray.sample), ray.value, SolveStats.EMPTY,
+                                        direction = ray.direction),
+                                )
+                            }, onGapClosed = gapBound::store)
                         }) { _, _, _, _ -> error("the rational descent runs only by slice") }
                             .bindEvidence(identity)
-                        linear?.retain(worker, retained)
-                        worker
                     },
                 )
             }
@@ -324,7 +309,7 @@ internal class OpenPortfolio(
             preparedPlan, theoryParams.nodeBudget, tuning.lp) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
         val profile = problemProfileOf(model, optimizing = true)
-        val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
+        val share = if (minimizer != null || rational) OPEN_DESCENT_SHARE else 0.0
         val controls = PortfolioInvocationControls(
             parallelism = lanes,
             seed = seed,
@@ -340,12 +325,12 @@ internal class OpenPortfolio(
             publication?.accepted(point.assignment, value, point.version)
         }
         // Nothing attains a limit, so a run that proves one ends without an optimum.
-        val terminal = PortfolioTerminalCheck { worker, search ->
+        val terminal = PortfolioTerminalCheck { _, search ->
             val limit = when (search) {
-                is UnboundedRationalSearch -> search.descent.provedLimit
+                is ReportedRationalSearch -> search.descent.provedLimit
                 is SourceMinimization -> search.provedLimit
                 else -> null
-            } ?: return@PortfolioTerminalCheck linear?.check(worker, search)
+            } ?: return@PortfolioTerminalCheck null
             val standing = incumbents.exchange.current()?.objective?.execution
             if (standing == null || standing <= limit) return@PortfolioTerminalCheck null
             PortfolioTerminalPublication(Verification.Accepted(Candidate(Unit, Unit))) {
@@ -353,10 +338,7 @@ internal class OpenPortfolio(
             }
         }
         val result = portfolio.use { it.minimize(cancellation, null, incumbents, terminal, accepted) }
-        // Beside a linear descent only a search of the source ends the run without a linear terminal.
-        val decidedBySource = result.incompleteReason == null || rationalLimit.load() != null
-        return if (linear == null || (decidedBySource && !linear.settled)) optimumOf(result, objective, incumbents)
-        else linear.fold(result)
+        return optimumOf(result, objective, incumbents)
     }
 
     private fun optimumOf(
@@ -372,6 +354,7 @@ internal class OpenPortfolio(
                     assignmentOf(incumbent.assignment),
                     incumbent.objective.execution,
                     result.stats,
+                    gapBound = gapBound.load(),
                 )
             }
 
@@ -400,9 +383,10 @@ internal class OpenPortfolio(
         }
     }
 
-    private class UnboundedRationalSearch(
+    private class ReportedRationalSearch(
         val descent: RationalTheoryDescent,
-        private val onUnbounded: (Pair<Sample, BigFraction>) -> Unit,
+        private val onUnbounded: (UnboundedDescent) -> Unit,
+        private val onGapClosed: (BigFraction) -> Unit,
     ) : ResumableSearch by descent {
         override fun runSlice(
             global: ExecutionControl,
@@ -411,9 +395,8 @@ internal class OpenPortfolio(
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? {
             val completed = descent.runSlice(global, sliceMillis, sliceNodes, onIncumbent) ?: return null
-            if (completed is MinimizeResult.Unbounded) {
-                descent.unboundedWitness?.let(onUnbounded)
-            }
+            if (completed is MinimizeResult.Unbounded) descent.unbounded?.let(onUnbounded)
+            if (completed is MinimizeResult.Optimal) descent.objectiveGapBound?.let(onGapClosed)
             return completed
         }
     }
@@ -541,6 +524,7 @@ internal class OpenPortfolio(
                 onIncumbent(MinimizeResult.BestFound(sample, objective, TerminationReason.BudgetExhausted))
             } ?: return null
             if (verdict is OpenTheoryOptimum.Unbounded) descentVerdict.compareAndSet(null, verdict)
+            (verdict as? OpenTheoryOptimum.Optimal)?.gapBound?.let(gapBound::store)
             return when (verdict) {
                 is OpenTheoryOptimum.Optimal -> MinimizeResult.Optimal(
                     verdict.assignment.toSample(sourceModel, invocation()),

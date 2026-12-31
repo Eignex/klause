@@ -24,7 +24,6 @@ internal fun OpenTheoryExecution.withSourceSemantics(semantics: EffectiveSourceS
 
 internal fun OpenTheoryOptimum.withSourceSemantics(semantics: EffectiveSourceSemantics): OpenTheoryOptimum {
     requireMatchingSemantics("execution", this.semantics, semantics)
-    requireMatchingSemantics("execution", linearResult?.semantics, semantics)
     if (this.semantics === semantics) return this
     return when (this) {
         is OpenTheoryOptimum.Optimal -> copy(semantics = semantics)

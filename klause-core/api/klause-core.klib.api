@@ -5602,29 +5602,6 @@ final class com.eignex.klause.propagation/BakedProblem : com.eignex.klause.ir/Pr
     final fun rootIntDomains(): kotlin/Array<com.eignex.klause.ir/IntDomain> // com.eignex.klause.propagation/BakedProblem.rootIntDomains|rootIntDomains(){}[0]
 }
 
-final class com.eignex.klause.result/LinearOptimizationResult { // com.eignex.klause.result/LinearOptimizationResult|null[0]
-    final val bound // com.eignex.klause.result/LinearOptimizationResult.bound|{}bound[0]
-        final fun <get-bound>(): com.eignex.klause.evidence/SourceEvidence? // com.eignex.klause.result/LinearOptimizationResult.bound.<get-bound>|<get-bound>(){}[0]
-    final val evidence // com.eignex.klause.result/LinearOptimizationResult.evidence|{}evidence[0]
-        final fun <get-evidence>(): com.eignex.klause.evidence/SourceResultEvidence // com.eignex.klause.result/LinearOptimizationResult.evidence.<get-evidence>|<get-evidence>(){}[0]
-    final val gapClosed // com.eignex.klause.result/LinearOptimizationResult.gapClosed|{}gapClosed[0]
-        final fun <get-gapClosed>(): kotlin/Boolean // com.eignex.klause.result/LinearOptimizationResult.gapClosed.<get-gapClosed>|<get-gapClosed>(){}[0]
-    final val incumbent // com.eignex.klause.result/LinearOptimizationResult.incumbent|{}incumbent[0]
-        final fun <get-incumbent>(): com.eignex.klause.solution/Sample? // com.eignex.klause.result/LinearOptimizationResult.incumbent.<get-incumbent>|<get-incumbent>(){}[0]
-    final val reason // com.eignex.klause.result/LinearOptimizationResult.reason|{}reason[0]
-        final fun <get-reason>(): com.eignex.klause.result/TerminationReason // com.eignex.klause.result/LinearOptimizationResult.reason.<get-reason>|<get-reason>(){}[0]
-    final val scope // com.eignex.klause.result/LinearOptimizationResult.scope|{}scope[0]
-        final fun <get-scope>(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.result/LinearOptimizationResult.scope.<get-scope>|<get-scope>(){}[0]
-    final val semantics // com.eignex.klause.result/LinearOptimizationResult.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.result/LinearOptimizationResult.semantics.<get-semantics>|<get-semantics>(){}[0]
-    final val stats // com.eignex.klause.result/LinearOptimizationResult.stats|{}stats[0]
-        final fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.result/LinearOptimizationResult.stats.<get-stats>|<get-stats>(){}[0]
-    final val terminal // com.eignex.klause.result/LinearOptimizationResult.terminal|{}terminal[0]
-        final fun <get-terminal>(): com.eignex.klause.evidence/SourceEvidence? // com.eignex.klause.result/LinearOptimizationResult.terminal.<get-terminal>|<get-terminal>(){}[0]
-    final val value // com.eignex.klause.result/LinearOptimizationResult.value|{}value[0]
-        final fun <get-value>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.result/LinearOptimizationResult.value.<get-value>|<get-value>(){}[0]
-}
-
 final class com.eignex.klause.result/UnsatCore { // com.eignex.klause.result/UnsatCore|null[0]
     constructor <init>(kotlin/IntArray) // com.eignex.klause.result/UnsatCore.<init>|<init>(kotlin.IntArray){}[0]
 

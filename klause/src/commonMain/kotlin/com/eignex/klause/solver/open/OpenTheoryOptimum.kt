@@ -2,7 +2,6 @@ package com.eignex.klause.solver.open
 
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
@@ -10,9 +9,7 @@ import com.eignex.util.numbers.BigFraction
 /**
  * What an optimizing open-model route answers.
  *
- * [linearResult] retains exact source bounds, unattained limits and full lattice rays independently of
- * the incumbent. Rational scores use minimized units; exact nonrational values and linear evidence
- * use the original objective direction.
+ * Rational scores use minimized units; exact nonrational values use the original objective direction.
  */
 sealed interface OpenTheoryOptimum {
     /** Source interpretation captured by a model-facing invocation, absent on an unbound value. */
@@ -21,9 +18,6 @@ sealed interface OpenTheoryOptimum {
     /** Statistics collected while optimizing. */
     val stats: SolveStats
 
-    /** Checked original-source linear authority, when this invocation used the affine adapter. */
-    val linearResult: LinearOptimizationResult? get() = null
-
     /** An assignment with a closed objective bound, or a declared-gap completion carrying [gapBound]. */
     data class Optimal(
         /** The accepted assignment. */
@@ -31,8 +25,7 @@ sealed interface OpenTheoryOptimum {
         /** Its objective value. */
         val value: BigFraction,
         override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
+        override val semantics: EffectiveSourceSemantics? = null,
         /** Proved minimized bound when completion used the declared gap; null means exact closure. */
         val gapBound: BigFraction? = null,
     ) : OpenTheoryOptimum
@@ -50,8 +43,7 @@ sealed interface OpenTheoryOptimum {
     /** The model has no feasible assignment, at any objective value. */
     data class Infeasible(
         override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
+        override val semantics: EffectiveSourceSemantics? = null,
     ) : OpenTheoryOptimum
 
     /**
@@ -66,13 +58,13 @@ sealed interface OpenTheoryOptimum {
         /** The objective value at [witness], distinct from the arbitrarily improving ray values. */
         val value: BigFraction,
         override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
+        override val semantics: EffectiveSourceSemantics? = null,
+        /** An improving ray from [witness] over real columns followed by integer ones; empty when none is retained. */
+        val direction: List<BigFraction> = emptyList(),
     ) : OpenTheoryOptimum
 
     /**
      * A checked incumbent whose global optimality remains open.
-     * [linearResult] may retain a separate limit or bound.
      */
     data class Bounded(
         /** Best assignment proved feasible, or null when none was. */
@@ -82,10 +74,9 @@ sealed interface OpenTheoryOptimum {
          * [OpenTheoryExecution.Optimize.acceptedIncumbent] also carries checked nonrational values.
          */
         val value: BigFraction?,
-        /** Completion or interruption reason, separate from any typed linear claim. */
+        /** Completion or interruption reason, separate from any proved limit. */
         val reason: TerminationReason,
         override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
+        override val semantics: EffectiveSourceSemantics? = null,
     ) : OpenTheoryOptimum
 }

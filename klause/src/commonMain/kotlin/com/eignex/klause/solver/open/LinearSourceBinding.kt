@@ -23,7 +23,6 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.uuid.Uuid
 
 internal fun OpenTheoryRequest.linearAuthorityContext(cancellation: ExecutionControl): SourceProofContext? {
-    linearContext?.let { return it }
     val objective = objective ?: return null
     val original = preparedPlan.sourceModel ?: return null
     return original.linearAuthorityContext(
