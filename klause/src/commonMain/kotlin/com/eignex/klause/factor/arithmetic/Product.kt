@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.FactorReduction
@@ -164,7 +165,8 @@ class Product private constructor(
             else -> super.structuralKeyWeight
         }
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.termVar(resultRef)
         if (quotientTolerance) {
             sink.bool(true)

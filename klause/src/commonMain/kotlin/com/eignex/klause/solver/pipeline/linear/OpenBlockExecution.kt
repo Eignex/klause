@@ -285,11 +285,15 @@ private fun mergeBlockPresolve(left: PresolveStats?, right: PresolveStats?): Pre
         lpHarvest = right.lpHarvest ?: left.lpHarvest,
         lpStats = left.lpStats.mergedWith(right.lpStats),
         bakeElapsed = left.bakeElapsed + right.bakeElapsed,
-        effort = when {
-            left.effort == null -> right.effort
-            right.effort == null -> left.effort
-            // Shared PresolveBudget snapshots are cumulative across blocks; only per-block elapsed sums.
-            else -> right.effort.copy(elapsed = left.effort.elapsed + right.effort.elapsed)
+        effort = run {
+            val leftEffort = left.effort
+            val rightEffort = right.effort
+            when {
+                leftEffort == null -> rightEffort
+                rightEffort == null -> leftEffort
+                // Shared PresolveBudget snapshots are cumulative across blocks; only per-block elapsed sums.
+                else -> rightEffort.copy(elapsed = leftEffort.elapsed + rightEffort.elapsed)
+            }
         },
         componentProofRefuted = left.componentProofRefuted || right.componentProofRefuted,
         modelSignature = null,

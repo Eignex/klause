@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.factor.arithmetic.Linear.Reification
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.LinearOp
@@ -46,15 +47,15 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
     "int_ge_reif", "int_gt_reif",
     -> emitIntCmp(c, reified = true)
 
-    "int_lin_le", "int_lin_eq", "int_lin_ne" -> emitIntLinear(c, reified = false)
+    "int_lin_le", "int_lin_eq", "int_lin_ne" -> emitIntLinear(c, Reification.NONE)
 
-    "int_lin_le_reif", "int_lin_eq_reif", "int_lin_ne_reif" -> emitIntLinear(c, reified = true)
+    "int_lin_le_reif", "int_lin_eq_reif", "int_lin_ne_reif" -> emitIntLinear(c, Reification.EQUIVALENT)
 
     "int_eq_imp", "int_ne_imp", "int_le_imp", "int_lt_imp",
     "int_ge_imp", "int_gt_imp",
     -> emitIntCmpImp(c)
 
-    "int_lin_le_imp", "int_lin_eq_imp", "int_lin_ne_imp" -> emitIntLinearImp(c)
+    "int_lin_le_imp", "int_lin_eq_imp", "int_lin_ne_imp" -> emitIntLinear(c, Reification.IMPLIED)
 
     "bool_lin_le", "bool_lin_eq" -> emitBoolLinear(c)
 
@@ -191,9 +192,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "int_pow", "int_pow_fixed", "klause_int_pow" -> emitIntPower(c)
 
-    "int_plus" -> emitIntPlus(c)
+    "int_plus" -> emitIntAddSub(c, bCoeff = 1)
 
-    "int_minus" -> emitIntMinus(c)
+    "int_minus" -> emitIntAddSub(c, bCoeff = -1)
 
     "int_abs" -> emitIntAbs(c)
 
@@ -201,9 +202,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "int_min" -> emitIntMaxMin(c, max = false)
 
-    "int_div" -> emitIntDiv(c)
+    "int_div" -> emitIntDivMod(c, returnQuotient = true)
 
-    "int_mod" -> emitIntMod(c)
+    "int_mod" -> emitIntDivMod(c, returnQuotient = false)
 
     "array_int_element" -> emitArrayIntElement(c, varArray = false)
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.FactorReduction
@@ -91,7 +92,8 @@ class ArrayMinMax private constructor(
         super.structuralKeyWeight
     }
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.bool(isReal)
         if (isReal) {
             sink.realVar(result)

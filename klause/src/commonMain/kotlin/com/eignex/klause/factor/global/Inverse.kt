@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -34,7 +35,8 @@ class Inverse(
     override fun remap(mapping: VarRemap): Factor = Inverse(mapping.ints(f), mapping.ints(g), fOffset, gOffset)
 
     // Positional. f and g are not canonicalised against each other, which can only miss an f↔g symmetry.
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.int(fOffset)
         sink.int(gOffset)
         sink.intVars(f)

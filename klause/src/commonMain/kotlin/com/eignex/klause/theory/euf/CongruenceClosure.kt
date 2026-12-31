@@ -2,7 +2,6 @@ package com.eignex.klause.theory.euf
 
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -22,7 +21,7 @@ internal class CongruenceClosure {
     private val right = IntArrayList()
     private val appHead = IntArrayList()
     private val appArgIndex = IntArrayList()
-    private var rep = emptyIntArray()
+    private val rep = IntArrayList()
     private val classMembers = ArrayList<IntArrayList>()
     private val useList = ArrayList<IntArrayList>()
     private val signatureTable = MutableLongIntMap()
@@ -58,20 +57,15 @@ internal class CongruenceClosure {
     var currentLevel: Int = 0
         private set
 
-    var nodeCount: Int = 0
-        private set
+    val nodeCount: Int get() = rep.size
 
     fun addConstant(): Int = addNode(-1, -1)
 
     private fun addNode(func: Int, arg: Int): Int {
-        val id = nodeCount
+        val id = rep.size
         left.add(func)
         right.add(arg)
-        if (id == rep.size) {
-            rep = rep.copyOf(maxOf(id + 1, rep.size shl 1))
-        }
-        rep[id] = id
-        nodeCount = id + 1
+        rep.add(id)
         classMembers.add(IntArrayList(1).apply { add(id) })
         useList.add(IntArrayList(2))
         proofParent.add(-1)
@@ -95,7 +89,6 @@ internal class CongruenceClosure {
 
     fun find(node: Int): Int = rep[node]
     fun areEqual(a: Int, b: Int): Boolean = rep[a] == rep[b]
-    fun repArray(): IntArray = rep
     fun classMembersOf(representative: Int): IntArrayList = classMembers[representative]
     fun hasPendingMerges(): Boolean = pendingNotification >= 0 || pendingHead < pendingA.size
 
@@ -566,10 +559,6 @@ internal class CongruenceClosure {
         private val NO_WORK_CHARGE = WorkCharger {}
 
         fun packPair(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
-
-        fun unpackFirst(pair: Long): Int = (pair ushr 32).toInt()
-
-        fun unpackSecond(pair: Long): Int = pair.toInt()
 
         fun unorderedPair(a: Int, b: Int): Long = if (a <= b) packPair(a, b) else packPair(b, a)
     }

@@ -184,13 +184,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
                 return@withOperands
             }
             retainLater(evaluated)
-            if (key != null) {
-                defer {
-                    val value = share(values.removeLast())
-                    if (cacheable(value)) cachedMacros[key] = value
-                    push(value)
-                }
-            }
+            if (key != null) cacheLater(key)
             enter(macro)
             bind(macro.parameters, bound)
         }
@@ -202,11 +196,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
         if (guard == null) {
             val key = MacroCall(macro, emptyList())
             cachedMacros[key]?.let { return push(it) }
-            defer {
-                val value = share(values.removeLast())
-                if (cacheable(value)) cachedMacros[key] = value
-                push(value)
-            }
+            cacheLater(key)
         }
         enter(macro)
     }
@@ -271,6 +261,12 @@ internal abstract class SmtTermWalk<T : Any, S>(
         defer { scope = caller }
         scope = Scope(macro.visible, macro.usage)
         schedule(macro.body)
+    }
+
+    private fun cacheLater(key: MacroCall<S>) = defer {
+        val value = share(values.removeLast())
+        if (cacheable(value)) cachedMacros[key] = value
+        push(value)
     }
 
     private fun retainLater(arguments: List<T>) {

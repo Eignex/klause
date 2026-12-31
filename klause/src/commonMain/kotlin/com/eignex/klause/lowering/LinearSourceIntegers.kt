@@ -22,14 +22,15 @@ internal fun LinearSourceProblem.integralRealBounds(
     val definitions = ArrayList<Pair<Map<Int, BigFraction>, BigFraction>>()
     for (row in rowValues) {
         if (stop.stoppedAfter()) return null
-        if (row.indicator != null || row.lower == null || row.lower != row.upper) continue
+        val rowLower = row.lower
+        if (row.indicator != null || rowLower == null || rowLower != row.upper) continue
         val terms = linkedMapOf<Int, BigFraction>()
         for (term in row.termValues) {
             if (stop.stoppedAfter()) return null
             val sum = (terms[term.column] ?: BigFraction.ZERO) + term.coefficient.fraction()
             if (sum.isZero) terms.remove(term.column) else terms[term.column] = sum
         }
-        definitions += terms to row.lower.fraction()
+        definitions += terms to rowLower.fraction()
     }
     do {
         var changed = false

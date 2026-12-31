@@ -124,10 +124,10 @@ private fun coalesceQuadraticTerms(
     val quadCoeffs = LinkedHashMap<Pair<QuadraticVariable, QuadraticVariable>, BigFraction>()
     for (term in objective.terms) {
         if (stop.stoppedAfter()) return null
-        if (!inRange(term.first) || (term.second != null && !inRange(term.second))) return null
+        val second = term.second
+        if (!inRange(term.first) || (second != null && !inRange(second))) return null
         val coefficient = term.coefficient.fraction()
         if (coefficient.isZero) continue
-        val second = term.second
         if (second == null || (term.first is QuadraticVariable.Bool && second == term.first)) {
             val combined = (linearCoeffs[term.first] ?: BigFraction.ZERO) + coefficient
             if (combined.isZero) linearCoeffs.remove(term.first) else linearCoeffs[term.first] = combined

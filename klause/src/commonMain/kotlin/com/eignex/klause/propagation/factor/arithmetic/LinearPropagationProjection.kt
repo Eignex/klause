@@ -87,8 +87,9 @@ private class ExactDiscreteLinearPropagator(private val factor: Linear) : Propag
             activity += integral.exactCoeff(boolCount + k) * bigIntOf(state.intDomains[factor.vars[k]].min)
         }
         val holds = if (bigInterval != null) {
-            (bigInterval.lower == null || activity >= bigInterval.lower) &&
-                (bigInterval.upper == null || activity <= bigInterval.upper)
+            val lo = bigInterval.lower
+            val hi = bigInterval.upper
+            (lo == null || activity >= lo) && (hi == null || activity <= hi)
         } else {
             factor.op.holds(activity.compareTo(integral.exactBound))
         }

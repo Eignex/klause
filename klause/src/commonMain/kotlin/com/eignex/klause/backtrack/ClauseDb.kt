@@ -5,6 +5,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.compactLearnedClauses
+import com.eignex.klause.propagation.learnedCompactionDue
+import com.eignex.klause.propagation.maintainCapWindow
+import com.eignex.klause.propagation.pbRowsOverCap
+import com.eignex.klause.propagation.reducePbRows
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ClauseTier
 import com.eignex.klause.stats.SearchStatsSink

@@ -107,11 +107,14 @@ private fun PreparedLinearSource.checkCoordinates(
     return checkLinearSourceWitness(view.source, values, stop, quadratic)
 }
 
-private fun Sample.linearSourceReal(id: Int): BigFraction? = when {
-    exactReals != null -> exactReals[id]
-    algebraicReals != null -> algebraicReals[id].linearRational()
-    symbolicReals != null -> symbolicReals[id].rational ?: symbolicReals[id].algebraic?.linearRational()
-    else -> BigFraction.ofDouble(approximateRealValue(id))
+private fun Sample.linearSourceReal(id: Int): BigFraction? {
+    val exact = exactReals
+    if (exact != null) return exact[id]
+    val algebraic = algebraicReals
+    if (algebraic != null) return algebraic[id].linearRational()
+    val symbolic = symbolicReals
+    if (symbolic != null) return symbolic[id].rational ?: symbolic[id].algebraic?.linearRational()
+    return BigFraction.ofDouble(approximateRealValue(id))
 }
 
 internal fun AlgebraicReal.linearRational(): BigFraction? {

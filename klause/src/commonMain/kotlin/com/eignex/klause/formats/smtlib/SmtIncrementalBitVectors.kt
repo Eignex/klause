@@ -95,14 +95,12 @@ internal class SmtIncrementalBitVectors(
 
     private val circuit = BitVectorCircuit(gates)
 
-    fun onPush(count: Int) {
-        repeat(count) { intToBvFrames.add(HashMap()) }
+    fun pushFrame() {
+        intToBvFrames.add(HashMap())
     }
 
-    fun onPop(count: Int) {
-        repeat(count) {
-            if (intToBvFrames.size > 1) intToBvFrames.removeAt(intToBvFrames.lastIndex)
-        }
+    fun popFrame() {
+        if (intToBvFrames.size > 1) intToBvFrames.removeAt(intToBvFrames.lastIndex)
     }
 
     fun reset() {
@@ -113,7 +111,7 @@ internal class SmtIncrementalBitVectors(
         divRemCache.clear()
         bitToIntCache.clear()
         intToBvFrames.clear()
-        intToBvFrames.add(HashMap())
+        pushFrame()
         offsets.clear()
     }
 
@@ -281,11 +279,9 @@ internal class SmtIncrementalBitVectors(
             if (rational.isInteger) return constantIntToBv(rational.num, width)
         }
         val key = IntToBvKey(termSession.linearKey(integer), width)
-        for (i in intToBvFrames.lastIndex downTo 0) {
-            intToBvFrames[i][key]?.let { cached ->
-                poll()
-                return cached
-            }
+        intToBvFrames.innermost { it[key] }?.let { cached ->
+            poll()
+            return cached
         }
         val bv = termSession.declareConst(".bv.i2bv", SmtTermSort.BitVector(width))
         val quotient = termSession.declareConst(".bv.i2bv.q", SmtTermSort.Int)

@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -265,7 +266,7 @@ data class BacktrackParams(
     /**
      * Gap within which minimization ends: nodes are pruned against its cutoff of the incumbent, and an exhausted
      * search reports the incumbent optimal with the bound it proved
-     * ([com.eignex.klause.result.MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
+     * ([MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
      * repairing search ignores it, and a problem whose source declares an exact tolerance rejects it.
      */
     val optimalityGap: OptimalityGap? = null,

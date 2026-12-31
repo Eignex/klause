@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.tree
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -47,7 +48,8 @@ internal class RootedTree(
     override fun remap(mapping: VarRemap): RootedTree =
         RootedTree(from, to, mapping.int(root), mapping.lits(nodes), mapping.lits(edges))
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.intVar(root)
         sink.constInts(from)
         sink.constInts(to)

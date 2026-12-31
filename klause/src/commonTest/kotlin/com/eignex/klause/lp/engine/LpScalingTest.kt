@@ -6,6 +6,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
 import kotlin.math.pow
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -403,21 +404,23 @@ class LpScalingTest {
     }
 
     @Test
-    fun `unscaled fallback safety declines extreme source matrices and admits moderate ones`() {
-        val extreme = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0, cost = 1.0)
+    fun `the view after a failure should normalize only rows of extreme magnitude`() {
+        val cleared = (1L shl 52).toDouble()
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 3.0, cost = 1.0)
             val y = addRealVar(0.0, 1.0, cost = 2.0)
-            addRealRow(intArrayOf(x, y), doubleArrayOf(1e15, 1e15), Relation.LE, 1e15)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(cleared, -2.0 * cleared), Relation.LE, 5.0 * cleared)
+            addRealRow(intArrayOf(x), doubleArrayOf(1024.0), Relation.LE, 2048.0)
         }.build(Sense.MINIMIZE)
+        val scaled = LpScalingView.create(model, LpScalingOptions(numericalMode = true))
 
-        val extremeView = LpScalingView.create(extreme, LpScalingOptions(numericalMode = true))
-        val moderateView = LpScalingView.create(mixedScaleModel(), LpScalingOptions(numericalMode = true))
+        val view = LpScalingView.afterFallback(model, scaled.metrics, numericalMode = true)
 
-        assertTrue(extremeView.applied)
-        assertFalse(extremeView.unscaledFallbackSafe)
-        assertTrue(moderateView.applied)
-        assertTrue(moderateView.unscaledFallbackSafe)
+        assertFalse(view.equilibrated)
+        assertContentEquals(doubleArrayOf(0.5, 1024.0, -1.0), view.colVal)
+        assertEquals(2.5, view.rhsD(0), 0.0)
+        assertEquals(3.0, view.upperD(0), 0.0)
+        assertEquals(1.0, view.sourceCoordinate(model.slackCol(0), view.scaleRowResidual(0, 1.0)), 0.0)
     }
 
     private fun mixedScaleModel(): LpModel =
