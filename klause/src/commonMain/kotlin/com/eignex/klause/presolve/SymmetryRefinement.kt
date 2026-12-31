@@ -838,40 +838,36 @@ internal class RefinementPartition private constructor(
         if (cancellation()) return null
         val incident = incidence.incident[g]
         val portKeys = incidence.incidentPortKey[g]
-        val portHashes = LongArray(incident.size)
+        // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
+        val portStart = 4
+        val words = LongArray(portStart + incident.size)
         val saved = colours[g]
         colours[g] = WL_FOCAL
         try {
-            for (i in portHashes.indices) {
+            for (i in 0 until incident.size) {
                 val fi = incident[i]
-                if (incidence.factorCacheable[fi]) {
-                    val key = portKeys[i]
-                    val existing = portHashCache[fi]
-                    if (existing != null && existing.containsKey(key)) {
-                        cancellation.charge(1L)
-                        if (cancellation()) return null
-                        portHashes[i] = existing.getOrDefault(key, 0).toLong()
-                        continue
-                    }
-                    cancellation.charge(incidence.factorPortWork[fi])
+                val key = portKeys[i]
+                val existing = portHashCache[fi]
+                if (existing != null && existing.containsKey(key)) {
+                    cancellation.charge(1L)
                     if (cancellation()) return null
-                    val h = problem.factors[fi].remapStructuralHash(colours.remap)
+                    words[portStart + i] = existing.getOrDefault(key, 0).toLong()
+                    continue
+                }
+                cancellation.charge(incidence.factorPortWork[fi])
+                if (cancellation()) return null
+                val h = problem.factors[fi].remapStructuralHash(colours.remap)
+                if (incidence.factorCacheable[fi]) {
                     val map = existing ?: MutableLongIntMap().also { portHashCache[fi] = it }
                     if (map.isEmpty()) touchedCacheFactors.add(fi)
                     map.put(key, h)
-                    portHashes[i] = h.toLong()
-                } else {
-                    cancellation.charge(incidence.factorPortWork[fi])
-                    if (cancellation()) return null
-                    portHashes[i] = problem.factors[fi].remapStructuralHash(colours.remap).toLong()
                 }
+                words[portStart + i] = h.toLong()
             }
         } finally {
             colours[g] = saved
         }
-        portHashes.sort()
-        // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
-        val words = LongArray(4 + portHashes.size)
+        words.sort(fromIndex = portStart)
         words[0] = when {
             g < incidence.nInt -> SPACE_INT
             g < incidence.discreteCount -> SPACE_BOOL
@@ -879,8 +875,7 @@ internal class RefinementPartition private constructor(
         }
         words[1] = SIG_PORT
         words[2] = oldColour.toLong()
-        words[3] = portHashes.size.toLong()
-        portHashes.copyInto(words, 4)
+        words[3] = incident.size.toLong()
         return RefineKey(words)
     }
 
