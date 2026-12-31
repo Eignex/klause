@@ -104,7 +104,7 @@ internal class IncrementalBitVectorOpComponent(
         condLit: Int = -1,
         allocateLit: LiteralAllocator,
     ): IntArray {
-        val swap = kind.commutative && !kind.unary && compareBits(lhs, rhs) > 0
+        val swap = kind.commutative && !kind.unary && compareLiteralWords(lhs, rhs) > 0
         val canonLhs = if (swap) rhs else lhs
         val canonRhs = if (swap) lhs else rhs
         val keyHash = opKeyHash(kind, condLit, canonLhs, canonRhs)
@@ -1090,16 +1090,6 @@ internal class IncrementalBitVectorOpComponent(
     private fun widthMask(width: Int): Long =
         if (width >= Long.SIZE_BITS) -1L else (1L shl width) - 1L
 
-    private fun compareBits(left: IntArray, right: IntArray): Int {
-        val sizeCmp = left.size.compareTo(right.size)
-        if (sizeCmp != 0) return sizeCmp
-        for (i in left.indices) {
-            val cmp = left[i].compareTo(right[i])
-            if (cmp != 0) return cmp
-        }
-        return 0
-    }
-
     private class BlastState(
         val context: SearchContext,
     ) {
@@ -1284,6 +1274,16 @@ internal class IncrementalBitVectorOpComponent(
             }
         }
     }
+}
+
+internal fun compareLiteralWords(left: IntArray, right: IntArray): Int {
+    val sizeCmp = left.size.compareTo(right.size)
+    if (sizeCmp != 0) return sizeCmp
+    for (i in left.indices) {
+        val cmp = left[i].compareTo(right[i])
+        if (cmp != 0) return cmp
+    }
+    return 0
 }
 
 // The literal of `a = b` when one of the two is constant, [one] being the true literal, or [Lit.NONE].

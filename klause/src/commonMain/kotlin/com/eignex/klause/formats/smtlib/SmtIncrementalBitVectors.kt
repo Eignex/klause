@@ -12,6 +12,7 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTuning
 import com.eignex.klause.theory.smt.bitsOf
+import com.eignex.klause.theory.smt.compareLiteralWords
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -61,9 +62,15 @@ internal class SmtIncrementalBitVectors(
 
     private fun resolve(lit: Int): Int = termSession.resolveRootLiteral(lit)
 
-    private fun resolvedBits(term: SmtTerm): List<Int> {
+    private fun resolvedBits(term: SmtTerm): LiteralWord {
         val raw = termSession.bvLiterals(term)
         return LiteralWord(IntArray(raw.size) { resolve(raw[it]) })
+    }
+
+    private fun canonicalWords(commutative: Boolean, operands: List<LiteralWord>): List<LiteralWord> {
+        if (!commutative || operands.size != 2) return operands
+        val (left, right) = operands
+        return if (compareLiteralWords(left.literals, right.literals) > 0) listOf(right, left) else operands
     }
 
     private fun canEagerlyBlast(estimatedClauses: Long): Boolean {
@@ -190,7 +197,7 @@ internal class SmtIncrementalBitVectors(
         if (!word.admits(args.size)) bail()
         val operands = args.map(::resolvedBits)
         if (operands.any { it.size != operands[0].size }) bail()
-        val key = WordOpKey(operator, canonicalWords(word.commutative, operands) { a, b -> a.compareTo(b) })
+        val key = WordOpKey(operator, canonicalWords(word.commutative, operands))
         wordOpCache[key]?.let { cached ->
             poll()
             return cached
@@ -226,7 +233,7 @@ internal class SmtIncrementalBitVectors(
     fun equal(left: SmtTerm, right: SmtTerm): SmtTerm {
         if (left.id == right.id || termSession.bothHaveCcNodes(left, right)) return termSession.eq(left, right)
         val operands = listOf(resolvedBits(left), resolvedBits(right))
-        val key = WordOpKey("=", canonicalWords(commutative = true, operands) { a, b -> a.compareTo(b) })
+        val key = WordOpKey("=", canonicalWords(commutative = true, operands))
         wordOpCache[key]?.let { cached ->
             poll()
             return cached

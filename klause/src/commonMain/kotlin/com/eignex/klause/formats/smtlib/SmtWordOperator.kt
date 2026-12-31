@@ -93,23 +93,6 @@ internal val SMT_WORD_TO_INT_OPERATORS: Set<String> = setOf("ubv_to_int", "sbv_t
 internal fun isSmtBitVectorOperator(name: String): Boolean =
     name.startsWith("bv") || name == "concat" || name in SMT_WORD_TO_INT_OPERATORS
 
-// The operands of a commutative operator in one order, so that both orders share a cached result.
-internal inline fun <T> canonicalWords(
-    commutative: Boolean,
-    operands: List<List<T>>,
-    compare: (T, T) -> Int,
-): List<List<T>> {
-    if (!commutative || operands.size != 2) return operands
-    val (left, right) = operands
-    var order = left.size.compareTo(right.size)
-    var bit = 0
-    while (order == 0 && bit < left.size) {
-        order = compare(left[bit], right[bit])
-        bit++
-    }
-    return if (order > 0) listOf(right, left) else operands
-}
-
 // Applies an indexed operator such as `(_ extract 3 0)` to one word. The indices are numerals as written, and a
 // rotation takes one of any size.
 internal inline fun <T> BitVectorCircuit<T>.applyIndexed(
