@@ -33,7 +33,6 @@ import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toLongOrNull
@@ -634,14 +633,7 @@ internal object SpatialBnbGraphBuilder {
                 addOp(NonlinearOperator.Exp, intArrayOf(realOffset + expDef.argument), realOffset + expDef.result)
             }
             for (circDef in view.circularCoordinates) {
-                val op = when (circDef.function) {
-                    CircularFunction.SIN -> NonlinearOperator.Sin
-                    CircularFunction.COS -> NonlinearOperator.Cos
-                    CircularFunction.TAN -> NonlinearOperator.Tan
-                    CircularFunction.ASIN -> NonlinearOperator.Asin
-                    CircularFunction.ACOS -> NonlinearOperator.Acos
-                    CircularFunction.ATAN -> NonlinearOperator.Atan
-                }
+                val op = circDef.function.toNonlinearOperator()
                 addOp(op, intArrayOf(realOffset + circDef.argument), realOffset + circDef.result)
             }
 
