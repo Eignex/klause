@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
@@ -19,8 +18,7 @@ import com.eignex.klause.util.ExecutionControl
 // The life cycle of one resumable search over a `BnbEngine`. The first slice opens the tree, every slice advances it
 // under the slice and node budgets, and the first terminal becomes the verdict later slices repeat. A search
 // supplies how its tree opens, what the tree exchanges with peers, and what a terminal means.
-@InternalKlauseApi
-abstract class BnbSearchHandle<A>(
+internal abstract class BnbSearchHandle<A>(
     protected val sink: SolveStatsSink,
     protected val lifetimeStop: ExecutionControl,
     protected val nodeBudget: NodeBudget?,
@@ -283,8 +281,7 @@ abstract class BnbSearchHandle<A>(
 }
 
 // Satisfaction view of a branch-and-bound search opened without an objective.
-@InternalKlauseApi
-class BnbSolve(private val search: BnbSearchHandle<*>) : ResumableSolve, SlicePreparation {
+internal class BnbSolve(private val search: BnbSearchHandle<*>) : ResumableSolve, SlicePreparation {
     override val isDone: Boolean get() = search.isDone
     override val stats: SolveStats get() = search.stats
     override val work: Long get() = search.work
