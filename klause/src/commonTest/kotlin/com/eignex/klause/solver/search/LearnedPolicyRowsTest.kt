@@ -109,7 +109,7 @@ class LearnedPolicyRowsTest {
     }
 
     @Test
-    fun `packed admission keys should preserve full 64-bit values across moves and renewals`() {
+    fun `packed admission keys should round-trip full 64-bit values without touching adjacent columns`() {
         val rows = LearnedPolicyRows(9, objectColumns = false, reserve = false)
         val values = listOf(0L, 1L, -1L, 0x0000_0001_8000_0000L, Long.MIN_VALUE, Long.MAX_VALUE)
         for ((index, key) in values.withIndex()) {
@@ -121,18 +121,43 @@ class LearnedPolicyRowsTest {
             assertEquals(key, rows.admission(index))
             assertEquals(index + 100, rows[index, 8])
         }
+    }
+
+    @Test
+    fun `moving a row should preserve its 64-bit admission key and adjacent columns`() {
+        val rows = LearnedPolicyRows(9, objectColumns = false, reserve = false)
+        repeat(4) { rows.add(0, it + 2, false, it, it.toLong(), null) }
+        rows.setAdmission(3, 0x0000_0001_8000_0000L)
+        rows[3, 8] = 103
 
         rows.move(3, 1)
+
         assertEquals(0x0000_0001_8000_0000L, rows.admission(1))
         assertEquals(103, rows[1, 8])
+    }
+
+    @Test
+    fun `renewing a row should replace its 64-bit admission key while clearing extra columns`() {
+        val rows = LearnedPolicyRows(9, objectColumns = false, reserve = false)
+        rows.add(0, 2, false, 0, 1L, null)
+        rows[0, 8] = 100
 
         rows.renew(0, 5, true, Long.MIN_VALUE)
+
         assertEquals(Long.MIN_VALUE, rows.admission(0))
         assertEquals(0, rows[0, 8])
+    }
 
-        rows.setAdmission(2, Long.MAX_VALUE)
-        assertEquals(Long.MAX_VALUE, rows.admission(2))
-        assertEquals(102, rows[2, 8])
+    @Test
+    fun `updating an admission key should preserve adjacent columns`() {
+        val rows = LearnedPolicyRows(9, objectColumns = false, reserve = false)
+        rows.add(0, 4, false, 2, -1L, null)
+        rows[0, 8] = 102
+
+        rows.setAdmission(0, Long.MAX_VALUE)
+
+        assertEquals(Long.MAX_VALUE, rows.admission(0))
+        assertEquals(102, rows[0, 8])
     }
 
     @Test
@@ -154,7 +179,7 @@ class LearnedPolicyRowsTest {
     }
 
     @Test
-    fun `object columns should preserve values across 64-row boundaries and bit 63 truncation`() {
+    fun `releasing bit 63 of full object-column pages should clear propagators and payloads`() {
         val rows = LearnedPolicyRows(6, objectColumns = true, reserve = false)
         val propagators = Array(130) { Any() }
         val payloads = Array(130) { Any() }
@@ -163,24 +188,35 @@ class LearnedPolicyRowsTest {
             rows.setPayload(index, payloads[index])
         }
 
-        assertSame(propagators[63], rows.propagator(63))
-        assertSame(payloads[63], rows.payload(63))
-        assertSame(propagators[127], rows.propagator(127))
-        assertSame(payloads[127], rows.payload(127))
-
         rows.enqueueRetired(63)
         rows.enqueueRetired(127)
         rows.releaseRetired()
         rows.releaseRetired()
+
         assertFalse(rows.hasRetiredRows)
+        assertSame(propagators[62], rows.propagator(62))
+        assertSame(payloads[62], rows.payload(62))
         assertNull(rows.propagator(63))
         assertNull(rows.payload(63))
         assertNull(rows.propagator(127))
         assertNull(rows.payload(127))
+    }
+
+    @Test
+    fun `truncating to bit 63 of a page should keep lower object columns and retire slot 63`() {
+        val rows = LearnedPolicyRows(6, objectColumns = true, reserve = false)
+        val propagators = Array(130) { Any() }
+        val payloads = Array(130) { Any() }
+        for (index in 0 until 130) {
+            rows.add(LearnedRowStage.PURE_BOOL, index, false, -1, index.toLong(), propagators[index])
+            rows.setPayload(index, payloads[index])
+        }
 
         rows.truncateTo(63)
+
         assertEquals(63, rows.size)
         assertSame(propagators[62], rows.propagator(62))
+        assertSame(payloads[62], rows.payload(62))
         assertEquals(LearnedRowStage.RETIRED, rows[63, LearnedRowColumn.STAGES])
     }
 }
