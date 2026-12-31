@@ -1,6 +1,13 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.count.ApproxCountConfig
+import com.eignex.klause.count.Count
+import com.eignex.klause.count.CountConfig
+import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SamplingConfig
+import com.eignex.klause.count.scopedApproximateCountWithCompleter
+import com.eignex.klause.count.scopedCountWithCompleter
+import com.eignex.klause.count.scopedExactCountWithCompleter
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchStream
@@ -8,6 +15,7 @@ import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 
@@ -58,6 +66,12 @@ class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSess
         checkNotNull(super.resumable(objective, params))
 
     internal override fun solveScoped(params: LocalSearchParams): SolveResult = solver.solve(params, warm)
+    internal override fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
+        solver.problem.scopedApproximateCountWithCompleter(assumptions, config, solver.countingCompleter)
+    internal override fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
+        solver.problem.scopedExactCountWithCompleter(assumptions, config, solver.countingCompleter)
+    internal override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
+        solver.problem.scopedCountWithCompleter(assumptions, config, solver.countingCompleter)
     internal override fun resumableSolveScoped(params: LocalSearchParams): ResumableSolve =
         solver.resumableSolve(params, warm)
     internal override fun resumableScoped(objective: Objective, params: LocalSearchParams): ResumableSearch =

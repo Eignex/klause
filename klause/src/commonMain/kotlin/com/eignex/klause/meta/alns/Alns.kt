@@ -3,6 +3,14 @@ package com.eignex.klause.meta.alns
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.count.ApproxCountConfig
+import com.eignex.klause.count.Count
+import com.eignex.klause.count.CountConfig
+import com.eignex.klause.count.ExactCountConfig
+import com.eignex.klause.count.SamplingConfig
+import com.eignex.klause.count.scopedApproximateCountWithCompleter
+import com.eignex.klause.count.scopedCountWithCompleter
+import com.eignex.klause.count.scopedExactCountWithCompleter
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
@@ -12,16 +20,21 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SliceWorkAccounting
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.result.withStats
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -123,7 +136,28 @@ internal class Alns(
                 "ALNS inner solver does not support resumable satisfaction"
             }
     override fun samples(params: LocalSearchParams) = inner.samples(params)
+    override fun samples(config: SamplingConfig, params: LocalSearchParams): Sequence<Sample> =
+        inner.samples(config, params)
+    override fun openSamples(config: SamplingConfig, params: LocalSearchParams): SearchStream<Sample> =
+        inner.openSamples(config, params)
     override fun enumerate(params: LocalSearchParams) = inner.enumerate(params)
+    override fun approximateCount(config: ApproxCountConfig): Count = inner.approximateCount(config)
+    override fun exactCount(config: ExactCountConfig): Sequence<Count> = inner.exactCount(config)
+    override fun count(config: CountConfig): Count = inner.count(config)
+
+    override fun session(): Session<LocalSearchParams> {
+        val completer = (inner as? LocalSearchSolver)?.countingCompleter
+        return object : StatelessSession<LocalSearchParams>(this) {
+            override fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
+                problem.scopedApproximateCountWithCompleter(assumptions, config, completer)
+
+            override fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
+                problem.scopedExactCountWithCompleter(assumptions, config, completer)
+
+            override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
+                problem.scopedCountWithCompleter(assumptions, config, completer)
+        }
+    }
 
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck
 
