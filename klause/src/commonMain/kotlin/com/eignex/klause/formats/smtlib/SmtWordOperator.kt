@@ -32,7 +32,7 @@ internal class SmtWordOperator(
     }
 
     // The bits of the operator, where a predicate has a single one. A unary kind gets an empty second word.
-    fun <T> build(
+    inline fun <T> build(
         operands: List<List<T>>,
         complement: (List<T>) -> List<T>,
         word: (LazyBvOpKind, List<T>, List<T>) -> List<T>,
