@@ -6,7 +6,6 @@ import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntProduct
-import com.eignex.klause.lowering.toWide
 import com.eignex.klause.model.IntColumn
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
