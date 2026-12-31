@@ -19,6 +19,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.IntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 
 /**
  * Cumulative scheduling constraint: at every integer time point the total resource use of
@@ -180,21 +181,27 @@ class Cumulative(
     /** Index of [varId] in `resourceVars`, or `-1` if it is not a resource variable. */
     fun resPosOf(varId: Int): Int = resPos?.get(varId) ?: resourceVars.lastIndexOf(varId)
 
-    // Coordinates filling more than one slot: a write to one of them moves several footprints at once.
-    internal val repeatedIntVars: IntHashSet by lazy {
-        val capacity = if (capacityVar >= 0) intArrayOf(capacityVar) else emptyIntArray()
-        repeated(arrayOf(starts, durationVars, resourceVars, capacity))
+    // One write may move several tasks, or change several roles of a single task. Keep role traversal order.
+    internal val aliasedTasks by lazy {
+        val positions = MutableIntObjectMap<MutableList<Int>>()
+        for (role in arrayOf(starts, durationVars, resourceVars)) {
+            for ((task, variable) in role.withIndex()) positions.getOrPut(variable) { ArrayList() }.add(task)
+        }
+        val aliases = MutableIntObjectMap<IntArray>()
+        positions.forEach { variable, tasks ->
+            if (tasks.size > 1 || variable == capacityVar) aliases.put(variable, tasks.distinct().toIntArray())
+        }
+        aliases
     }
 
-    internal val repeatedPresenceVars: IntHashSet by lazy {
-        repeated(arrayOf(IntArray(presents.size) { Lit.variable(presents[it]) }))
-    }
-
-    private fun repeated(roles: Array<IntArray>): IntHashSet {
+    internal val repeatedPresenceVars by lazy {
         val seen = IntHashSet()
-        val out = IntHashSet()
-        for (role in roles) for (v in role) if (!seen.add(v)) out.add(v)
-        return out
+        val repeated = IntHashSet()
+        for (lit in presents) {
+            val variable = Lit.variable(lit)
+            if (!seen.add(variable)) repeated.add(variable)
+        }
+        repeated
     }
 
     /** Factories for the [Cumulative] special cases. */

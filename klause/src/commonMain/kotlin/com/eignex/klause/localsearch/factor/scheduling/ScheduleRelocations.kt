@@ -13,7 +13,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.OptionalPresence
 import com.eignex.klause.localsearch.positiveScaledBinaryDefinition
 import com.eignex.klause.solution.Move
 import com.eignex.util.arrays.argsortBy
@@ -52,16 +51,10 @@ internal class ScheduleRelocations(
         reorder(sampled)
     }
 
-    private fun ownDuration(i: Int): Long =
-        if (own.durationVars.isEmpty()) own.durations[i] else state.assignment.intValue(own.durationVars[i])
-
-    private fun ownDemand(i: Int): Long =
-        if (own.resourceVars.isEmpty()) own.resources[i] else state.assignment.intValue(own.resourceVars[i])
-
     private fun active(i: Int): Boolean =
-        ownDuration(i) > 0L && ownDemand(i) > 0L && OptionalPresence.isPresentInAssignment(own.presents, i, state)
+        own.duration(state, i) > 0L && own.demand(state, i) > 0L && own.present(state, i)
 
-    private fun end(i: Int): Long = state.assignment.intValue(own.starts[i]) + ownDuration(i)
+    private fun end(i: Int): Long = state.assignment.intValue(own.starts[i]) + own.duration(state, i)
 
     private fun relocate(i: Int) {
         val task = taskAt(own.starts[i]) ?: return
@@ -97,7 +90,7 @@ internal class ScheduleRelocations(
         val first = taskAt(own.starts[i]) ?: return
         val second = taskAt(own.starts[j]) ?: return
         val origin = first.current
-        val shifted = origin + ownDuration(j)
+        val shifted = origin + own.duration(state, j)
         if (shifted < origin || state.rootDomains[second.start].ceilingOrNull(origin) != origin ||
             state.rootDomains[first.start].ceilingOrNull(shifted) != shifted
         ) return
@@ -115,7 +108,7 @@ internal class ScheduleRelocations(
             val ls = state.refPayload[fid] as? CumulativeLsState ?: return null
             if (state.factors[fid] !is CumulativeInvariant) return null
             val j = cumulative.startPosOf(start)
-            if (j < 0 || start in cumulative.repeatedIntVars) return null
+            if (j < 0 || cumulative.aliasedTasks.containsKey(start)) return null
             val footprint = footprint(fid, cumulative, j, ls) ?: return null
             if (choice < 0) choice = footprint.demandChannel?.input ?: footprint.presenceChannel?.input ?: -1
             footprints.add(footprint)
@@ -131,18 +124,14 @@ internal class ScheduleRelocations(
     }
 
     private fun footprint(fid: Int, cumulative: Cumulative, j: Int, ls: CumulativeLsState): Footprint? {
-        val duration = if (cumulative.durationVars.isEmpty()) {
-            cumulative.durations[j]
-        } else {
-            state.assignment.intValue(cumulative.durationVars[j])
-        }
+        val duration = cumulative.duration(state, j)
         if (duration < 0L) return null
         val demandVar = if (cumulative.resourceVars.isEmpty()) -1 else cumulative.resourceVars[j]
-        if (demandVar >= 0 && demandVar in cumulative.repeatedIntVars) return null
-        val demand = if (demandVar < 0) cumulative.resources[j] else state.assignment.intValue(demandVar)
+        if (demandVar >= 0 && cumulative.aliasedTasks.containsKey(demandVar)) return null
+        val demand = cumulative.demand(state, j)
         val presence = if (cumulative.presents.isEmpty()) -1 else cumulative.presents[j]
         if (presence >= 0 && Lit.variable(presence) in cumulative.repeatedPresenceVars) return null
-        val present = OptionalPresence.isPresentInAssignment(cumulative.presents, j, state)
+        val present = cumulative.present(state, j)
         val demandChannel = if (demandVar < 0) null else demandChannel(demandVar)
         val presenceChannel = if (presence < 0) null else presenceChannel(presence)
         // A channel that disagrees with the maintained value would replay a footprint the timeline does not hold.

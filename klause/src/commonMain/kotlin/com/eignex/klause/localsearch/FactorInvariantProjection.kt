@@ -75,7 +75,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ComparisonClause -> ComparisonClauseInvariant(vars, ops, consts)
 
-    is Cumulative -> cumulativeInvariantProjection()
+    is Cumulative -> CumulativeInvariant(this)
 
     is BoxPacking -> BoxPackingInvariant(this)
 
@@ -176,21 +176,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     else -> error("no scoring projection for ${this::class.simpleName}")
 }
-
-private fun Cumulative.cumulativeInvariantProjection(): Invariant = CumulativeInvariant(
-    starts,
-    durations,
-    resources,
-    capacity,
-    presents,
-    durationVars,
-    resourceVars,
-    capacityVar,
-    n,
-    ::startPosOf,
-    ::durPosOf,
-    ::resPosOf,
-)
 
 internal fun Table.tableInvariantProjection(cache: TableGroupCache = TableGroupCache(arity, tuples, hi)): Invariant {
     val (single, multi) = tableColumnMaps(xs, arity)
