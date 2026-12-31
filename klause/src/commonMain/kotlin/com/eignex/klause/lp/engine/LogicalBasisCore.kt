@@ -6,15 +6,16 @@ import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.RationalBasisSolve
 import com.eignex.klause.simplex.basis.denseRationalBasis
 import com.eignex.klause.simplex.basis.factorRationalColumns
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
 internal enum class LogicalBasisLayoutDecline { INVALID_BASIS, SINGULAR }
 
 // Core columns address structural basis slots; core rows retain their original equation addresses.
 internal class LogicalBasisLayout private constructor(
-    val structuralSlots: List<Int>,
-    val retainedRows: List<Int>,
-    val logicalSlots: List<Int>,
+    val structuralSlots: IntArray,
+    val retainedRows: IntArray,
+    val logicalSlots: IntArray,
 ) {
     companion object {
         fun prepare(
@@ -31,13 +32,13 @@ internal class LogicalBasisLayout private constructor(
             }
             charge(rows.toLong() * 4L, 256L + rows * 128L)
             val logical = IntArray(rows) { -1 }
-            val structural = ArrayList<Int>()
+            val structural = IntArrayList()
             for (slot in headings.indices) {
                 charge(1L, 0L)
                 val id = headings[slot]
                 if (id !in 0 until structuralColumns + rows) decline(LogicalBasisLayoutDecline.INVALID_BASIS)
                 if (id < structuralColumns) {
-                    structural += slot
+                    structural.add(slot)
                 } else {
                     val support = column(id)
                     if (support.size != 1 || support.single().second != BigFraction.ONE) {
@@ -49,9 +50,10 @@ internal class LogicalBasisLayout private constructor(
                     logical[row] = slot
                 }
             }
-            val retained = logical.indices.filter { logical[it] < 0 }
+            val retained = IntArrayList(structural.size)
+            for (row in logical.indices) if (logical[row] < 0) retained.add(row)
             if (retained.size != structural.size) decline(LogicalBasisLayoutDecline.INVALID_BASIS)
-            return LogicalBasisLayout(structural.toList(), retained, logical.toList())
+            return LogicalBasisLayout(structural.toIntArray(), retained.toIntArray(), logical)
         }
     }
 }

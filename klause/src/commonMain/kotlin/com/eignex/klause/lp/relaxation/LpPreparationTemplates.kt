@@ -30,7 +30,11 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.countingAdmitted
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -246,7 +250,7 @@ internal class LpTemplateComponent(
     val factors: List<LpFactorTemplate>,
     val bounds: Map<Int, LpIntegerBoundTemplate>,
     val references: IntArray,
-    val costs: List<Long>,
+    val costs: LongArray,
 )
 
 internal class LpPreparationTemplates private constructor(
@@ -459,27 +463,25 @@ internal class LpPreparationTemplates private constructor(
                     requireNotNull(old).components.map { it.factors }
                 } else {
                     val sets = IntDisjointSet(factors.size)
-                    val owners = HashMap<Int, Int>()
+                    val owners = MutableIntIntMap()
                     for (index in factors.indices) {
                         for (supportId in 0 until factors[index].supportSize) {
                             val reference = factors[index].reference(supportId)
                             if (!visit()) return null
-                            owners.put(reference, index)?.let { owner -> sets.union(index, owner) }
+                            val owner = owners.getOrDefault(reference, -1)
+                            if (owner < 0) owners.put(reference, index) else sets.union(index, owner)
                         }
                     }
-                    val collected = LinkedHashMap<Int, MutableList<LpFactorTemplate>>()
-                    for (index in factors.indices) {
-                        if (!visit()) return null
-                        collected.getOrPut(sets.find(index)) { ArrayList() }.add(factors[index])
-                    }
-                    collected.values.toList()
+                    if (!visit(factors.size.toLong())) return null
+                    sets.groups().map { members -> members.map { factors[it] } }
                 }
                 val previousComponents = old?.components.orEmpty().associateBy { it.factors.firstOrNull() }
                 var reusedComponents = 0
                 val components = groups.map { group ->
                     val componentBounds = LinkedHashMap<Int, LpIntegerBoundTemplate>()
-                    val costs = ArrayList<Long>()
-                    val seen = LinkedHashSet<Int>()
+                    val costs = LongArrayList()
+                    val references = IntArrayList()
+                    val seen = IntHashSet()
                     for (entry in group) {
                         for (supportId in 0 until entry.supportSize) {
                             val reference = entry.reference(supportId)
@@ -489,18 +491,21 @@ internal class LpPreparationTemplates private constructor(
                                 val variable = Term.intVar(reference)
                                 componentBounds[variable] = bounds.getValue(variable)
                             }
+                            references.add(reference)
                             costs.add(cost(reference))
                         }
                     }
                     storage = saturatedAdd(storage, group.size * 3L + seen.size * 4L)
+                    val componentCosts = costs.toLongArray()
                     val retained = previousComponents[group.firstOrNull()]?.takeIf {
                         old?.objectiveConstant == (objective?.constant ?: 0L) &&
-                            it.factors == group && it.bounds == componentBounds && it.costs == costs
+                            it.factors == group && it.bounds == componentBounds &&
+                            it.costs.contentEquals(componentCosts)
                     }
                     if (retained != null) reusedComponents++
                     retained ?: run {
                         if (!visit(seen.size.toLong())) return null
-                        LpTemplateComponent(group.toList(), componentBounds, seen.toIntArray(), costs)
+                        LpTemplateComponent(group, componentBounds, references.toIntArray(), componentCosts)
                     }
                 }
                 if (!visit()) return null

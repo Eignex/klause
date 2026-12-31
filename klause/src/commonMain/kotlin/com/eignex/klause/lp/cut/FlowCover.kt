@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -79,13 +80,13 @@ internal class VariableUpperBound<N>(
     val global: Boolean = true,
 )
 
-internal fun <N> MutableMap<Int, VariableUpperBound<N>>.keepTightest(
+internal fun <N> MutableIntObjectMap<VariableUpperBound<N>>.keepTightest(
     flowCol: Int,
     bound: VariableUpperBound<N>,
     arithmetic: FlowCoverArithmetic<N>,
 ) {
     val existing = this[flowCol]
-    if (existing == null || arithmetic.compareCapacity(bound.cap, existing.cap) < 0) this[flowCol] = bound
+    if (existing == null || arithmetic.compareCapacity(bound.cap, existing.cap) < 0) put(flowCol, bound)
 }
 
 internal class FlowCoverRow<N>(val rhs: N, val global: Boolean)

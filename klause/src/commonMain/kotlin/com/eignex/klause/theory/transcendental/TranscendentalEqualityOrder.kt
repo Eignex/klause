@@ -8,6 +8,7 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.IdentityKey
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 
@@ -126,7 +127,7 @@ internal class TranscendentalEqualityOrder(
         for ((equality, atom) in equalities.withIndex()) {
             for (id in useOf(atom).ids) readers.getOrPut(id) { LinkedHashSet() }.add(equality)
         }
-        val queues = List(QUEUES) { ArrayDeque<Int>() }
+        val queues = List(QUEUES) { IntArrayDeque() }
 
         // A value on a bound is often one that the solve needs there, as at an optimum, so it is given up last. A
         // coordinate with a single value, or one that must be an integer, is never solved for.

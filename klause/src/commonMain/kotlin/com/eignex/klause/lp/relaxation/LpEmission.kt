@@ -2,6 +2,8 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 internal enum class LpEmissionKind { OBJECTIVE, CIRCUIT, ENERGETIC, TIME_INDEXED, FACTOR, BOOLEAN_RLT }
 
@@ -41,7 +43,7 @@ internal class LpEmission(
 
 internal class LpEmissionUpdate(
     val emissions: List<LpEmission>,
-    val changed: List<Int>,
+    val changed: IntArray,
     private val publish: () -> Unit,
 ) {
     fun commit() = publish()
@@ -93,14 +95,14 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
             val change = trail[--retained]
             next[change.index] = change.previous
         }
-        val saved = HashSet<Int>()
+        val saved = IntHashSet()
         for (index in retained - 1 downTo 0) {
             val change = trail[index]
             if (change.depth < targetDepth) break
             saved.add(change.index)
         }
         val changes = ArrayList<Change>()
-        val changed = ArrayList<Int>()
+        val changed = IntArrayList()
         var preparedTemplates = false
         for (index in next.indices) {
             if (cancellation()) throw LpAssemblyCancelled()
@@ -124,7 +126,7 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
         val emissions = next.map {
             requireNotNull(it).also { emission -> fixed = fixed && !emission.dependencies.usesLiveDomains }
         }
-        return LpEmissionUpdate(emissions, changed) {
+        return LpEmissionUpdate(emissions, changed.toIntArray()) {
             check(generation == expectedGeneration) { "stale emission update" }
             while (trail.size > retained) trail.removeAt(trail.lastIndex)
             for (change in changes) {

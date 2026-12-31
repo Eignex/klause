@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.lattice
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -42,8 +43,8 @@ internal fun hermiteNormalForm(
             var minAbs = BIG_ZERO
             var nonZero = 0
             // Ties go to the lower column so the reduction does not depend on the view's hash order.
-            for (j in h.rowSupport[row]) {
-                if (j < pivot) continue
+            h.rowSupport[row].forEach { j ->
+                if (j < pivot) return@forEach
                 nonZero++
                 val abs = h[row, j].abs()
                 if (minCol < 0 || abs < minAbs || (abs == minAbs && j < minCol)) {
@@ -57,7 +58,7 @@ internal fun hermiteNormalForm(
             }
             swapColumns(h, v, pivot, minCol)
             val p = h[row, pivot]
-            for (j in ascendingSupport(h, row)) {
+            for (j in h.rowSupport[row].toSortedIntArray()) {
                 if (j <= pivot) continue
                 val e = h[row, j]
                 if (e.isZero()) continue
@@ -69,7 +70,7 @@ internal fun hermiteNormalForm(
         if (h[row, pivot].signum() < 0) negateColumn(h, v, pivot)
         // Entries left of the pivot reduce into `[0, d)`, which makes the form unique.
         val d = h[row, pivot]
-        for (j in ascendingSupport(h, row)) {
+        for (j in h.rowSupport[row].toSortedIntArray()) {
             if (j >= pivot) continue
             var q = h[row, j] / d
             if (h[row, j] - q * d < BIG_ZERO) q -= BIG_ONE
@@ -78,13 +79,6 @@ internal fun hermiteNormalForm(
         pivot++
     }
     return HermiteForm(h.toRows(), v)
-}
-
-// Snapshotted so the column operations may mutate the row.
-private fun ascendingSupport(h: SparseIntColumns, row: Int): IntArray {
-    val cs = h.rowSupport[row].toIntArray()
-    cs.sort()
-    return cs
 }
 
 private fun swapColumns(h: SparseIntColumns, v: UnimodularTransform, x: Int, y: Int) {

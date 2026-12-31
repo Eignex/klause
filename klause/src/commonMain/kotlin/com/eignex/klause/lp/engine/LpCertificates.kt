@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
@@ -291,12 +292,12 @@ private fun checkedStateFarkas(
         val y = multipliers.map { it * sign }
         // Reserve a full-model scan for the dense candidate as well as its exact bound-side check.
         scans.scan(operandBits)
-        val rows = ArrayList<Int>()
+        val rows = IntArrayList()
         var rhs = BigFraction.ZERO
         for (row in y.indices) {
             val multiplier = y[row]
             if (multiplier.isZero) continue
-            rows += row
+            rows.add(row)
             rhs += multiplier * model.exactRhs(row)
         }
         val sides = ArrayList<ExactSimplexBound>()
@@ -306,7 +307,7 @@ private fun checkedStateFarkas(
                 true
             }
         ) {
-            val conflict = BigRationalConflict(rows.toIntArray(), rows.map { y[it] }, sides)
+            val conflict = BigRationalConflict(rows.toIntArray(), List(rows.size) { y[rows[it]] }, sides)
             return CheckedStateFarkas(conflict, state)
         }
     }

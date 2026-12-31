@@ -4,6 +4,7 @@ import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.util.IdentityKey
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -478,7 +479,7 @@ internal class SmtModelSynthesis(
     private fun findRecursiveCycle(startSortId: Int): List<RecursiveCycleStep> {
         val visited = IntHashSet()
         val parent = HashMap<Int, Pair<Int, RecursiveCycleStep>>()
-        val queue = ArrayDeque<Int>()
+        val queue = IntArrayDeque()
         queue.addLast(startSortId)
         while (queue.isNotEmpty()) {
             val cur = queue.removeFirst()

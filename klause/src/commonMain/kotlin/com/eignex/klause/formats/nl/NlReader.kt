@@ -24,6 +24,8 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 
 internal class NlReader(
@@ -33,7 +35,7 @@ internal class NlReader(
 ) {
     private val exact = !semantics.relaxesFeasibility
     private val commonLimit = header.variables + header.commonExpressions
-    private val definedCommons = HashSet<Int>()
+    private val definedCommons = IntHashSet()
     private val commonRecords = ArrayList<NlCommonRecord>()
     private val bodyRecords = LinkedHashMap<Int, NlSyntaxExpr>()
     private val logicalRecords = LinkedHashMap<Int, NlSyntaxExpr>()
@@ -229,7 +231,7 @@ internal class NlReader(
         jacobianOffsets: Boolean = false,
         negativeZeros: MutableSet<Int>? = null,
     ): List<NlSyntaxTerm> {
-        val seen = HashSet<Int>()
+        val seen = IntHashSet()
         return lines.readTerms(count, header.binary != null, jacobianOffsets) { term, coefficientField ->
             term.size(coefficientField + 1)
             val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
@@ -450,10 +452,10 @@ internal class NlLowerer(
         numericalObjective: NlNumericalExpression?,
     ): ActiveNumericalCommons {
         if (common.isEmpty()) return ActiveNumericalCommons(emptyMap(), emptySet())
-        val required = HashSet<Int>()
+        val required = IntHashSet()
         val unconditional = HashSet<Int>()
         val built = HashMap<Int, NlNumericalExpression>()
-        val pending = ArrayDeque<Int>()
+        val pending = IntArrayDeque()
         val visitedExpressions = HashSet<PolynomialExpression>()
         val visitedFormulas = HashSet<PolynomialRealFormula>()
         val visitedGuards = HashSet<NlEvaluationGuard>()

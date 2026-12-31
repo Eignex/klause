@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.util.collections.CountBuckets
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 
@@ -195,7 +196,7 @@ private class LuBuffers(size: Int) {
     val affectedColumns = IntArray(size)
     val multipliers = DoubleArray(size)
     val pivotMark = IntArray(size) { -1 }
-    val seenEpoch = IntArray(size)
+    val seen = GenerationMarks(size)
     val compactScratch = IntArray(size)
     val columnMax = DoubleArray(size)
     val rowBuckets = CountBuckets(size)
@@ -208,7 +209,6 @@ private class LuBuffers(size: Int) {
 
     fun reset() {
         pivotMark.fill(-1)
-        seenEpoch.fill(0)
         columnMax.fill(-1.0)
         rowBuckets.reset()
         columnBuckets.reset()
@@ -276,8 +276,7 @@ private class LuConstruction(
     private val affectedColumns = this.buffers.affectedColumns
     private val multipliers = this.buffers.multipliers
     private val pivotMark = this.buffers.pivotMark
-    private val seenEpoch = this.buffers.seenEpoch
-    private var seenEpochCounter = 0
+    private val seen = this.buffers.seen
     private var pivotRow = -1
     private var pivotCol = -1
     private var bestRow = -1
@@ -389,7 +388,7 @@ private class LuConstruction(
         if (columnBuckets.first(1) < 0) return 0
         val waveStart = pivots
         var touchedCols = 0
-        val epoch = nextSeenEpoch()
+        seen.clear()
         try {
             var j = columnBuckets.first(1)
             while (j >= 0) {
@@ -413,8 +412,7 @@ private class LuConstruction(
                         val rCols = storage.rowCols
                         for (k in storage.rowStart[row] until rEnd) {
                             val col = rCols[k]
-                            if (col != j && seenEpoch[col] != epoch) {
-                                seenEpoch[col] = epoch
+                            if (col != j && seen.add(col)) {
                                 affectedColumns[touchedCols++] = col
                             }
                         }
@@ -936,15 +934,15 @@ private class LuConstruction(
 
     // Subtract the pivot row's `top` entry times each multiplier from `column`; false on a nonfinite update.
     private fun schurUpdate(column: Int, top: Double, affectedRowCount: Int): Boolean {
-        val epoch = nextSeenEpoch()
-        val matched = updateExistingEntries(column, top, epoch)
+        seen.clear()
+        val matched = updateExistingEntries(column, top)
         if (matched < 0) return false
         val fillCount = affectedRowCount - matched
         if (fillCount == 0) return true
-        return appendFillEntries(column, top, affectedRowCount, fillCount, epoch)
+        return appendFillEntries(column, top, affectedRowCount, fillCount)
     }
 
-    private fun updateExistingEntries(column: Int, top: Double, epoch: Int): Int {
+    private fun updateExistingEntries(column: Int, top: Double): Int {
         val colRows = storage.colRows
         val colVals = storage.colVals
         val start = storage.colStart[column]
@@ -957,7 +955,7 @@ private class LuConstruction(
             val k = pivotMark[row]
             if (k >= 0) {
                 if (!permitted()) return -1
-                seenEpoch[k] = epoch
+                seen.add(k)
                 matched++
                 val product = multipliers[k] * top
                 val after = value - product
@@ -989,14 +987,13 @@ private class LuConstruction(
         top: Double,
         affectedRowCount: Int,
         fillCount: Int,
-        epoch: Int,
     ): Boolean {
         storage.prepareColumnAppend(column, fillCount)
         val colRows = storage.colRows
         val colVals = storage.colVals
         var pos = storage.colEnd[column]
         for (k in 0 until affectedRowCount) {
-            if (seenEpoch[k] == epoch) continue
+            if (k in seen) continue
             if (!permitted()) return false
             val product = multipliers[k] * top
             val after = 0.0 - product
@@ -1015,14 +1012,6 @@ private class LuConstruction(
         if (pos > storage.colTail) storage.colTail = pos
         storage.truncateLine(storage.colStart, storage.colEnd, column, pos)
         return true
-    }
-
-    private fun nextSeenEpoch(): Int {
-        val next = ++seenEpochCounter
-        if (next != 0) return next
-        seenEpoch.fill(0)
-        seenEpochCounter = 1
-        return 1
     }
 
     private fun detachPivotColumn(j: Int, affectedRowCount: Int) {

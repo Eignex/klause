@@ -87,6 +87,23 @@ class IncrementalBitVectorOpComponentRegistrationTest {
     }
 
     @Test
+    fun `distinct operands with the same hash retain their own result bits`() {
+        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
+        component.configure(trueLiteral = 0)
+        var nextVar = 100
+        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator { (nextVar++) shl 1 }
+        val lhs = intArrayOf(2, 66)
+        val collision = intArrayOf(4, 4)
+        val rhs = intArrayOf(8, 10)
+
+        val first = component.registerOp(LazyBvOpKind.SUB, lhs, rhs, allocateLit = allocator)
+        val second = component.registerOp(LazyBvOpKind.SUB, collision, rhs, allocateLit = allocator)
+
+        assertNotSame(first, second)
+        assertSame(first, component.registerOp(LazyBvOpKind.SUB, lhs, rhs, allocateLit = allocator))
+    }
+
+    @Test
     fun `deduplication table retains earlier entries across rehashes`() {
         val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
         component.configure(trueLiteral = 0)
@@ -96,7 +113,7 @@ class IncrementalBitVectorOpComponentRegistrationTest {
             allocations++
             (nextVar++) shl 1
         }
-        val count = SmtTuning.LAZY_BV_KEY_TABLE_INITIAL_CAPACITY * 3
+        val count = 48
         val lhsOperands = Array(count) { i -> intArrayOf((2 + i * 2) shl 1, (3 + i * 2) shl 1) }
         val rhsOperands = Array(count) { i -> intArrayOf((1000 + i * 2) shl 1, (1001 + i * 2) shl 1) }
         val registered = Array(count) { i ->

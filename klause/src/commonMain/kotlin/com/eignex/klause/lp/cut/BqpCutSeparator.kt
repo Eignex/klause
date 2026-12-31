@@ -16,6 +16,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongHashSet
@@ -351,8 +352,7 @@ internal class BqpProductGraph(
         val prevNode = IntArray(totalNodes)
         val prevEdge = IntArray(totalNodes)
         val prevCross = BooleanArray(totalNodes)
-        val visited = IntArray(totalNodes)
-        var stamp = 0
+        val visited = GenerationMarks(totalNodes)
         val heap = BqpMinHeap(totalNodes.coerceAtLeast(16))
 
         for (sIdx in order.indices) {
@@ -360,13 +360,9 @@ internal class BqpProductGraph(
             val src = activeVerts[order[sIdx]]
             val startNode = src shl 1
             val targetNode = startNode or 1
-            stamp++
-            if (stamp == Int.MAX_VALUE) {
-                visited.fill(0)
-                stamp = 1
-            }
+            visited.clear()
             heap.clear()
-            visited[startNode] = stamp
+            visited.add(startNode)
             dist[startNode] = 0.0
             prevNode[startNode] = -1
             heap.push(startNode, 0.0)
@@ -394,8 +390,7 @@ internal class BqpProductGraph(
                     val d0 = uDist + w0[eid]
                     if (d0 < cutoff) {
                         val vSame = (v shl 1) or parity
-                        if (visited[vSame] != stamp || d0 < dist[vSame]) {
-                            visited[vSame] = stamp
+                        if (visited.add(vSame) || d0 < dist[vSame]) {
                             dist[vSame] = d0
                             prevNode[vSame] = uState
                             prevEdge[vSame] = eid
@@ -407,8 +402,7 @@ internal class BqpProductGraph(
                     val d1 = uDist + w1[eid]
                     if (d1 < cutoff) {
                         val vCross = (v shl 1) or (parity xor 1)
-                        if (visited[vCross] != stamp || d1 < dist[vCross]) {
-                            visited[vCross] = stamp
+                        if (visited.add(vCross) || d1 < dist[vCross]) {
                             dist[vCross] = d1
                             prevNode[vCross] = uState
                             prevEdge[vCross] = eid

@@ -54,7 +54,7 @@ class CongruenceClosureComponent : SearchComponent {
 
     private val eqWatches = ArrayList<EqualityWatch>()
     internal var watchedBooleans: BooleanWatchHandle? = null
-    private val eqWatchesByBoolVar = MutableIntObjectMap<ArrayList<Int>>()
+    private val eqWatchesByBoolVar = MutableIntObjectMap<IntArrayList>()
     private val canonicalEqLiterals = MutableLongIntMap()
     private val lateEqWatches = ArrayList<LateEqWatch>()
     private val pendingRecheckWatches = IntArrayList()
@@ -199,7 +199,7 @@ class CongruenceClosureComponent : SearchComponent {
         eqWatches.add(watch)
         val boolVar = literal ushr 1
         val bucket = eqWatchesByBoolVar[boolVar]
-            ?: ArrayList<Int>().also {
+            ?: IntArrayList().also {
                 eqWatchesByBoolVar.put(boolVar, it)
                 watchedBooleans?.watch(boolVar)
             }
@@ -907,7 +907,7 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun drainBoolBucket(
-        bucket: ArrayList<Int>,
+        bucket: IntArrayList,
         literal: Int,
         level: Int,
         end: Int,

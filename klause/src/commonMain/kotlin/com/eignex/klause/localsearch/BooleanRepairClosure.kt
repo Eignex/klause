@@ -6,6 +6,8 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.paused
+import com.eignex.util.collections.GenerationMarks
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 
 internal class PreparedBooleanRepairs(val closure: BooleanRepairClosure?)
@@ -19,22 +21,17 @@ internal class BooleanRepairClosure private constructor(
     private val occurrenceStarts: IntArray,
     private val occurrenceClauses: IntArray,
     private val frozen: ByteArray,
-    private val stamps: IntArray,
+    private val stamps: GenerationMarks,
     private val values: BooleanArray,
     private val queue: IntArray,
-    private val seedStamps: IntArray,
+    private val seedStamps: GenerationMarks,
     private val seedParity: BooleanArray,
     private val seeds: IntArray,
     private val inconsistent: Boolean,
     private val support: BooleanSupportRepairs?,
     private val repairWork: WorkMeter?,
 ) {
-    private var epoch = 0
     private var end = 0
-    private var unitHead = 0
-    private var unitTail = 0
-    private var supportHead = 0
-    private var supportTail = 0
     private var operationsBeforePoll = 0
 
     companion object {
@@ -131,20 +128,20 @@ internal class BooleanRepairClosure private constructor(
                     if (++visits % 256 == 0) yield(null)
                 }
             }
-            val stamps = paused(IntArray(size))
+            val stamps = paused(GenerationMarks(size))
             val values = paused(BooleanArray(size))
             val queue = paused(IntArray(size))
-            val seedStamps = paused(IntArray(size))
+            val seedStamps = paused(GenerationMarks(size))
             val seedParity = paused(BooleanArray(size))
             val seeds = paused(IntArray(size))
             val support = if (clauseCount > 0) {
-                val rows = paused(IntArray(clauseCount + 1))
-                val clauseStamps = paused(IntArray(clauseCount))
-                val unitRows = paused(IntArray(clauseCount + 1))
-                val unitStamps = paused(IntArray(clauseCount))
-                val breakStamps = paused(IntArray(size))
+                val rows = paused(IntArrayDeque(clauseCount))
+                val clauseStamps = paused(GenerationMarks(clauseCount))
+                val unitRows = paused(IntArrayDeque(clauseCount))
+                val unitStamps = paused(GenerationMarks(clauseCount))
+                val breakStamps = paused(GenerationMarks(size))
                 val breakScores = paused(IntArray(size))
-                val objectiveStamps = paused(IntArray(size))
+                val objectiveStamps = paused(GenerationMarks(size))
                 val objectiveScores = paused(DoubleArray(size))
                 BooleanSupportRepairs(rows, clauseStamps, unitRows, unitStamps,
                     breakStamps, breakScores, objectiveStamps, objectiveScores)
@@ -179,26 +176,20 @@ internal class BooleanRepairClosure private constructor(
         if (inconsistent) return null
         operationsBeforePoll = 0
         if (interrupted(cancellation)) return null
-        if (epoch == Int.MAX_VALUE) {
-            stamps.fill(0)
-            seedStamps.fill(0)
-            support?.clauseStamps?.fill(0)
-            support?.unitStamps?.fill(0)
-            epoch = 1
-        } else epoch++
+        stamps.clear()
+        seedStamps.clear()
+        support?.clauseStamps?.clear()
+        support?.unitStamps?.clear()
         end = 0
-        unitHead = 0
-        unitTail = 0
-        supportHead = 0
-        supportTail = 0
+        support?.unitRows?.clear()
+        support?.rows?.clear()
         var seedCount = 0
         val parts = if (move is Move.Compound) move.parts else listOf(move)
         for (part in parts) {
             if (interrupted(cancellation)) return null
             if (part !is Move.BoolFlip) return move
             val variable = part.varId
-            if (seedStamps[variable] != epoch) {
-                seedStamps[variable] = epoch
+            if (seedStamps.add(variable)) {
                 seedParity[variable] = true
                 seeds[seedCount++] = variable
             } else seedParity[variable] = !seedParity[variable]
@@ -248,8 +239,7 @@ internal class BooleanRepairClosure private constructor(
         val value = Lit.isPositive(literal)
         val pinned = frozen[variable].toInt()
         if (pinned != 0 && (pinned == 2) != value) return false
-        if (stamps[variable] == epoch) return values[variable] == value
-        stamps[variable] = epoch
+        if (!stamps.add(variable)) return values[variable] == value
         values[variable] = value
         queue[end++] = literal
         return true
@@ -258,31 +248,24 @@ internal class BooleanRepairClosure private constructor(
     private fun expand(cancellation: ExecutionControl, supportState: LocalSearchState?): Boolean {
         var cursor = 0
         val scratch = support
-        while (cursor < end || unitHead != unitTail || supportHead != supportTail) {
-            // Coalescing a row's pending falsifications avoids rescanning it for every forced literal.
-            // Mandatory rows reach their fixpoint before any heuristic supporter is chosen.
-            while (cursor < end || unitHead != unitTail) {
-                while (cursor < end) {
-                    if (interrupted(cancellation)) return false
-                    if (!expandLiteral(queue[cursor++], cancellation, supportState != null)) return false
-                }
-                if (unitHead != unitTail && scratch != null) {
-                    if (interrupted(cancellation)) return false
-                    val row = scratch.unitRows[unitHead]
-                    unitHead++
-                    if (unitHead == scratch.unitRows.size) unitHead = 0
-                    scratch.unitStamps[row] = 0
-                    if (!expandClause(row, cancellation, null)) return false
-                }
-            }
-            if (supportHead != supportTail && scratch != null) {
+        // Mandatory rows reach their fixpoint before any heuristic supporter is chosen.
+        while (true) {
+            while (cursor < end) {
                 if (interrupted(cancellation)) return false
-                val row = scratch.rows[supportHead]
-                supportHead++
-                if (supportHead == scratch.rows.size) supportHead = 0
-                scratch.clauseStamps[row] = 0
-                if (!expandClause(row, cancellation, supportState)) return false
+                if (!expandLiteral(queue[cursor++], cancellation, supportState != null)) return false
             }
+            if (scratch == null) break
+            if (scratch.unitRows.isNotEmpty()) {
+                if (interrupted(cancellation)) return false
+                val row = scratch.unitRows.removeFirst()
+                scratch.unitStamps.remove(row)
+                if (!expandClause(row, cancellation, null)) return false
+            } else if (scratch.rows.isNotEmpty()) {
+                if (interrupted(cancellation)) return false
+                val row = scratch.rows.removeFirst()
+                scratch.clauseStamps.remove(row)
+                if (!expandClause(row, cancellation, supportState)) return false
+            } else break
         }
         return !cancellation.isCancelled()
     }
@@ -299,18 +282,8 @@ internal class BooleanRepairClosure private constructor(
         for (pos in from until to) {
             if (interrupted(cancellation)) return false
             val row = occurrenceClauses[pos]
-            if (pending.unitStamps[row] != epoch) {
-                pending.unitStamps[row] = epoch
-                pending.unitRows[unitTail] = row
-                unitTail++
-                if (unitTail == pending.unitRows.size) unitTail = 0
-            }
-            if (withSupport && pending.clauseStamps[row] != epoch) {
-                pending.clauseStamps[row] = epoch
-                pending.rows[supportTail] = row
-                supportTail++
-                if (supportTail == pending.rows.size) supportTail = 0
-            }
+            if (pending.unitStamps.add(row)) pending.unitRows.addLast(row)
+            if (withSupport && pending.clauseStamps.add(row)) pending.rows.addLast(row)
         }
         return true
     }
@@ -328,7 +301,7 @@ internal class BooleanRepairClosure private constructor(
             if (interrupted(cancellation)) return false
             val literal = clauseLiterals[pos]
             val variable = Lit.variable(literal)
-            val value = if (stamps[variable] == epoch) {
+            val value = if (variable in stamps) {
                 if (values[variable]) 2 else 1
             } else frozen[variable].toInt()
             if (value == 0) {
@@ -350,7 +323,7 @@ internal class BooleanRepairClosure private constructor(
             if (interrupted(cancellation)) return false
             val literal = clauseLiterals[pos]
             val variable = Lit.variable(literal)
-            if (stamps[variable] == epoch || frozen[variable].toInt() != 0 ||
+            if (variable in stamps || frozen[variable].toInt() != 0 ||
                 supportState.invariants?.isDefinedBool(variable) == true
             ) continue
             if (cancellation.isCancelled()) return false
@@ -371,40 +344,38 @@ internal class BooleanRepairClosure private constructor(
 }
 
 private class BooleanSupportRepairs(
-    val rows: IntArray,
-    val clauseStamps: IntArray,
-    val unitRows: IntArray,
-    val unitStamps: IntArray,
-    private val breakStamps: IntArray,
+    val rows: IntArrayDeque,
+    val clauseStamps: GenerationMarks,
+    val unitRows: IntArrayDeque,
+    val unitStamps: GenerationMarks,
+    private val breakStamps: GenerationMarks,
     private val breakScores: IntArray,
-    private val objectiveStamps: IntArray,
+    private val objectiveStamps: GenerationMarks,
     private val objectiveScores: DoubleArray,
 ) {
-    private var epoch = 0
+    private var batchStarted = false
 
     fun beginBatch() {
         // Reversible grading sees one live assignment throughout a source's proposal batch.
-        if (epoch == Int.MAX_VALUE) {
-            breakStamps.fill(0)
-            objectiveStamps.fill(0)
-            epoch = 1
-        } else epoch++
+        batchStarted = true
+        breakStamps.clear()
+        objectiveStamps.clear()
     }
 
     fun breakScore(state: LocalSearchState, variable: Int): Int {
-        if (epoch == 0 || breakStamps[variable] != epoch) {
+        if (!batchStarted || variable !in breakStamps) {
             breakScores[variable] = state.breakScore(Move.BoolFlip(variable))
-            breakStamps[variable] = epoch
+            breakStamps.add(variable)
         }
         return breakScores[variable]
     }
 
     fun objectiveDelta(state: LocalSearchState, variable: Int): Double {
-        if (epoch == 0 || objectiveStamps[variable] != epoch) {
+        if (!batchStarted || variable !in objectiveStamps) {
             objectiveScores[variable] = state.shaping.objective?.let {
                 state.objectiveDelta(it, Move.BoolFlip(variable))
             } ?: 0.0
-            objectiveStamps[variable] = epoch
+            objectiveStamps.add(variable)
         }
         return objectiveScores[variable]
     }

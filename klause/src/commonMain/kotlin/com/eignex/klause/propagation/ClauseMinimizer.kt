@@ -8,6 +8,7 @@ import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MA
 import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_LIT_POS
 import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_ON_PATH
 import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_REDUNDANT
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -42,10 +43,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     // Shared iterative DFS scratchpad (per-variable byte marks, touched list, explicit stacks, and reason slice).
     private val scratch = RecursiveMinimizationScratch()
 
-    // Per-root redundancy generation stamps and per-intVar clause index for mixed integer/Boolean models.
-    // Pure-Boolean models never allocate these.
-    private var redGen = IntArray(0)
-    private var redEpoch = 0
+    private val redundantVars = GenerationMarks(0)
     private val intClauseGroupHead = MutableIntIntMap()
     private var clauseIntNext = IntArray(0)
     private var clauseIntKind = ByteArray(0)
@@ -54,18 +52,6 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
 
     fun reduce(learned: IntArrayList, currentLevel: Int): IntArrayList =
         binaryMinimize(minimize(learned, currentLevel), currentLevel)
-
-    private fun ensureRedGen(size: Int) {
-        if (redGen.size < size) redGen = IntArray(maxOf(size, redGen.size * 2))
-    }
-
-    private fun nextRedEpoch(): Int {
-        if (redEpoch == Int.MAX_VALUE) {
-            redGen.fill(0)
-            redEpoch = 0
-        }
-        return ++redEpoch
-    }
 
     private fun ensureIntClauseScratch(size: Int) {
         if (clauseIntNext.size >= size) return
@@ -112,7 +98,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         val bindingTop = state.bindingTop
         scratch.touched.clear()
         if (hasIntVars) {
-            ensureRedGen(universeSize)
+            redundantVars.ensureCapacity(universeSize)
             indexIntClauseLiterals(learned)
         }
         for (i in 0 until learned.size) {
@@ -135,7 +121,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
                 if (lvl == currentLevel) continue
                 val redundant = if (hasIntVars) {
-                    isRedundantInt(v, lit, m, universeSize, abstractLevels, learned, nextRedEpoch())
+                    isRedundantInt(v, lit, m, universeSize, abstractLevels, learned)
                 } else {
                     isRedundantBool(v, lit, m, universeSize, abstractLevels)
                 }
@@ -288,7 +274,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     }
 
     // Redundant iff every antecedent chain ends in a kept clause literal, a subsuming same-variable clause
-    // literal, or a level-0 fact. Using a fresh [epoch] per root and clearing MARK_IN_CLAUSE on each drop keeps
+    // literal, or a level-0 fact. Clearing redundancy marks per root and clearing MARK_IN_CLAUSE on each drop keeps
     // resolution strictly cycle-free even across same-variable integer channeling edges.
     @Suppress("LongParameterList")
     private fun isRedundantInt(
@@ -298,8 +284,8 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         universeSize: Int,
         abstractLevels: Long,
         learned: IntArrayList,
-        epoch: Int,
     ): Boolean {
+        redundantVars.clear()
         val numBoolVars = state.numBoolVars
         return scratch.isRedundant(
             rootVar = root,
@@ -319,11 +305,11 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             isClauseAnchor = { _, antLit, mask ->
                 (mask and MARK_IN_CLAUSE) != 0 && ((mask and MARK_LIT_POS) != 0) == Lit.isPositive(antLit)
             },
-            isAlreadyRedundant = { u, _ -> redGen[u] == epoch },
+            isAlreadyRedundant = { u, _ -> u in redundantVars },
             isExtraSubsumed = { u, antLit -> u >= numBoolVars && isSubsumedByKept(antLit, m, universeSize, learned) },
             markRedundant = { v, vm ->
                 m[v] = (vm and MARK_ON_PATH.inv()).toByte()
-                redGen[v] = epoch
+                redundantVars.add(v)
             },
             fillReason = { u, _, _, out -> graph.reasonSliceOf(u, out) },
             isStopped = { false },
