@@ -86,18 +86,6 @@ class ExactComparison(
             check(it == LinearOp.LE || it == LinearOp.GE) { "disequality requires an inequality direction" }
         }
     }
-
-    // Integral terms take no value between a strict integer bound and its neighbour, so an LP over the tightened row
-    // cannot rest on an endpoint the strict row excludes.
-    fun integerTightened(): ExactComparison {
-        if (!strict || hasReals || !ordered.coefficients.all { it.isInteger }) return this
-        val tightened = when (op) {
-            LinearOp.LE -> bound.integerUpperBound(strict)
-            LinearOp.GE -> bound.integerLowerBound(strict)
-            LinearOp.EQ, LinearOp.NE -> return this
-        }
-        return ExactComparison(ordered, tightened, op, strict = false, hasReals = false)
-    }
 }
 
 // Under a false activator the row states its exact complement, not a big-M weakening.
@@ -130,37 +118,6 @@ class ExactRowForm(
     val ordered: ExactOrderedTerms,
 ) {
     val hasBooleanTerms get() = booleanLiterals.isNotEmpty()
-
-    fun sameNumericInputs(previous: List<BigFraction>, current: List<BigFraction>, visit: () -> Boolean): Boolean {
-        for (column in ordered.columns) {
-            if (!visit() || previous[column] != current[column]) return false
-        }
-        return true
-    }
-
-    fun hintComparison(
-        booleanValue: (Int) -> Boolean?,
-        admit: (BigFraction) -> Boolean,
-        preflight: (BigFraction, BigFraction) -> Boolean,
-    ): ExactComparison? {
-        if (!admit(rhs)) return null
-        for (index in 0 until ordered.size) {
-            if (!admit(ordered.coefficientAt(index))) return null
-        }
-        var bound = rhs
-        for (k in booleanLiterals.indices) {
-            val literal = booleanLiterals[k]
-            val value = booleanValue(Lit.variable(literal)) ?: return null
-            val coefficient = booleanCoefficients[k]
-            if (!admit(coefficient)) return null
-            if (value == Lit.isPositive(literal)) {
-                if (!preflight(bound, coefficient)) return null
-                bound -= coefficient
-                if (!admit(bound)) return null
-            }
-        }
-        return ExactComparison(ordered, bound, relation, strict, hasReals)
-    }
 
     fun comparison(truth: Boolean, booleanValue: (Int) -> Boolean): ExactComparison {
         var bound = rhs

@@ -307,19 +307,18 @@ class DifferenceEngineTest {
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
         val paths = DifferencePathScratch(engine.numNodes)
-        val open = IntArrayList().apply { add(2) }
-        val violated = IntArrayList()
-        assertEquals(
-            DifferencePathCompletion.Completed,
-            engine.shortestPathsForOpenBucket(engine.target[2], open, violated, paths, ExecutionControl.Never),
-        )
+        engine.prepareOpenBucket(engine.target[2], paths)
+        assertTrue(engine.recordOpenBucketEdge(2, paths, ExecutionControl.Never))
+        assertEquals(DifferencePathCompletion.Completed, engine.resumeOpenBucketPaths(paths, ExecutionControl.Never))
         val path = assertNotNull(paths.pathTo(engine.source[2], engine.source))
         assertEquals(listOf(1, 0), path.toList())
         assertTrue(engine.verifyNegativeCycle(2, path, ExecutionControl.Never))
         var work = 0L
         val stop = ExecutionControl(Cancellation { work >= 3L }, WorkMeter { work += it })
 
-        val result = engine.shortestPathsForOpenBucket(engine.target[2], open, violated, paths, stop)
+        engine.prepareOpenBucket(engine.target[2], paths)
+        assertTrue(engine.recordOpenBucketEdge(2, paths, stop))
+        val result = engine.resumeOpenBucketPaths(paths, stop)
 
         assertEquals(DifferencePathCompletion.Abandoned, result)
         assertNull(paths.pathTo(engine.source[2], engine.source))

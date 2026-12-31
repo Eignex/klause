@@ -3,7 +3,6 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.collections.siftHeapDown
 import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.BigFraction
@@ -63,18 +62,6 @@ internal class DifferencePathScratch(size: Int) {
         exactDistance[origin] = BigFraction.ZERO
         distanceEps[origin] = 0L
         reach(origin, -1, stop)
-    }
-
-    // Starts a query from `source` that is over once all `endpoints` are settled, or without any, once no reached node
-    // is left.
-    fun begin(source: Int, endpoints: IntIndexedCollection, exact: Boolean, stop: ExecutionControl) {
-        prepare(source, exact)
-        val accounting = stop.accounting
-        for (i in 0 until endpoints.size) {
-            accounting?.charge(1)
-            addEndpoint(endpoints[i])
-        }
-        startSearch(stop)
     }
 
     // The Dijkstra loop of a begun query: settles the nearest node and hands it to `relax` until the query is over.

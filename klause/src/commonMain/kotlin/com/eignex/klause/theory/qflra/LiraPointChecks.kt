@@ -17,7 +17,6 @@ internal class LiraPointChecks(
     private val floatPointChecks = PointChecks()
     private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
-    private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
 
     // Empty scope pushes keep the exact same model, and pops below a checked state move to an ancestor whose active
     // bounds are a subset of the certified state. Updating the cached state token preserves O(changed)
@@ -43,7 +42,6 @@ internal class LiraPointChecks(
         floatPointChecks.accept(null)
         pendingPointProof = null
         definitionPoint = HashMap()
-        sourcePoint = HashMap()
     }
 
     fun retainCertifiedPoint(witness: ExactLpWitness): List<BigFraction> {
@@ -73,7 +71,6 @@ internal class LiraPointChecks(
             checkedPoint = if (immutable) point else point.toList()
             pointChecks.accept(null)
             definitionPoint.clear()
-            sourcePoint.clear()
         }
         val proof = pendingPointProof?.takeIf { it.point === point }
         val previousState = proof?.state ?: pointChecks.state

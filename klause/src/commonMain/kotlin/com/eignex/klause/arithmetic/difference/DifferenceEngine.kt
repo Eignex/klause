@@ -185,7 +185,8 @@ internal class DifferenceEngine private constructor(
         }
         if (!lane.reducedIsNegative()) return DifferenceActivation.Consistent.Slack
         if (!lane.raiseLimit()) return null
-        scratch.begin(v, EMPTY_ENDPOINTS, lane.exact, stop)
+        scratch.prepare(v, lane.exact)
+        scratch.startSearch(stop)
         settledNodes.clear()
         val completion = scratch.settle(stop) { x ->
             settledNodes.add(x)
@@ -194,8 +195,8 @@ internal class DifferenceEngine private constructor(
                 val path = scratch.pathTo(u, source, stop) ?: return DifferenceActivation.Abandoned
                 return DifferenceActivation.Conflict(path + edge)
             }
-            relax(
-                x, scratch, bounded = true, stop, accounting,
+            relaxFrom(
+                x, activeHead[x], scratch, bounded = true, stop, accounting,
                 interrupted = { return DifferenceActivation.Abandoned },
                 undecided = { return null },
             )
@@ -546,42 +547,7 @@ internal class DifferenceEngine private constructor(
         return null
     }
 
-    // Filters open edges into `origin` to those violated by the current feasible potential
-    // (`gamma(e) < (0, 0)`), then runs bounded reduced-weight Dijkstra pruned at `max(-gamma(e))`.
-    // Edges already satisfied by the current potential cannot close a negative cycle.
-    @Suppress("ReturnCount")
-    fun shortestPathsForOpenBucket(
-        origin: Int,
-        openEdges: IntArrayList,
-        violatedEdges: IntArrayList,
-        paths: DifferencePathScratch,
-        stop: ExecutionControl,
-    ): DifferencePathCompletion {
-        violatedEdges.clear()
-        prepareOpenBucket(origin, paths)
-        val accounting = stop.accounting
-        for (i in 0 until openEdges.size) {
-            accounting?.charge(1)
-            if (stop()) return DifferencePathCompletion.Abandoned.also { paths.completion = it }
-            val edge = openEdges[i]
-            if (recordOpenBucketEdge(edge, paths, stop)) violatedEdges.add(edge)
-        }
-        if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined.also { paths.completion = it }
-        return resumeOpenBucketPaths(paths, stop)
-    }
-
     // Relaxes the active edges out of the settled node `x`, keeping distances below the limit when `bounded`.
-    @Suppress("LongParameterList")
-    private inline fun relax(
-        x: Int,
-        paths: DifferencePathScratch,
-        bounded: Boolean,
-        stop: ExecutionControl,
-        accounting: WorkMeter?,
-        interrupted: () -> Nothing,
-        undecided: () -> Nothing,
-    ) = relaxFrom(x, activeHead[x], paths, bounded, stop, accounting, { interrupted() }, undecided)
-
     @Suppress("LongParameterList")
     private inline fun relaxFrom(
         x: Int,
@@ -808,7 +774,6 @@ internal class DifferenceEngine private constructor(
     }
 
     internal companion object {
-        private val EMPTY_ENDPOINTS = IntArrayList()
         private val EMPTY_INT_ARRAY = IntArray(0)
 
         // Without an active edge any potentials are feasible.

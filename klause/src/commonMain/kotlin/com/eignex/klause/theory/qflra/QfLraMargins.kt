@@ -14,8 +14,8 @@ internal const val TIGHT_ROW_RELATIVE: Double = 1e-12
 // to within rounding take pivots ahead of tolerance-admitted rows.
 internal const val SEATED_ROW_RELATIVE: Double = 1e-9
 
-// Maximum distance from an integer value or declared integer bound for a partial float LP primal to be retained as a
-// hint point; matches the `1e-9` tight residual tolerance of `ExactFactorComparison.floatAccepts`.
+// Tight residual slack for a retained float LP point at a closed bound. Scale by the activity and bound
+// so a large row can absorb proportionally more rounding error.
 internal const val FLOAT_HINT_INTEGER_TOLERANCE: Double = 1e-9
 
 // Minimum strict-margin column value required to retain a partial float LP point for phase hints; below this the
