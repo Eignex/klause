@@ -115,4 +115,147 @@ class ClausePagesTest {
         assertContentEquals(intArrayOf(130, 131, 132), pages[1])
         assertContentEquals(intArrayOf(138, 139, 140), pages[2])
     }
+
+    @Test
+    fun `staged pages should grow page zero geometrically and later pages in two steps`() {
+        val pages = ClausePages(stagedPageGrowth = true)
+        pages.add(intArrayOf(1, 2))
+        assertEquals(1, pages.pageFor(0).lengths.size)
+
+        repeat(63) { pages.add(intArrayOf(it + 3, it + 4)) }
+        assertEquals(ClausePages.PAGE_SIZE, pages.pageFor(0).lengths.size)
+
+        pages.add(intArrayOf(100, 101))
+        val firstOffsets = pages.pageFor(64).offsets
+        val firstLengths = pages.pageFor(64).lengths
+        assertEquals(CLAUSE_PAGE_STAGED_INITIAL_ROWS, firstLengths.size)
+
+        for (index in 65 until 64 + CLAUSE_PAGE_STAGED_INITIAL_ROWS) pages.add(intArrayOf(index, -index))
+        assertTrue(pages.pageFor(64).offsets === firstOffsets)
+        assertTrue(pages.pageFor(64).lengths === firstLengths)
+
+        pages.add(intArrayOf(200, 201))
+        val fullOffsets = pages.pageFor(64).offsets
+        val fullLengths = pages.pageFor(64).lengths
+        assertEquals(ClausePages.PAGE_SIZE, fullLengths.size)
+
+        for (index in 64 + CLAUSE_PAGE_STAGED_INITIAL_ROWS + 1 until 128) pages.add(intArrayOf(index, -index))
+        assertTrue(pages.pageFor(64).offsets === fullOffsets)
+        assertTrue(pages.pageFor(64).lengths === fullLengths)
+        assertContentEquals(intArrayOf(100, 101), pages[64])
+        assertContentEquals(intArrayOf(200, 201), pages[64 + CLAUSE_PAGE_STAGED_INITIAL_ROWS])
+        assertContentEquals(intArrayOf(127, -127), pages[127])
+    }
+
+    @Test
+    fun `geometric pages should charge metadata growth only on growth steps and price scan tracking`() {
+        val plain = ClausePages()
+        val initialPlain = plain.admissionWork(2)
+        plain.add(intArrayOf(1, 2))
+        val growToTwoPlain = plain.admissionWork(2)
+        plain.add(intArrayOf(3, 4))
+        val growToFourPlain = plain.admissionWork(2)
+        plain.add(intArrayOf(5, 6))
+        val steadyPlain = plain.admissionWork(2)
+
+        val tracked = ClausePages(trackScan = true)
+        val initialTracked = tracked.admissionWork(2)
+        tracked.add(intArrayOf(1, 2))
+        val growToTwoTracked = tracked.admissionWork(2)
+        tracked.add(intArrayOf(3, 4))
+        tracked.add(intArrayOf(5, 6))
+        val steadyTracked = tracked.admissionWork(2)
+
+        assertTrue(initialPlain > steadyPlain)
+        assertTrue(growToTwoPlain > steadyPlain)
+        assertTrue(growToFourPlain > growToTwoPlain)
+        assertTrue(initialTracked > initialPlain)
+        assertTrue(growToTwoTracked > growToTwoPlain)
+        assertEquals(steadyPlain, steadyTracked)
+    }
+
+    @Test
+    fun `staged pages should charge growth at creation the full-page step and post-trim regrowth`() {
+        val geometric = ClausePages()
+        val staged = ClausePages(stagedPageGrowth = true)
+        repeat(ClausePages.PAGE_SIZE) {
+            geometric.add(intArrayOf(it, it + 1))
+            staged.add(intArrayOf(it, it + 1))
+        }
+
+        val geometricFirst = geometric.admissionWork(2)
+        val stagedFirst = staged.admissionWork(2)
+        assertTrue(stagedFirst > geometricFirst)
+        staged.add(intArrayOf(10, 20))
+        val stagedSteady = staged.admissionWork(2)
+        assertTrue(stagedFirst > stagedSteady)
+
+        repeat(CLAUSE_PAGE_STAGED_INITIAL_ROWS - 1) { staged.add(intArrayOf(it, it + 1)) }
+        val stepToFullWork = staged.admissionWork(2)
+        assertTrue(stepToFullWork > stagedSteady)
+        staged.add(intArrayOf(30, 40))
+        assertEquals(ClausePages.PAGE_SIZE, staged.pageFor(64).lengths.size)
+        assertEquals(stagedSteady, staged.admissionWork(2))
+
+        for (index in 65 until staged.size) staged.release(index)
+        val trimWork = staged.trimTo(65)
+        assertTrue(trimWork > 1L)
+        assertEquals(1, staged.pageFor(64).lengths.size)
+
+        val regrowWork = staged.admissionWork(2)
+        assertTrue(regrowWork > stagedSteady)
+        staged.add(intArrayOf(50, 60))
+        assertEquals(CLAUSE_PAGE_STAGED_INITIAL_ROWS, staged.pageFor(64).lengths.size)
+        assertContentEquals(intArrayOf(10, 20), staged[64])
+        assertContentEquals(intArrayOf(50, 60), staged[65])
+    }
+
+    @Test
+    fun `compaction and remapping should preserve survivors and staged regrowth across pages`() {
+        val pages = ClausePages(stagedPageGrowth = true)
+        repeat(192) { pages.add(intArrayOf(it, it + 1)) }
+        val retained = BooleanArray(192) { it < 64 || (it >= 128 && it < 134) }
+        val remap = IntArray(192) { -1 }
+        var next = 0
+        for (i in retained.indices) if (retained[i]) remap[i] = next++
+        val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+
+        pages.prepareRemap(budget)
+        pages.prepareRetainedRemap(budget, retained)
+        var work = 0L
+        pages.compactRemap(remap, newCount = next, charge = { work += it })
+
+        assertEquals(70, pages.size)
+        assertEquals(6, pages.pageFor(69).lengths.size)
+        assertTrue(work > 0L)
+        assertContentEquals(intArrayOf(128, 129), pages[64])
+        assertContentEquals(intArrayOf(133, 134), pages[69])
+
+        pages.add(intArrayOf(999, 1000))
+        assertEquals(CLAUSE_PAGE_STAGED_INITIAL_ROWS, pages.pageFor(64).lengths.size)
+        assertContentEquals(intArrayOf(999, 1000), pages[70])
+    }
+
+    @Test
+    fun `moving into an empty page should reflect staged allocation and forward in-page growth`() {
+        val geometric = ClausePages()
+        repeat(129) { geometric.add(intArrayOf(it, it + 1)) }
+        for (i in 64..127) geometric.release(i)
+        val geometricWork = geometric.move(128, 64)
+
+        val staged = ClausePages(stagedPageGrowth = true)
+        repeat(129) { staged.add(intArrayOf(it, it + 1)) }
+        for (i in 64..127) staged.release(i)
+        val stagedWork = staged.move(128, 64)
+
+        assertTrue(stagedWork > geometricWork)
+        assertEquals(CLAUSE_PAGE_STAGED_INITIAL_ROWS, staged.pageFor(64).lengths.size)
+        assertContentEquals(intArrayOf(128, 129), staged[64])
+
+        val forwardGrowWork = staged.move(64, 64 + CLAUSE_PAGE_STAGED_INITIAL_ROWS)
+        val inPlaceMoveWork = staged.move(64 + CLAUSE_PAGE_STAGED_INITIAL_ROWS, 64)
+        assertTrue(forwardGrowWork > inPlaceMoveWork)
+        assertEquals(ClausePages.PAGE_SIZE, staged.pageFor(64).lengths.size)
+        assertContentEquals(intArrayOf(128, 129), staged[64])
+    }
 }

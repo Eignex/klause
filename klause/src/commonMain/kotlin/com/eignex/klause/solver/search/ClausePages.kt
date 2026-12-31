@@ -19,8 +19,16 @@ internal class ClauseLiteralSlice(
 
 // The literals of learned clauses, by clause id. Each 64-row page packs its clauses' literals into one flat IntArray
 // slab so unit propagation and conflict analysis avoid per-clause heap objects, and a page goes with its last clause.
-internal class ClausePages(private val trackScan: Boolean = false) {
-    internal class Page(capacity: Int, initialSlabCapacity: Int, private val trackScan: Boolean = false) {
+internal class ClausePages(
+    private val trackScan: Boolean = false,
+    private val stagedPageGrowth: Boolean = false,
+) {
+    internal class Page(
+        capacity: Int,
+        initialSlabCapacity: Int,
+        private val trackScan: Boolean = false,
+        private val stagedGrowth: Boolean = false,
+    ) {
         var offsets = IntArray(capacity)
         var lengths = IntArray(capacity)
         var scan = if (trackScan) IntArray(capacity) else emptyIntArray()
@@ -29,11 +37,15 @@ internal class ClausePages(private val trackScan: Boolean = false) {
         var liveLiterals = 0
         var live = 0
 
-        fun growthWork(required: Int, addedLiterals: Int): Long {
-            var work = 0L
+        fun metaGrowthWork(required: Int): Long {
+            if (required <= lengths.size) return 0L
             val metaFactor = if (trackScan) 6L else 4L
             val metaCopy = if (trackScan) 3L else 2L
-            if (required > lengths.size) work += pageCapacityFor(required) * metaFactor + lengths.size * metaCopy + 4L
+            return clausePageCapacity(stagedGrowth, required) * metaFactor + lengths.size * metaCopy + 4L
+        }
+
+        fun growthWork(required: Int, addedLiterals: Int): Long {
+            var work = metaGrowthWork(required)
             val cap = growthCapacity(addedLiterals)
             if (cap != 0) {
                 work += cap * 2L + liveLiterals + 4L
@@ -44,7 +56,7 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
         fun growTo(required: Int) {
             if (required > lengths.size) {
-                val cap = pageCapacityFor(required)
+                val cap = clausePageCapacity(stagedGrowth, required)
                 offsets = offsets.copyOf(cap)
                 lengths = lengths.copyOf(cap)
                 if (trackScan) scan = scan.copyOf(cap)
@@ -108,7 +120,7 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
         fun append(slot: Int, source: IntArray, from: Int, to: Int) {
             ensureSlab(to - from)
-            growTo(slot + 1)
+            if (slot >= lengths.size) growTo(slot + 1)
             source.copyInto(slab, destinationOffset = slabUsed, startIndex = from, endIndex = to)
             offsets[slot] = slabUsed
             lengths[slot] = to - from
@@ -131,6 +143,8 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
     fun pageFor(index: Int): Page = checkNotNull(pageOrNull(index))
 
+    private fun isStaged(pageIndex: Int): Boolean = stagedPageGrowth && pageIndex > 0
+
     private fun tableCapacityFor(page: Int): Int =
         if (page < pages.size) pages.size else maxOf(page + 1, pages.size * 2)
 
@@ -144,11 +158,12 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
     fun admissionWorkAt(targetIndex: Int, literals: Int): Long {
         val required = (targetIndex and PAGE_MASK) + 1
-        val tableCapacity = tableCapacityFor(targetIndex ushr PAGE_SHIFT)
+        val pageIndex = targetIndex ushr PAGE_SHIFT
+        val tableCapacity = tableCapacityFor(pageIndex)
         val growth = if (tableCapacity > pages.size) tableCapacity * 2L else 0L
         val metaFactor = if (trackScan) 6L else 4L
         val allocation = pageOrNull(targetIndex)?.growthWork(required, literals)
-            ?: (pageCapacityFor(required) * metaFactor + slabCapacityFor(0, literals) * 2L + 8L)
+            ?: (clausePageCapacity(isStaged(pageIndex), required) * metaFactor + slabCapacityFor(0, literals) * 2L + 8L)
         return literals * 2L + 12L + growth + allocation
     }
 
@@ -156,9 +171,16 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 
     fun addAt(targetIndex: Int, literals: IntArray) {
         val slot = targetIndex and PAGE_MASK
+        val pageIndex = targetIndex ushr PAGE_SHIFT
+        val staged = isStaged(pageIndex)
         val page = pageOrNull(targetIndex)
-            ?: Page(pageCapacityFor(slot + 1), slabCapacityFor(0, literals.size), trackScan).also {
-                install(targetIndex ushr PAGE_SHIFT, it)
+            ?: Page(
+                clausePageCapacity(staged, slot + 1),
+                slabCapacityFor(0, literals.size),
+                trackScan,
+                stagedGrowth = staged,
+            ).also {
+                install(pageIndex, it)
             }
         page.append(slot, literals, 0, literals.size)
         if (targetIndex >= size) size = targetIndex + 1
@@ -255,7 +277,10 @@ internal class ClausePages(private val trackScan: Boolean = false) {
         val targetIndex = target ushr PAGE_SHIFT
         val targetSlot = target and PAGE_MASK
         if (sourceIndex == targetIndex) {
-            sourcePage.growTo(targetSlot + 1)
+            if (targetSlot >= sourcePage.lengths.size) {
+                work += sourcePage.metaGrowthWork(targetSlot + 1)
+                sourcePage.growTo(targetSlot + 1)
+            }
             check(sourcePage.lengths[targetSlot] == 0)
             sourcePage.offsets[targetSlot] = srcStart
             sourcePage.lengths[targetSlot] = len
@@ -263,14 +288,19 @@ internal class ClausePages(private val trackScan: Boolean = false) {
             sourcePage.lengths[sourceSlot] = 0
             return work
         }
+        val staged = isStaged(targetIndex)
         val targetPage = pageOrNull(target)
-            ?: Page(pageCapacityFor(targetSlot + 1), slabCapacityFor(0, len), trackScan).also {
+            ?: Page(
+                clausePageCapacity(staged, targetSlot + 1),
+                slabCapacityFor(0, len),
+                trackScan,
+                stagedGrowth = staged,
+            ).also {
                 install(targetIndex, it)
                 work += it.lengths.size * (if (trackScan) 6L else 4L) + it.slab.size * 2L + 8L
             }
         work += targetPage.growthWork(targetSlot + 1, len)
-        targetPage.growTo(targetSlot + 1)
-        check(targetPage.lengths[targetSlot] == 0)
+        check(targetSlot >= targetPage.lengths.size || targetPage.lengths[targetSlot] == 0)
         targetPage.append(targetSlot, sourcePage.slab, srcStart, srcStart + len)
         if (trackScan) targetPage.scan[targetSlot] = sourcePage.scan[sourceSlot]
         sourcePage.lengths[sourceSlot] = 0
@@ -390,3 +420,9 @@ internal class ClausePages(private val trackScan: Boolean = false) {
 }
 
 internal fun pageCapacityFor(rows: Int): Int = 1 shl (Int.SIZE_BITS - (rows - 1).countLeadingZeroBits())
+
+private fun clausePageCapacity(staged: Boolean, required: Int): Int = when {
+    !staged -> pageCapacityFor(required)
+    required <= CLAUSE_PAGE_STAGED_INITIAL_ROWS -> CLAUSE_PAGE_STAGED_INITIAL_ROWS
+    else -> ClausePages.PAGE_SIZE
+}
