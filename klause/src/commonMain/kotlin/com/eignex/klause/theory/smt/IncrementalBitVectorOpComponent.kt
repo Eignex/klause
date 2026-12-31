@@ -50,9 +50,19 @@ import com.eignex.util.numbers.unaryMinus
  * size ([SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT]).
  */
 internal class IncrementalBitVectorOpComponent(
-    private val onBoolAllocated: (Int) -> Unit,
+    private val onBoolAllocated: BoolAllocationListener,
     private val unassignedBoolValue: UnassignedBoolValue? = null,
 ) : SearchComponent, NonAssertingComponent {
+
+    // Notifies the session of a newly allocated dynamic Boolean literal without boxing.
+    fun interface BoolAllocationListener {
+        operator fun invoke(literal: Int)
+    }
+
+    // Allocates one output bit literal without boxing across the callback boundary.
+    fun interface LiteralAllocator {
+        operator fun invoke(): Int
+    }
 
     // Completed value of an unassigned Boolean variable not filled by this component.
     fun interface UnassignedBoolValue {
@@ -61,7 +71,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
-    private val entryByKey = HashMap<OpKey, LazyOpEntry>()
+    private var entryHashTable = EMPTY_INT_ARRAY
     private val constantsByWidth = MutableIntObjectMap<WordConstants>()
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
@@ -78,6 +88,8 @@ internal class IncrementalBitVectorOpComponent(
     private var context: SearchContext? = null
 
     val blastedClauseCount: Long get() = totalBlastedClauses
+    internal var wholeProducerHits: Long = 0L
+        private set
 
     fun configure(trueLiteral: Int) {
         trueLit = trueLiteral
@@ -90,40 +102,41 @@ internal class IncrementalBitVectorOpComponent(
         lhs: IntArray,
         rhs: IntArray = EMPTY_INT_ARRAY,
         condLit: Int = -1,
-        allocateLit: () -> Int,
+        allocateLit: LiteralAllocator,
     ): IntArray {
-        val (canonLhs, canonRhs) = if (kind.commutative && !kind.unary && compareBits(lhs, rhs) > 0) {
-            rhs to lhs
-        } else {
-            lhs to rhs
-        }
-        // The key and the deferred operation share one immutable snapshot of the caller's bits.
-        val key = OpKey(
-            kind, condLit, canonLhs.copyOf(), if (canonRhs.isEmpty()) EMPTY_INT_ARRAY else canonRhs.copyOf(),
-        )
-        entryByKey[key]?.let { return it.result }
+        val swap = kind.commutative && !kind.unary && compareBits(lhs, rhs) > 0
+        val canonLhs = if (swap) rhs else lhs
+        val canonRhs = if (swap) lhs else rhs
+        val keyHash = opKeyHash(kind, condLit, canonLhs, canonRhs)
+        findEntry(kind, condLit, canonLhs, canonRhs, keyHash)?.let { return it.result }
         val resultWidth = if (kind.predicate) 1 else canonLhs.size
         val result = IntArray(resultWidth) { allocateLit() }
+        // Retain immutable snapshots of the caller's operand bit arrays after cache miss and allocation.
+        val lhsCopy = canonLhs.copyOf()
+        val rhsCopy = if (canonRhs.isEmpty()) EMPTY_INT_ARRAY else canonRhs.copyOf()
         val entryIndex = entries.size
-        val lhsMatch = matchWholeProducer(canonLhs)
-        val rhsMatch = if (canonRhs.isEmpty()) null else matchWholeProducer(canonRhs)
+        val lhsMatch = matchWholeProducer(lhsCopy)
+        val rhsMatch = if (rhsCopy.isEmpty()) -1 else matchWholeProducer(rhsCopy)
         val entry = LazyOpEntry(
             index = entryIndex,
             kind = kind,
-            lhs = key.lhs,
-            rhs = key.rhs,
+            lhs = lhsCopy,
+            rhs = rhsCopy,
             condLit = condLit,
+            keyHash = keyHash,
             result = result,
-            lhsProducer = lhsMatch,
-            rhsProducer = rhsMatch,
+            lhsProducer = if (lhsMatch >= 0) entries[lhsMatch ushr 1] else null,
+            lhsProducerInverted = lhsMatch >= 0 && (lhsMatch and 1) != 0,
+            rhsProducer = if (rhsMatch >= 0) entries[rhsMatch ushr 1] else null,
+            rhsProducerInverted = rhsMatch >= 0 && (rhsMatch and 1) != 0,
         )
         entries.add(entry)
         unblastedCount++
-        entryByKey[key] = entry
+        insertEntry(entryIndex, keyHash)
         producerIndex.record(entryIndex, result, entry.resultBaseVar)
-        if (kind == LazyBvOpKind.MUL && canonLhs.isNotEmpty()) {
+        if (kind == LazyBvOpKind.MUL && lhsCopy.isNotEmpty()) {
             // Bit 0 of a product is simply `lhs[0] & rhs[0]`; emitting 3 clauses propagates parity immediately.
-            emitAndEquivalence(result[0], canonLhs[0], canonRhs[0], pendingClauses::add)
+            emitAndEquivalence(result[0], lhsCopy[0], rhsCopy[0], pendingClauses::add)
         }
         context?.requestPropagation()
         return result
@@ -320,8 +333,12 @@ internal class IncrementalBitVectorOpComponent(
             a = BIG_ZERO
             b = BIG_ZERO
         } else {
-            a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer)
-            b = if (!kind.unary) leafUnsigned(context, dense, entry.rhs, entry.rhsProducer) else BIG_ZERO
+            a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer, entry.lhsProducerInverted)
+            b = if (!kind.unary) {
+                leafUnsigned(context, dense, entry.rhs, entry.rhsProducer, entry.rhsProducerInverted)
+            } else {
+                BIG_ZERO
+            }
             storeWordResult(entry, evaluateWord(entry, a, b), allUnassigned = false)
         }
         val result = entry.result
@@ -494,7 +511,8 @@ internal class IncrementalBitVectorOpComponent(
                     val (quotient, remainder) = circuit.unsignedDivRem(lhsList, rhsList)
                     val divides = entry.kind == LazyBvOpKind.UDIV
                     val siblingKind = if (divides) LazyBvOpKind.UREM else LazyBvOpKind.UDIV
-                    val sibling = entryByKey[OpKey(siblingKind, -1, entry.lhs, entry.rhs)]
+                    val siblingHash = opKeyHash(siblingKind, -1, entry.lhs, entry.rhs)
+                    val sibling = findEntry(siblingKind, -1, entry.lhs, entry.rhs, siblingHash)
                     if (sibling != null && !sibling.blasted) {
                         bindBitEquality(sibling.result, if (divides) remainder else quotient, state::emit)
                         pairedEntry = sibling
@@ -523,9 +541,10 @@ internal class IncrementalBitVectorOpComponent(
     private fun commitPendingBlast(context: SearchContext): BlastOutcome {
         val pending = pendingBlast ?: return BlastOutcome.BLASTED
         if (pending.rollingBack) return rollbackPendingBlast(context, pending)
+        val session = context as? SearchSession
         while (pending.allocatedCount < pending.tempGateCount) {
-            val variable = context.allocateBoolean()
-            if (variable == null) {
+            val variable = session?.allocateBooleanRaw() ?: (context.allocateBoolean() ?: -1)
+            if (variable < 0) {
                 if (context.cancelled()) return BlastOutcome.CANCELLED
                 // Atom registry exhausted without cancellation: fix already-allocated gates to false
                 // so they cannot become unconstrained decision variables.
@@ -671,22 +690,85 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun matchWholeProducer(bits: IntArray): ProducerMatch? {
-        if (bits.isEmpty() || bits.size > Long.SIZE_BITS) return null
+    private fun opKeyHash(kind: LazyBvOpKind, condLit: Int, lhs: IntArray, rhs: IntArray): Int {
+        var h = ((kind.ordinal * 31 + condLit) * 31 + lhs.contentHashCode()) * 31 + rhs.contentHashCode()
+        h = h xor (h ushr 16)
+        return h
+    }
+
+    private fun findEntry(
+        kind: LazyBvOpKind,
+        condLit: Int,
+        lhs: IntArray,
+        rhs: IntArray,
+        keyHash: Int,
+    ): LazyOpEntry? {
+        val table = entryHashTable
+        if (table.isEmpty()) return null
+        val mask = table.size - 1
+        var slot = keyHash and mask
+        while (true) {
+            val stored = table[slot]
+            if (stored == 0) return null
+            val entry = entries[stored - 1]
+            if (entry.keyHash == keyHash && entry.kind == kind && entry.condLit == condLit &&
+                entry.lhs.contentEquals(lhs) && entry.rhs.contentEquals(rhs)
+            ) {
+                return entry
+            }
+            slot = (slot + 1) and mask
+        }
+    }
+
+    private fun insertEntry(entryIndex: Int, keyHash: Int) {
+        var table = entryHashTable
+        if (table.isEmpty()) {
+            table = IntArray(SmtTuning.LAZY_BV_KEY_TABLE_INITIAL_CAPACITY)
+            entryHashTable = table
+        } else if (entries.size.toLong() * 2L > table.size.toLong() && table.size < MAX_KEY_TABLE_CAPACITY) {
+            table = growEntryTable(table)
+        }
+        val mask = table.size - 1
+        var slot = keyHash and mask
+        while (table[slot] != 0) {
+            slot = (slot + 1) and mask
+        }
+        table[slot] = entryIndex + 1
+    }
+
+    private fun growEntryTable(oldTable: IntArray): IntArray {
+        val newCapacity = oldTable.size shl 1
+        val newTable = IntArray(newCapacity)
+        val mask = newCapacity - 1
+        for (stored in oldTable) {
+            if (stored == 0) continue
+            var slot = entries[stored - 1].keyHash and mask
+            while (newTable[slot] != 0) {
+                slot = (slot + 1) and mask
+            }
+            newTable[slot] = stored
+        }
+        entryHashTable = newTable
+        return newTable
+    }
+
+    // Encodes a whole-word match as `(entryIndex shl 1) or invertedBit`, or -1 when unmatched.
+    private fun matchWholeProducer(bits: IntArray): Int {
+        if (bits.isEmpty() || bits.size > Long.SIZE_BITS) return -1
         val firstLit = bits[0]
         val firstVar = firstLit ushr 1
         val idx = producerIndex.entryOf(firstVar)
-        if (idx < 0) return null
+        if (idx < 0) return -1
         val producer = entries[idx]
         if (producer.result.size != bits.size || producerIndex.bitOf(idx, producer.resultBaseVar, firstVar) != 0) {
-            return null
+            return -1
         }
         val expectedXor = firstLit xor producer.result[0]
-        if (expectedXor != 0 && expectedXor != 1) return null
+        if (expectedXor != 0 && expectedXor != 1) return -1
         for (i in 1 until bits.size) {
-            if (bits[i] != (producer.result[i] xor expectedXor)) return null
+            if (bits[i] != (producer.result[i] xor expectedXor)) return -1
         }
-        return ProducerMatch(producer, expectedXor == 1)
+        return (idx shl 1) or expectedXor
     }
 
     private fun ensureDependencies(
@@ -747,13 +829,13 @@ internal class IncrementalBitVectorOpComponent(
         entry: LazyOpEntry,
     ) {
         val gen = checkGeneration
-        val lp = entry.lhsProducer?.entry
+        val lp = entry.lhsProducer
         if (lp != null) {
             if (!lp.blasted && lp.evalStamp != gen) evalStack.add(lp.index)
         } else {
             pushBitDependencies(context, dense, entry.lhs)
         }
-        val rp = entry.rhsProducer?.entry
+        val rp = entry.rhsProducer
         if (rp != null) {
             if (!rp.blasted && rp.evalStamp != gen) evalStack.add(rp.index)
         } else if (entry.rhs.isNotEmpty()) {
@@ -798,8 +880,12 @@ internal class IncrementalBitVectorOpComponent(
             evaluateBitwiseLeaf(context, dense, entry, allUnassigned = true)
             return
         }
-        val a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer)
-        val b = if (!kind.unary) leafUnsigned(context, dense, entry.rhs, entry.rhsProducer) else BIG_ZERO
+        val a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer, entry.lhsProducerInverted)
+        val b = if (!kind.unary) {
+            leafUnsigned(context, dense, entry.rhs, entry.rhsProducer, entry.rhsProducerInverted)
+        } else {
+            BIG_ZERO
+        }
         storeWordResult(entry, evaluateWord(entry, a, b), allUnassigned = true)
     }
 
@@ -822,13 +908,13 @@ internal class IncrementalBitVectorOpComponent(
         if (width <= Long.SIZE_BITS) {
             entry.cachedSmallValue = when (kind) {
                 LazyBvOpKind.ITE -> if (leafTruth(context, dense, entry.condLit)) {
-                    leafOperandSmall(context, dense, lhs, entry.lhsProducer)
+                    leafOperandSmall(context, dense, lhs, entry.lhsProducer, entry.lhsProducerInverted)
                 } else {
-                    leafOperandSmall(context, dense, rhs, entry.rhsProducer)
+                    leafOperandSmall(context, dense, rhs, entry.rhsProducer, entry.rhsProducerInverted)
                 }
                 else -> {
-                    val a = leafOperandSmall(context, dense, lhs, entry.lhsProducer)
-                    val b = leafOperandSmall(context, dense, rhs, entry.rhsProducer)
+                    val a = leafOperandSmall(context, dense, lhs, entry.lhsProducer, entry.lhsProducerInverted)
+                    val b = leafOperandSmall(context, dense, rhs, entry.rhsProducer, entry.rhsProducerInverted)
                     when (kind) {
                         LazyBvOpKind.AND -> a and b
                         LazyBvOpKind.OR -> a or b
@@ -957,14 +1043,13 @@ internal class IncrementalBitVectorOpComponent(
         context: SearchContext,
         dense: IntArray?,
         bits: IntArray,
-        producerMatch: ProducerMatch?,
+        producer: LazyOpEntry?,
+        inverted: Boolean,
     ): Long {
-        if (producerMatch != null) {
-            val producer = producerMatch.entry
-            if (producer.evalStamp == checkGeneration && producer.allResultUnassigned) {
-                val raw = producer.cachedSmallValue
-                return if (producerMatch.inverted) raw.inv() and widthMask(bits.size) else raw
-            }
+        if (producer != null && producer.evalStamp == checkGeneration && producer.allResultUnassigned) {
+            wholeProducerHits++
+            val raw = producer.cachedSmallValue
+            return if (inverted) raw.inv() and widthMask(bits.size) else raw
         }
         return packWordLeaf(context, dense, bits, 0, bits.size)
     }
@@ -1023,10 +1108,11 @@ internal class IncrementalBitVectorOpComponent(
         context: SearchContext,
         dense: IntArray?,
         bits: IntArray,
-        producerMatch: ProducerMatch?,
+        producer: LazyOpEntry?,
+        inverted: Boolean,
     ): BigInt {
         if (bits.size <= Long.SIZE_BITS) {
-            return bigIntOf(leafOperandSmall(context, dense, bits, producerMatch).toULong())
+            return bigIntOf(leafOperandSmall(context, dense, bits, producer, inverted).toULong())
         }
         fun pack(start: Int, width: Int): BigInt {
             if (width <= Long.SIZE_BITS) {
@@ -1108,22 +1194,6 @@ internal class IncrementalBitVectorOpComponent(
 
     private enum class BlastOutcome { BLASTED, SKIPPED, CANCELLED }
 
-    private class OpKey(
-        val kind: LazyBvOpKind,
-        val condLit: Int,
-        val lhs: IntArray,
-        val rhs: IntArray,
-    ) {
-        override fun equals(other: Any?): Boolean =
-            other is OpKey && kind == other.kind && condLit == other.condLit &&
-                lhs.contentEquals(other.lhs) && rhs.contentEquals(other.rhs)
-
-        override fun hashCode(): Int =
-            ((kind.hashCode() * 31 + condLit) * 31 + lhs.contentHashCode()) * 31 + rhs.contentHashCode()
-    }
-
-    private class ProducerMatch(val entry: LazyOpEntry, val inverted: Boolean)
-
     private class WordConstants(val width: Int) {
         val modulus = BIG_ONE shl width
         val half = modulus shr 1
@@ -1136,9 +1206,12 @@ internal class IncrementalBitVectorOpComponent(
         val lhs: IntArray,
         val rhs: IntArray,
         val condLit: Int,
+        val keyHash: Int,
         val result: IntArray,
-        val lhsProducer: ProducerMatch?,
-        val rhsProducer: ProducerMatch?,
+        val lhsProducer: LazyOpEntry?,
+        val lhsProducerInverted: Boolean,
+        val rhsProducer: LazyOpEntry?,
+        val rhsProducerInverted: Boolean,
     ) {
         val resultBaseVar: Int = DeferredBvProducerIndex.contiguousBaseVar(result)
         var blasted: Boolean = false
@@ -1160,6 +1233,7 @@ internal class IncrementalBitVectorOpComponent(
         internal val EMPTY_INT_ARRAY = IntArray(0)
         private const val WORD_SHIFT = 6
         private const val WORD_MASK = Long.SIZE_BITS - 1
+        private const val MAX_KEY_TABLE_CAPACITY = 1 shl 30
 
         fun shiftStageCount(width: Int): Int {
             var stages = 0
