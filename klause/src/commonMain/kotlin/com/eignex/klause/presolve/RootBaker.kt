@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
@@ -43,17 +44,14 @@ object RootBaker {
      * [problem] re-baked with the deductions of the [config]-enabled probing tiers. Returns [problem]
      * unchanged when no tier is enabled, it is an already-folded pass view, or its base bake is `Unsat`.
      */
-    fun reseed(problem: BakedProblem, config: BakeConfig): BakedProblem {
-        if (!config.anyEnabled || problem.alreadyFolded) return problem
-        val extra = bake(problem, config)
-        return fold(problem, extra)
-    }
+    fun reseed(problem: BakedProblem, config: BakeConfig): BakedProblem =
+        reseed(problem, config, problem.cancellation, tuning = null)
 
     internal fun reseed(
         problem: BakedProblem,
         config: BakeConfig,
         cancellation: ExecutionControl,
-        tuning: PresolveTuning = PresolveTuning.DEFAULT,
+        tuning: PresolveTuning? = PresolveTuning.DEFAULT,
     ): BakedProblem {
         if (!config.anyEnabled || problem.alreadyFolded) return problem
         val extra = bakeInternal(problem, config, cancellation, tuning)
@@ -94,28 +92,51 @@ object RootBaker {
         }
     }
 
+    // Re-bakes [problem] over its columns with updated factors/domains and optional probing tiers.
+    @Suppress("LongParameterList")
+    internal fun rebuild(
+        problem: BakedProblem,
+        factors: Array<Factor> = problem.factors,
+        intDomains: Array<IntDomain> = problem.rootIntDomains(),
+        bakeConfig: BakeConfig = BakeConfig.NONE,
+        numBoolVars: Int = problem.numBoolVars,
+        seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
+        impliedFactorMask: BooleanArray? = null,
+        hasSymmetryBreaking: Boolean = false,
+        cancellation: ExecutionControl = problem.cancellation,
+        realLower: DoubleArray = problem.realLower,
+        realUpper: DoubleArray = problem.realUpper,
+    ): BakedProblem = reseed(
+        BakedProblem.overSameColumns(
+            problem,
+            intDomains,
+            factors,
+            seedDeductions = seedDeductions,
+            numBoolVars = numBoolVars,
+            impliedFactorMask = impliedFactorMask,
+            hasSymmetryBreaking = hasSymmetryBreaking,
+            realLower = realLower,
+            realUpper = realUpper,
+            cancellation = cancellation,
+        ),
+        bakeConfig,
+    )
+
     private fun fold(
         problem: BakedProblem,
         extra: PropagationResult,
         cancellation: ExecutionControl = problem.cancellation,
-    ): BakedProblem {
-        if (extra === problem.baked) return problem
-        return rebuilt(problem, extra, cancellation = cancellation)
+    ): BakedProblem = if (extra === problem.baked) {
+        problem
+    } else {
+        rebuild(
+            problem = problem,
+            seedDeductions = extra,
+            impliedFactorMask = problem.impliedFactorMask,
+            hasSymmetryBreaking = problem.hasSymmetryBreaking,
+            cancellation = cancellation,
+        )
     }
-
-    // `problem` over the same variables with other factors or root deductions.
-    private fun rebuilt(
-        problem: BakedProblem,
-        seedDeductions: PropagationResult,
-        factors: Array<Factor> = problem.factors,
-        impliedFactorMask: BooleanArray? = problem.impliedFactorMask,
-        cancellation: ExecutionControl = problem.cancellation,
-    ): BakedProblem = BakedProblem.overSameColumns(
-        problem, problem.rootIntDomains(), factors,
-        seedDeductions = seedDeductions,
-        impliedFactorMask = impliedFactorMask,
-        cancellation = cancellation,
-    )
 
     /**
      * The base bake of [problem] merged with every finding of the [config]-enabled probing tiers. A fired
@@ -212,10 +233,12 @@ object RootBaker {
             val previous = known.intMaxOrNull(v) ?: problem.rootIntDomain(v).max
             if (found.intMaxValues[i] < previous && result.intValueOrNull(v) == null) narrowed.add(v)
         }
-        val previousHoles = HashMap<Int, LongHashSet>()
-        known.forEachIntHole { v, value -> previousHoles.getOrPut(v) { LongHashSet() }.add(value) }
-        found.forEachIntHole { v, value ->
-            if (result.intValueOrNull(v) == null && previousHoles[v]?.contains(value) != true) narrowed.add(v)
+        if (found.intHoleVarIds.isNotEmpty()) {
+            val previousHoles = HashMap<Int, LongHashSet>()
+            known.forEachIntHole { v, value -> previousHoles.getOrPut(v) { LongHashSet() }.add(value) }
+            found.forEachIntHole { v, value ->
+                if (result.intValueOrNull(v) == null && previousHoles[v]?.contains(value) != true) narrowed.add(v)
+            }
         }
         for (i in found.intSetKeys.indices) {
             val v = found.intSetKeys[i]
@@ -352,30 +375,17 @@ object RootBaker {
         }
 
         var acc = initial
-        var terminal: PropagationResult? = null
-        fun applyFixing(v: Int, value: Boolean): Boolean {
+        fun applyFixing(v: Int, value: Boolean): PropagationResult? {
             val pinned = acc.merge(PropagationResult.Implied(mapOf(v to value), emptyMap()))
-            if (pinned !is PropagationResult.Implied) {
-                terminal = pinned
-                return false
-            }
+            if (pinned !is PropagationResult.Implied) return pinned
             acc = pinned
-            if (cancellation()) {
-                terminal = acc
-                return false
-            }
+            if (cancellation()) return acc
             val repair = probe(acc.toAssumptions())
-            if (repair !is PropagationResult.Implied) {
-                terminal = repair ?: acc
-                return false
-            }
+            if (repair !is PropagationResult.Implied) return repair ?: acc
             val merged = acc.merge(repair)
-            if (merged !is PropagationResult.Implied) {
-                terminal = merged
-                return false
-            }
+            if (merged !is PropagationResult.Implied) return merged
             acc = merged
-            return true
+            return null
         }
         var changed = true
         while (changed) {
@@ -387,14 +397,14 @@ object RootBaker {
                 val assumptions = acc.toAssumptions()
                 val tryTrue = probe(assumptions.withBool(v, true)) ?: return acc
                 if (tryTrue is PropagationResult.Unsat) {
-                    if (!applyFixing(v, false)) return checkNotNull(terminal)
+                    applyFixing(v, false)?.let { return it }
                     changed = true
                     continue
                 }
                 if (cancellation()) return acc
                 val tryFalse = probe(assumptions.withBool(v, false)) ?: return acc
                 if (tryFalse is PropagationResult.Unsat) {
-                    if (!applyFixing(v, true)) return checkNotNull(terminal)
+                    applyFixing(v, true)?.let { return it }
                     changed = true
                 }
             }
@@ -429,17 +439,16 @@ object RootBaker {
 
             else -> factors.add(PseudoBoolean(emptyLongArray(), emptyIntArray(), PbOp.GE, 1L))
         }
-        return reseed(
-            rebuilt(
-                problem,
-                // The certified refutation survives cancellation of mandatory construction.
-                seedDeductions = PropagationResult.Unsat(),
-                factors = factors.toTypedArray(),
-                impliedFactorMask = problem.impliedFactorMask?.let { mask ->
-                    BooleanArray(factors.size) { it < mask.size && mask[it] }
-                },
-            ),
-            config,
+        return rebuild(
+            problem = problem,
+            factors = factors.toTypedArray(),
+            bakeConfig = config,
+            // The certified refutation survives cancellation of mandatory construction.
+            seedDeductions = PropagationResult.Unsat(),
+            impliedFactorMask = problem.impliedFactorMask?.let { mask ->
+                BooleanArray(factors.size) { it < mask.size && mask[it] }
+            },
+            hasSymmetryBreaking = problem.hasSymmetryBreaking,
         )
     }
 }

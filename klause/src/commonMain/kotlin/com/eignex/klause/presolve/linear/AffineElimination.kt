@@ -13,8 +13,11 @@ import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -67,7 +70,18 @@ internal object AffineSingletons {
                 }
             }
 
-            val state = MatrixAffineState.build(matrix, scan) ?: return MatrixPassResult.INTERRUPTED
+            val state = MatrixAffineState(matrix)
+            val defSlots = IntArrayList(0)
+            for (slot in 0 until matrix.slotCount) {
+                if (!matrix.isLive(slot)) continue
+                scan.charge(1L)
+                if (scan.poll()) return MatrixPassResult.INTERRUPTED
+                val row = matrix.rowOrNull(slot) ?: continue
+                if (isAffineDefinition(row, columns)) {
+                    matrix.chargeRowRead(row, scan)
+                    defSlots.add(slot)
+                }
+            }
 
             val eliminated = BooleanArray(matrix.numIntVars)
             val hasAnyHoles = if (options.isFinite) {
@@ -97,9 +111,9 @@ internal object AffineSingletons {
                     }
                 }
 
-            val subs = ArrayList<AffineSub>()
+            val steps = ArrayList<RebuildStep>()
             val pivots = PivotScan(state, eliminated, objVars, options.capWide, pivotable, scan)
-            val queue = AffinePivotQueue(pivots)
+            val queue = PivotQueue(pivots, defSlots)
             while (!scan.poll() && !matrix.infeasible) {
                 val cand = queue.next() ?: break
                 if (domainBoundsOverflow(columns, cand)) {
@@ -120,7 +134,7 @@ internal object AffineSingletons {
                     queue.requeue(cand.defIdx)
                     continue
                 }
-                val foldCost = state.degreeOf(cand.x).toLong() * cand.termVars.size
+                val foldCost = matrix.occurrences.intDegree(cand.x).toLong() * cand.termVars.size
                 scan.charge(DEFAULT_PASS_WORK_WEIGHT * (1L + foldCost))
                 if (cand.isAlias) state.alias(cand, scan) else state.fold(cand, scan)
                 replacement?.invoke()
@@ -128,18 +142,18 @@ internal object AffineSingletons {
                     matrix.restrictIntDomain(cand.termVars[0], partnerDomain, scan)
                 }
                 eliminated[cand.x] = true
-                subs.add(AffineSub(cand.x, cand.constTerm, cand.termVars, cand.termCoeffs))
+                steps.add(RebuildStep.AffineValue(cand.x, cand.constTerm, cand.termVars, cand.termCoeffs, 1L))
             }
 
             // Residue-class doubletons: finite mode only, because partner domain holes cannot be represented
             // in range-only declarations.
             objectiveRewrite?.protectRemaining(objVars)
             if (options.isFinite && !matrix.infeasible && !scan.poll()) {
-                eliminateResidueDoubletons(matrix, state, pivots, eliminated, subs, scan)
+                eliminateResidueDoubletons(matrix, state, defSlots, pivots, eliminated, steps, scan)
             }
 
-            if (subs.isNotEmpty()) {
-                matrix.pushRebuild(subs.asRebuilds())
+            if (steps.isNotEmpty()) {
+                matrix.pushRebuild(SourceRebuilds(steps.asReversed()))
                 objectiveRewrite?.result()?.let { matrix.setObjective(it) }
             }
             val interrupted = scan.stopped
@@ -147,7 +161,7 @@ internal object AffineSingletons {
                 matrix.syncCursor(cursor)
             }
             return MatrixPassResult(
-                changed = subs.isNotEmpty() || matrix.infeasible,
+                changed = steps.isNotEmpty() || matrix.infeasible,
                 infeasible = matrix.infeasible,
                 interrupted = interrupted,
             )
@@ -155,7 +169,7 @@ internal object AffineSingletons {
     }
 
     // What every search for a pivot reads. The caller adds to [eliminated] and [objectiveIntVars] between searches.
-    internal class PivotScan(
+    private class PivotScan(
         val state: MatrixAffineState,
         val eliminated: BooleanArray,
         val objectiveIntVars: IntHashSet,
@@ -166,6 +180,101 @@ internal object AffineSingletons {
         fun admits(row: MatrixRow.LongRow, index: Int): Boolean {
             val x = Term.intVar(row.refs[index])
             return !eliminated[x] && x !in objectiveIntVars && (pivotable == null || pivotable(row, index))
+        }
+    }
+
+    // Cheapest fill-in first, by Markowitz count `(degree(x) - 1) * partners` (Markowitz, 1957).
+    private class PivotQueue(
+        private val pivots: PivotScan,
+        private val defSlots: IntArrayList,
+    ) {
+        private val state = pivots.state
+        private val matrix = state.matrix
+        private val scan = pivots.scan
+        private val entries = LongArrayList(defSlots.size)
+        private var seeded = false
+        private var promotionsQueued = 0
+
+        fun next(): AffineCandidate? {
+            if (!seeded) {
+                for (k in 0 until defSlots.size) {
+                    if (scan.poll()) return null
+                    val id = defSlots[k]
+                    val est = estimatedCost(id) ?: return null
+                    push(est, id)
+                }
+                seeded = true
+            }
+            while (promotionsQueued < state.promoted.size) {
+                if (scan.poll()) return null
+                val id = state.promoted[promotionsQueued++]
+                defSlots.add(id)
+                val est = estimatedCost(id) ?: return null
+                push(est, id)
+            }
+            while (entries.size > 0) {
+                if (scan.poll()) return null
+                scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                val top = entries[0]
+                val key = top ushr ID_BITS
+                val id = popId()
+                val cand = pivots.candidateInSlot(id)
+                if (scan.stopped) return null
+                if (cand == null) continue
+                val cost = (matrix.occurrences.intDegree(cand.x) - 1).coerceAtLeast(0).toLong() * cand.termVars.size
+                if (cost > key) {
+                    push(cost, id)
+                    continue
+                }
+                return cand
+            }
+            return null
+        }
+
+        fun requeue(slot: Int) {
+            val est = estimatedCost(slot) ?: return
+            push(est, slot)
+        }
+
+        private fun estimatedCost(id: Int): Long? {
+            val row = state.readDefinition(id, scan) ?: return 0L
+            var minDegree = Int.MAX_VALUE
+            for (xi in 0 until row.size) {
+                scan.charge(1L)
+                if (scan.poll()) return null
+                if (!pivots.admits(row, xi)) continue
+                val degree = matrix.occurrences.intDegree(Term.intVar(row.refs[xi]))
+                if (degree < minDegree) minDegree = degree
+                val cx = row.coeffs[xi]
+                if (cx == 1L || cx == -1L) return (degree - 1).coerceAtLeast(0).toLong() * (row.size - 1)
+            }
+            return if (minDegree == Int.MAX_VALUE) 0L else (minDegree - 1).coerceAtLeast(0).toLong() * (row.size - 1)
+        }
+
+        private fun push(cost: Long, id: Int) {
+            entries.add((cost.coerceIn(0L, MAX_COST) shl ID_BITS) or id.toLong())
+            siftHeapUp(entries.size - 1, { a, b -> entries[a] < entries[b] }, ::swap)
+        }
+
+        private fun popId(): Int {
+            val top = entries[0]
+            val last = entries.size - 1
+            entries[0] = entries[last]
+            entries.truncateTo(last)
+            siftHeapDown(0, last, { a, b -> entries[a] < entries[b] }, ::swap)
+            return (top and ID_MASK).toInt()
+        }
+
+        private fun swap(a: Int, b: Int) {
+            val t = entries[a]
+            entries[a] = entries[b]
+            entries[b] = t
+        }
+
+        private companion object {
+            const val ID_BITS = 32
+            const val ID_MASK = 0xFFFFFFFFL
+            const val MAX_COST = Int.MAX_VALUE.toLong()
         }
     }
 
@@ -184,22 +293,23 @@ internal object AffineSingletons {
     private fun eliminateResidueDoubletons(
         matrix: PresolveMatrix,
         state: MatrixAffineState,
+        defSlots: IntArrayList,
         pivots: PivotScan,
         eliminated: BooleanArray,
-        subs: MutableList<AffineSub>,
+        steps: MutableList<RebuildStep>,
         scan: PresolveScan,
     ) {
         val columns = matrix.columns
         val queue = IntArrayDeque()
-        val inQueue = Bits(state.size)
-        state.forEachEqId { id ->
+        val inQueue = Bits(matrix.slotCount)
+        for (k in 0 until defSlots.size) {
             scan.charge(1L)
-            if (scan.poll()) return@forEachEqId false
+            if (scan.poll()) break
+            val id = defSlots[k]
             if (matrix.isLive(id) && id < inQueue.size && !inQueue[id]) {
                 inQueue.set(id)
                 queue.addLast(id)
             }
-            true
         }
         while (queue.isNotEmpty() && !matrix.infeasible && !scan.poll()) {
             val di = queue.removeFirst()
@@ -212,7 +322,7 @@ internal object AffineSingletons {
             state.dropDefinition(r.defIdx, scan)
             matrix.restrictIntDomain(r.y, r.restrictedY, scan)
             eliminated[r.x] = true
-            subs.add(AffineSub(r.x, r.constTerm, intArrayOf(r.y), longArrayOf(r.coeffY), divisor = r.divisor))
+            steps.add(RebuildStep.AffineValue(r.x, r.constTerm, intArrayOf(r.y), longArrayOf(r.coeffY), r.divisor))
             if (matrix.infeasible) continue
             matrix.occurrences.forEachIntSlot(r.y, matrix, scan) { slot ->
                 if (slot < inQueue.size && !inQueue[slot] && isAffineDefinition(matrix.rowOrNull(slot), columns)) {
@@ -229,8 +339,9 @@ internal object AffineSingletons {
         if (row.size != 2) return null
         val fBound = row.lower
         if (fBound == Long.MIN_VALUE || row.coeffs[0] == Long.MIN_VALUE || row.coeffs[1] == Long.MIN_VALUE) return null
-        val columns = state.matrix.columns
-        val residueSpanCap = state.matrix.tuning.residueDomainSpanCap
+        val matrix = state.matrix
+        val columns = matrix.columns
+        val residueSpanCap = matrix.tuning.residueDomainSpanCap
         for (xi in 0..1) {
             val x = Term.intVar(row.refs[xi])
             val y = Term.intVar(row.refs[1 - xi])
@@ -238,7 +349,7 @@ internal object AffineSingletons {
             val b = row.coeffs[1 - xi]
             if (a == 0L || a == 1L || a == -1L || eliminated[x] || eliminated[y] || x == y) continue
             if (x in objectiveIntVars || y in objectiveIntVars) continue
-            if (!state.isContained(x)) continue
+            if (matrix.occurrences.intDegree(x) != 1) continue
             val domY = columns.closedIntDomainOrNull(y) ?: continue
             val domX = columns.closedIntDomainOrNull(x) ?: continue
             val span = domY.max - domY.min
@@ -316,8 +427,9 @@ internal object AffineSingletons {
         val isAlias: Boolean,
     )
 
-    internal fun PivotScan.candidateInSlot(di: Int): AffineCandidate? {
-        val tuning = state.matrix.tuning
+    private fun PivotScan.candidateInSlot(di: Int): AffineCandidate? {
+        val matrix = state.matrix
+        val tuning = matrix.tuning
         val row = state.readDefinition(di, scan) ?: return null
         scan.charge(DEFAULT_PASS_WORK_WEIGHT * row.size)
         for (xi in 0 until row.size) {
@@ -327,7 +439,7 @@ internal object AffineSingletons {
             if (cx == Long.MIN_VALUE || !admits(row, xi)) continue
             val isUnit = cx == 1L || cx == -1L
             if (!isUnit && !dividesAllPartnersAndBound(row, xi)) continue
-            if (!isUnit && !state.isContained(x)) continue
+            if (!isUnit && matrix.occurrences.intDegree(x) != 1) continue
             val termVars = IntArray(row.size - 1)
             val termCoeffs = LongArray(row.size - 1)
             var w = 0
@@ -356,7 +468,8 @@ internal object AffineSingletons {
             }
             if (!isAlias) {
                 if (state.anyOtherLinearAtAbsorbCap(di, x)) continue
-                if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > tuning.affineWideFillIn) continue
+                val deg = matrix.occurrences.intDegree(x)
+                if (capWide && (deg - 1).toLong() * termVars.size > tuning.affineWideFillIn) continue
                 if (state.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, scan) ||
                     !state.foldPreservesTolerance(di, x, termVars, termCoeffs, scan)
                 ) {
@@ -391,16 +504,3 @@ internal object AffineSingletons {
         true
     }
 }
-
-internal class AffineSub(
-    val x: Int,
-    val constTerm: Long,
-    val termVars: IntArray,
-    val termCoeffs: LongArray,
-    val divisor: Long = 1,
-)
-
-// Latest first: an eliminated x may read a partner eliminated later, never one eliminated earlier.
-internal fun List<AffineSub>.asRebuilds(): SourceRebuilds = SourceRebuilds(
-    asReversed().map { RebuildStep.AffineValue(it.x, it.constTerm, it.termVars, it.termCoeffs, it.divisor) },
-)

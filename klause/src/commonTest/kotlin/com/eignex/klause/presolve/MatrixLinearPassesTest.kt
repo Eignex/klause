@@ -16,10 +16,14 @@ import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.DependentEqualities
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
+import com.eignex.klause.presolve.linear.RealLinearElimination
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -275,5 +279,82 @@ class MatrixLinearPassesTest {
                 zeroShiftMatrix, zeroShiftMatrix.newCursor(), objectiveIntVars = setOf(1),
             ).changed,
         )
+    }
+
+    @Test
+    fun `promoted affine definitions and residue doubletons eliminate and reconstruct soundly on matrix`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 6) },
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 10),
+        ).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+
+        val result = AffineSingletons.eliminateOnMatrix(
+            matrix, matrix.newCursor(), AffineMatrixOptions(isFinite = true),
+        )
+
+        assertTrue(result.changed)
+        assertFalse(result.infeasible)
+        assertEquals(1, matrix.liveRowCount)
+        assertTrue(matrix.columns.isIntValueExcluded(2, 1L))
+        val lift = assertNotNull(matrix.composedRebuilds().asSampleLift())
+        val witness = lift(Sample(BooleanArray(0), longArrayOf(0L, 0L, 2L, 1L)))
+        assertTrue(isFeasible(problem, witness.ints))
+        assertEquals(listOf(4L, 3L, 2L, 1L), witness.ints.toList())
+    }
+
+    @Test
+    fun `real singleton inequality projection eliminates without touching objective columns`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), LinearOp.LE, 8.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(10.0, 10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val result = RealLinearElimination.projectSingletonInequalitiesOnMatrix(
+            matrix = matrix,
+            cursor = matrix.newCursor(),
+            objective = null,
+            objectiveRealCoeffs = doubleArrayOf(0.0, 0.0, 1.0),
+        )
+
+        assertTrue(result.changed)
+        assertEquals(1, matrix.liveRowCount)
+        val lift = assertNotNull(matrix.composedRebuilds().asSampleLift())
+        val lifted = lift(Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0, 3.0, 1.0)))
+        assertTrue(2.0 * lifted.reals[0] + lifted.reals[1] <= 8.0)
+        assertTrue(lifted.reals[0] <= 10.0)
+    }
+
+    @Test
+    fun `dependent equalities in numerical mode drop implied rows and refute inconsistent systems directly`() {
+        val semantics = mpsSemantics.resolve()
+        val redundant = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 5.0),
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 8.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0, 10.0),
+        ).withSourceSemantics(semantics)
+        val redMatrix = assertNotNull(PresolveMatrixCodec.load(redundant, foldSingleVar = false))
+        val redResult = DependentEqualities.dropImpliedOnMatrix(redMatrix, redMatrix.newCursor())
+        assertTrue(redResult.changed)
+        assertFalse(redResult.infeasible)
+        assertEquals(2, redMatrix.liveRowCount)
+
+        val infeasible = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 5.0),
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 9.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0, 10.0),
+        ).withSourceSemantics(semantics)
+        val infMatrix = assertNotNull(PresolveMatrixCodec.load(infeasible, foldSingleVar = false))
+        val infResult = DependentEqualities.dropImpliedOnMatrix(infMatrix, infMatrix.newCursor())
+        assertTrue(infResult.infeasible)
     }
 }

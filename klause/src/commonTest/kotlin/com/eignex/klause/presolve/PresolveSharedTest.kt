@@ -127,9 +127,8 @@ class PresolveSharedTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(ExecutionControl.until(TestTimeSource().markNow()))
 
-        val rebuilt = PresolveShared.rebuildProblem(
+        val rebuilt = RootBaker.rebuild(
             problem,
-            problem.factors.toList(),
             bakeConfig = BakeConfig(probeIntBounds = true),
         )
 
@@ -142,7 +141,7 @@ class PresolveSharedTest {
         val budget = PresolveBudget(1000)
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList())
             .bake(budget.orSpent(ExecutionControl.Never))
-        val rebuilt = PresolveShared.rebuildProblem(problem, problem.factors.toList())
+        val rebuilt = RootBaker.rebuild(problem)
 
         val remaining = budget.remaining()
         rebuilt.cancellation.charge(25)
