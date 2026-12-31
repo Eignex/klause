@@ -1481,8 +1481,9 @@ internal class LpEngine(
 
             LpVerdict.INFEASIBLE -> {
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
-                val clause = if (certified.floatInfeasibility != null) {
-                    certified.floatInfeasibility.takeIf { it.isNotEmpty() }
+                val floatInfeasibility = certified.floatInfeasibility
+                val clause = if (floatInfeasibility != null) {
+                    floatInfeasibility.takeIf { it.isNotEmpty() }
                         ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
                 } else {
                     certified.farkasRay

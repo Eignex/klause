@@ -6,7 +6,6 @@ import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -48,9 +47,6 @@ class SolveCoreTest(private val route: String) {
                     else -> requireNotNull(assertIs<SourceValue.Algebraic>(objective).value.rational)
                 }
                 return true
-            }
-            override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-                assertEquals(null, rendered)
             }
             override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
                 fail("accepted arithmetic publication must not render another solution: $rendered")

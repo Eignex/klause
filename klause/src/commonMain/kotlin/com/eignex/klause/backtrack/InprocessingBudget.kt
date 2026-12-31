@@ -83,6 +83,8 @@ internal class InprocessingBudget(
         return true
     }
 
+    fun visitBounded(count: Long): Boolean = count <= Int.MAX_VALUE && count <= remaining && visit(count.toInt())
+
     fun pollStopped(count: Int = 1): Boolean = remaining == 0L || session.fixpointCancelled || session.isUnsatAtRoot ||
         if (params.cancellation.stopPolling != null) {
             params.cancellation.pollStop(count)

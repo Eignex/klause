@@ -18,8 +18,9 @@ import kotlin.math.sign
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels in binary64. The rounded ray is rechecked against the box alone in binary64 with
 // rounding error charged. When that fails, the empty ray refutes without a citable combination, provided `ray` itself
-// still refutes once the rounding of its column sums is charged.
-@Suppress("ReturnCount")
+// still refutes once the rounding of its column sums is charged. With `citeOnly` the caller already takes the LP as
+// infeasible, so that last check is skipped and null says only that nothing can be cited.
+@Suppress("ReturnCount", "LongParameterList")
 @InternalKlauseApi
 fun floatFarkasRay(
     model: LpModel,
@@ -27,6 +28,7 @@ fun floatFarkasRay(
     cancellation: ExecutionControl = ExecutionControl.Never,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    citeOnly: Boolean = false,
     onScanWork: ((Long) -> Unit)? = null,
 ): LongArray? {
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
@@ -58,6 +60,7 @@ fun floatFarkasRay(
     val citable = folded != null && refutesInBox(model, view, folded, evidenceTolerance, onScanWork)
     if (cancellation()) return null
     if (citable) return folded
+    if (citeOnly) return null
     repeat(CHARGED_CHECK_SCANS) { model.reportFarkasScan(onScanWork) }
     val refutes = refutesUnderRounding(view, normalized, rows, evidenceTolerance = evidenceTolerance)
     return if (refutes && !cancellation()) LongArray(0) else null

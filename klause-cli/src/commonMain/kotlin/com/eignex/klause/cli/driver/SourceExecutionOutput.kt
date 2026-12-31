@@ -6,7 +6,6 @@ import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
-import com.eignex.klause.cli.output.asArithmetic
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.presolve.PresolveBudget
@@ -83,11 +82,10 @@ internal fun reportResult(
 ) {
     sendVerdictContext(statement, output, budgetSpent)
     val published = statement.publishLastPoint?.invoke(publication)
-    val arithmetic = output.asArithmetic()
-    statement.linearSourceResult?.let(arithmetic::onLinearSourceResult)
+    statement.linearSourceResult?.let(output::onLinearSourceResult)
     if (published != false) {
-        statement.linearOptimum?.let(arithmetic::onLinearResult)
-        statement.quadraticOptimum?.let { arithmetic.onQuadraticResult(null, it) }
+        statement.linearOptimum?.let(output::onLinearResult)
+        statement.quadraticOptimum?.let(output::onQuadraticResult)
     }
     val solutions = statement.finite?.solutions
         ?: if (statement.optimizes) publication.solutions else publication.witnesses

@@ -632,10 +632,7 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
         optimization.reset()
     }
 
-    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        if (rendered != null) best = rendered
-        optimization.quadratic(result, witnessed = rendered != null)
-    }
+    override fun onQuadraticResult(result: QuadraticOptimizationResult) = optimization.quadratic(result)
 
     override fun onLinearResult(result: LinearOptimizationResult) = optimization.linear(result)
 

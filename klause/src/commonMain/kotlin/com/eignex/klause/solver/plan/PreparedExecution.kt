@@ -102,7 +102,16 @@ internal class PreparedSourceStructure(
     init {
         require(this.integerCoordinates.size == sourceIntCount && this.realCoordinates.size == sourceRealCount)
         execution.model?.let { factorProjections?.requireSource(it) }
-        soleFactorOwner = validateFactorOwnership(this.components, factorCount)
+        soleFactorOwner = validateComponentOwnership(this.components, factorCount, "factor", requireComplete = true) {
+            it.ownedFactors
+        }
+        for (component in this.components) {
+            if (component.participatingFactors !== component.ownedFactors) {
+                require(component.participatingFactors.allInRange(factorCount)) {
+                    "factor participation is outside the canonical model"
+                }
+            }
+        }
         when (execution) {
             is PreparedExecution.NonlinearInteger -> {
                 val projection = execution.projection
@@ -140,47 +149,45 @@ internal class PreparedSourceStructure(
     }
 }
 
-private fun validateFactorOwnership(
+internal inline fun validateComponentOwnership(
     components: List<ExecutionComponentDescriptor>,
-    factorCount: Int,
+    size: Int,
+    kind: String,
+    requireComplete: Boolean = false,
+    indices: (ExecutionComponentDescriptor) -> CompactIntList,
 ): Int {
     var singleOwner = -1
     var owners = 0
+    var total = 0
     var contiguous = true
     for ((index, component) in components.withIndex()) {
-        val owned = component.ownedFactors
-        if (component.participatingFactors !== owned) {
-            require(component.participatingFactors.allInRange(factorCount)) {
-                "factor participation is outside the canonical model"
-            }
-        }
+        val owned = indices(component)
         if (owned.isEmpty()) continue
-        require(owned.allInRange(factorCount)) { "factor ownership is outside the canonical model" }
+        require(owned.allInRange(size)) { "$kind ownership is outside the model" }
         contiguous = contiguous && owned.isContiguous
         singleOwner = index
         owners++
+        total += owned.size
     }
 
-    // Disjoint in-range sets cover the model exactly when their sizes sum to the factor count.
+    // Disjoint in-range sets cover the model exactly when their sizes sum to the coordinate count.
     if (contiguous && owners > 1) {
-        val ranges = components.map { it.ownedFactors }.filterNot { it.isEmpty() }.sortedBy { it.rangeStart }
+        val ranges = components.map(indices).filterNot { it.isEmpty() }.sortedBy { it.rangeStart }
         var end = 0
         for (range in ranges) {
-            require(range.rangeStart >= end) { "factor ${range.rangeStart} has multiple primary owners" }
+            require(range.rangeStart >= end) { "$kind ${range.rangeStart} has multiple primary owners" }
             end = range.rangeEndExclusive
         }
     } else if (!contiguous) {
-        val seen = Bits(factorCount)
+        val seen = Bits(size)
         for (component in components) {
-            component.ownedFactors.forEachValue { factor ->
-                require(!seen.get(factor)) { "factor $factor has multiple primary owners" }
-                seen.set(factor)
+            indices(component).forEachValue { index ->
+                require(!seen.get(index)) { "$kind $index has multiple primary owners" }
+                seen.set(index)
             }
         }
     }
-    require(components.sumOf { it.ownedFactors.size } == factorCount) {
-        "every canonical factor requires a primary owner"
-    }
+    if (requireComplete) require(total == size) { "every canonical $kind requires a primary owner" }
     return if (owners == 1) singleOwner else -1
 }
 

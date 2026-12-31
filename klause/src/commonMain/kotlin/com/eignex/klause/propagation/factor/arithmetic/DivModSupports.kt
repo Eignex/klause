@@ -15,6 +15,8 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
+private val SEARCH_ROLE_ORDER = intArrayOf(3, 2, 0, 1)
+
 // One filter of the columns against the operand pairs their live domains allow. When a work grant interrupts it, the
 // propagator parks it as the factor's payload and resumes it while the domains it read are unchanged.
 internal class DivModSupports(
@@ -38,11 +40,13 @@ internal class DivModSupports(
     private val roleScratch = LongArray(roles.size)
 
     // Searching each value's own support costs about the sum of the domains instead of their product. It takes operands
-    // and outputs whose products stay within a word, and outputs narrow enough to walk.
-    private val searchable = sourceDivisor != null && roles.all { role ->
-        val domain = state.intDomains[role]
-        domain.min >= 0L && domain.max <= Int.MAX_VALUE && domain.valueCount <= DIV_MOD_MAX_PAIRS
-    }
+    // and outputs whose products stay within a word, outputs narrow enough to walk, and more pairs than values.
+    private val searchable = sourceDivisor != null && sourceDivisor.min >= 1L &&
+        roles.all { role ->
+            val domain = state.intDomains[role]
+            domain.min >= 0L && domain.max <= Int.MAX_VALUE && domain.valueCount <= DIV_MOD_MAX_PAIRS
+        } &&
+        sourceDividend.valueCount * sourceDivisor.valueCount > roles.sumOf { state.intDomains[it].valueCount }
     private var searchRole = 0
     private val valueCursor = DomainCursor()
     private val divisorCursor = DomainCursor()
@@ -121,51 +125,74 @@ internal class DivModSupports(
     }
 
     private fun searchValues(state: PropagationState) {
-        while (searchRole < roles.size) {
-            val found = supports[columns[searchRole]]
-            val domain = state.intDomains[roles[searchRole]]
-            valueCursor.findIn(domain, domain.min, domain.max) { value ->
-                if (value !in found) searchSupport(state, value, found)
-                false
+        while (searchRole < SEARCH_ROLE_ORDER.size) {
+            val role = SEARCH_ROLE_ORDER[searchRole]
+            val found = supports[columns[role]]
+            val domain = state.intDomains[roles[role]]
+            if (found.size.toLong() < domain.valueCount) {
+                valueCursor.findIn(domain, domain.min, domain.max) { value ->
+                    if (value !in found) searchSupport(state, role, value, found)
+                    false
+                }
             }
             searchRole++
         }
     }
 
     // Tries only the pairs whose quotient and remainder ranges leave room for `value`, until one supports it.
-    private fun searchSupport(state: PropagationState, value: Long, found: LongHashSet) {
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun searchSupport(state: PropagationState, role: Int, value: Long, found: LongHashSet) {
         val a = sourceDividend
         val b = checkNotNull(sourceDivisor)
         val q = state.intDomains[relation.quotient]
         val r = state.intDomains[relation.remainder]
-        fun supportedBy(dividend: Long, divisor: Long): Boolean {
-            state.checkFiniteWork()
+        fun supportedBy(dividend: Long, divisor: Long, charge: Boolean = true): Boolean {
+            if (charge) state.checkFiniteWork()
             addTuple(state, dividend, divisor)
             return value in found
         }
-        when (searchRole) {
+        when (role) {
             0 -> {
                 val highest = if (q.min == 0L) b.max else value / q.min
                 divisorCursor.findIn(b, value / (q.max + 1L) + 1L, highest) { supportedBy(value, it) }
             }
-            1 -> partnerCursor.findIn(a, value * q.min + r.min, value * q.max + minOf(r.max, value - 1L)) {
-                supportedBy(it, value)
+            1 -> if (r.isFixed) {
+                val r0 = r.min
+                if (r0 >= value) return
+                val qLo = if (a.min <= r0) q.min else maxOf(q.min, (a.min - r0 + value - 1L) / value)
+                partnerCursor.findIn(q, qLo, minOf(q.max, (a.max - r0).floorDiv(value))) {
+                    supportedBy(value * it + r0, value)
+                }
+            } else {
+                partnerCursor.findIn(a, value * q.min + r.min, value * q.max + minOf(r.max, value - 1L)) {
+                    supportedBy(it, value)
+                }
             }
             2 -> {
                 val highest = if (value == 0L) b.max else a.max / value
                 divisorCursor.findIn(b, a.min / (value + 1L) + 1L, highest) { divisor ->
-                    if (!partnerCursor.active) state.checkFiniteWork()
+                    var outer = !partnerCursor.active
+                    if (outer) state.checkFiniteWork()
                     val base = divisor * value
                     partnerCursor.findIn(r, a.min - base, minOf(a.max - base, divisor - 1L)) {
-                        supportedBy(base + it, divisor)
+                        supportedBy(base + it, divisor, !outer).also { outer = false }
                     }
                 }
             }
-            else -> divisorCursor.findIn(b, value + 1L, b.max) { divisor ->
-                if (!partnerCursor.active) state.checkFiniteWork()
-                val lowest = -(value - a.min).floorDiv(divisor)
-                partnerCursor.findIn(q, lowest, (a.max - value).floorDiv(divisor)) {
-                    supportedBy(divisor * it + value, divisor)
+            else -> {
+                if (!divisorCursor.active && 0L in q && value in a) {
+                    b.ceilingOrNull(value + 1L)?.let { if (supportedBy(value, it)) return }
+                }
+                val qMinPos = maxOf(1L, q.min)
+                if (qMinPos > q.max) return
+                val bHi = minOf(b.max, (a.max - value).floorDiv(qMinPos))
+                divisorCursor.findIn(b, value + 1L, bHi) { divisor ->
+                    var outer = !partnerCursor.active
+                    if (outer) state.checkFiniteWork()
+                    val lowest = maxOf(qMinPos, -(value - a.min).floorDiv(divisor))
+                    partnerCursor.findIn(q, lowest, (a.max - value).floorDiv(divisor)) {
+                        supportedBy(divisor * it + value, divisor, !outer).also { outer = false }
+                    }
                 }
             }
         }

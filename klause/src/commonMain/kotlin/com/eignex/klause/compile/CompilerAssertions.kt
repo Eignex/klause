@@ -16,7 +16,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.columns
-import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.lowering.reifyExactRealLinear
@@ -581,28 +580,17 @@ internal fun Lowering.assertRegular(expr: RegularExpr) {
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {
     if (lowerSetComparison(expr, reified = false) != null) return
-    val (row, op) = comparisonRow(expr)
-    when (row) {
-        is LinRelation.LongRel -> when (row.vars.size) {
-            0 -> if (!constRelationHolds(op, row.bound)) factors.postContradiction(newBoolVar())
-            1 -> emitSingleVar(row.vars[0], row.coeffs[0], op, row.bound)
-            else -> emitRow(row.coeffs, row.vars, op, row.bound)
-        }
-        is LinRelation.WideRel -> when {
-            row.vars.isNotEmpty() -> factors += Linear(row.vars, row.coeffs, op, row.bound)
-            !constRelationHolds(op, row.bound) -> factors.postContradiction(newBoolVar())
-        }
+    val row = comparisonRow(expr)
+    row.constantOutcome()?.let { holds ->
+        if (!holds) factors.postContradiction(newBoolVar())
+        return
     }
-}
-
-private fun Lowering.emitRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long) {
-    if (op == LinearOp.NE) {
-        // aux ↔ Σ = bound; assert ¬aux.
-        val aux = newBoolVar()
-        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, LinearOp.EQ, bound)
-        factors += Clause(intArrayOf(Lit.make(aux, positive = false)))
-    } else {
-        factors += Linear(coeffs, varIds, op, bound)
+    when {
+        row is LinRelation.LongRel && row.vars.size == 1 ->
+            emitSingleVar(row.vars[0], row.coeffs[0], row.op, row.bound)
+        row is LinRelation.LongRel && row.op == LinearOp.NE ->
+            factors += Clause(intArrayOf(reifyRow(row.coeffs, row.vars, row.op, row.bound)))
+        else -> factors += row.factor()
     }
 }
 

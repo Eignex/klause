@@ -7,7 +7,6 @@ import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.routeSource
 import com.eignex.klause.cli.driver.sourceRequest
 import com.eignex.klause.cli.openInputText
-import com.eignex.klause.cli.output.ArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
@@ -167,7 +166,7 @@ internal class MiniZincOutput(
     private val sourceSemantics: EffectiveSourceSemantics? = null,
     private val floatSource: Boolean = false,
     private val enumerate: Boolean = false,
-) : ArithmeticOutput {
+) : OutputProtocol {
     private var context: VerdictContext = VerdictContext()
     private var optimize = false
     private val integerScopeChanged = sourceSemantics?.let {
@@ -211,8 +210,7 @@ internal class MiniZincOutput(
         return true
     }
 
-    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        rendered?.let { onSolution(it, null) }
+    override fun onQuadraticResult(result: QuadraticOptimizationResult) {
         if (result is QuadraticOptimizationResult.UnattainedLimit) {
             unattainedLimit(SourceValue.Algebraic(result.bound.value), result.sense, result.bound.strict)
         }

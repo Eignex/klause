@@ -8,7 +8,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.BOOL_FNS
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
-import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
@@ -16,8 +15,7 @@ import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.constProduct
-import com.eignex.klause.lowering.constRelationHolds
-import com.eignex.klause.lowering.intCombDiff
+import com.eignex.klause.lowering.intRelation
 import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.linearDomain
@@ -105,7 +103,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
                 newAuxVar(v, v)
             } else {
                 val shared = if (shareIndicators) unitEquality(r) else null
-                if (shared != null) eqValue01(shared.first, shared.second) else litTo01(reifyRelationFactor(r))
+                if (shared != null) eqValue01(shared.first, shared.second) else litTo01(reifyLinear(r))
             }
         }
 
@@ -161,7 +159,7 @@ private fun Compiler.Builder.postTermCondition(term: IntComb, text: String, allo
     if (rhsVar == null) {
         postTermBound(term, op, bound)
     } else {
-        postRel(RelParts(intCombDiff(term, intVariableTerm(rhsVar), bound), op))
+        postRel(intRelation(term, intVariableTerm(rhsVar), op, bound))
         if (op == LinearOp.EQ && allowDefined && !term.containsVar(rhsVar)) definedVars.add(rhsVar)
     }
 }
@@ -171,8 +169,8 @@ private fun IntComb.containsVar(varId: Int): Boolean = when (this) {
     is IntComb.Wide -> lin.coeffs[varId]?.let { it.signum() != 0 } ?: false
 }
 
-private fun termBound(term: IntComb, op: LinearOp, bound: Long): RelParts =
-    RelParts(intCombDiff(term, IntComb.Narrow(LinComb(emptyMap(), bound)), 0L), op)
+private fun termBound(term: IntComb, op: LinearOp, bound: Long): LinRelation =
+    intRelation(term, IntComb.Narrow(LinComb(emptyMap(), bound)), op)
 
 private fun Compiler.Builder.postTermBound(term: IntComb, op: LinearOp, bound: Long) {
     postRel(termBound(term, op, bound))
@@ -206,7 +204,7 @@ private fun Compiler.Builder.setMemberLiterals(term: IntComb, intervals: List<In
     if (intervals.isEmpty()) return emptyList()
     val domain = linearDomain(term, domains)
     val subject = if (domain == null) term else intVariableTerm(materializeVar(term, domain))
-    return intervalLiterals(intervals) { op, bound -> reifyRelationFactor(termBound(subject, op, bound)) }
+    return intervalLiterals(intervals) { op, bound -> reifyLinear(termBound(subject, op, bound)) }
 }
 
 internal inline fun Compiler.Builder.intervalLiterals(
@@ -298,25 +296,13 @@ private fun Compiler.Builder.postDistanceDisequality(distance: FExpr, constant: 
     return true
 }
 
-private fun Compiler.Builder.unitEquality(r: RelParts): Pair<Int, Long>? {
-    val rel = r.rel as? LinRelation.LongRel ?: return null
-    if (r.op != LinearOp.EQ || rel.vars.size != 1) return null
+private fun unitEquality(rel: LinRelation): Pair<Int, Long>? {
+    if (rel !is LinRelation.LongRel || rel.op != LinearOp.EQ || rel.vars.size != 1) return null
     return when (rel.coeffs[0]) {
         1L -> rel.vars[0] to rel.bound
         -1L -> if (rel.bound == Long.MIN_VALUE) null else rel.vars[0] to -rel.bound
         else -> null
     }
-}
-
-// Whether a relation without variables holds, or null when it has some.
-internal fun RelParts.constantOutcome(): Boolean? = when (rel) {
-    is LinRelation.LongRel -> if (rel.vars.isEmpty()) constRelationHolds(op, rel.bound) else null
-    is LinRelation.WideRel -> if (rel.vars.isEmpty()) constRelationHolds(op, rel.bound) else null
-}
-
-private fun Compiler.Builder.reifyRelationFactor(r: RelParts): Int = when (val rel = r.rel) {
-    is LinRelation.LongRel -> reifyLinear(rel.coeffs, rel.vars, r.op, rel.bound)
-    is LinRelation.WideRel -> reifyLinear(rel.coeffs, rel.vars, r.op, rel.bound)
 }
 
 private fun Compiler.Builder.postComparisonClause(node: FExpr): Boolean {
@@ -359,7 +345,7 @@ private fun Compiler.Builder.collectClauseLiterals(
             // Evaluate purely affine operands so a rejected disjunction never emits speculative factors.
             val lhs = tryPureLinear(node.args[0]) ?: return false
             val rhs = tryPureLinear(node.args[1]) ?: return false
-            return comparisons.add(RelParts(intCombDiff(lhs, rhs, delta.toLong()), op), negated)
+            return comparisons.add(intRelation(lhs, rhs, op, delta.toLong()), negated)
         }
 
         else -> return false
@@ -414,11 +400,11 @@ private class ClauseComparisons {
     var satisfied = false
         private set
 
-    fun add(parts: RelParts, negated: Boolean): Boolean {
-        val op = parts.op
-        when (val relation = parts.rel) {
+    fun add(relation: LinRelation, negated: Boolean): Boolean {
+        if (relation.vars.size != 1) return false
+        val op = relation.op
+        when (relation) {
             is LinRelation.LongRel -> {
-                if (relation.vars.size != 1) return false
                 val variable = relation.vars[0]
                 val bound = relation.bound
                 when (relation.coeffs[0]) {
@@ -432,7 +418,6 @@ private class ClauseComparisons {
                 }
             }
             is LinRelation.WideRel -> {
-                if (relation.vars.size != 1) return false
                 val reverse = when (relation.coeffs[0]) {
                     BIG_ONE -> false
                     -BIG_ONE -> true
@@ -590,11 +575,11 @@ private fun setIntervals(node: FExpr): List<IntRange>? = when {
 }
 
 // Lowering a middle operand twice duplicates its entire subtree when equalities nest.
-private inline fun Compiler.Builder.forEachEquality(args: List<FExpr>, emit: (RelParts) -> Unit) {
+private inline fun Compiler.Builder.forEachEquality(args: List<FExpr>, emit: (LinRelation) -> Unit) {
     var left = linear(args.first())
     for (i in 1 until args.size) {
         val right = linear(args[i])
-        emit(RelParts(intCombDiff(left, right, 0L), LinearOp.EQ))
+        emit(intRelation(left, right, LinearOp.EQ))
         left = right
     }
 }
@@ -602,19 +587,15 @@ private inline fun Compiler.Builder.forEachEquality(args: List<FExpr>, emit: (Re
 internal fun Compiler.Builder.reifyRel(node: FExpr.Call): Int {
     if (node.fn == "eq" && node.args.size > 2) {
         val equalities = ArrayList<Int>(node.args.size - 1)
-        forEachEquality(node.args) { equalities.add(reifyRelationFactor(it)) }
+        forEachEquality(node.args) { equalities.add(reifyLinear(it)) }
         return tseitinAnd(equalities)
     }
-    return reifyRelationFactor(relationParts(node))
+    return reifyLinear(relationParts(node))
 }
 
-internal fun Compiler.Builder.relationParts(node: FExpr.Call): RelParts {
+private fun Compiler.Builder.relationParts(node: FExpr.Call): LinRelation {
     val (op, delta) = namedComparison(node.fn) ?: throw UnsupportedXcsp3Exception("relation '${node.fn}'")
     // Only eq is n-ary in XCSP3, and its callers fold it pairwise before reaching here.
     require(node.args.size == 2) { "relation '${node.fn}' expects 2 operands, got ${node.args.size}" }
-    return relationParts(node.args[0], node.args[1], op, delta)
+    return intRelation(linear(node.args[0]), linear(node.args[1]), op, delta.toLong())
 }
-
-// Identical variable terms on both sides cancel, leaving the constant relation `0 op bound`.
-internal fun Compiler.Builder.relationParts(lhs: FExpr, rhs: FExpr, op: LinearOp, delta: Int): RelParts =
-    RelParts(intCombDiff(linear(lhs), linear(rhs), delta.toLong()), op)

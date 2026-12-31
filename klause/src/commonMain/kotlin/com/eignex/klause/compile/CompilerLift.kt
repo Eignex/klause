@@ -8,7 +8,7 @@ import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.absBounds
 import com.eignex.klause.lowering.columns
 import com.eignex.klause.lowering.intAbs
-import com.eignex.klause.lowering.intCombDiff
+import com.eignex.klause.lowering.intRelation
 import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.newIntExpression
@@ -163,7 +163,7 @@ internal fun affine(expr: IntExpr): IntComb {
 }
 
 // `left - right` against a constant. A strict comparison becomes a non-strict one on the next integer.
-internal fun Lowering.comparisonRow(expr: IntCompare): Pair<LinRelation, LinearOp> {
+internal fun Lowering.comparisonRow(expr: IntCompare): LinRelation {
     val (op, delta) = when (expr.op) {
         IntCmpOp.LE -> LinearOp.LE to 0L
         IntCmpOp.LT -> LinearOp.LE to -1L
@@ -172,5 +172,5 @@ internal fun Lowering.comparisonRow(expr: IntCompare): Pair<LinRelation, LinearO
         IntCmpOp.EQ -> LinearOp.EQ to 0L
         IntCmpOp.NE -> LinearOp.NE to 0L
     }
-    return intCombDiff(affine(lift(expr.left)), affine(lift(expr.right)), delta) to op
+    return intRelation(affine(lift(expr.left)), affine(lift(expr.right)), op, delta)
 }
