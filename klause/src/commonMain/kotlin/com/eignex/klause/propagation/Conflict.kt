@@ -146,43 +146,34 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
     conflictSeedFactors.forEach { fid ->
         scratch.add(fid)
     }
+    val native = nativeEngine
+    val clauses = generalLearnedClauses
     var head = 0
     while (head < frontier.size) {
-        // Conflicts can name a learned clause as their failing factor; tail ids route like `factorBoolVars`.
-        val fid = frontier.get(head++)
-        val native = nativeEngine
-        if (fid >= baseFactorCount && native == null &&
-            learned.store[fid - baseFactorCount] is ObjectiveCutoffPropagator
-        ) continue
-        if (fid < baseFactorCount && native == null) {
-            (baseFactors[fid] as? CrossFactorPropagator)?.premiseFactors?.let { rows ->
-                for (row in rows) scratch.add(row)
+        val fid = frontier[head++]
+        val index = fid - baseFactorCount
+        if (index < 0) {
+            val factor = problem.factors[fid]
+            val cross = if (native == null) baseFactors[fid] as? CrossFactorPropagator else null
+            if (cross != null) for (row in cross.premiseFactors) scratch.add(row)
+            if (factor is Clause) {
+                for (lit in factor.literals) addVarReasons(Lit.variable(lit))
+            } else {
+                for (v in factor.boolVars) addVarReasons(v)
             }
-        }
-        if (fid >= baseFactorCount && native != null) {
-            val index = fid - baseFactorCount
+            for (v in cross?.premiseIntVars ?: factor.intVars) addIntReasons(v)
+        } else if (native != null) {
             for (i in 0 until native.literalCountOf(index)) {
                 val r = reasons.factorAt(native.variableOf(index, i))
                 if (r >= 0) scratch.add(r)
             }
-        } else if (fid >= baseFactorCount && generalLearnedClauses?.isFlatClause(fid - baseFactorCount) == true) {
-            val clauses = checkNotNull(generalLearnedClauses)
-            val index = fid - baseFactorCount
+        } else if (clauses?.isFlatClause(index) == true) {
             for (i in 0 until clauses.literalCountOf(index)) {
                 addVarReasons(Lit.variable(clauses.literalOf(index, i)))
             }
-        } else if (fid < baseFactorCount && problem.factors[fid] is Clause) {
-            val lits = (problem.factors[fid] as Clause).literals
-            for (lit in lits) {
-                addVarReasons(Lit.variable(lit))
-            }
-        } else {
-            for (v in factorBoolVars(fid)) {
-                addVarReasons(v)
-            }
-        }
-        for (v in factorIntVars(fid)) {
-            addIntReasons(v)
+        } else if (learned.store[index] !is ObjectiveCutoffPropagator) {
+            for (v in factorBoolVars(fid)) addVarReasons(v)
+            for (v in factorIntVars(fid)) addIntReasons(v)
         }
     }
     return frontier.toIntArray()
