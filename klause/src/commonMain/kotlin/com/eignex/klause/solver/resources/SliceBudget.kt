@@ -18,7 +18,7 @@ internal class SliceBudget(
     // A containing budget already charges cumulative work and repays overspend for private searches.
     private val ownsWorkDebt: Boolean = true,
     private val lpWorkPerNode: Long = LP_WORK_PER_NODE,
-    private val theoryWork: () -> Long = { 0L },
+    private val theoryWork: (() -> Long)? = null,
 ) {
     var deadline: TimeSource.Monotonic.ValueTimeMark? = null
         private set
@@ -75,7 +75,7 @@ internal class SliceBudget(
         if (!ownsWorkDebt) {
             lpWorkMark = lpWork()
             propagationWorkMark = propagationWork()
-            theoryWorkMark = theoryWork()
+            theoryWorkMark = theoryWork?.invoke() ?: 0L
         }
         charge()
         if (!workBounded) return true
@@ -103,13 +103,14 @@ internal class SliceBudget(
     }
 
     // Nodes plus LP, propagation and theory work, charged or not.
-    fun spent(): Long = saturatedAdd(
-        saturatedAdd(
+    fun spent(): Long {
+        val base = saturatedAdd(
             saturatedAdd(nodeCount(), lpWork() / lpWorkPerNode),
             propagationWork() / PROPAGATION_WORK_PER_NODE,
-        ),
-        theoryWork() / THEORY_WORK_PER_NODE,
-    )
+        )
+        val theory = theoryWork ?: return base
+        return saturatedAdd(base, theory() / THEORY_WORK_PER_NODE)
+    }
 
     fun expired(): Boolean {
         charge()
@@ -141,7 +142,8 @@ internal class SliceBudget(
         val propagationNodes = (propagationWork() - propagationWorkMark) / PROPAGATION_WORK_PER_NODE
         auxiliaryNodes = saturatedAdd(auxiliaryNodes, propagationNodes)
         propagationWorkMark += propagationNodes * PROPAGATION_WORK_PER_NODE
-        val theoryNodes = (theoryWork() - theoryWorkMark) / THEORY_WORK_PER_NODE
+        val theory = theoryWork ?: return
+        val theoryNodes = (theory() - theoryWorkMark) / THEORY_WORK_PER_NODE
         auxiliaryNodes = saturatedAdd(auxiliaryNodes, theoryNodes)
         theoryWorkMark += theoryNodes * THEORY_WORK_PER_NODE
     }

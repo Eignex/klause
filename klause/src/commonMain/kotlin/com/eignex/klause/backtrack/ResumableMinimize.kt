@@ -192,7 +192,7 @@ internal class ResumableMinimize(
         propagationWork,
         preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
-        theoryWork = { componentWork() },
+        theoryWork = if (params0.componentFactory == null) null else ::componentWork,
     )
 
     private fun sliceCancelled(): Boolean = solveCancelled() || (pausable && sliceExpired())
@@ -489,6 +489,7 @@ internal class ResumableMinimize(
             brancher,
             rebindable,
         )
+        check(params.componentFactory != null || !finite.hasMeteredComponents)
         yield(Unit)
         val seeded: PropagationResult = if (deferredInstallation) {
             var result: PropagationResult? = null
