@@ -18,6 +18,7 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.storage.borrowBackingArray
 
 /** Immutable equivalence-class snapshot produced by [CongruenceClosureComponent.snapshotModel]. */
 class CongruenceModel internal constructor(
@@ -663,6 +664,7 @@ class CongruenceClosureComponent : SearchComponent {
     private inline fun MergeCursor.transfer(
         entries: IntArrayList,
         context: SearchContext,
+        moved: (Int, Int) -> Unit = { _, _ -> },
         visit: (Int) -> SearchExplanation?,
     ): MergeResult {
         while (next < entries.size) {
@@ -671,12 +673,14 @@ class CongruenceClosureComponent : SearchComponent {
             for (i in start until end) {
                 val conflict = visit(entries[i])
                 if (conflict != null) {
+                    moved(start, i)
                     chargeContext((i - start + 1).toLong())
                     pendingConflict = conflict
                     resetMergeCursors()
                     return MergeResult.Conflict
                 }
             }
+            moved(start, end)
             next = end
             chargeContext((end - start).toLong())
             if (context.cancelled()) return MergeResult.Paused
@@ -717,18 +721,13 @@ class CongruenceClosureComponent : SearchComponent {
     ): MergeResult {
         // Late registrations can append to the survivor between slices. Trail each range in insertion order.
         val diseqsB = diseqsByRep[repB]
-        val oldDiseqSizeB = diseqsB.size
-        return mergeDiseqs.transfer(diseqsA, context) { idx ->
+        val oldSize = diseqsB.size
+        return mergeDiseqs.transfer(diseqsA, context, moved = { start, end ->
+            if (start < end && diseqsB.size == oldSize) pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldSize)
+            diseqsB.addAll(diseqsA.borrowBackingArray(), start, end)
+        }) { idx ->
             val diseq = eqWatches[idx]
-            if (cc.areEqual(diseq.lhs, diseq.rhs)) {
-                buildDiseqConflict(diseq)
-            } else {
-                if (diseqsB.size == oldDiseqSizeB) {
-                    pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldDiseqSizeB)
-                }
-                diseqsB.add(idx)
-                null
-            }
+            if (cc.areEqual(diseq.lhs, diseq.rhs)) buildDiseqConflict(diseq) else null
         }
     }
 
