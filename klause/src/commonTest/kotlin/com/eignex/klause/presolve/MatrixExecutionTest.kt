@@ -122,6 +122,24 @@ class MatrixExecutionTest {
     }
 
     @Test
+    fun `a funded prefix should preserve the serial polling point in an interrupted tail`() {
+        val eq = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
+        val rows = List(21) { Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12 + it) }
+        val problem = Problem(0, 3, Array(3) { IntDomain(-5, 5) }, listOf(eq) + rows)
+        fun run(width: Int): Pair<Long, List<Int>> {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = tuning))
+            val budget = PresolveBudget(155)
+            val result = LinearSubSumAggregation.sparsifyOnMatrix(
+                matrix, matrix.newCursor(), budget.slice(155), execution = MatrixExecution(width),
+            )
+            assertTrue(result.interrupted)
+            assertTrue(result.changed)
+            return budget.spent() to List(matrix.slotCount) { assertNotNull(matrix.rowOrNull(it)).size }
+        }
+        assertEquals(run(1), run(2))
+    }
+
+    @Test
     fun `fixed premise rewrites should match serial coefficients and work across batches and tail`() {
         val eq = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
         val targets = List(9) { Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12 + it) }

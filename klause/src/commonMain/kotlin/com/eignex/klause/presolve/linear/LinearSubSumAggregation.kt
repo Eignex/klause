@@ -226,6 +226,11 @@ internal object LinearSubSumAggregation {
         var stopped = false
             private set
 
+        // Worker visits are already charged. Include them only in the cadence of the next serial poll.
+        fun advance(visited: Long) {
+            visits += visited
+        }
+
         fun visit(): Boolean {
             if (stopped) return false
             if ((visits and SUB_SUM_CANCEL_POLL_MASK) == 0L && cancellation()) {
@@ -612,6 +617,7 @@ internal object LinearSubSumAggregation {
                 }
             }
             if (!complete) return false
+            work.advance(workers.lastWork)
             while (resume.candIdx < end) {
                 if (matrix.infeasible || control()) return false
                 val slot = candidates[resume.candIdx]

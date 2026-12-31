@@ -63,6 +63,8 @@ internal class MatrixWorkers(
     private var elapsed = 0L
     private var laneTime = 0L
     private var analysisWork = 0L
+    var lastWork = 0L
+        private set
     var stale = 0L
 
     fun measurements(): Map<String, Long> = mapOf(
@@ -133,6 +135,7 @@ internal class MatrixWorkers(
                 meter.units = 0L
                 meter.rows = 0L
             }
+            lastWork = charged
             analysisWork += charged
             control.charge(charged)
             check(charged <= total)

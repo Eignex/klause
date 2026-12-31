@@ -105,6 +105,7 @@ internal object OpenTheoryPipeline {
         sourceArms: List<SourceSolveArm> = emptyList(),
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop(params.timeout)
+
         // The exact theory may defer source preparation to its first portfolio slice. Both levels
         // must submit to the same lanes even when every other arm is already running.
         fun solve(scope: ExecutionScope?): OpenTheoryExecution {
