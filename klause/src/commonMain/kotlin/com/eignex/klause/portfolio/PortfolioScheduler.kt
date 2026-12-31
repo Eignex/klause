@@ -41,16 +41,12 @@ internal class PortfolioScheduler(
     private val ladder = SliceLadder(roster, settings)
     private val hasRetirableLp = workers.indices.any { arm ->
         workers[arm].backtrackArm?.role == ArmRole.LpBounding && workers.indices.any { other ->
-            other != arm && workers[other].family == ArmFamily.Backtrack &&
-                !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
-                !workers[other].standbyForLp && workers[other].permitsSourceProofs &&
+            other != arm && workers[other].isPrimaryComplete() && !workers[other].standbyForLp &&
                 workers[other].backtrackArm?.role != ArmRole.LpBounding
         }
     }
-    private val hasTaperableIncomplete = workers.any { it.family.observable } && workers.any {
-        it.family == ArmFamily.Backtrack && !it.auxiliaryProof && !it.improvementOnly && !it.leads &&
-            !it.standbyForLp && it.permitsSourceProofs
-    }
+    private val hasTaperableIncomplete = workers.any { it.family.observable } &&
+        workers.any { it.isPrimaryComplete() && !it.standbyForLp }
     private val dedicated = settings.diagnostics == null && settings.lanes == workers.size &&
         workers.none { it.startAfterIncumbent || it.improvementOnly || it.auxiliaryProof || it.standbyForLp } &&
         (settings.lanes == 1 || (!hasRetirableLp && !hasTaperableIncomplete))
@@ -296,7 +292,9 @@ internal class PortfolioScheduler(
         val wasProbed = probed[arm]
         if (claim.closedProof) credit(arm, Signal.ProofClosure, 1.0)
         val charge = coverage.charge(claim, work, failed)
-        chargeProbeMillis(claim)
+        if (!settings.workScheduled && probeMillisLeft[arm] > 0L) {
+            probeMillisLeft[arm] = (probeMillisLeft[arm] - fastStart.probeMillisCharged(claim)).coerceAtLeast(0L)
+        }
         if (claim.initialProbe) settleInitialProbe(claim, charge, failed, initializationCancelled, turnInterrupted)
         rewards.observe(arm, newSearch, stats)
         if (!failed && claim.fault == null && stats?.lp?.scheduling?.hasVariableCommit == true) {
@@ -382,14 +380,6 @@ internal class PortfolioScheduler(
         }
     }
 
-    private fun chargeProbeMillis(claim: PortfolioClaim) {
-        if (settings.workScheduled) return
-        val arm = claim.arm
-        if (probeMillisLeft[arm] <= 0L) return
-        val elapsedMs = fastStart.probeMillisCharged(claim)
-        probeMillisLeft[arm] = (probeMillisLeft[arm] - elapsedMs).coerceAtLeast(0L)
-    }
-
     fun foldedLp(lp: LpStats): LpStats = continuations.folded(lp)
 
     val ledger get() = rewards.ledger
@@ -397,6 +387,9 @@ internal class PortfolioScheduler(
 }
 
 private const val NANOS_PER_MILLI: Long = 1_000_000L
+
+private fun SchedulingArm.isPrimaryComplete(): Boolean =
+    family == ArmFamily.Backtrack && !auxiliaryProof && !improvementOnly && !leads && permitsSourceProofs
 
 private class LpRetirementPolicy(
     private val roster: SchedulingRoster,
@@ -659,10 +652,7 @@ private class LpRetirementPolicy(
 
     private fun hasNonLpCompletePeer(arm: Int): Boolean = workers.indices.any { other ->
         other != arm && !roster.retired(other) && !isStandbyInactive(other) &&
-            workers[other].family == ArmFamily.Backtrack &&
-            !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
-            workers[other].permitsSourceProofs &&
-            !isLpBoundingArm(other)
+            workers[other].isPrimaryComplete() && !isLpBoundingArm(other)
     }
 }
 
@@ -677,13 +667,9 @@ private class SingleCoreFastStart(
     private val workers = roster.workers
     val enabled: Boolean = !dedicated && settings.lanes == 1 && workers.size > 1
     private val prepLimitWork = scaledLimit(settings.slices.probeWork, FAST_START_PREPARATION_PROBES)
-    private val prepLimitNanos = millisToNanos(
-        minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, FAST_START_PREPARATION_PROBES)),
-    )
+    private val prepLimitNanos = probeLimitNanos(FAST_START_PREPARATION_PROBES)
     private val maxWork = scaledLimit(settings.slices.probeWork, FAST_START_GRACE_PROBES)
-    private val maxNanos = millisToNanos(
-        minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, FAST_START_GRACE_PROBES)),
-    )
+    private val maxNanos = probeLimitNanos(FAST_START_GRACE_PROBES)
     private var leader = -1
     private var active = false
     private var done = !enabled
@@ -730,9 +716,7 @@ private class SingleCoreFastStart(
         active = true
         val baseProbes = if (worker.family.observable) 1 else FAST_START_COMPLETE_PROBES
         searchLimitWork = scaledLimit(settings.slices.probeWork, baseProbes)
-        searchLimitNanos = millisToNanos(
-            minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, baseProbes)),
-        )
+        searchLimitNanos = probeLimitNanos(baseProbes)
         return true
     }
 
@@ -894,6 +878,9 @@ private class SingleCoreFastStart(
         val nextNanos = saturatedAdd(searchNanos, millisToNanos(settings.slices.probeMillis))
         searchLimitNanos = maxOf(searchLimitNanos, minOf(maxNanos, nextNanos))
     }
+
+    private fun probeLimitNanos(probes: Int): Long =
+        millisToNanos(minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, probes)))
 
     private fun scaledLimit(unit: Long, factor: Int): Long = unit.coerceAtMost(Long.MAX_VALUE / factor) * factor
 
