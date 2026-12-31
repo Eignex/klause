@@ -148,5 +148,16 @@ class UnscoredCandidateCheckTest {
         assertEquals(true, merged?.boolValueOrNull(0))
         assertEquals(false, merged?.boolValueOrNull(1))
         assertNull(model.pinsUnder(Assumptions(bools = mapOf(0 to false))))
+
+        val boundRoot = PropagationResult.Implied.EMPTY.withMin(0, 5L)
+        val boundBaked = BakedProblem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            factors = emptyArray(),
+            trustedRootDeductions = boundRoot,
+            rootBaker = null,
+        )
+        assertNull(LocalSearchModel.of(boundBaked).pinsUnder(Assumptions(ints = mapOf(0 to 2L))))
     }
 }
