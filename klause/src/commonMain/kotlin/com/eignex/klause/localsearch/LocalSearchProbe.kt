@@ -18,6 +18,7 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.toDouble
 
 internal class LocalSearchProbe(
@@ -80,13 +81,39 @@ internal class LocalSearchProbe(
     private var scoringCountdown = 0
     private var scoringPolling: StopPolling? = null
     private var scoringWork: WorkMeter? = null
+    internal var pickEvalWork: Long = 0L
+        private set
+    private var currentEvalWork: Long = 0L
+    private var inScoringPick: Boolean = false
+
+    internal fun recordEvalWork(units: Int) {
+        if (units <= 0) return
+        if (active) currentEvalWork = saturatedAdd(currentEvalWork, units.toLong())
+        else recordPickWork(units)
+    }
+
+    internal fun recordPickWork(units: Int) {
+        if (units <= 0) return
+        val amount = units.toLong()
+        pickEvalWork = saturatedAdd(pickEvalWork, amount)
+        if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(amount)
+    }
+
+    internal fun shouldStopPick(limit: Long): Boolean =
+        pickEvalWork >= limit || state.evalCheckpoint?.inspectionBudgetExhausted == true
 
     fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
         scoring(cancellation, state.inspectionWork) {
-            val timer = state.phaseTimer
-            if (cancellation.pollStop()) return null
-            val selected = if (timer == null) pick() else timer.measureScoringPick(pick)
-            if (cancellation.pollStop()) null else selected
+            pickEvalWork = 0L
+            inScoringPick = true
+            try {
+                val timer = state.phaseTimer
+                if (cancellation.pollStop()) return null
+                val selected = if (timer == null) pick() else timer.measureScoringPick(pick)
+                if (cancellation.pollStop()) null else selected
+            } finally {
+                inScoringPick = false
+            }
         }
 
     // Runs work outside a pick with cancellation as its scoring control, charging that control's accounting. Null when
@@ -283,6 +310,7 @@ internal class LocalSearchProbe(
     ): Evaluation {
         check(!active) { "local-search probes cannot be nested" }
         phase = Phase.PREPARING
+        currentEvalWork = 0L
         try {
             val oldCost = cost
             val revision = assignmentRevision
@@ -310,6 +338,7 @@ internal class LocalSearchProbe(
                 null
             }
             val affected = saveProbeCoordinates(move)
+            recordEvalWork(slots.size)
             touchedFactors.clear()
             touchedCumulative.clear()
             refiningCumulative = refineCumulative && hasCumulativeFactors
@@ -365,6 +394,12 @@ internal class LocalSearchProbe(
             }
         } finally {
             phase = Phase.IDLE
+            val work = currentEvalWork
+            currentEvalWork = 0L
+            if (work > 0L) {
+                pickEvalWork = saturatedAdd(pickEvalWork, work)
+                if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(work)
+            }
         }
     }
 

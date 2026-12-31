@@ -121,6 +121,7 @@ import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
+import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -1052,20 +1053,22 @@ private class NumericalPolynomialExecution(
         val factor = factorQuadratic
         val projected = factor?.projectSample(anchor) ?: anchor
         val checkProblem = factor?.original ?: model.source
-        if (requireNotNull(acceptance).verify(checkProblem, projected, feasibility, checkStop, integerRows = false)
+        val scope = requireNotNull(acceptance)
+        if (scope.verify(checkProblem, projected, feasibility, checkStop, integerRows = false)
                 !is Verification.Accepted
         ) {
             return false
         }
+        val published = scope.publishableSample(checkProblem, projected, feasibility, checkStop) ?: return false
         if (!directions.descendFrom(anchor, checkStop)) return false
-        val sourceValue = factor?.evaluateExact(projected, checkStop) ?: objective?.evaluateExact(anchor)
+        val sourceValue = factor?.evaluateExact(published, checkStop) ?: objective?.evaluateExact(published)
             ?: return false
         val minimized = if (invocation.maximizeSourceObjective) sourceValue.negated() else sourceValue
         val upper = minimized.toOutwardUpperDouble()
         if (!upper.isFinite()) return false
         incumbentLock.withLock {
-            acceptLocked(projected, minimized, upper)
-            unboundedFactor = projected to sourceValue
+            acceptLocked(published, minimized, upper)
+            unboundedFactor = published to sourceValue
         }
         return true
     }
@@ -1107,13 +1110,21 @@ private class NumericalPolynomialExecution(
         val factor = factorQuadratic
         if (factor !=
             null) return considerFactorQuadratic(sample, factor, discreteSource, verifyNonImproving, activeStop)
-        val goal = (objective?.evaluate(sample) ?: 0.0) * sign
-        if (!goal.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
-        if (!verifyNonImproving && goal >= currentCutoff()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
-        if (requireNotNull(acceptance).verify(model.source, sample, feasibility, activeStop, integerRows = false)
+        val rawGoal = (objective?.evaluate(sample) ?: 0.0) * sign
+        if (!rawGoal.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        if (!verifyNonImproving && rawGoal >= currentCutoff()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        val scope = requireNotNull(acceptance)
+        if (scope.verify(model.source, sample, feasibility, activeStop, integerRows = false)
                 !is Verification.Accepted
         ) {
             return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        }
+        val published = scope.publishableSample(model.source, sample, feasibility, activeStop)
+            ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        val goal = if (published === sample) rawGoal else (objective?.evaluate(published) ?: 0.0) * sign
+        if (!goal.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        if (!verifyNonImproving && goal >= currentCutoff()) {
+            return ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
         }
         val exact =
             BigFraction.ofDouble(goal) ?: return ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
@@ -1121,7 +1132,7 @@ private class NumericalPolynomialExecution(
             if (goal >= value) {
                 ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
             } else {
-                acceptLocked(sample, exact, goal)
+                acceptLocked(published, exact, goal)
                 ConsiderResult(ConsiderOutcome.ACCEPTED, true, value, exactValue, incumbent)
             }
         }
@@ -1143,7 +1154,8 @@ private class NumericalPolynomialExecution(
         val standing = currentExactCutoff()
         val worse = standing != null && minimized >= standing
         if (worse && !discreteSource && !verifyNonImproving) return ConsiderResult(ConsiderOutcome.REJECTED, false)
-        val checked = requireNotNull(acceptance).verify(
+        val scope = requireNotNull(acceptance)
+        val checked = scope.verify(
             factor.original, projected, feasibility, checkStop, integerRows = false,
         )
         when (checked) {
@@ -1151,16 +1163,24 @@ private class NumericalPolynomialExecution(
             is Verification.Rejected -> return ConsiderResult(ConsiderOutcome.REFUTED, false)
             is Verification.Indeterminate -> return ConsiderResult(ConsiderOutcome.REJECTED, false)
         }
+        val published = scope.publishableSample(factor.original, projected, feasibility, checkStop)
+            ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        val publishedOriginal = if (published === projected) originalValue
+        else factor.evaluateExact(published, checkStop) ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        val publishedMinimized =
+            if (invocation.maximizeSourceObjective) publishedOriginal.negated() else publishedOriginal
+        val publishedUpper = publishedMinimized.toOutwardUpperDouble()
+        if (!publishedUpper.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
         return incumbentLock.withLock {
             val latest = exactValue
-            if (latest != null && minimized >= latest) {
+            if (latest != null && publishedMinimized >= latest) {
                 ConsiderResult(
                     if (discreteSource) ConsiderOutcome.REFUTED else ConsiderOutcome.REJECTED,
                     false,
                     feasible = true,
                 )
             } else {
-                acceptLocked(projected, minimized, upper)
+                acceptLocked(published, publishedMinimized, publishedUpper)
                 ConsiderResult(ConsiderOutcome.ACCEPTED, true, value, exactValue, incumbent)
             }
         }

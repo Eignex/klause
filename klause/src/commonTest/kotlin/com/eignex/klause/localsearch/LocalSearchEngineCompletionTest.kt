@@ -62,6 +62,7 @@ class LocalSearchEngineCompletionTest {
         source: MoveSource? = null,
         acceptance: AcceptanceRule = AcceptanceRule.Greedy,
         restartPolicy: RestartPolicy = FixedCadenceRestart(),
+        tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         completion: CandidateCompletion,
     ) = LocalSearchEngine(
         LocalSearchModel.open(problem),
@@ -73,6 +74,7 @@ class LocalSearchEngineCompletionTest {
         restartPolicy = restartPolicy,
         greedyRepairOnRestart = false,
         completion = completion,
+        tuning = tuning,
     )
 
     private val realObjective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
@@ -525,6 +527,99 @@ class LocalSearchEngineCompletionTest {
                 assertEquals(listOf(BigFraction.ofDouble(0.5)!!), point.exactReals)
             }
         }
+    }
+
+    @Test
+    fun `restarts before a first witness should retain completion backoff across refuted probes`() {
+        val infeasible = longArrayOf(0L, 1L, 3L, 4L, 5L)
+        var repairMoves = 0
+        var cycle = 0
+        fun nextInfeasible(current: Long): Long {
+            val candidate = infeasible[cycle++ % infeasible.size]
+            return if (candidate == current) infeasible[cycle++ % infeasible.size] else candidate
+        }
+        val source = repairSource("restart-backoff-repair") { current ->
+            repairMoves++
+            if (repairMoves >= 85) 2L else nextInfeasible(current)
+        }
+        val restart = object : RestartPolicy {
+            override fun shouldRestart(stepsSinceLastRestart: Int) = stepsSinceLastRestart >= 2
+            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                val target = if (repairMoves >= 85) 2L else nextInfeasible(state.assignment.intValue(0))
+                state.assignment.setInt(0, target)
+                state.assignment.setReal(0, 0.0)
+                state.recompute()
+            }
+        }
+        val search = mixedSearch(
+            mixedProblem(),
+            source,
+            acceptance = AcceptanceRule.WalkSatNoise(1.0),
+            restartPolicy = restart,
+        ) { candidate, _ ->
+            if (candidate.intValue(0) == 2L) {
+                Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 1L)
+            } else {
+                Completion.Refuted(work = 10L)
+            }
+        }
+
+        val result = search.improvements(realObjective, startingAt(1, maxInstructions = 200), null).last()
+
+        val best = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(2L, best.sample.intValue(0))
+        assertEquals(0.5, best.sample.approximateRealValue(0))
+    }
+
+    @Test
+    fun `high violation infeasible states should scale repair interval before re-probing completion`() {
+        val rows = Array<Factor>(32) {
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5)
+        }
+        val highViolation = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5)),
+            factors = rows,
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        fun runWith(tuning: LocalSearchTuning): Pair<Int, Int> {
+            var repairMoves = 0
+            val source = repairSource("high-violation-repair") {
+                repairMoves++
+                if (it == 1L) 0L else 1L
+            }
+            var probes = 0
+            val search = mixedSearch(
+                highViolation,
+                source,
+                acceptance = AcceptanceRule.WalkSatNoise(1.0),
+                tuning = tuning,
+            ) { _, _ ->
+                probes++
+                Completion.Refuted(work = 10L)
+            }
+            val result = search.improvements(realObjective, startingAt(1, maxInstructions = 100), null).last()
+            assertIs<MinimizeResult.Unknown>(result)
+            return probes to repairMoves
+        }
+
+        val (scaledProbes, scaledRepairs) = runWith(LocalSearchTuning.DEFAULT)
+        val (unscaledProbes, unscaledRepairs) = runWith(
+            LocalSearchTuning.DEFAULT.copy(infeasibleCompletionMaxMultiplier = 1L),
+        )
+
+        assertTrue(scaledProbes > 0)
+        assertTrue(
+            scaledProbes < unscaledProbes,
+            "expected high-violation scaling to reduce refuted probes: scaled=$scaledProbes unscaled=$unscaledProbes",
+        )
+        assertTrue(
+            scaledRepairs > unscaledRepairs,
+            "expected high-violation scaling to allow more repairs: scaled=$scaledRepairs unscaled=$unscaledRepairs",
+        )
     }
 }
 
