@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class CliHarnessTest {
+class BenchInstallationTest {
     companion object {
         private lateinit var loader: URLClassLoader
         private lateinit var libraries: List<File>
@@ -23,7 +23,7 @@ class CliHarnessTest {
         @BeforeAll
         @JvmStatic
         fun openInstalledHarness() {
-            val installation = File(requireNotNull(System.getProperty("klause.bench.cliHarness")))
+            val installation = File(requireNotNull(System.getProperty("klause.bench.installation")))
             libraries = requireNotNull(installation.resolve("lib").listFiles()).sortedBy { it.name }
             benchClasses = libraries.flatMap { file ->
                 JarFile(file).use { jar ->
@@ -49,7 +49,7 @@ class CliHarnessTest {
 
     @ParameterizedTest
     @ValueSource(strings = [
-        "lab.LabAdapterKt", "lab.FrozenSourceAdapterKt", "profile.HarnessRecording", "profile.SourcePreparationCapture",
+        "lab.LabAdapterKt", "lab.FrozenSourceAdapterKt", "profile.SourcePreparationCapture",
         "profile.SourcePreparationCapture\$PreparationEvent", "profile.SourcePreparationCapture\$span\$1",
     ])
     fun `CLI runtime loads its entry point and recording helpers`(name: String) {
@@ -59,12 +59,12 @@ class CliHarnessTest {
     }
 
     @Test
-    fun `one installed CLI jar provides every bench class`() {
+    fun `one installed jar provides every bench class`() {
         assertTrue(benchClasses.isNotEmpty())
         val providers = benchClasses.map { it.first.name }.distinct()
 
         assertEquals(1, providers.size)
-        assertTrue(providers.single().startsWith("klause-bench-cli-"))
+        assertTrue(providers.single().startsWith("klause-bench-"))
         assertEquals(benchClasses.size, benchClasses.map { it.second }.distinct().size)
     }
 
@@ -74,7 +74,7 @@ class CliHarnessTest {
     }
 
     @Test
-    fun `installed driver describes its suite without the full bench jar`() {
+    fun `installed driver describes its suite`() {
         val descriptor = suite.getMethod("describe").invoke(suite.getField("INSTANCE").get(null))
 
         assertEquals("klause-bench", descriptor.javaClass.getMethod("getId").invoke(descriptor))

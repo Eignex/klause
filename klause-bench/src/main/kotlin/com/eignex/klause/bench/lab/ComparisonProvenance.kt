@@ -46,18 +46,18 @@ internal object ComparisonProvenance {
         val root = location.canonicalFile
         return WorkspaceChecksums(root.toPath(), cacheDirectory).use { checksums ->
             val classes = if (root.isDirectory) {
-                root.resolve(PREFIX).walkTopDown().filter { it.isFile && it.extension == "class" }
+                root.resolve(PREFIX).walkTopDown().filter { it.isFile && harnessEntry(it.name) }
                     .map { it.relativeTo(root).invariantSeparatorsPath to checksums.checksum(it.toPath()) }.toList()
             } else {
                 JarFile(root).use { jar ->
                     jar.entries().asSequence()
-                        .filter { !it.isDirectory && it.name.startsWith(PREFIX) && it.name.endsWith(".class") }
+                        .filter { it.name.startsWith(PREFIX) && harnessEntry(it.name) }
                         .map { entry ->
                             entry.name to jar.getInputStream(entry).use { sha256(it.readBytes()) }
                         }.toList()
                 }
             }
-            require(classes.isNotEmpty()) { "Bench harness classes unavailable at $location" }
+            require(classes.any { it.first.endsWith(".class") }) { "Bench harness classes unavailable at $location" }
             val libraries = classpath.map(File::getCanonicalFile)
                 .filter { it.isFile && it.extension == "jar" && it != root && !solverLibrary(it.name) }
                 .mapIndexed { index, file -> "$index/${file.name}" to checksums.checksum(file.toPath()) }.toMap()
@@ -65,6 +65,8 @@ internal object ComparisonProvenance {
             Identities(classes.sortedBy { it.first }.toMap(), libraries)
         }
     }
+
+    private fun harnessEntry(name: String) = name.endsWith(".class") || name.endsWith(".tsv")
 
     // The hashes of these files identify the revision rather than the runtime.
     internal fun solverArtifact(path: String): Boolean =

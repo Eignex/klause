@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-class NativeLpAdapterTest {
+internal class NativeLpAdapterTest {
     @ParameterizedTest
     @CsvSource("mps-core,blend-tiny,MPS", "smtlib-qfnra-core-v1,exact/wide-exact-rational,SMTLIB")
     fun `native plans should preserve original inputs and label their runtime`(
@@ -61,7 +61,7 @@ class NativeLpAdapterTest {
         val source = root.resolve("input.smt2").apply { writeText("(check-sat)") }
         val ref = ProblemRef("source", Format.SMTLIB, ProblemSource.Prepared(source), Category.SAT,
             Expected.Unknown)
-        val entry = ResolvedProblem(ref, lazy { error("unexpected model ingestion") })
+        val entry = ResolvedProblem(ref)
         var input: List<String>? = null
 
         SolverInvocation.runCli(entry, SolverInvocation.Settings(completeAssignment = true),
@@ -87,15 +87,12 @@ class NativeLpAdapterTest {
             setExecutable(true)
         }
         val source = root.resolve(filename)
-        val ref = ProblemRef("source", format, ProblemSource.Prepared(source), Category.OPTIMIZATION,
-            Expected.Unknown)
-        val entry = ResolvedProblem(ref, lazy { error("subprocess commands must not materialize a model") })
 
-        val command = SolverInvocation.klauseCommand(entry,
+        val command = SolverInvocation.klauseCommand(format,
             SolverInvocation.Settings(processors = 1, exact = true), Budget(1000), true, source, executable)
 
         assertEquals(executable.absolutePath, command.first())
-        assertEquals(dialect, SolverInvocation.dialectFor(entry.ref.format).name)
+        assertEquals(dialect, SolverInvocation.dialectFor(format).name)
         if (format == Format.MPS) assertTrue(command.windowed(2).contains(listOf("--format", "mps")))
         assertTrue(command.windowed(2).contains(listOf("-p", "1")))
         assertTrue("--exact" in command)

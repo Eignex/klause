@@ -1,43 +1,19 @@
 package com.eignex.klause.bench.catalog
 
 import com.eignex.klause.bench.source.CorpusSelection
-import com.eignex.klause.ir.Problem
 import java.io.File
 
-/** Encoding of a problem instance; selects the parser that turns it into a [Problem]. */
-enum class Format {
-    /** DIMACS CNF (SAT). */
-    DIMACS,
-
-    /** DIMACS WCNF (MaxSAT). */
-    WCNF,
-
-    /** Pseudo-Boolean OPB. */
-    OPB,
-
-    /** klause JSON `SchemaDef`. */
-    JSON_SCHEMA,
-
-    /** MiniZinc model (+ optional `.dzn`), compiled to FlatZinc by the `minizinc` CLI. */
-    MINIZINC,
-
-    /** XCSP3 instance. */
-    XCSP3,
-
-    /** SMT-LIB source script; catalog membership is independent of Klause frontend support. */
-    SMTLIB,
-
-    /** MPS MIP instance. */
-    MPS,
-
-    /** LP text instance. */
-    LP,
-
-    /** AMPL NL instance in ASCII or binary. */
-    AMPL_NL,
-
-    /** Built directly in Kotlin, no file. */
-    IN_CODE,
+internal enum class Format(val ext: String) {
+    DIMACS("cnf"),
+    WCNF("wcnf"),
+    OPB("opb"),
+    JSON_SCHEMA("json"),
+    MINIZINC("mzn"),
+    XCSP3("xml"),
+    SMTLIB("smt2"),
+    MPS("mps"),
+    LP("lp"),
+    AMPL_NL("nl"),
 }
 
 internal enum class Category {
@@ -91,9 +67,8 @@ internal sealed interface FetchMethod {
         val renameExtension: Pair<String, String>? = null,
     ) : FetchMethod
 
-    // Fetches individual remote files (relative to `url` or absolute), decompressing `.gz`/`.bz2`/`.xz`/`.lzma` and
-    // optionally expanding Netlib MPC format via `NetlibEmps`.
-    data class HttpFiles(val files: List<RemoteFile>) : FetchMethod
+    // The index owns membership. Only the mapping from model stem to upstream file varies by collection.
+    data class HttpMps(val emps: Boolean = false, val remotePath: (String) -> String = { "$it.mps" }) : FetchMethod
 
     // Fetches the uniquely named member through bounded HTTP ranges, unpacks optional XZ compression and requires
     // the plain bytes to match `sha256`. `name` is a basename, not an archive path.
@@ -115,10 +90,6 @@ internal sealed interface FetchMethod {
 internal data class GbdInstance(val hash: String, val family: String, val name: String, val expected: Expected) {
     val relPath: String get() = "$family/$name.cnf"
 }
-
-// `remotePath` is an absolute URL or a path relative to the collection's `url`; `localRelPath` is the plain path
-// under the collection root.
-internal data class RemoteFile(val remotePath: String, val localRelPath: String, val emps: Boolean = false)
 
 // `reason` records why the collection is fetched instead of vendored.
 internal data class ExternalCollection(
@@ -146,23 +117,8 @@ internal sealed interface ProblemSource {
     // Path relative to the workspace root.
     data class Vendored(val workspaceRelPath: String) : ProblemSource
 
-    // The source MPS with free rows removed, retaining its feasible set.
-    data class MpsFeasibility(val source: ProblemSource) : ProblemSource
-
-    // The source MPS with integrality relaxed to continuous bounds, retaining its objective and linear rows.
-    data class MpsRelaxation(val source: ProblemSource) : ProblemSource
-
-    data class InCode(val build: () -> Problem) : ProblemSource
-
     // `relPath` is relative to the collection root; the collection is fetched into a cache on first use.
     data class External(val collection: ExternalCollection, val relPath: String) : ProblemSource
-}
-
-// The source as the corpus holds it, under any MPS transform.
-internal fun ProblemSource.untransformed(): ProblemSource = when (this) {
-    is ProblemSource.MpsFeasibility -> source.untransformed()
-    is ProblemSource.MpsRelaxation -> source.untransformed()
-    else -> this
 }
 
 internal fun corpus(relPath: String): ProblemSource.Vendored = ProblemSource.Vendored(
@@ -192,70 +148,41 @@ internal data class DynamicSuite(
     // Instances kept per family when the caller sets no cap; null keeps the whole corpus.
     val defaultPerFamily: Int? = null,
     val sourceLayout: ArchiveSourceLayout? = null,
-    val admit: ((ProblemRef) -> Boolean)? = null,
-    // Exact identity lookup for fixed sets, without enumerating the rest of a large corpus.
-    val namedProvider: ((List<String>) -> List<ProblemRef>)? = null,
     val provider: (CorpusSelection.Selection) -> List<ProblemRef>,
 )
 
 internal object Catalog {
-    val suites: List<Suite> get() = Suites.all
+    val suites: List<Suite> get() = CatalogTables.suites
     val dynamicSuites: List<DynamicSuite> get() = Suites.dynamic
 
     val suiteIds: List<String> get() = suites.map { it.id } + dynamicSuites.map { it.id }
 
-    fun suite(id: String): Suite {
+    fun suite(id: String): Suite = resolve(id, capped = true)
+
+    fun uncapped(id: String): Suite = resolve(id, capped = false)
+
+    private fun resolve(id: String, capped: Boolean): Suite {
         suites.firstOrNull { it.id == id }?.let { return it }
-        dynamicSuites.firstOrNull { it.id == id }?.let {
-            return selected(it, CorpusSelection.Selection.fromProps(it.defaultPerFamily))
-        }
-        error("no such suite: $id (have $suiteIds)")
+        val suite = dynamicSuites.firstOrNull { it.id == id } ?: error("no such suite: $id (have $suiteIds)")
+        val selection = CorpusSelection.Selection.fromProps(if (capped) suite.defaultPerFamily else null)
+        return Suite(id, suite.description, suite.provider(selection))
     }
-
-    // Explicit `-Dklause.bench.select.*` settings apply only to providers without an admission policy; suites with
-    // one discover every original identity without admission or caps.
-    fun uncapped(id: String): Suite {
-        val dynamic = dynamicSuites.firstOrNull { it.id == id } ?: return suite(id)
-        return if (dynamic.admit == null) {
-            Suite(dynamic.id, dynamic.description, dynamic.provider(CorpusSelection.Selection.fromProps()))
-        } else {
-            Suite(dynamic.id, dynamic.description, discovered(dynamic))
-        }
-    }
-
-    fun discovered(dynamic: DynamicSuite): List<ProblemRef> = dynamic.provider(CorpusSelection.Selection())
 
     fun named(id: String, names: List<String>): List<ProblemRef> {
         val dynamic = dynamicSuites.firstOrNull { it.id == id }
-        dynamic?.namedProvider?.let { return it(names) }
+        dynamic?.sourceLayout?.let {
+            return CorpusSelection.named(it.collection, it.layout, names, it.category, it.format)
+        }
         val wanted = names.toSet()
         return uncapped(id).problems.filter { it.name in wanted }
-    }
-
-    fun selected(dynamic: DynamicSuite, selection: CorpusSelection.Selection): Suite {
-        val admit = dynamic.admit
-        val problems = if (admit == null) {
-            dynamic.provider(selection)
-        } else {
-            CorpusSelection.applyAdmittedSelectionBy(
-                discovered(dynamic),
-                selection,
-                { it.family ?: it.name.substringBefore('/') },
-                admit,
-            )
-        }
-        return Suite(dynamic.id, dynamic.description, problems)
     }
 
     fun defaultPerFamily(id: String): Int? = dynamicSuites.firstOrNull { it.id == id }?.defaultPerFamily
 }
 
-internal data class ArchiveSourceLayout(val collection: ExternalCollection, val layout: CorpusSelection.Layout.Flat) {
-    fun member(name: String): String {
-        require(name.isNotBlank() && name.length <= 2048)
-        require(name.split('/').none { it.isEmpty() || it == "." || it == ".." })
-        require(name.none { it == '\\' || it.code < 32 || it.code == 127 })
-        val prefix = if (layout.subDir.isEmpty()) "" else "${layout.subDir}/"
-        return "$prefix$name.${layout.ext}"
-    }
-}
+internal data class ArchiveSourceLayout(
+    val collection: ExternalCollection,
+    val layout: CorpusSelection.Layout.Flat,
+    val category: Category,
+    val format: Format,
+)

@@ -26,5 +26,3 @@ jvm=(
 test -s "$OUT/selection.jsonl"
 "$java" "${jvm[@]}" com.eignex.klause.bench.source.CommittedCorpusIndexes \
   "$capture_cache" "$OUT" --selection "$OUT/selection.jsonl"
-"$java" "${jvm[@]}" com.eignex.klause.bench.target.BenchCli \
-  provenance "out=$OUT/provenance.json"
