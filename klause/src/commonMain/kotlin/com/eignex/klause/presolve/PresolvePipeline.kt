@@ -107,7 +107,7 @@ object PresolvePipeline {
             phaseControl
         }
         val presolved = config.withPassScope(sourceControl, presolveBudget) { scoped ->
-            context.passScope = scoped.matrixScope
+            context.passScope = scoped.passScope
             Presolver.runSource(problem, scoped, context, sourceControl)
         }
         return PreparedSource(
@@ -188,7 +188,7 @@ object PresolvePipeline {
             solutionCoverage = prepared.solutionCoverage,
         )
             .withBakeConfig(bakeConfig)
-            .also { it.passScope = config.matrixScope }
+            .also { it.passScope = config.passScope }
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
         val harvestPlan = if (config.resolved(PresolvePass.LP_HARVEST, context)) {
@@ -428,7 +428,7 @@ object PresolvePipeline {
 
             // The LP pass may overlap binary substitution and the finite matrix schedule. Only the
             // original columns, objective and factors justify using that result after the join.
-            val scope = config.matrixScope
+            val scope = config.passScope
             val available = cancellation.admission?.quotaAvailable ?: 0L
             val share = available / tuning.maxPassSliceDivisor.coerceAtLeast(2)
             var speculative: LpHarvestResult? = null
