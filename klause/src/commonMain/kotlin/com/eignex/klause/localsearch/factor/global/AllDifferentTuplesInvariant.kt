@@ -54,7 +54,10 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         val payload = state.refPayload[factorId] as TupleState
         for (row in rows) state.intPayload[factorId] += adjust(payload.counts, payload.keys[row], -1)
         for (row in rows) {
-            val replacement = key(state, row)
+            // A duplicate row can keep the old key in the count map after this row leaves.
+            val previous = payload.keys[row]
+            val storage = if (previous in payload.counts) null else previous.values
+            val replacement = key(state, row, storage = storage)
             payload.keys[row] = replacement
             state.intPayload[factorId] += adjust(payload.counts, replacement, 1)
         }
@@ -87,23 +90,30 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         }
     }
 
-    private fun key(state: LocalSearchState, row: Int, variable: Int = -1, value: Long = 0): RowKey {
+    private fun key(
+        state: LocalSearchState,
+        row: Int,
+        variable: Int = -1,
+        value: Long = 0,
+        storage: LongArray? = null,
+    ): RowKey {
         val tuple = tuples[row]
         val scoring = if (variable >= 0) state else null
         var hash = 1
-        val values = LongArray(tuple.size) {
+        val values = storage ?: LongArray(tuple.size)
+        for (i in tuple.indices) {
             scoring?.checkScoringWork()
-            val coordinate = tuple[it]
+            val coordinate = tuple[i]
             val entry = if (coordinate == variable) value else state.assignment.intValue(coordinate)
             hash = 31 * hash + entry.hashCode()
-            entry
+            values[i] = entry
         }
         return RowKey(values, hash, scoring)
     }
 
     // Only temporary lookup keys carry a scoring control. Either operand may be the lookup key.
     private class RowKey(
-        private val values: LongArray,
+        val values: LongArray,
         private val hash: Int,
         private val scoring: LocalSearchState?,
     ) {
