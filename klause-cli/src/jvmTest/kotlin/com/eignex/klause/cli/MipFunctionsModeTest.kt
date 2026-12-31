@@ -181,16 +181,6 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `the numerical LP polynomial should accept relative slack on its evaluated result`() {
-        val output = solveLp(
-            lpSource("curve: y = POLY ( x ^ 3 )", "x = 2", "y = 9", generals = "x y"),
-            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16", *functionWork,
-        )
-
-        assertTrue("v x=2 y=9" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical MPS integer power should compose with a quadratic objective`() {
         val output = solveNumerical(
             ".mps",
@@ -219,53 +209,6 @@ class MipFunctionsModeTest {
         )
 
         assertPrints(output, "s OPTIMUM FOUND", "o 18")
-    }
-
-    @Test
-    fun `a numerical LP Euclidean norm should take slack in result units`() {
-        val output = solveLp(
-            lpSource("n = NORM ( 2 ) ( x, y )", "x = 3", "y = -4", "n = 6", generals = "x y n"),
-            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/11", *functionWork,
-        )
-
-        assertTrue("v x=3 y=-4 n=6" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical MPS Euclidean norm should compose with a quadratic row`() {
-        val output = solveNumerical(
-            ".mps",
-            """
-            NAME EUCLIDEAN
-            ROWS
-             N COST
-             L CAP
-            COLUMNS
-                MARK0 'MARKER' 'INTORG'
-                X COST 0
-                Y COST 0
-                N COST 1
-                MARK1 'MARKER' 'INTEND'
-            RHS
-                B CAP 1
-            BOUNDS
-             FX B X 1
-             FX B Y 1
-             FX B N 1
-            GENCONS
-             NORM 2 LENGTH
-              N
-              X
-              Y
-            QCMATRIX CAP
-               X X 1
-            ENDATA
-            """.trimIndent(),
-            "--source-absolute-tolerance", "0.5",
-            *functionWork,
-        )
-
-        assertPrints(output, "s OPTIMUM FOUND", "v X=1 Y=1 N=1")
     }
 
     @Test

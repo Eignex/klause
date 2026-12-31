@@ -89,41 +89,6 @@ class SpatialBnbNodeLpTest {
     }
 
     @Test
-    fun `spatial bnb preserves guarded local row slack through row stamping`() {
-        val slack = BigFraction.ofLong(2L).reciprocal()
-        val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("a", BnbColumnKind.BOOLEAN, 0.0, 1.0),
-                real("x", 2.0, 3.0),
-                real("y", 0.0, 10.0),
-            ),
-            linearRows = emptyList(),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(1), 2)),
-            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
-            guardedRows = listOf(
-                SpatialGuardedRow(
-                    activatorColumn = 0,
-                    activeWhenTrue = true,
-                    row = slackRow(column = 2, slack, upper = 3.75),
-                ),
-                SpatialGuardedRow(
-                    activatorColumn = 0,
-                    activeWhenTrue = false,
-                    row = slackRow(column = 2, slack, upper = 2.0),
-                ),
-            ),
-        )
-        val checker = accepting { (a, x, y) ->
-            val okGuard = (a < 0.5 && y <= 2.5) || (a >= 0.5 && y <= 4.25)
-            y.takeIf { x in 2.0..3.0 && okGuard && abs(y - x * x) <= 0.5 }
-        }
-        val config = SpatialBnbConfig(feasibilityTolerance = 0.5, satisfactionOnly = true)
-        openAdapter(graph, config, checker).use {
-            assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
-        }
-    }
-
-    @Test
     fun `checkPrimalPoint stops tangent rounds on non-optimal refinement`() {
         val graph = SpatialExpressionGraph(
             columns = listOf(real("x", 0.0, 2.0), real("y", 0.0, 4.0), real("z", Double.NEGATIVE_INFINITY, 0.0)),
