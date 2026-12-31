@@ -145,8 +145,8 @@ remove that risk in general. Klause does not hide the problem behind an artifici
 It searches until the caller's [budget](12-budgets-and-sessions.md) ends and then answers
 `UNKNOWN`. Constraints often bound a variable indirectly or forbid integer solutions by
 divisibility alone, so each node tightens pure-integer inequalities inward, runs exact
-interval, power-root, factor-divisibility and LP bound reasoning, reuses polynomial
-subresultants and root reductions across the tree, excludes integer-empty real gaps directly
+interval, power-root, factor-divisibility and LP bound reasoning, reuses learned conflict clauses,
+polynomial subresultants and root reductions across the tree, excludes integer-empty real gaps directly
 inside single-cell algebraic search, and runs work-funded modular and congruence refutation —
 using greatest common divisors, squeezed inequalities and prime-power residues interleaved with
 the real solver. When exact algebraic search stalls on a node, a work-funded cutoff falls back

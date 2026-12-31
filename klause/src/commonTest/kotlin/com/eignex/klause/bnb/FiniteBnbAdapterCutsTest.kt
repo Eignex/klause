@@ -625,6 +625,49 @@ class FiniteBnbAdapterCutsTest {
         }
     }
 
+    @Test
+    fun `root cuts should tighten non-binary slack knapsack and solve to exact optimum`() {
+        // GeneralizedMKP shape: binary items x0..x4, bounded non-binary bin load w in [0, 10000],
+        // sum w_i x_i - w <= 0, minimize -sum p_i x_i. Root LP gives -2500; integer optimum is -2000.
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1),
+                IntDomain(0, 10_000),
+            ),
+            Linear(longArrayOf(4000, 4000, 4000, 4000, 4000, -1), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 0),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1000, -1000, -1000, -1000, -1000, 0))
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val open = FiniteBnbAdapter.opening(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        ).complete()
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
+        adapter.use {
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val initialLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, initialLp, ExecutionControl.Never),
+            )
+            assertTrue(it.rootCutsAddedCount >= 1)
+            assertTrue(
+                tightened.certifiedBound > initialLp.certifiedBound + 100.0,
+                "expected cover cut to tighten bound above ${initialLp.certifiedBound}, " +
+                    "got ${tightened.certifiedBound}",
+            )
+            assertEquals(-2000.0, tightened.certifiedBound, 1e-6)
+        }
+    }
+
     private class TriggeredMark(
         private val mark: ComparableTimeMark,
         private val onCheck: () -> Unit,

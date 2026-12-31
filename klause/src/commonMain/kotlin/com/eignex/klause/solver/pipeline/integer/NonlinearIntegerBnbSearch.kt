@@ -57,6 +57,7 @@ import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
+import com.eignex.klause.theory.qfnra.PolynomialLearnedClauseStore
 import com.eignex.klause.theory.qfnra.PreparedPolynomialRoot
 import com.eignex.klause.theory.qfnra.ProjectionSubresultantCache
 import com.eignex.klause.theory.qfnra.QfNraAssignment
@@ -340,6 +341,9 @@ private class NonlinearBnbNode(var condition: PolynomialCondition, val cadBudget
     var pendingQuery: QfNraQuery? = null
     var cadWorkSpent: Long = 0L
     var cadCutoffDisabled: Boolean = false
+    var cachedForcedCondition: PolynomialCondition? = null
+    var cachedForcedAtoms: List<PolynomialAtom>? = null
+    var cachedForcedInfeasible: Boolean = false
 }
 
 // An integer column a node has not fixed. `score` counts the nonlinear terms it occurs in.
@@ -380,6 +384,7 @@ private class NonlinearIntegerBnbAdapter(
     private val algebraic = AlgebraicArithmetic(arithmetic)
     private val integerSet = source.integerCoordinates.toSet()
     private val sharedSubresultantCache = ProjectionSubresultantCache(MAX_SHARED_SUBRESULTANT_ENTRIES)
+    private val sharedLearnedClauses = PolynomialLearnedClauseStore(integerSet)
 
     private var rootState: NonlinearBnbNode? = null
     private var rootSimplifying: Iterator<PolynomialFormula?>? = null
@@ -554,18 +559,40 @@ private class NonlinearIntegerBnbAdapter(
 
     @Suppress("ReturnCount")
     private fun collectNodeForcedAtoms(state: NonlinearBnbNode): List<PolynomialAtom>? {
+        if (state.cachedForcedCondition === state.condition) {
+            return if (state.cachedForcedInfeasible) null else state.cachedForcedAtoms
+        }
         val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
         val fixed = fixedVariables(state.condition)
         val nodeNormalized = normalizedRoot.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
-        val combined = ArrayList(nodeNormalized.forcedAtoms(arithmetic) ?: return null)
+        val baseForced = nodeNormalized.forcedAtoms(arithmetic)
+        if (baseForced == null) {
+            state.cachedForcedCondition = state.condition
+            state.cachedForcedAtoms = null
+            state.cachedForcedInfeasible = true
+            return null
+        }
+        val combined = ArrayList(baseForced)
         val rootReduction = preparedRoot?.reduction
         if (rootReduction != null && rootReduction.eliminatedCount > 0) {
             val eliminated = rootReduction.eliminatedVariables
             val filteredFixed = fixed.filterKeys { it !in eliminated }
             val nodeReduced =
                 rootReduction.under(delta, source.boolCount, source.numericCount, arithmetic, filteredFixed)
-            if (nodeReduced != null) combined.addAll(nodeReduced.forcedAtoms(arithmetic) ?: return null)
+            if (nodeReduced != null) {
+                val reducedForced = nodeReduced.forcedAtoms(arithmetic)
+                if (reducedForced == null) {
+                    state.cachedForcedCondition = state.condition
+                    state.cachedForcedAtoms = null
+                    state.cachedForcedInfeasible = true
+                    return null
+                }
+                combined.addAll(reducedForced)
+            }
         }
+        state.cachedForcedCondition = state.condition
+        state.cachedForcedAtoms = combined
+        state.cachedForcedInfeasible = false
         return combined
     }
 
@@ -632,11 +659,16 @@ private class NonlinearIntegerBnbAdapter(
             } else null
             val tightenWork = QfNraWork(queryParams)
             val tightenArith = PolynomialArithmetic(tightenWork, limits).also { tightenWork.execution = it.execution }
+            val cachedAtoms = if (state.cachedForcedCondition === state.condition && !state.cachedForcedInfeasible) {
+                state.cachedForcedAtoms
+            } else null
             val root = normalizedRoot
-            val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
+            val delta = if (cachedAtoms != null) null else state.condition.deltaFrom(rootCondition, arithmetic::step)
             ExactPolynomialTighteningCursor(
                 forcedAtoms = {
-                    root.under(delta, source.boolCount, source.numericCount, tightenArith).forcedAtoms(tightenArith)
+                    cachedAtoms ?: root.under(
+                        checkNotNull(delta), source.boolCount, source.numericCount, tightenArith,
+                    ).forcedAtoms(tightenArith)
                 },
                 variables = source.numericCount,
                 queryVars = unfixedIntegerCoords(state.condition),
@@ -694,6 +726,7 @@ private class NonlinearIntegerBnbAdapter(
         regionIntegerRefuter = { atoms, arith ->
             refuteFastNonlinearIntegerRegion(atoms, integerSet, state.condition, arith)
         },
+        sharedClauses = sharedLearnedClauses,
     ).also {
         state.pendingQuery = it
         openNodes.add(state)
@@ -1142,6 +1175,8 @@ private class NonlinearIntegerBnbAdapter(
         finishEnvelope(state)
         state.intervals.refuter = null
         state.congruence.refuter = null
+        state.cachedForcedCondition = null
+        state.cachedForcedAtoms = null
         finishQuery(state)
     }
 
@@ -1153,6 +1188,7 @@ private class NonlinearIntegerBnbAdapter(
             finishQuery(state)
         }
         sharedSubresultantCache.clear()
+        sharedLearnedClauses.clear()
         preparedRoot = null
         rootNormalized = null
         rootSimplifying = null

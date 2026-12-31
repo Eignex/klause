@@ -1318,7 +1318,7 @@ internal class LpScopedSolver(
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, factory,
                 componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance,
-                numericalDeductions = context.numericalDeductions)
+                numericalDeductions = context.numericalDeductions).also { it.deferUnscaledSourceDiagnostics() }
         }
     } catch (primary: Throwable) {
         solver = null
@@ -1464,6 +1464,7 @@ internal class LpScopedSolver(
                                 remaining, trackDegeneracy, context.tunedEngineFactory,
                                 componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance,
                                 numericalDeductions = context.numericalDeductions)
+                                .also { it.deferUnscaledSourceDiagnostics() }
                         },
                         { parent, parts, solvers, isolated ->
                             ComponentLpSolver(
@@ -1509,7 +1510,7 @@ internal class LpScopedSolver(
                     pricing,
                     context.feasibilityTolerance,
                     numericalDeductions = context.numericalDeductions,
-                )
+                ).also { it.deferUnscaledSourceDiagnostics() }
             }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)

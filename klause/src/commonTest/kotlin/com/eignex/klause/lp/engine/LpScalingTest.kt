@@ -432,6 +432,44 @@ class LpScalingTest {
         assertEquals(1.0, solved.objective, 1e-6)
     }
 
+    @Test
+    fun `numerical scaling flushes subnormal vector underflow while exact scaling declines`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 1.0, cost = 1.0)
+        val y = builder.addRealVar(0.0, 1.0, cost = 1.0)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1e6, 1e6), Relation.LE, 2.0 * Double.MIN_VALUE)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
+        builder.addRealRow(intArrayOf(y), doubleArrayOf(1.0), Relation.LE, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val numerical = LpScalingView.create(model, LpScalingOptions(numericalMode = true))
+        val exact = LpScalingView.create(model, LpScalingOptions(numericalMode = false))
+
+        assertTrue(numerical.applied)
+        assertTrue(numerical.rowExponents[0] < 0)
+        assertEquals(0.0, numerical.rhsD(0), 0.0)
+        assertFalse(exact.applied)
+        assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, exact.metrics.decline)
+    }
+
+    @Test
+    fun `unscaled fallback safety declines extreme source matrices and admits moderate ones`() {
+        val extreme = LpBuilder().apply {
+            val x = addRealVar(0.0, 1.0, cost = 1.0)
+            val y = addRealVar(0.0, 1.0, cost = 2.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1e15, 1e15), Relation.LE, 1e15)
+            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
+        }.build(Sense.MINIMIZE)
+
+        val extremeView = LpScalingView.create(extreme, LpScalingOptions(numericalMode = true))
+        val moderateView = LpScalingView.create(mixedScaleModel(), LpScalingOptions(numericalMode = true))
+
+        assertTrue(extremeView.applied)
+        assertFalse(extremeView.unscaledFallbackSafe)
+        assertTrue(moderateView.applied)
+        assertTrue(moderateView.unscaledFallbackSafe)
+    }
+
     private fun mixedScaleModel(): LpModel =
         singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
             addRealVar(5.0, 15.0, cost = 3.0)

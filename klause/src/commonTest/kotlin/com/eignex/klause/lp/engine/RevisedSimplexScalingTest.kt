@@ -2,11 +2,13 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -198,6 +200,79 @@ class RevisedSimplexScalingTest {
         assertFalse(solver.scalingMetrics.applied)
         assertTrue(result.refactorizations >= 2)
         assertTrue(solver.lastWorkOps > unscaled.lastWorkOps)
+    }
+
+    @Test
+    fun `equilibrated optimal residual check skips recovery on source rounding of large rows`() {
+        val model = largeRowNonDyadicModel()
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(numericalMode = true),
+            numericalMode = true,
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingMetrics.sourcePrimalResidual > 1e-7)
+            assertEquals(0, solver.lastMetrics.numericalRecoveryRefactorizations)
+            assertEquals(34.0 / 57.0, result.primal[0], 1e-7)
+            assertEquals(23.0 / 57.0, result.primal[1], 1e-7)
+        }
+    }
+
+    @Test
+    fun `equilibrated optimal residual check recovers when scaled residual exceeds tolerance`() {
+        val model = largeRowNonDyadicModel()
+        var lastLeavingRow = -1
+        var injected = false
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(numericalMode = true),
+            numericalMode = true,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        if (x.count == 1) {
+                            var unitRow = -1
+                            x.forEachStored { row, _ -> unitRow = row }
+                            lastLeavingRow = unitRow
+                        }
+                        delegate.btran(x, expectedDensity)
+                    }
+
+                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.ftran(x, expectedDensity)
+                        if (delegate.updateCount == 1 && lastLeavingRow in 0..1) {
+                            injected = true
+                            val dense = x.toDoubleArray()
+                            dense[1 - lastLeavingRow] += 1e-5
+                            x.scatter(dense)
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(injected)
+            assertTrue(result.optimal)
+            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 0)
+            assertEquals(34.0 / 57.0, result.primal[0], 1e-7)
+            assertEquals(23.0 / 57.0, result.primal[1], 1e-7)
+        }
+    }
+
+    private fun largeRowNonDyadicModel(): LpModel {
+        val scale = 2.0.pow(50)
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 10.0, cost = 1.0)
+        val y = builder.addRealVar(0.0, 10.0, cost = 1.5)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.GE, 1.0)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1.2 * scale, 2.34 * scale), Relation.GE, 1.66 * scale)
+        return builder.build(Sense.MINIMIZE)
     }
 
     private fun mixedRealModel(): LpModel {

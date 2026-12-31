@@ -56,3 +56,18 @@ internal const val QFNRA_INTEGER_GAP_CONFLICTS_PER_REGION: Int = 64
 // subresultant cache while covering the distinct small components enumerated across multi-Boolean QF_NIA regions;
 // once full, existing entries stay cached and further components are solved without inserting.
 internal const val QFNRA_REGION_COMPONENT_CACHE_LIMIT: Int = MAX_SHARED_SUBRESULTANT_ENTRIES / 4
+
+// Maximum unconditionally unsatisfiable exact theory conflict clauses retained across branch-and-bound nodes, matching
+// the per-query CDCL learned clause database limit; once full, existing clauses stay retained and new ones are skipped
+// without affecting soundness or completeness.
+internal const val MAX_SHARED_THEORY_CLAUSES: Int = QFNRA_CDCL_LEARNED_LIMIT
+
+// Maximum literal count for a theory conflict core promoted to cross-node sharing so compact and medium-sized
+// component cores prune across the tree without bloating per-node clause import; wider cores stay local to their
+// node's Boolean region search.
+internal const val MAX_SHARED_THEORY_CLAUSE_WIDTH: Int = 64
+
+// Initial work allowance for per-region exact FBBT and LP refutation inside QfNraQuery, sized to one quarter of
+// INITIAL_POLYNOMIAL_BOUND_WORK so forced-atom envelope pruning cannot starve the first region's exact LP check to
+// zero; further region LP work is funded 1:1 from non-LP query work, and exceeding falls through to exact CAD.
+internal const val QFNRA_REGION_LP_INITIAL_WORK: Long = INITIAL_POLYNOMIAL_BOUND_WORK / 4
