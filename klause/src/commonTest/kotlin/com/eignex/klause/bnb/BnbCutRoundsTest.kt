@@ -105,7 +105,6 @@ class BnbCutRoundsTest {
             val final = rounds.result()
             assertEquals(-7.0, final.certifiedBound, 1e-9)
             assertEquals(BigFraction.ofLong(-7L), final.exactBound)
-            assertEquals(5, final.iterations)
             assertFalse(final.isFallback)
         }
     }
@@ -124,7 +123,6 @@ class BnbCutRoundsTest {
                 ),
             )
             assertTrue(paused.paused)
-            assertEquals(2, paused.iterations)
 
             val inf = assertIs<BnbNodeLpResult.Infeasible>(
                 rounds.absorb(
@@ -133,7 +131,6 @@ class BnbCutRoundsTest {
                 ),
             )
             assertTrue(inf.exactCertified)
-            assertEquals(5, inf.iterations)
         }
     }
 

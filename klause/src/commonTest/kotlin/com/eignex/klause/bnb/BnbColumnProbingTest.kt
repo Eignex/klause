@@ -159,18 +159,15 @@ class BnbColumnProbingTest {
         val solveContext = LpSolveContext.Production
         BnbNodeLpDriver.open(model, solveContext, ExecutionControl.Never).use { driver ->
             val originalObj = driver.solver.state.model.objective
-            var queries = 0
             val changes = BnbObbtProber.runExactOnColumn(
                 driver = driver,
                 col = 0,
                 exactBox = ExactBox.ENTIRE,
                 fitsLp = { true },
                 stop = ExecutionControl.Never,
-                onQuery = { queries++ },
             )
 
             assertNotNull(changes)
-            assertEquals(2, queries)
             assertEquals(BigFraction.ofLong(-8L), changes.first { !it.upper }.bound.value)
             assertEquals(BigFraction.ofLong(6L), changes.first { it.upper }.bound.value)
             assertEquals(originalObj, driver.solver.state.model.objective)

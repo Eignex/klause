@@ -82,7 +82,14 @@ class BnbNodeLpCertifierTest {
         val model = binaryKnapsackModel()
         val solveContext = LpSolveContext.finite(false)
         val sink = SolveStatsSink("cert-exact-test", LpRoute.NODE)
-        val certifier = BnbDualBoundCertifier(
+        val unshiftedCertifier = BnbDualBoundCertifier(
+            solveContext = solveContext,
+            numericalMode = false,
+            sink = sink,
+            objectiveConstant = 0L,
+            roundExactIntegralBound = true,
+        )
+        val shiftedCertifier = BnbDualBoundCertifier(
             solveContext = solveContext,
             numericalMode = false,
             sink = sink,
@@ -95,13 +102,18 @@ class BnbNodeLpCertifierTest {
             val res = assertNotNull(outcome.result)
             val workingModel = assertNotNull(driver.solver.state.ownerWorkingModel())
 
-            val (bound, exact) = certifier.computeDualBound(
+            val (_, baseExact) = unshiftedCertifier.computeDualBound(
+                workingModel, res, hasObjective = true, ExecutionControl.Never,
+            )
+            val (shiftedBound, shiftedExact) = shiftedCertifier.computeDualBound(
                 workingModel, res, hasObjective = true, ExecutionControl.Never,
             )
 
-            assertNotNull(exact)
-            assertTrue(exact <= BigFraction.ofLong(-2L), "expected exact bound <= -2, got $exact")
-            assertTrue(bound <= exact.toDouble() + 1e-9)
+            assertNotNull(baseExact)
+            assertNotNull(shiftedExact)
+            assertEquals(baseExact + BigFraction.ofLong(5L), shiftedExact)
+            assertEquals(shiftedExact.toDouble(), shiftedBound, 1e-6)
+            assertTrue(shiftedBound <= shiftedExact.toDouble() + 1e-9)
         }
     }
 
@@ -206,7 +218,6 @@ class BnbNodeLpCertifierTest {
         val certifier = BnbDualBoundCertifier(solveContext, numericalMode = false, sink = sink)
         BnbNodeLpDriver.open(binaryKnapsackModel(), solveContext, ExecutionControl.Never).use { driver ->
             val root = rootNode()
-            var queries = 0
             val result = solveExactNodeLp(
                 driver = driver,
                 certifier = certifier,
@@ -216,18 +227,15 @@ class BnbNodeLpCertifierTest {
                 claim = LpClaim.ATTAINED_OPTIMUM,
                 sink = sink,
                 stop = ExecutionControl.Never,
-                onQuery = { queries++ },
                 fallback = { res, iters -> root.fallbackNodeLp(iters, res?.primal) },
             )
             val opt = assertIs<BnbNodeLpResult.Optimal>(result)
-            assertEquals(1, queries)
             assertNotNull(opt.exactBound)
             assertTrue(opt.certifiedBound <= -7.0 + 1e-6)
         }
 
         BnbNodeLpDriver.open(infeasiblePairModel(), solveContext, ExecutionControl.Never).use { driver ->
             val root = rootNode()
-            var refutations = 0
             val result = solveExactNodeLp(
                 driver = driver,
                 certifier = certifier,
@@ -237,12 +245,10 @@ class BnbNodeLpCertifierTest {
                 claim = LpClaim.FEASIBLE_COMPLETION,
                 sink = sink,
                 stop = ExecutionControl.Never,
-                onRefutation = { refutations++ },
                 fallback = { res, iters -> root.fallbackNodeLp(iters, res?.primal) },
             )
             val inf = assertIs<BnbNodeLpResult.Infeasible>(result)
             assertTrue(inf.exactCertified)
-            assertEquals(1, refutations)
         }
     }
 
@@ -260,9 +266,10 @@ class BnbNodeLpCertifierTest {
 
         BnbNodeLpDriver.open(binaryKnapsackModel(), solveContext, ExecutionControl.Never).use { driver ->
             val outcome = driver.solveRootFloat(ExecutionControl.Never, sink.lp)
+            val raw = assertNotNull(outcome.result)
             val settled = settleRootFloatLp(driver, certifier, outcome, true, 2.0, sink, ExecutionControl.Never)
             val opt = assertIs<RootLpSettlement.Optimal>(settled)
-            assertTrue(opt.result.objective < 0.0)
+            assertEquals(raw.objective + 2.0, opt.result.objective, 1e-9)
         }
     }
 
