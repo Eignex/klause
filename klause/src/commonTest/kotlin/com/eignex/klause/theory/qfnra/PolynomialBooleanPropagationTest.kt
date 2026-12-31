@@ -313,20 +313,17 @@ class PolynomialBooleanPropagationTest {
                 "(assert (or (< (- x y) 0) (> m 0)))",
             "(declare-const x Real) (declare-const y Real) (declare-const m Real) " +
                 "(assert (or (not (<= (- y x) 0)) (not (<= m 0))))",
+            "(declare-const x Real) (declare-const y Real) (declare-const m Real) " +
+                "(assert (or (= (- x y) 0) (> m 0)))",
         )
         for (smt in variants) {
             val source = SmtLibPolynomial.parse(smt)
             val formula = PolynomialFormula.normalize(source.formula, arithmetic)
             val first = formula.booleanRegions(arithmetic, arithmeticPruning = false)
                 .asSequence().filterNotNull().first()
-            val asserted = first.atoms.entries.map { (id, truth) -> formula.atoms[id].asserted(truth) }
-            assertEquals(2, asserted.size)
-            assertTrue(asserted.any { it.relation == PolynomialRelation.GE || it.relation == PolynomialRelation.LE })
-            assertTrue(
-                asserted.any { atom ->
-                    atom.polynomial.variables == listOf(2) && atom.relation == PolynomialRelation.GT
-                },
-            )
+            val witness = first.atoms.entries.single().let { (id, truth) -> formula.atoms[id].asserted(truth) }
+            assertEquals(listOf(2), witness.polynomial.variables)
+            assertEquals(PolynomialRelation.GT, witness.relation)
         }
     }
 
