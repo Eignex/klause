@@ -264,10 +264,55 @@ internal class ReginCache(
         return state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
     }
 
+    // Counts direct GAC fixpoint proofs in `tryFastFixpoint` / `tryFastWordPermutation` (skips row build & Tarjan).
+    internal var fastPathHits: Long = 0L
+
+    private var wordMapCap: Int = -1
+    private var cachedWordMap: ReginWordMap? = null
+
+    // Maps `n <= 64` registered value ids into a single 64-bit word regardless of discovery order, or null when
+    // the value universe spans more than 64 integers or uses a custom value index.
+    internal fun wordMapOrNull(n: Int): ReginWordMap? {
+        if (index != null || n <= 0 || n > Long.SIZE_BITS || ids.valueOfId.size < n) return null
+        if (wordMapCap != n) {
+            wordMapCap = n
+            cachedWordMap = buildWordMap(n)
+        }
+        return cachedWordMap
+    }
+
+    private fun buildWordMap(n: Int): ReginWordMap? {
+        var lo = ids.valueOfId[0]
+        var hi = lo
+        for (vid in 1 until n) {
+            val v = ids.valueOfId[vid]
+            if (v < lo) lo = v
+            if (v > hi) hi = v
+        }
+        if ((hi - lo) !in 0L..63L) return null
+        val bitToVid = IntArray(Long.SIZE_BITS) { -1 }
+        val vidToBit = IntArray(n)
+        var validBits = 0L
+        for (vid in 0 until n) {
+            val bit = (ids.valueOfId[vid] - lo).toInt()
+            bitToVid[bit] = vid
+            vidToBit[vid] = bit
+            validBits = validBits or (1L shl bit)
+        }
+        return ReginWordMap(lo, validBits, bitToVid, vidToBit)
+    }
+
     // The conflict of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
     var conflict: AllDifferentConflict? = null
 }
+
+internal class ReginWordMap(
+    val base: Long,
+    val validBits: Long,
+    val bitToVid: IntArray,
+    val vidToBit: IntArray,
+)
 
 // A paused row and its matching belong to this exact vector of immutable domains.
 private class ReginRows(state: PropagationState, val vars: IntArray) {

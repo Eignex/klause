@@ -1031,7 +1031,11 @@ class PropagationSession private constructor(
         trail.clear()
     }
 
-    internal var collectConflictFactors: Boolean = true
+    internal var collectConflictFactors: Boolean
+        get() = state.collectConflictFactors
+        set(value) {
+            state.collectConflictFactors = value
+        }
     internal var analyzeConflicts: Boolean = true
 
     internal fun isDecisionBoolPinned(v: Int): Boolean = decisionBoolPin(v) != -1

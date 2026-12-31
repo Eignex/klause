@@ -58,6 +58,7 @@ internal class TablePropagator(
 
     private val unarySupports = boundedUnarySupports()
     private val supportCache = groupCache ?: TableGroupCache(arity, tuples, hi)
+    private val hasAliases: Boolean = arity > 1 && IntHashSet(arity).let { seen -> xs.any { !seen.add(it) } }
 
     override val expensiveBake: Boolean get() = unarySupports == null
 
@@ -161,27 +162,15 @@ internal class TablePropagator(
     private fun groundSupportLoss(state: PropagationState, col: Int, kind: Int, value: Long, atTrail: Int): IntArray {
         val snapshot = ExplanationSnapshot(state, xs, atTrail)
         val out = LitSet()
-        if (kind != VALUE) columnLiterals(state, col, snapshot, out)
+        val order = ColumnOrder(xs, snapshot, skipCol = col, hasAliases = hasAliases)
+        if (kind != VALUE) citeColumn(state, col, snapshot, order, out)
         val pick = IntArrayList()
+        val bestLits = IntArrayList()
         visitRemovedRows(state, col, kind, value) { row ->
             state.checkFiniteWork()
             if (kind != VALUE && cellAt(state, row, col, snapshot, null) == Cell.KILLED) return@visitRemovedRows
-            var chosen = Lit.NONE
-            var killed = false
-            for (c in 0 until arity) {
-                state.checkFiniteWork()
-                if (c == col) continue
-                pick.clear()
-                if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
-                killed = true
-                if (pick.size == 0 || out.has(pick[0])) {
-                    chosen = Lit.NONE
-                    break
-                }
-                if (chosen == Lit.NONE) chosen = pick[0]
-            }
+            val killed = explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)
             check(killed) { "a removed ground value must have no historical support" }
-            if (chosen != Lit.NONE) out.add(chosen)
         }
         return out.toArray()
     }
@@ -203,95 +192,310 @@ internal class TablePropagator(
 
     // Reason for `col`'s prune at `atTrail`, or for running out of tuples when `col` = -1: the column's own domain,
     // and for each ruled-out tuple that held a removed value one column that ruled it out, preferring one already
-    // cited, else the one needing fewest literals.
-    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray {
-        if (numTuples > RETAINED_REASON_TERMS) return supportLoss(state, col, atTrail, IntArrayList())
-        val ruledOut = state.tableReasonRows ?: IntArrayList()
-        // A nested explanation must not overwrite the outer scan's rows.
-        state.tableReasonRows = null
-        return try {
-            supportLoss(state, col, atTrail, ruledOut)
-        } finally {
-            ruledOut.clear()
-            state.tableReasonRows = ruledOut
+    // cited, else a 1-literal killer or the one needing fewest literals.
+    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray = when {
+        col < 0 -> conflictSupportLoss(state, atTrail)
+        numTuples.toLong() * 2L > RETAINED_REASON_TERMS -> columnSupportLoss(state, col, atTrail, IntArrayList())
+        else -> {
+            val ruledOut = state.tableReasonRows ?: IntArrayList()
+            // A nested explanation must not overwrite the outer scan's rows.
+            state.tableReasonRows = null
+            try {
+                columnSupportLoss(state, col, atTrail, ruledOut)
+            } finally {
+                ruledOut.clear()
+                state.tableReasonRows = ruledOut
+            }
         }
     }
 
-    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int, ruledOut: IntArrayList): IntArray {
+    // Single-pass conflict explanation: checks cited columns first, then narrowed columns, exiting on the first
+    // covered or 1-literal kill without buffering rows or rescanning the table.
+    private fun conflictSupportLoss(state: PropagationState, atTrail: Int): IntArray {
         val snapshot = ExplanationSnapshot(state, xs, atTrail)
         val out = LitSet()
-        if (col >= 0) columnLiterals(state, col, snapshot, out)
-        val keptLo = if (hi != null && col >= 0) LongArrayList() else null
-        val keptHi = if (hi != null && col >= 0) LongArrayList() else null
-        val groundSupport = if (hi == null && col >= 0) LongHashSet() else null
+        val order = ColumnOrder(xs, snapshot, skipCol = -1, hasAliases = hasAliases)
+        val pick = IntArrayList()
+        val bestLits = IntArrayList()
         for (row in 0 until numTuples) {
             state.checkFiniteWork()
-            if (col >= 0 && cellAt(state, row, col, snapshot, null) == Cell.KILLED) continue
-            val stood = allIndices(arity) { c -> c == col || cellAt(state, row, c, snapshot, null) == Cell.LIVE }
-            when {
-                !stood -> ruledOut.add(row)
-
-                groundSupport != null -> groundSupport.add(cellLo(row, col))
-
-                keptLo != null && keptHi != null -> {
-                    keptLo.add(maxOf(cellLo(row, col), snapshot.minima[col]))
-                    keptHi.add(minOf(cellHi(row, col), snapshot.maxima[col]))
-                }
-
+            if (!explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)) {
                 // The table cannot fail with a tuple standing, so a conflict found elsewhere rests on every domain.
-                else -> for (c in 0 until arity) columnLiterals(state, c, snapshot, out)
+                for (c in 0 until arity) columnLiterals(state, c, snapshot, out)
+                return out.toArray()
             }
         }
+        return out.toArray()
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun columnSupportLoss(
+        state: PropagationState,
+        col: Int,
+        atTrail: Int,
+        ruledOut: IntArrayList,
+    ): IntArray {
+        val snapshot = ExplanationSnapshot(state, xs, atTrail)
+        val out = LitSet()
+        val order = ColumnOrder(xs, snapshot, skipCol = col, hasAliases = hasAliases)
+        citeColumn(state, col, snapshot, order, out)
+        val colMin = snapshot.minima[col]
+        val colMax = snapshot.maxima[col]
+        val span = colMax - colMin
+        val useMask = span in 0L..63L
+        val fullMask = if (useMask) bitRangeMask(0, span.toInt()) else 0L
+        var covMask = 0L
+        var covEmpty = true
+        var covLo = 0L
+        var covHi = 0L
+        val keptLo = if (!useMask && hi != null) LongArrayList() else null
+        val keptHi = if (!useMask && hi != null) LongArrayList() else null
+        val groundSupport = if (!useMask && hi == null) LongHashSet() else null
+        val otherCols = order.cols
+        for (row in 0 until numTuples) {
+            state.checkFiniteWork()
+            if (cellAt(state, row, col, snapshot, null) == Cell.KILLED) continue
+            val a = maxOf(cellLo(row, col), colMin)
+            val b = minOf(cellHi(row, col), colMax)
+            val cellMask = if (useMask) bitRangeMask((a - colMin).toInt(), (b - colMin).toInt()) else 0L
+            // Skip rows whose `col` values are already covered by an earlier standing tuple.
+            val alreadySupported = when {
+                useMask -> (cellMask and covMask.inv()) == 0L
+                groundSupport != null -> a in groundSupport
+                else -> !covEmpty && a >= covLo && b <= covHi
+            }
+            if (alreadySupported) continue
+            var killer = -1
+            var covered = false
+            for (pos in otherCols.indices) {
+                val c = otherCols[pos]
+                val res = evalCell(state, row, c, snapshot, order, null)
+                if (res == CELL_LIVE) continue
+                if (res == CELL_COVERED) {
+                    covered = true
+                } else {
+                    killer = c
+                }
+                break
+            }
+            if (covered) continue
+            if (killer >= 0) {
+                ruledOut.add(row)
+                ruledOut.add(killer)
+            } else if (useMask) {
+                covMask = covMask or cellMask
+                if (covMask == fullMask) return out.toArray()
+            } else if (groundSupport != null) {
+                groundSupport.add(a)
+            } else {
+                requireNotNull(keptLo).add(a)
+                requireNotNull(keptHi).add(b)
+                if (covEmpty) {
+                    covLo = a
+                    covHi = b
+                    covEmpty = false
+                } else if ((covHi == Long.MAX_VALUE || a <= covHi + 1L) &&
+                    (covLo == Long.MIN_VALUE || b >= covLo - 1L)
+                ) {
+                    if (a < covLo) covLo = a
+                    if (b > covHi) covHi = b
+                }
+                if (covLo == colMin && covHi == colMax) return out.toArray()
+            }
+        }
+        if (ruledOut.isEmpty()) return out.toArray()
         val support = if (keptLo != null && keptHi != null) {
             mergeIntervals(keptLo, keptHi) { state.checkFiniteWork() }
         } else {
             null
         }
         val pick = IntArrayList()
-        for (k in 0 until ruledOut.size) {
+        val bestLits = IntArrayList()
+        var k = 0
+        while (k < ruledOut.size) {
             state.checkFiniteWork()
             val row = ruledOut[k]
-            if (col >= 0) {
-                val supported = if (groundSupport != null) {
-                    cellLo(row, col) in groundSupport
-                } else {
-                    requireNotNull(support).covers(
-                        maxOf(cellLo(row, col), snapshot.minima[col]),
-                        minOf(cellHi(row, col), snapshot.maxima[col]),
-                    )
-                }
-                if (supported) continue
+            val killer = ruledOut[k + 1]
+            k += 2
+            val a = maxOf(cellLo(row, col), colMin)
+            val b = minOf(cellHi(row, col), colMax)
+            val supported = when {
+                useMask -> (bitRangeMask((a - colMin).toInt(), (b - colMin).toInt()) and covMask.inv()) == 0L
+                groundSupport != null -> a in groundSupport
+                else -> requireNotNull(support).covers(a, b)
             }
-            var covered = false
-            var best = -1
-            var bestCost = Int.MAX_VALUE
-            for (c in 0 until arity) {
-                state.checkFiniteWork()
-                if (c == col) continue
-                pick.clear()
-                if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
-                val alreadyCited = allIndices(pick.size) {
-                    state.checkFiniteWork()
-                    out.has(pick[it])
-                }
-                if (alreadyCited) {
-                    covered = true
-                    break
-                }
-                if (pick.size < bestCost) {
-                    best = c
-                    bestCost = pick.size
-                }
-            }
-            if (covered) continue
-            pick.clear()
-            cellAt(state, row, best, snapshot, pick)
-            for (i in 0 until pick.size) {
-                state.checkFiniteWork()
-                out.add(pick[i])
-            }
+            if (supported) continue
+            explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = killer)
         }
         return out.toArray()
+    }
+
+    private fun bitRangeMask(loBit: Int, hiBit: Int): Long {
+        val width = hiBit - loBit + 1
+        return if (width == 64) -1L else ((1L shl width) - 1L) shl loBit
+    }
+
+    // Explains a ruled-out row by checking cited columns first, then `knownKiller` (if any), then remaining uncited
+    // columns (narrowed first). Stops immediately on a 0-new-literal hit or the first 1-literal uncited killer.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+    private fun explainDeadRow(
+        state: PropagationState,
+        row: Int,
+        snapshot: ExplanationSnapshot,
+        order: ColumnOrder,
+        out: LitSet,
+        pick: IntArrayList,
+        bestLits: IntArrayList,
+        knownKiller: Int,
+    ): Boolean {
+        val cols = order.cols
+        val citedCount = order.citedCount
+        var killed = false
+        var bestCost = Int.MAX_VALUE
+        var bestKind = CELL_LIVE
+        var bestCol = -1
+        var bestSingleLit = Lit.NONE
+
+        for (pos in 0 until citedCount) {
+            val c = cols[pos]
+            pick.clear()
+            val res = evalCell(state, row, c, snapshot, order, pick)
+            if (res == CELL_LIVE) continue
+            killed = true
+            if (res == CELL_COVERED) return true
+            if (res == CELL_KILLED_INTERIOR && allIndices(pick.size) { out.has(pick[it]) }) return true
+            val cost = pick.size
+            if (cost < bestCost) {
+                bestCost = cost
+                bestKind = res
+                bestCol = c
+                if (cost == 1) {
+                    bestSingleLit = pick[0]
+                } else {
+                    copyInto(pick, bestLits)
+                }
+            }
+        }
+        if (bestCost == 1) {
+            commitSingleLiteral(bestSingleLit, bestKind, bestCol, order, out)
+            return true
+        }
+        if (knownKiller >= 0 && order.posOf[knownKiller] >= citedCount) {
+            pick.clear()
+            val res = evalCell(state, row, knownKiller, snapshot, order, pick)
+            if (res != CELL_LIVE) {
+                killed = true
+                if (res == CELL_COVERED) return true
+                if (res == CELL_KILLED_LOWER || res == CELL_KILLED_UPPER || pick.size == 1) {
+                    commitSingleLiteral(pick[0], res, knownKiller, order, out)
+                    order.promoteColumn(knownKiller)
+                    return true
+                }
+                if (pick.size < bestCost) {
+                    bestCost = pick.size
+                    bestKind = res
+                    bestCol = knownKiller
+                    copyInto(pick, bestLits)
+                }
+            }
+        }
+        for (pos in citedCount until cols.size) {
+            val c = cols[pos]
+            if (c == knownKiller) continue
+            pick.clear()
+            val res = evalCell(state, row, c, snapshot, order, pick)
+            if (res == CELL_LIVE) continue
+            killed = true
+            if (res == CELL_COVERED) return true
+            if (res == CELL_KILLED_LOWER || res == CELL_KILLED_UPPER || pick.size == 1) {
+                commitSingleLiteral(pick[0], res, c, order, out)
+                order.promoteColumn(c)
+                return true
+            }
+            if (pick.size < bestCost) {
+                bestCost = pick.size
+                bestKind = res
+                bestCol = c
+                copyInto(pick, bestLits)
+            }
+        }
+        if (!killed) return false
+        for (i in 0 until bestLits.size) out.add(bestLits[i])
+        order.promoteColumn(bestCol)
+        return true
+    }
+
+    private fun copyInto(src: IntArrayList, dst: IntArrayList) {
+        dst.clear()
+        for (i in 0 until src.size) dst.add(src[i])
+    }
+
+    private fun commitSingleLiteral(lit: Int, kind: Int, col: Int, order: ColumnOrder, out: LitSet) {
+        out.add(lit)
+        if (kind == CELL_KILLED_LOWER) {
+            order.markLowerCited(col)
+        } else if (kind == CELL_KILLED_UPPER) {
+            order.markUpperCited(col)
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun evalCell(
+        state: PropagationState,
+        row: Int,
+        c: Int,
+        snapshot: ExplanationSnapshot,
+        order: ColumnOrder,
+        into: IntArrayList?,
+    ): Int {
+        state.checkFiniteWork()
+        val lo = cellLo(row, c)
+        val hiC = cellHi(row, c)
+        val min = snapshot.minima[c]
+        val max = snapshot.maxima[c]
+        if (hiC < min) {
+            if (hiC < snapshot.rootMin[c] || order.lowerCited[c]) return CELL_COVERED
+            into?.add(snapshot.lowerLiteral(c))
+            return CELL_KILLED_LOWER
+        }
+        if (lo > max) {
+            if (lo > snapshot.rootMax[c] || order.upperCited[c]) return CELL_COVERED
+            into?.add(snapshot.upperLiteral(c))
+            return CELL_KILLED_UPPER
+        }
+        if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return CELL_LIVE
+        val before = into?.size ?: 0
+        if (interiorCell(c, lo, hiC, snapshot, into) == Cell.LIVE) return CELL_LIVE
+        if (into != null && into.size == before) return CELL_COVERED
+        return CELL_KILLED_INTERIOR
+    }
+
+    private fun citeColumn(
+        state: PropagationState,
+        col: Int,
+        snapshot: ExplanationSnapshot,
+        order: ColumnOrder,
+        out: LitSet,
+    ) {
+        val v = xs[col]
+        val root = state.rootDomains[v]
+        val d = snapshot.domains[col]
+        var cited = false
+        if (d.min > root.min) {
+            out.add(snapshot.lowerLiteral(col))
+            order.markLowerCited(col)
+            cited = true
+        }
+        if (d.max < root.max) {
+            out.add(snapshot.upperLiteral(col))
+            order.markUpperCited(col)
+            cited = true
+        }
+        if (d.holeCount > 0) {
+            snapshot.intervals[v].cite(d.min, d.max, out::add)
+            cited = true
+        }
+        if (cited) order.promoteColumn(col)
     }
 
     private enum class Cell { LIVE, KILLED }
@@ -313,14 +517,13 @@ internal class TablePropagator(
         val max = snapshot.maxima[c]
         if (hiC < min || lo > max) {
             if (into != null) {
-                val root = state.rootDomains[xs[c]]
-                if (hiC < min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
-                if (lo > max && lo <= root.max) into.add(snapshot.upperLiteral(c))
+                if (hiC < min && hiC >= snapshot.rootMin[c]) into.add(snapshot.lowerLiteral(c))
+                if (lo > max && lo <= snapshot.rootMax[c]) into.add(snapshot.upperLiteral(c))
             }
             return Cell.KILLED
         }
-        // A cell covering either endpoint has a witness even in a sparse domain.
-        if (lo <= min || hiC >= max) return Cell.LIVE
+        // A cell covering either endpoint or a contiguous domain has a witness even in a sparse domain.
+        if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return Cell.LIVE
         return interiorCell(c, lo, hiC, snapshot, into)
     }
 
@@ -372,11 +575,23 @@ internal class TablePropagator(
 
         val minima = LongArray(xs.size)
         val maxima = LongArray(xs.size)
+        val rootMin = LongArray(xs.size)
+        val rootMax = LongArray(xs.size)
+        val hasHoles = BooleanArray(xs.size)
+        val narrowed = BooleanArray(xs.size)
+        val fixed = BooleanArray(xs.size)
         val domains = Array(xs.size) { col ->
             state.checkFiniteWork()
-            val domain = state.domainAt(xs[col], atTrail)
+            val v = xs[col]
+            val root = state.rootDomains[v]
+            val domain = state.domainAt(v, atTrail)
             minima[col] = domain.min
             maxima[col] = domain.max
+            rootMin[col] = root.min
+            rootMax[col] = root.max
+            hasHoles[col] = domain.holeCount != 0L
+            narrowed[col] = domain !== root
+            fixed[col] = domain.min == domain.max
             domain
         }
         private val lower = IntArray(xs.size) { -1 }
@@ -390,6 +605,66 @@ internal class TablePropagator(
         fun upperLiteral(col: Int): Int {
             if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
             return upper[col]
+        }
+    }
+
+    // Orders explanation columns with already-cited columns in `[0, citedCount)`, followed by fixed narrowed,
+    // other narrowed, and root-unchanged columns so row scans hit covering killers first.
+    private class ColumnOrder(
+        private val xs: IntArray,
+        snapshot: ExplanationSnapshot,
+        skipCol: Int,
+        private val hasAliases: Boolean,
+    ) {
+        val cols = IntArray(if (skipCol >= 0) xs.size - 1 else xs.size)
+        val posOf = IntArray(xs.size) { -1 }
+        val lowerCited = BooleanArray(xs.size)
+        val upperCited = BooleanArray(xs.size)
+        var citedCount = 0
+            private set
+
+        init {
+            var w = 0
+            for (c in xs.indices) if (c != skipCol && snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && !snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && !snapshot.narrowed[c]) place(c, w++)
+        }
+
+        private fun place(c: Int, pos: Int) {
+            cols[pos] = c
+            posOf[c] = pos
+        }
+
+        fun markLowerCited(c: Int) {
+            lowerCited[c] = true
+            if (!hasAliases) return
+            val v = xs[c]
+            for (k in xs.indices) if (xs[k] == v) lowerCited[k] = true
+        }
+
+        fun markUpperCited(c: Int) {
+            upperCited[c] = true
+            if (!hasAliases) return
+            val v = xs[c]
+            for (k in xs.indices) if (xs[k] == v) upperCited[k] = true
+        }
+
+        fun promoteColumn(c: Int) {
+            promoteSingle(c)
+            if (!hasAliases) return
+            val v = xs[c]
+            for (k in xs.indices) if (k != c && xs[k] == v) promoteSingle(k)
+        }
+
+        private fun promoteSingle(c: Int) {
+            val pos = posOf[c]
+            if (pos < citedCount || pos < 0) return
+            val displaced = cols[citedCount]
+            cols[citedCount] = c
+            posOf[c] = citedCount
+            cols[pos] = displaced
+            posOf[displaced] = pos
+            citedCount++
         }
     }
 
@@ -1294,6 +1569,11 @@ internal class TablePropagator(
         const val SWEEP_CONFLICT = -1
         const val SWEEP_ALL_SUPPORTED = 0
         const val SWEEP_NEEDS_PRUNE = 1
+        const val CELL_LIVE = 0
+        const val CELL_COVERED = 1
+        const val CELL_KILLED_LOWER = 2
+        const val CELL_KILLED_UPPER = 3
+        const val CELL_KILLED_INTERIOR = 4
         val UNCOMPUTED_COARSE = IntArray(0)
     }
 }

@@ -19,15 +19,17 @@ internal class BoundHistory private constructor(
     private val holeHistLvl: Array<IntArrayList?>,
     private val holeHistPos: Array<IntArrayList?>,
     private val rootHoleHist: Array<RootHoleHistory?>,
-    private val narrowingFactorList: Array<IntArrayList?>,
-    private val narrowingFactorSet: Array<IntHashSet?>,
 ) {
     constructor(size: Int) : this(
         arrayOfNulls(size), arrayOfNulls(size), arrayOfNulls(size),
         arrayOfNulls(size), arrayOfNulls(size), arrayOfNulls(size),
         arrayOfNulls(size), arrayOfNulls(size), arrayOfNulls(size),
-        arrayOfNulls(size), arrayOfNulls(size),
     )
+
+    private var narrowingFactorList: Array<IntArrayList?>? = null
+    private var narrowingFactorSet: Array<IntHashSet?>? = null
+    private var narrowingUndoPos: IntArrayList? = null
+    private var narrowingUndoVar: IntArrayList? = null
 
     private var survivorRestrictionHistory: MutableMap<Int, RevRef<SurvivorRestrictionHistory?>>? = null
 
@@ -197,30 +199,52 @@ internal class BoundHistory private constructor(
         holeHistPos[v]?.truncateTo(size)
     }
 
-    // Distinct base factors that narrowed `v` along the current path, in first-narrowing order so LIFO undo
-    // keeps any earlier narrowing by the same factor active until that earlier entry is undone.
-    fun recordNarrowingFactor(v: Int, fid: Int) {
+    // Distinct base factors that narrowed `v` along the current path, in first-narrowing order.
+    // Recording `(undoSize, v)` on a sparse trail unwinds newly-added entries on backtrack without
+    // per-mutation undo-log storage when conflict-factor collection is off.
+    fun recordNarrowingFactor(v: Int, fid: Int, undoSize: Int, undoLogging: Boolean) {
         if (fid < 0) return
-        val seen = narrowingFactorSet[v] ?: IntHashSet(4).also { narrowingFactorSet[v] = it }
+        val sets = narrowingFactorSet
+            ?: arrayOfNulls<IntHashSet>(holeHistVal.size).also { narrowingFactorSet = it }
+        val seen = sets[v] ?: IntHashSet(4).also { sets[v] = it }
         if (!seen.add(fid)) return
-        val list = narrowingFactorList[v] ?: IntArrayList(initialCapacity = 4).also { narrowingFactorList[v] = it }
+        val lists = narrowingFactorList
+            ?: arrayOfNulls<IntArrayList>(holeHistVal.size).also { narrowingFactorList = it }
+        val list = lists[v] ?: IntArrayList(initialCapacity = 4).also { lists[v] = it }
         list.add(fid)
+        if (undoLogging) {
+            val pos = narrowingUndoPos ?: IntArrayList().also { narrowingUndoPos = it }
+            val vars = narrowingUndoVar ?: IntArrayList().also { narrowingUndoVar = it }
+            pos.add(undoSize)
+            vars.add(v)
+        }
     }
 
-    fun narrowingFactorCount(v: Int): Int = narrowingFactorList[v]?.size ?: 0
+    fun narrowingFactorCount(v: Int): Int = narrowingFactorList?.get(v)?.size ?: 0
 
-    fun truncateNarrowingFactors(v: Int, size: Int) {
-        val list = narrowingFactorList[v] ?: return
-        if (list.size <= size) return
-        val seen = narrowingFactorSet[v]
-        if (seen != null) {
-            for (slot in list.size - 1 downTo size) seen.remove(list[slot])
+    fun unwindNarrowingFactors(undoSize: Int) {
+        val pos = narrowingUndoPos ?: return
+        var top = pos.size - 1
+        if (top < 0 || pos[top] <= undoSize) return
+        val vars = requireNotNull(narrowingUndoVar)
+        val lists = requireNotNull(narrowingFactorList)
+        val sets = requireNotNull(narrowingFactorSet)
+        while (top >= 0 && pos[top] > undoSize) {
+            val v = vars[top]
+            val list = requireNotNull(lists[v])
+            val last = list.size - 1
+            val fid = list[last]
+            list.truncateTo(last)
+            sets[v]?.remove(fid)
+            top--
         }
-        list.truncateTo(size)
+        val keep = top + 1
+        pos.truncateTo(keep)
+        vars.truncateTo(keep)
     }
 
     inline fun forEachNarrowingFactor(v: Int, action: (Int) -> Unit) {
-        val list = narrowingFactorList[v] ?: return
+        val list = narrowingFactorList?.get(v) ?: return
         for (i in 0 until list.size) action(list[i])
     }
 
@@ -249,11 +273,9 @@ internal class BoundHistory private constructor(
             val holeHistLvl = paused(arrayOfNulls<IntArrayList>(size))
             val holeHistPos = paused(arrayOfNulls<IntArrayList>(size))
             val rootHoleHist = arrayOfNulls<RootHoleHistory>(size)
-            val narrowingFactorList = paused(arrayOfNulls<IntArrayList>(size))
-            val narrowingFactorSet = paused(arrayOfNulls<IntHashSet>(size))
             yield(BoundHistory(
                 holeHistAnt, boundMoves, boundMovePriorMin, boundMovePriorMax, holeHistVal,
-                holeHistIndex, holeHistLvl, holeHistPos, rootHoleHist, narrowingFactorList, narrowingFactorSet,
+                holeHistIndex, holeHistLvl, holeHistPos, rootHoleHist,
             ))
         }
     }
