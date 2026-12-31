@@ -11,10 +11,10 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.resumeStrongComponents
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap

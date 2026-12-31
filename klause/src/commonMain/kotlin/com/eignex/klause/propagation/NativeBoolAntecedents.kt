@@ -1,6 +1,6 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.ContiguousColumnPromotion
+import com.eignex.util.collections.ContiguousColumnPromotion
 
 // Native pins keep antecedent slots on demand until bounded promotion.
 internal class NativeBoolAntecedents(private var size: Int, promotion: ContiguousColumnPromotion? = null) {

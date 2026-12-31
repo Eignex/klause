@@ -11,7 +11,7 @@ import com.eignex.klause.ir.singleWordMaskAt
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 

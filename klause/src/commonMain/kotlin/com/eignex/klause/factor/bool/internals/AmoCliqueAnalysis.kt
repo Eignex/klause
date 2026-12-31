@@ -1,9 +1,9 @@
 package com.eignex.klause.factor.bool.internals
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap

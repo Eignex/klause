@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.collections.GenerationMarks
 import kotlin.math.abs
 
 @Suppress("LongParameterList")
