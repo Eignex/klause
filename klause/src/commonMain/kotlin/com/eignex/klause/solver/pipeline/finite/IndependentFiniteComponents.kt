@@ -7,6 +7,7 @@ import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.runWithin
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.WeightedClauseSource
@@ -68,7 +69,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal fun FinitePipeline.executeIndependent(
@@ -305,7 +305,7 @@ internal fun FinitePipeline.executeIndependent(
 
     val activeBlocks = layout.selection.projectGroups(compactedGroups, stop, weighted)
         ?: return execute(request, callbacks)
-    if (request.toleranceCheck != null && !problem.blocksPreserveRowScale(activeBlocks, stop)) {
+    if (!request.blocksPreserveSourceAcceptance(activeBlocks, stop)) {
         return if (stop()) finishInterrupted() else execute(request, callbacks)
     }
     val blockHints = when {
@@ -393,14 +393,14 @@ internal fun FinitePipeline.executeIndependent(
     if (states.isEmpty()) {
         tryCommitJoined("components", allowAfterStop = false)
         val sample = retainedSample ?: run {
-            if (toleranceDeclined && !stop() && request.nodeBudget?.exhausted() != true) {
-                return executeWholeAfterRefusal(request, callbacks, layout, started, stats)
-            }
             reason = if (toleranceDeclined) TerminationReason.RepresentationDeclined else interruptedReason()
             return finish(FiniteSolveVerdict.UNKNOWN)
         }
         return finish(if (request.optimize) FiniteSolveVerdict.OPTIMAL else FiniteSolveVerdict.SAT, sample)
     }
+    val singleBlockTolerance = if (states.size == 1) {
+        request.toleranceCheck?.liftedForSingleBlock(states[0].block, joined.sample(), baseBound)
+    } else null
 
     val companions = request.numericalCompanionParams?.independentShare(states.size)
     val satStates = states.filter { !it.hasObjective }
@@ -523,7 +523,7 @@ internal fun FinitePipeline.executeIndependent(
             allBlocksDecided = false
             break
         }
-        val child = request.child(state, root, companions, optimize = false) ?: run {
+        val child = request.child(state, root, companions, optimize = false, singleBlockTolerance) ?: run {
             allBlocksDecided = false
             break
         }
@@ -603,7 +603,7 @@ internal fun FinitePipeline.executeIndependent(
     if (optStates.size == 1) {
         val state = optStates[0]
         if (!stop() && request.nodeBudget?.exhausted() != true) {
-            val child = request.child(state, root, companions, optimize = true)
+            val child = request.child(state, root, companions, optimize = true, singleBlockTolerance)
             if (child != null) {
                 var lastSample: Sample? = null
                 val execution = execute(
@@ -787,12 +787,7 @@ internal fun FinitePipeline.executeIndependent(
     }
 
     val sample = retainedSample
-    val declined = toleranceDeclined ||
-        (request.toleranceCheck != null && reason == TerminationReason.RepresentationDeclined)
     if (sample == null) {
-        if (declined && !stop() && request.nodeBudget?.exhausted() != true) {
-            return executeWholeAfterRefusal(request, callbacks, layout, started, stats)
-        }
         reason = if (toleranceDeclined) TerminationReason.RepresentationDeclined
         else reason ?: interruptedReason()
         return finish(FiniteSolveVerdict.UNKNOWN)
@@ -805,10 +800,6 @@ internal fun FinitePipeline.executeIndependent(
         val gapBound = if (proved < value) BigFraction.ofDouble(proved.floorDouble()) else null
         return finish(FiniteSolveVerdict.OPTIMAL, sample, gapBound)
     }
-    if (declined && !stop() && request.nodeBudget?.exhausted() != true) {
-        val prior = RetainedIncumbent(sample, value, publishedCount, ::evaluateParentExact, ::interruptedReason)
-        return executeWholeImprovingAfterRefusal(request, callbacks, layout, started, stats, prior)
-    }
     reason = if (toleranceDeclined) TerminationReason.RepresentationDeclined else reason ?: interruptedReason()
     return finish(FiniteSolveVerdict.BEST_FOUND, sample)
 }
@@ -816,16 +807,28 @@ internal fun FinitePipeline.executeIndependent(
 // A separable request never asks for a dry run.
 private fun FiniteExecution.completed(): FiniteSolveOutcome.Completed = outcome as FiniteSolveOutcome.Completed
 
-// Simplex equilibration reads each block's own matrix; split only when every block that reads row tolerances
-// keeps the parent's equilibrated row exponents.
-private fun BakedProblem.blocksPreserveRowScale(
+// A lone active block lifts the parent source check directly onto its coordinates; any other split relies on
+// local `capturedRealAcceptance(baked)`, which is sound only when the parent check reads the same untransformed
+// model and every block that reads row tolerances keeps the parent's equilibrated row exponents.
+private fun FiniteExecutionRequest.blocksPreserveSourceAcceptance(
     blocks: List<IndependentSourceProjection>,
     stop: ExecutionControl,
 ): Boolean {
-    if (semantics.effective.feasibilityTolerance?.isExact != false) return true
-    val floatsTyped = semantics.effective.floats != null
+    if (toleranceCheck == null) return true
+    if (blocks.size != 1) {
+        if (sourceInvocation?.linearSource != null) return false
+        val mapping = sourceMapping
+        if (mapping != null &&
+            (!mapping.rebuild.isEmpty || mapping.stages.any { it.opaqueReconstruction } ||
+                !problem.sameModelAs(mapping.source))
+        ) return false
+        val sourceProblem = sourceInvocation?.source?.problem
+        if (sourceProblem != null && !problem.sameModelAs(sourceProblem)) return false
+    }
+    if (problem.semantics.effective.feasibilityTolerance?.isExact != false) return true
+    val floatsTyped = problem.semantics.effective.floats != null
     if (blocks.none { it.reals.isNotEmpty() || !floatsTyped }) return true
-    val parentScale = toleranceRowScale(stop) ?: return false
+    val parentScale = problem.toleranceRowScale(stop) ?: return false
     return blocks.all { block ->
         if (block.reals.isEmpty() && floatsTyped) {
             true
@@ -836,127 +839,45 @@ private fun BakedProblem.blocksPreserveRowScale(
     }
 }
 
-private class RetainedIncumbent(
-    val sample: Sample,
-    val value: BigFraction,
-    val publishedCount: Long,
-    val evaluateExact: (Sample) -> BigFraction?,
-    val interruptedReason: () -> TerminationReason,
-)
+private fun Problem.sameModelAs(other: Problem): Boolean =
+    numBoolVars == other.numBoolVars &&
+        numIntVars == other.numIntVars &&
+        numRealVars == other.numRealVars &&
+        numFactors == other.numFactors &&
+        realLower.contentEquals(other.realLower) &&
+        realUpper.contentEquals(other.realUpper) &&
+        factors.indices.all { factors[it] === other.factors[it] }
 
-private fun mergeFallbackStats(
-    blockStats: SolveStats,
-    completed: FiniteSolveOutcome.Completed,
-    layout: IndependentLayout,
-    elapsed: Long,
-): SolveStats {
-    val clean = blockStats.copy(coreGuided = blockStats.coreGuided.copy(lowerBound = null))
-    return clean.mergedWith(completed.stats).copy(
-        run = completed.stats.run.copy(wallMs = elapsed),
-        presolve = PresolveStats(components = layout.stats),
-    )
-}
-
-// Solves the whole model under the parent source check when a joined point was refused or a block declined its
-// tolerance representation.
-private fun FinitePipeline.executeWholeAfterRefusal(
-    request: FiniteExecutionRequest,
-    callbacks: FiniteSolveCallbacks,
-    layout: IndependentLayout,
-    started: TimeMark,
-    blockStats: SolveStats,
-): FiniteExecution {
-    val fallback = execute(request, callbacks)
-    val completed = fallback.completed()
-    val elapsed = started.elapsedNow().inWholeMilliseconds
-    val report = mergeFallbackStats(blockStats, completed, layout, elapsed)
-    return FiniteExecution(
-        FiniteSolveOutcome.Completed(
-            completed.verdict, report, completed.solutions, completed.bestSample, elapsed,
-            completed.unboundedDirection, completed.gapBound,
-        ).withTerminationReason(completed.terminationReason),
-        fallback.evidence,
-    )
-}
-
-private fun FinitePipeline.executeWholeImprovingAfterRefusal(
-    request: FiniteExecutionRequest,
-    callbacks: FiniteSolveCallbacks,
-    layout: IndependentLayout,
-    started: TimeMark,
-    blockStats: SolveStats,
-    prior: RetainedIncumbent,
-): FiniteExecution {
-    var bestSample = prior.sample
-    var bestValue = prior.value
-    var totalPublished = prior.publishedCount
-    val guardedCallbacks = FiniteSolveCallbacks(
-        onSample = { candidate ->
-            val value = prior.evaluateExact(candidate)
-            if (value != null && value < bestValue) {
-                bestSample = candidate
-                bestValue = value
-                totalPublished++
-                callbacks.onSample(candidate)
+private fun ((Sample) -> Boolean).liftedForSingleBlock(
+    block: IndependentSourceProjection,
+    base: Sample,
+    baseOffset: BigFraction?,
+): (Sample) -> Boolean {
+    fun lift(local: Sample): Sample {
+        val bools = base.bools.copyOf()
+        val ints = base.ints.copyOf()
+        val reals = base.reals.copyOf()
+        val baseExact = base.exactReals
+        val localExact = local.exactReals
+        val exact = if (baseExact != null && localExact != null) {
+            baseExact.toMutableList().also { list ->
+                block.reals.forEachIndexed { i, id -> list[id] = localExact[i] }
             }
+        } else null
+        block.bools.forEachIndexed { i, id -> bools[id] = local.boolValue(i) }
+        block.ints.forEachIndexed { i, id -> ints[id] = local.intValue(i) }
+        block.reals.forEachIndexed { i, id -> reals[id] = local.approximateRealValue(i) }
+        return Sample(bools, ints, reals, exact)
+    }
+    val acceptance = this as? FiniteSourceAcceptance ?: return { local -> this(lift(local)) }
+    val offset = baseOffset ?: BigFraction.ZERO
+    return FiniteSourceAcceptance(
+        { local -> acceptance(lift(local)) },
+        acceptance.permitsToleranceOptimum,
+        objective = acceptance.objective?.let { score ->
+            { local -> score(lift(local))?.let { it - offset } }
         },
-        onImprovement = { improvement ->
-            val value = prior.evaluateExact(improvement.sample)
-            if (value != null && value < bestValue) {
-                bestSample = improvement.sample
-                bestValue = value
-                totalPublished++
-                callbacks.onImprovement(
-                    FiniteSolveImprovement(
-                        improvement.sample,
-                        improvement.workerLabel,
-                        started.elapsedNow().inWholeMilliseconds,
-                        improvement.objective,
-                    ),
-                )
-            }
-        },
-    )
-    val fallback = execute(request, guardedCallbacks)
-    val completed = fallback.completed()
-    val elapsed = started.elapsedNow().inWholeMilliseconds
-    val report = mergeFallbackStats(blockStats, completed, layout, elapsed)
-    val fallbackSample = completed.bestSample
-    val fallbackValue = fallbackSample?.let(prior.evaluateExact)
-    val fallbackCoversBest = fallbackSample != null && (fallbackValue == null || fallbackValue <= bestValue)
-    if (fallbackCoversBest &&
-        (completed.verdict == FiniteSolveVerdict.OPTIMAL || completed.verdict == FiniteSolveVerdict.UNBOUNDED)
-    ) {
-        val chosen = if (completed.verdict == FiniteSolveVerdict.OPTIMAL &&
-            fallbackValue == bestValue &&
-            (request.toleranceCheck as? FiniteSourceAcceptance)?.objective == null
-        ) {
-            bestSample
-        } else {
-            fallbackSample
-        }
-        return FiniteExecution(
-            FiniteSolveOutcome.Completed(
-                completed.verdict, report, totalPublished, chosen, elapsed,
-                completed.unboundedDirection, completed.gapBound,
-            ).withTerminationReason(completed.terminationReason),
-            fallback.evidence,
-        )
-    }
-    val keptSample = if (fallbackSample != null && fallbackValue != null && fallbackValue < bestValue) {
-        fallbackSample
-    } else {
-        bestSample
-    }
-    val fallbackReason = when (completed.verdict) {
-        FiniteSolveVerdict.UNSAT, FiniteSolveVerdict.OPTIMAL -> TerminationReason.RepresentationDeclined
-        else -> completed.terminationReason ?: prior.interruptedReason()
-    }
-    return FiniteExecution(
-        FiniteSolveOutcome.Completed(
-            FiniteSolveVerdict.BEST_FOUND, report, totalPublished, keptSample, elapsed,
-        ).withTerminationReason(fallbackReason),
-        fallback.evidence.copy(componentBound = null),
+        unscaledAccept = acceptance.unscaledAccept?.let { strict -> { local -> strict(lift(local)) } },
     )
 }
 
@@ -1203,6 +1124,7 @@ private fun FiniteExecutionRequest.child(
     root: PropagationResult.Implied,
     companions: TheoryParams?,
     optimize: Boolean,
+    blockToleranceCheck: ((Sample) -> Boolean)? = null,
 ): FiniteExecutionRequest? {
     val childBudget = nodeBudget?.trackedChild()
     val baked = state.block.bakeFrom(problem, root, cancellation)
@@ -1230,7 +1152,9 @@ private fun FiniteExecutionRequest.child(
         executionOptions, randomSeed, defaultArms, lpConfig, cancellation,
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
-        toleranceCheck = if (toleranceCheck != null) capturedRealAcceptance(baked, cancellation) else null,
+        toleranceCheck = blockToleranceCheck ?: if (toleranceCheck != null) {
+            capturedRealAcceptance(baked, cancellation)
+        } else null,
         sourceInvocation = sourceInvocation.takeIf { state.blockHints != null },
         sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),

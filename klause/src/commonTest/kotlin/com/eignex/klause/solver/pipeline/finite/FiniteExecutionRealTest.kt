@@ -20,6 +20,7 @@ import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.execution.assertPolynomial
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -35,6 +36,7 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -624,5 +626,119 @@ class FiniteExecutionRealTest {
             constraints = "constraint float_abs(a, b); constraint float_eq(a, -0.5);")
 
         assertEquals(FiniteSolveVerdict.UNSAT, verdict)
+    }
+
+    private val independentFloatBlockSource = """
+        var -4.0..4.0: x :: output_var;
+        var -4.0..4.0: y :: output_var;
+        var 0..2: i :: output_var;
+        var 0.0..2.0: fi;
+        var bool: b1 :: output_var;
+        var bool: b0 :: output_var;
+        constraint int2float(i,fi);
+        constraint float_lin_le([3.0,-0.5],[x,y],-2.5);
+        constraint float_lin_lt([-3.0,3.0],[y,fi],-4.5);
+        constraint float_lin_lt_reif([-3.0,-1.5],[x,y],-0.5,b1);
+        constraint bool_clause([b1],[b0]);
+    """.trimIndent()
+
+    @Test
+    fun `satisfiable float model with an independent clause should solve under source tolerance`() {
+        val cases = listOf(
+            "single active block" to "$independentFloatBlockSource\nsolve satisfy;",
+            "multiple active blocks" to """
+                $independentFloatBlockSource
+                var bool: c0 :: output_var;
+                var bool: c1 :: output_var;
+                constraint bool_clause([c0, c1], []);
+                constraint bool_clause([], [c0, c1]);
+                solve satisfy;
+            """.trimIndent(),
+        )
+        for ((label, source) in cases) {
+            val program = parseFlatZinc(source)
+            val policy = assertNotNull(program.problem.semantics.effective.feasibilityTolerance)
+            for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
+                var witness: Sample? = null
+                val verdict = solveFlatZinc(
+                    SemanticOverrides(), engine = engine, onSample = { witness = it }, source = source,
+                    presolve = PresolveConfig.DEFAULT, seed = 0L,
+                )
+
+                assertEquals(FiniteSolveVerdict.SAT, verdict, "$label / $engine")
+                val sample = assertNotNull(witness, "$label / $engine")
+                assertIs<Verification.Accepted<*, *>>(
+                    verifyCapturedRealTolerance(program.problem, sample, policy, ExecutionControl.Never, false),
+                    "$label / $engine",
+                )
+                assertTrue(sample.intValue(program.intVarsByName.getValue("i")) in 0L..2L)
+                assertTrue(
+                    sample.boolValue(program.boolVarsByName.getValue("b1")) ||
+                        !sample.boolValue(program.boolVarsByName.getValue("b0")),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `optimization float model with an independent clause should prove optimum under source tolerance`() {
+        val source = "$independentFloatBlockSource\nsolve minimize i;"
+        val program = parseFlatZinc(source)
+        val policy = assertNotNull(program.problem.semantics.effective.feasibilityTolerance)
+        val objective = assertNotNull(program.sourceProgram.linearObjective())
+        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
+            val improvements = ArrayList<Sample>()
+            val verdict = solveFlatZinc(
+                SemanticOverrides(), engine = engine, onSample = improvements::add, source = source,
+                presolve = PresolveConfig.DEFAULT, onImprovement = improvements::add, seed = 0L,
+            )
+
+            assertEquals(FiniteSolveVerdict.OPTIMAL, verdict, "$engine")
+            val sample = assertNotNull(improvements.lastOrNull(), "$engine")
+            assertIs<Verification.Accepted<*, *>>(
+                verifyCapturedRealTolerance(program.problem, sample, policy, ExecutionControl.Never, false),
+                "$engine",
+            )
+            assertEquals(0L, sample.intValue(program.intVarsByName.getValue("i")), "$engine")
+            val scores = improvements.map(objective::evaluateExact)
+            assertTrue(scores.zipWithNext().all { (a, b) -> b < a }, "$engine")
+        }
+    }
+
+    @Test
+    fun `independent blocks whose row scaling diverges from the whole model should preserve source acceptance`() {
+        val source = """
+            var 0..10: k1 :: output_var;
+            var 0..10: k2 :: output_var;
+            var 0..1: flag :: output_var;
+            var 0.0..1.0: fflag;
+            var 0.0..2.0: x :: output_var;
+            constraint int_lin_le([100, 101], [k1, k2], 500);
+            constraint int_lin_le([-1, -1], [k1, k2], -1);
+            constraint int2float(flag, fflag);
+            constraint float_lin_le([-0.5, -0.5], [x, fflag], -1.00000008);
+            solve satisfy;
+        """.trimIndent()
+        val program = parseFlatZinc(source)
+        val policy = assertNotNull(program.problem.semantics.effective.feasibilityTolerance)
+        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
+            var witness: Sample? = null
+            val verdict = solveFlatZinc(
+                SemanticOverrides(), engine = engine, onSample = { witness = it }, source = source,
+                presolve = PresolveConfig.NONE, seed = 0L,
+            )
+
+            assertEquals(FiniteSolveVerdict.SAT, verdict, "$engine")
+            val sample = assertNotNull(witness, "$engine")
+            assertIs<Verification.Accepted<*, *>>(
+                verifyCapturedRealTolerance(program.problem, sample, policy, ExecutionControl.Never, false),
+                "$engine",
+            )
+            assertEquals(1L, sample.intValue(program.intVarsByName.getValue("flag")), "$engine")
+            val k1 = sample.intValue(program.intVarsByName.getValue("k1"))
+            val k2 = sample.intValue(program.intVarsByName.getValue("k2"))
+            assertTrue(k1 + k2 >= 1L)
+            assertTrue(100L * k1 + 101L * k2 <= 500L)
+        }
     }
 }
