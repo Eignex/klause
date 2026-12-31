@@ -4,7 +4,10 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.intdomain.SurvivorsDomain
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.completePendingFiniteMutation
+import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
@@ -105,17 +108,17 @@ class TablePropagatorSupportSweepTest {
             0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0,
-            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 0, 0, 0,
+            0, 1, 0, 1, 0, 0,
             1, 0, 0, 0, 0, 0,
         )
         val lateHi = longArrayOf(
             0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0,
             0, 1, 1, 1, 1, 1,
-            1, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1,
+            1, 0, 1, 1, 1, 1,
         )
 
         val early = rootPropagatedState(intProblem(Table(xs, earlyLo, hi = earlyHi), *Array(6) { IntDomain(0, 1) }))
@@ -187,15 +190,23 @@ class TablePropagatorSupportSweepTest {
         resumable.levelToDecisionVar.add(0)
         resumable.currentLevel = 1
         check(resumable.tightenIntMax(0, 0L))
-        resumable.beginSeedFixpoint().forEach { }
+        resumable.currentFactor = 0
+        val factor = resumable.factorAt(0)
+        var finished = false
         var steps = 0
-        while (resumable.rootFixpointPending && steps < 4_000) {
+        while (!finished && steps < 4_000) {
             steps++
             resumable.workLimit = resumable.work + 1
-            assertNull(resumable.advanceRootFixpoint(ExecutionControl.Never))
+            try {
+                assertTrue(factor.propagate(resumable, 0))
+                finished = true
+            } catch (_: FinitePropagationInterrupted) {
+                resumable.workLimit = Long.MAX_VALUE
+                if (resumable.pendingFiniteMutation != null) resumable.completePendingFiniteMutation()
+            }
         }
 
-        assertFalse(resumable.rootFixpointPending)
+        assertTrue(finished)
         assertTrue(steps > 1)
         for (col in xs.indices) {
             assertEquals(direct.intDomains[col], resumable.intDomains[col])

@@ -999,6 +999,7 @@ internal class TablePropagator(
         var activeCount = 0
         var activeOrderChanged = false
         var lastSweepSupportVisits = 0L
+        var retiredPruneWork = 0L
         val removeBuf = LongArrayList()
         var allocatedWords = 0L
             private set
@@ -1159,6 +1160,7 @@ internal class TablePropagator(
         }
         val feasibleSkippedWork = if (delta) 0L else (arity - if (checkCount > 0) checkCount - 1 else 0).toLong()
         var supportVisits = 0L
+        var retiredPruneWork = 0L
         var activeOrderChanged = false
         val anyValid = sweepRows(
             s = s,
@@ -1225,6 +1227,8 @@ internal class TablePropagator(
                         if (bits[word] and mask == 0L) {
                             bits[word] = bits[word] or mask
                             if (--remainingSupports[col] == 0) {
+                                val colValues = sparseDomains[col]?.valueCount ?: (colHi - colLo + 1L)
+                                retiredPruneWork += 2L + colValues
                                 val last = --activeCount
                                 if (k != last) {
                                     activeCols[k] = activeCols[last]
@@ -1239,6 +1243,8 @@ internal class TablePropagator(
                             val rem = remainingSupports[col] - added
                             remainingSupports[col] = rem
                             if (rem == 0) {
+                                val colValues = sparseDomains[col]?.valueCount ?: (colHi - colLo + 1L)
+                                retiredPruneWork += 2L + colValues
                                 val last = --activeCount
                                 if (k != last) {
                                     activeCols[k] = activeCols[last]
@@ -1257,9 +1263,13 @@ internal class TablePropagator(
         if (hasSparse) sparseDomains.fill(null, 0, arity)
         if (!delta) rebuildLive()
         if (!anyValid) return SWEEP_CONFLICT
-        if (activeCount == 0) return SWEEP_ALL_SUPPORTED
+        if (activeCount == 0) {
+            if (retiredPruneWork > 0L) charge(arity.toLong() + retiredPruneWork)
+            return SWEEP_ALL_SUPPORTED
+        }
         scratch.activeCount = activeCount
         scratch.activeOrderChanged = activeOrderChanged
+        scratch.retiredPruneWork = retiredPruneWork
         return SWEEP_NEEDS_PRUNE
     }
 
@@ -1348,6 +1358,7 @@ internal class TablePropagator(
         }
         val trailing = (arity - 1 - prevCol).toLong()
         if (trailing > 0L) charge(trailing)
+        if (scratch.retiredPruneWork > 0L) charge(scratch.retiredPruneWork)
         return true
     }
 
