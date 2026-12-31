@@ -181,6 +181,27 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
+    fun `a numerical run should keep the tolerance of a real equality that fixes a factor`() {
+        val script = "(declare-const x Real) (assert (= x 0.0)) (assert (= (* 100000000.0 x) 1.0)) (check-sat)"
+
+        val replies = solveSource(".smt2", script, "--numerical").trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("sat"), replies)
+    }
+
+    @Test
+    fun `a numerical run should not claim a point that the mixed theory check refuses`() {
+        fun script(upper: String) = "(declare-const x Real) (declare-const y Real) (declare-const b (_ BitVec 1)) " +
+            "(assert (= b #b1)) (assert (>= (+ x y) 1.0)) (assert (<= (+ x y) $upper)) (check-sat)"
+
+        for ((upper, verdict) in listOf("2.0" to "sat", "0.99999995" to "unknown")) {
+            val replies = solveSource(".smt2", script(upper), "--numerical").trim().lines()
+
+            assertEquals(listOf(verdict), replies.filterNot { it.startsWith(";") })
+        }
+    }
+
+    @Test
     fun `the portfolio should decide a single query that its session cannot`() {
         // The root is irrational and a session has rational models only, so it proves nothing.
         val output = solveSource(
