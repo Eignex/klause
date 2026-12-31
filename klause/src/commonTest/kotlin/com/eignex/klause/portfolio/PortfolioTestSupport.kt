@@ -378,12 +378,13 @@ internal fun testScheduler(
     profile: ProblemProfile? = null,
     pickArm: Int = 0,
     limits: SliceLimits = testSliceLimits,
+    clock: TestTimeSource = TestTimeSource(),
 ): PortfolioScheduler {
     val snap = Array(arms.size) { ArmSnapshot(preparationPending = preparing, hasResumableSearch = hasResumableSearch) }
     val roster = SchedulingRoster(arms, snap, busy, retired)
     val settings = SchedulerSettings(
         limits,
-        TestTimeSource(),
+        clock,
         lanes = lanes,
         workScheduled = workScheduled,
         profile = profile,

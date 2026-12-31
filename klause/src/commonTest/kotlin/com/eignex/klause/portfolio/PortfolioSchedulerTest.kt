@@ -327,43 +327,27 @@ class PortfolioSchedulerTest {
                 SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
                 SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS, improvementOnly = true),
                 SchedulingArm(
-                    ArmFamily.Backtrack,
-                    emptySet(),
-                    auxiliaryProof = true,
-                    earlyCoreTrial = earlyCoreTrial,
-                    retainInitialProofCoverage = true,
-                    improvementOnly = !earlyCoreTrial,
+                    ArmFamily.Backtrack, emptySet(),
+                    auxiliaryProof = true, earlyCoreTrial = earlyCoreTrial,
+                    retainInitialProofCoverage = true, improvementOnly = !earlyCoreTrial,
                 ),
             )
-            val roster = SchedulingRoster(
-                arms,
-                Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
-                BooleanArray(arms.size),
-                BooleanArray(arms.size),
-            )
-            val scheduler = PortfolioScheduler(
-                roster,
-                SchedulerSettings(limits, clock, lanes = 1, workScheduled = false),
-                fixedBandit(arms.size, 0),
-            )
+            val scheduler = testScheduler(arms, workScheduled = false, limits = limits, clock = clock)
             repeat(FAST_START_COMPLETE_PROBES) { turn ->
-                val claim = checkNotNull(scheduler.claim(0))
-                assertEquals(0, claim.arm)
-                clock += 300.milliseconds
-                scheduler.settle(claim, null, newSearch = turn == 0, work = 5_000L, false, false)
-                scheduler.finish(claim, 300_000_000L)
+                scheduler.runTurn(newSearch = turn == 0, work = 5_000L, beforeSettle = {
+                    assertEquals(0, it.arm)
+                    clock += 300.milliseconds
+                })
             }
-            val slowProbe = checkNotNull(scheduler.claim(0))
-            assertEquals(1, slowProbe.arm)
-            assertTrue(slowProbe.initialProbe)
-            clock += 300.milliseconds
-            scheduler.settle(slowProbe, null, newSearch = true, work = 500L, false, false)
-            scheduler.finish(slowProbe, 300_000_000L)
-            if (!earlyCoreTrial) {
-                val ls = checkNotNull(scheduler.claim(0) { it == 2 })
+            scheduler.runTurn(newSearch = true, work = 500L, beforeSettle = {
+                assertEquals(1, it.arm)
+                assertTrue(it.initialProbe)
                 clock += 300.milliseconds
-                scheduler.settle(ls, null, newSearch = true, work = 5_000L, false, false)
-                scheduler.finish(ls, 300_000_000L)
+            })
+            if (!earlyCoreTrial) {
+                scheduler.runTurn(arm = 2, newSearch = true, work = 5_000L, beforeSettle = {
+                    clock += 300.milliseconds
+                })
                 scheduler.endFeasibilityCoverage()
                 scheduler.incumbentImproved(2)
                 scheduler.startImprovementPhase()
@@ -376,46 +360,25 @@ class PortfolioSchedulerTest {
     @Test
     fun `partial initial probe below wall clock cap should wait until probe time or work completes`() {
         val limits = SliceLimits(2_000, 60_000, 5_000, 150_000, 1.5, probeMillis = 300, probeWork = 5_000)
+        val aux = SchedulingArm(
+            ArmFamily.Backtrack, emptySet(),
+            auxiliaryProof = true, earlyCoreTrial = true, retainInitialProofCoverage = true,
+        )
         for (workScheduled in listOf(false, true)) {
             val clock = TestTimeSource()
-            val arms = listOf(
-                complete,
-                SchedulingArm(
-                    ArmFamily.Backtrack,
-                    emptySet(),
-                    auxiliaryProof = true,
-                    earlyCoreTrial = true,
-                    retainInitialProofCoverage = true,
-                ),
+            val scheduler = testScheduler(
+                listOf(complete, aux), workScheduled = workScheduled, limits = limits, clock = clock,
             )
-            val roster = SchedulingRoster(
-                arms,
-                Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
-                BooleanArray(arms.size),
-                BooleanArray(arms.size),
-            )
-            val scheduler = PortfolioScheduler(
-                roster,
-                SchedulerSettings(limits, clock, lanes = 1, workScheduled = workScheduled),
-                fixedBandit(arms.size, 0),
-            )
-            val first = checkNotNull(scheduler.claim(0))
-            assertEquals(0, first.arm)
-            clock += (if (workScheduled) 300L else 100L).milliseconds
-            scheduler.settle(first, null, newSearch = true, work = 500L, false, false)
-            scheduler.finish(first, 0L)
-
-            val second = checkNotNull(scheduler.claim(0))
-            assertEquals(0, second.arm, "workScheduled=$workScheduled")
-            clock += 200.milliseconds
-            scheduler.settle(second, null, newSearch = false, work = 500L, false, false)
-            scheduler.finish(second, 0L)
-
+            scheduler.runTurn(newSearch = true, work = 500L, beforeSettle = {
+                assertEquals(0, it.arm)
+                clock += (if (workScheduled) 300L else 100L).milliseconds
+            })
+            scheduler.runTurn(work = 500L, beforeSettle = {
+                assertEquals(0, it.arm, "workScheduled=$workScheduled")
+                clock += 200.milliseconds
+            })
             if (workScheduled) {
-                val third = checkNotNull(scheduler.claim(0))
-                assertEquals(0, third.arm)
-                scheduler.settle(third, null, newSearch = false, work = 4_000L, false, false)
-                scheduler.finish(third, 0L)
+                scheduler.runTurn(work = 4_000L, beforeSettle = { assertEquals(0, it.arm) })
             }
             assertEquals(1, checkNotNull(scheduler.claim(0)).arm, "workScheduled=$workScheduled")
         }
@@ -428,34 +391,25 @@ class PortfolioSchedulerTest {
         val arms = listOf(
             complete,
             SchedulingArm(
-                ArmFamily.Backtrack,
-                emptySet(),
-                auxiliaryProof = true,
-                earlyCoreTrial = true,
-                retainInitialProofCoverage = true,
+                ArmFamily.Backtrack, emptySet(),
+                auxiliaryProof = true, earlyCoreTrial = true, retainInitialProofCoverage = true,
             ),
         )
         val snapshots = Array(arms.size) { ArmSnapshot(preparationPending = it == 0, hasResumableSearch = true) }
         val roster = SchedulingRoster(arms, snapshots, BooleanArray(arms.size), BooleanArray(arms.size))
         val scheduler = PortfolioScheduler(
-            roster,
-            SchedulerSettings(limits, clock, lanes = 1, workScheduled = false),
-            fixedBandit(arms.size, 0),
+            roster, SchedulerSettings(limits, clock, lanes = 1, workScheduled = false), fixedBandit(arms.size, 0),
         )
-        val prep = checkNotNull(scheduler.claim(0))
-        assertEquals(0, prep.arm)
-        prep.preparing = true
-        prep.preparationPendingAfter = false
-        snapshots[0] = ArmSnapshot(preparationPending = false, hasResumableSearch = true)
-        clock += 300.milliseconds
-        scheduler.settle(prep, null, newSearch = true, work = 0L, false, false)
-        scheduler.finish(prep, 300_000_000L)
-
-        val search = checkNotNull(scheduler.claim(0))
-        assertEquals(0, search.arm)
-        clock += 300.milliseconds
-        scheduler.settle(search, null, newSearch = false, work = 500L, false, false)
-        scheduler.finish(search, 300_000_000L)
+        scheduler.runTurn(newSearch = true, work = 0L, preparing = true, beforeSettle = {
+            assertEquals(0, it.arm)
+            it.preparationPendingAfter = false
+            snapshots[0] = ArmSnapshot(preparationPending = false, hasResumableSearch = true)
+            clock += 300.milliseconds
+        })
+        scheduler.runTurn(work = 500L, beforeSettle = {
+            assertEquals(0, it.arm)
+            clock += 300.milliseconds
+        })
 
         assertEquals(1, checkNotNull(scheduler.claim(0)).arm)
     }
