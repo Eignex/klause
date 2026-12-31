@@ -77,17 +77,24 @@ jobs:
           cli=klause-cli/build/install/klause-cli-jvm/bin/klause-cli
           "$cli" --version
           corpus=klause-bench/smoke-corpus
-          aot_check='-XX:AOTMode=on -Xlog:aot=info,aot+codecache+init=info'
+          aot_check='-XX:AOTMode=on -Xlog:aot=info,aot+codecache*=debug'
+          lib=$(realpath "$(dirname "$cli")/../lib")
+          check_archive() {
+            # Reject loaded code directly, without depending on an empty-cache log message.
+            if ! grep -Fq "Opened AOT cache $1" <<< "$2" ||
+               ! grep -q 'Using AOT-linked classes: true' <<< "$2" ||
+               grep -Eq 'Loaded [1-9][0-9]* AOT code entries|Read blob .*kind=Adapter' <<< "$2"; then
+              echo "Expected linked classes without archived machine code in $1" >&2
+              echo "$2" >&2
+              exit 1
+            fi
+          }
           ordinary_log=$(KLAUSE_CLI_OPTS="$aot_check" "$cli" "$corpus/dimacs/random3sat-50-200.cnf" 2>&1)
-          grep -q 'Opened AOT cache .*/lib/klause-cli\.aot' <<< "$ordinary_log"
-          grep -q 'Using AOT-linked classes: true' <<< "$ordinary_log"
-          grep -q 'AOT Code Cache is empty' <<< "$ordinary_log"
+          check_archive "$lib/klause-cli.aot" "$ordinary_log"
           jfr_file=$(mktemp --suffix=.jfr)
           trap 'rm -f "$jfr_file"' EXIT
           recorded_log=$(KLAUSE_CLI_OPTS="$aot_check -XX:FlightRecorderOptions=stackdepth=128 -XX:StartFlightRecording=filename=$jfr_file,settings=profile,jdk.ClassLoad#enabled=true,jdk.ClassLoad#threshold=0ms,dumponexit=true" "$cli" "$corpus/smtlib/lia-unsat.smt2" 2>&1)
-          grep -q 'Opened AOT cache .*/lib/smt/klause-cli\.aot' <<< "$recorded_log"
-          grep -q 'Using AOT-linked classes: true' <<< "$recorded_log"
-          grep -q 'AOT Code Cache is empty' <<< "$recorded_log"
+          check_archive "$lib/smt/klause-cli.aot" "$recorded_log"
           jfr_props=$("$JAVA_HOME/bin/jfr" print --events jdk.InitialSystemProperty "$jfr_file")
           vm_info=$(grep -A1 'key = "java.vm.info"' <<< "$jfr_props")
           grep -q 'sharing' <<< "$vm_info"
