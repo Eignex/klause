@@ -66,53 +66,6 @@ class CaptureWriter(
         value.forEach(::bool)
     }
 
-    fun model(value: LpCapturedModel) {
-        int(value.n)
-        int(value.m)
-        ints(value.colPtr)
-        ints(value.rowIdx)
-        longs(value.colVal)
-        longs(value.rhs)
-        longs(value.cost)
-        longs(value.lower)
-        bools(value.hasLower)
-        longs(value.upper)
-        bools(value.hasUpper)
-        longs(value.loShift)
-        long(value.objConstant)
-        int(senseWireCode(value.sense))
-        ints(value.tag)
-        bools(value.rowGlobal)
-        bools(value.rowStrict)
-        int(value.rowPremises.size)
-        value.rowPremises.forEach { premise ->
-            nullable(premise) {
-                ints(it.vars)
-                bools(it.isUpper)
-                longs(it.thresholds)
-                ints(it.boolLits)
-            }
-        }
-        longs(value.flippedRhs)
-        bools(value.colContinuous)
-        int(value.numericAuthority.wireCode)
-        nullable(value.doubleView) {
-            ints(it.colPtr)
-            ints(it.rowIdx)
-            longs(it.colValBits)
-            longs(it.rhsBits)
-            longs(it.costBits)
-            longs(it.lowerBits)
-            bools(it.hasLower)
-            longs(it.upperBits)
-            bools(it.hasUpper)
-            long(it.objConstantBits)
-            longs(it.loShiftBits)
-            bool(it.inexactCoefficients)
-            exactShifts(it.shifts.value)
-        }
-    }
-
     inline fun <T : Any> nullable(value: T?, write: (T) -> Unit) {
         bool(value != null)
         if (value != null) write(value)
@@ -136,6 +89,62 @@ class CaptureWriter(
         var next = data.size
         while (next.toLong() < required) next = minOf(Int.MAX_VALUE.toLong(), next.toLong() * 2L).toInt()
         data = data.copyOf(next)
+    }
+}
+
+// The double view records the IEEE bits presented to the engine, without reconstructing source rationals.
+private const val LONG_EXACT = 1
+private const val IEEE754_BITS_SOURCE_RATIONAL_ABSENT = 2
+
+private fun CaptureWriter.doubleBits(values: DoubleArray) {
+    int(values.size)
+    values.forEach { long(it.toRawBits()) }
+}
+
+private fun CaptureWriter.model(value: LpModel) {
+    int(value.n)
+    int(value.m)
+    ints(value.csc.colPtr)
+    ints(value.csc.rowIdx)
+    longs(value.csc.colVal)
+    longs(value.rhs)
+    longs(value.cost)
+    longs(value.lower)
+    bools(value.hasLower)
+    longs(value.upper)
+    bools(value.hasUpper)
+    longs(value.loShift)
+    long(value.objConstant)
+    int(senseWireCode(value.sense))
+    ints(value.tag)
+    bools(value.rowGlobal)
+    bools(value.rowStrict)
+    int(value.rowPremises.size)
+    value.rowPremises.forEach { premise ->
+        nullable(premise) {
+            ints(it.vars)
+            bools(it.isUpper)
+            longs(it.thresholds)
+            ints(it.boolLits)
+        }
+    }
+    longs(value.flippedRhs)
+    bools(value.colContinuous)
+    int(if (value.doubleView == null) LONG_EXACT else IEEE754_BITS_SOURCE_RATIONAL_ABSENT)
+    nullable(value.doubleView) {
+        ints(it.colPtr)
+        ints(it.rowIdx)
+        doubleBits(it.colVal)
+        doubleBits(it.rhs)
+        doubleBits(it.cost)
+        doubleBits(it.lower)
+        bools(it.hasLower)
+        doubleBits(it.upper)
+        bools(it.hasUpper)
+        long(it.objConstant.toRawBits())
+        doubleBits(it.loShift)
+        bool(it.inexactCoefficients)
+        exactShifts(it.shifts.value)
     }
 }
 
@@ -266,7 +275,7 @@ fun exactLpStateKey(model: LpModel): ByteArray? {
         }
     }
     if (size > MAX_EXACT_STATE_KEY_VALUES) return null
-    val captured = LpCapturedModel.captureOrNull(model) ?: return null
+    val captured = model.captureOrNull() ?: return null
     return CaptureWriter().apply { model(captured) }.toByteArray()
 }
 

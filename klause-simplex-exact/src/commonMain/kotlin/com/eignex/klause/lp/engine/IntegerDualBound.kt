@@ -55,6 +55,37 @@ fun rationalizedDualLowerBoundCeil(
     return if (model.hasIntegralObjective()) ceilDivLong(scaled, r.scale) else null
 }
 
+private val LpModel.integerAuthorityUnits: Long
+    get() = csc.colPtr.size.toLong() + csc.rowIdx.size + csc.colVal.size + rhs.size + cost.size +
+        lower.size + hasLower.size + upper.size + hasUpper.size + loShift.size + tag.size + rowGlobal.size +
+        rowStrict.size + rowPremises.size + flippedRhs.size + colContinuous.size + 2L +
+        rowPremises.sumOf { (it?.vars?.size ?: 0).toLong() * 3L + (it?.boolLits?.size ?: 0) }
+
+// Integer Lagrangian data remains valid after an integrality flag changes; deductions check their own lattice.
+private fun LpModel.matchesIntegerAuthority(model: LpModel): Boolean = !hasContinuous &&
+    !model.hasContinuous && n == model.n && m == model.m &&
+    matchesIntegerMatrix(model) && matchesIntegerVectors(model) && matchesIntegerSources(model)
+
+private fun LpModel.matchesIntegerMatrix(model: LpModel): Boolean =
+    csc.colPtr.contentEquals(model.csc.colPtr) && csc.rowIdx.contentEquals(model.csc.rowIdx) &&
+        csc.colVal.contentEquals(model.csc.colVal)
+
+private fun LpModel.matchesIntegerVectors(model: LpModel): Boolean =
+    rhs.contentEquals(model.rhs) && cost.contentEquals(model.cost) &&
+        lower.contentEquals(model.lower) && hasLower.contentEquals(model.hasLower) &&
+        upper.contentEquals(model.upper) && hasUpper.contentEquals(model.hasUpper) &&
+        loShift.contentEquals(model.loShift) && objConstant == model.objConstant && sense == model.sense &&
+        flippedRhs.contentEquals(model.flippedRhs)
+
+private fun LpModel.matchesIntegerSources(model: LpModel): Boolean =
+    tag.contentEquals(model.tag) && rowGlobal.contentEquals(model.rowGlobal) &&
+        rowStrict.contentEquals(model.rowStrict) &&
+        rowPremises.size == model.rowPremises.size && rowPremises.indices.all { row ->
+            val before = rowPremises[row]
+            val after = model.rowPremises[row]
+            if (before == null) after == null else after != null && before.matches(after)
+        }
+
 // Every quantity is a valid deduction for any integer multipliers, so rounding the duals only weakens it.
 @InternalKlauseApi
 class IntegerCertificate(
@@ -71,7 +102,7 @@ class IntegerCertificate(
     // Row weights and endpoint support cannot be reinterpreted after a pop or an objective edit.
     private val authority = model.exactState
     private val integerModel = model.takeIf { authority == null }
-    private val integerSnapshot = integerModel?.let(LpCapturedModel::snapshotIntegerAuthority)
+    private val integerSnapshot = integerModel?.snapshotIntegerAuthority()
     val authorityStorageUnits: Long = integerSnapshot?.integerAuthorityUnits ?: 0L
 
     override fun belongsTo(model: LpModel, observer: LpSolveObserver?): Boolean {

@@ -981,9 +981,7 @@ private fun certifyLpResultWithin(
             val snapshot = if (state != null) {
                 state.toWorkingModel()
             } else {
-                LpCapturedModel.captureOrNull(
-                    model,
-                )?.toModel()
+                model.captureOrNull()
             }
             val duals = it.duals.copyOf()
             val compute: () -> Double? = {

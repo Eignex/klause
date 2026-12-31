@@ -61,20 +61,21 @@ class LpCaptureTest {
         val model = exactModel(listOf(exactColumn()))
         val working = assertNotNull(LpExactState(model).toWorkingModel())
 
-        assertNull(LpCapturedModel.captureOrNull(working))
+        assertNull(working.captureOrNull())
     }
 
     @Test
-    fun `capture should round trip every authoritative model field losslessly`() {
+    fun `capture should preserve every authoritative model field after source edits`() {
         val model = mixedAuthorityModel()
 
-        val captured = assertNotNull(LpCapturedModel.captureOrNull(model))
-        val restored = captured.toModel()
+        val captured = assertNotNull(model.captureOrNull())
+        model.csc.colVal[0]--
+        assertNotNull(model.doubleView).colVal[0] = 0.0
+        assertNotNull(model.rowPremises[0]).vars[0]++
 
-        assertEquals(LpNumericAuthority.IEEE754_BITS_SOURCE_RATIONAL_ABSENT, captured.numericAuthority)
-        assertModelEquals(model, restored)
-        assertContentEquals(intArrayOf(8, 3), assertNotNull(restored.rowPremises[0]).vars)
-        assertNull(restored.rowPremises[1])
+        assertModelEquals(mixedAuthorityModel(), captured)
+        assertContentEquals(intArrayOf(8, 3), assertNotNull(captured.rowPremises[0]).vars)
+        assertNull(captured.rowPremises[1])
     }
 
     @Test
