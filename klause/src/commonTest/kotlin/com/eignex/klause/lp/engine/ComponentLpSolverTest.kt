@@ -115,41 +115,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `cancelling a scalar fork should preserve the unpublished collection`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        var cancelled = false
-        var closed = 0
-        state.componentOwner().use { owner ->
-            val original = assertNotNull(owner.solve())
-            val next = editedTrail(state)
-
-            val accepted = owner.appendLocalRows(next.state, ExecutionControl { cancelled }, 100_000L,
-                fork = { source, previous, target, warm, token, staging ->
-                    ProductionLpEngineFactory.newScalarFork(source, previous, target, warm, token, staging,
-                        LpPricingOptions())?.let { prepared ->
-                        LpScalarFork {
-                            val child = prepared.create()
-                            cancelled = true
-                            object : PersistentLpSolver by child {
-                                override fun close() {
-                                    closed++
-                                    child.close()
-                                }
-                            }
-                        }
-                    }
-                }, engine = ::openChild)
-            cancelled = false
-            val repeated = assertNotNull(owner.solve())
-
-            assertFalse(accepted)
-            assertEquals(1, closed)
-            assertEquals(original.objective, repeated.objective, 1e-8)
-            assertEquals(repeated.blocks, owner.lastMetrics.componentReuses)
-        }
-    }
-
-    @Test
     fun `a joining row and a separate bound edit should retain the unaffected child`() {
         val state = separateCovers(4, coefficient = 2L).authorityState()
         val factory = RecordingLpEngineFactory()

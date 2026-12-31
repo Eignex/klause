@@ -30,10 +30,6 @@ abstract class SimplexBasisKernel(
     protected val scalingOptions: LpScalingOptions,
     protected val feasibilityTolerance: Double,
     protected val syntheticWorkEnabled: Boolean,
-    initialScaling: LpScalingView?,
-    initialMatrix: SimplexMatrixView?,
-    protected val allowUnscaledFallback: Boolean,
-    protected var initialFactorCopy: SimplexFactorCopy?,
     val tuning: LpEngineTuning,
     protected val numericalMode: Boolean,
 ) : SimplexPhasePricing {
@@ -100,9 +96,7 @@ abstract class SimplexBasisKernel(
     val numVars = model.numVars
     val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
-    protected var numerical = initialScaling?.also {
-        require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions.copy(numericalMode = numericalMode))
+    protected var numerical = LpScalingView.create(model, scalingOptions.copy(numericalMode = numericalMode))
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
             field = value
@@ -117,14 +111,12 @@ abstract class SimplexBasisKernel(
     protected val basicRhs = workspace.basicRhs
 
     // Logical columns explicit, so `basicVar` names exactly what the basis solver factorizes.
-    protected var columns: SparseMatrix = initialMatrix?.also {
-        require(initialScaling != null && it.matches(numerical))
-    }?.columns ?: lpColumns(numerical)
+    protected var columns: SparseMatrix = lpColumns(numerical)
 
     // The CSC the seam holds, read for pricing rather than copied.
-    protected var colPtr: IntArray = initialMatrix?.colPtr ?: columns.colPointers
-    protected var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.rowIndices
-    protected var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
+    protected var colPtr: IntArray = columns.colPointers
+    protected var rowIdx: IntArray = columns.rowIndices
+    protected var colVal: DoubleArray = columns.values
     private val columnProductValues = DoubleArray(numVars)
 
     // `columns` by row in flat CSR, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only touched rows.
@@ -181,13 +173,7 @@ abstract class SimplexBasisKernel(
     private var dseFtranDensity = 0.0
 
     init {
-        if (initialMatrix == null) rebuildRowView() else {
-            rowPtr = initialMatrix.rowPtr
-            rowCols = initialMatrix.rowCols
-            rowVals = initialMatrix.rowVals
-            rowMaxAbs = initialMatrix.rowMaxAbs
-            maxColNnz = initialMatrix.maxColNnz
-        }
+        rebuildRowView()
     }
 
     protected fun matrixView(): SimplexMatrixView =
@@ -276,10 +262,6 @@ abstract class SimplexBasisKernel(
         pricing.basisWorkLimit,
     ) { cancellation() }
 
-    var hasImportedFactors: Boolean = false
-        private set
-    protected var factorCopyFailed = false
-
     protected var repairStop: BasisRepairStop? = null
     protected var repairCallbackFailure: Throwable? = null
 
@@ -290,33 +272,6 @@ abstract class SimplexBasisKernel(
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
-        }
-        val copied = initialFactorCopy
-        initialFactorCopy = null
-        if (copied != null) {
-            nnzB = 0
-            for (slot in basicVar.indices) nnzB += columnNnz(basicVar[slot])
-            work.add(nnzB)
-            if (reason != LpRefactorReason.WARM_START ||
-                !copied.install(basisLifecycle, columns, n, pricing.basisEntryLimit, pricing.basisWorkLimit) {
-                    cancellation()
-                }
-            ) {
-                factorCopyFailed = true
-                observations.termination = if (cancellation()) LpFloatTermination.CANCELLED
-                else LpFloatTermination.NUMERICAL
-                return@profiled SimplexBasisRefactor.FAILED
-            }
-            hasImportedFactors = true
-            refactorPolicy.importResidualBackoff(copied.residualBackoff)
-            recordFactorization(checkNotNull(basisLifecycle.current), basisChanged = false)
-            val weights = copied.dualWeights
-            if (weights != null && weights.size == m) {
-                pricingState.installSteepestEdge(weights)
-            } else if (!pricingState.weightsValid) {
-                pricingState.initDevex()
-            }
-            return@profiled SimplexBasisRefactor.UNCHANGED
         }
         observations.refactorizations++
         when (reason) {

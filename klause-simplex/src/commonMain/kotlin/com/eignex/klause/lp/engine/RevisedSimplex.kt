@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisFactorCopy
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolver
@@ -49,16 +48,11 @@ class RevisedSimplex(
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
     private val singletonStart: Boolean = true,
-    initialScaling: LpScalingView? = null,
-    initialMatrix: SimplexMatrixView? = null,
-    allowUnscaledFallback: Boolean = true,
-    initialFactorCopy: SimplexFactorCopy? = null,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
 ) : SimplexBasisKernel(
     model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, basisSolverFactory, pricing,
-    scalingOptions, feasibilityTolerance, syntheticWorkEnabled, initialScaling, initialMatrix,
-    allowUnscaledFallback, initialFactorCopy, tuning, numericalMode,
+    scalingOptions, feasibilityTolerance, syntheticWorkEnabled, tuning, numericalMode,
 ), TableauCutSolver, PersistentLpSolver, ResumableLpSolver, LpDirectionalCostSolver, LpDirectionalBoundSolver {
     private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var solveStarted = false
@@ -271,7 +265,6 @@ class RevisedSimplex(
     }
 
     override fun close() {
-        initialFactorCopy = null
         val pending = activeSolve
         activeSolve = null
         runFinally({
@@ -387,65 +380,6 @@ class RevisedSimplex(
         return refreshed
     }
 
-    fun scalarFork(
-        previous: LpModel,
-        next: LpModel,
-        warm: Basis,
-        token: ExecutionControl,
-        staging: LpComponentStaging,
-        limits: LpPricingOptions,
-    ): LpScalarFork? {
-        val source = model.exactState ?: return null
-        val target = next.exactState ?: return null
-        if (model !== previous || activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
-            basisSolverFactory != null || next.n != n || next.m != m || token()
-        ) return null
-        val view = numerical
-        val scan = 4L * (numVars.toLong() + n + m) + colVal.size + 64L
-        staging.reserve(scan)
-        if (!source.sameMatrix(target) || !warm.validFor(target.model) ||
-            !warm.basicVars.contentEquals(basicVar) ||
-            (0 until numVars).any { source.model.column(it).origin != target.model.column(it).origin }
-        ) return null
-        if (token() || model !== previous || model.exactState !== source || numerical !== view ||
-            activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
-            !warm.basicVars.contentEquals(basicVar)
-        ) return null
-        val factors = probeFactorCopy() ?: return null
-        val forkPricing = pricing.copy(
-            basisEntryLimit = minOf(pricing.basisEntryLimit, limits.basisEntryLimit),
-            basisWorkLimit = minOf(pricing.basisWorkLimit, limits.basisWorkLimit),
-        )
-        if (factors.entries > forkPricing.basisEntryLimit || factors.additionalWork > forkPricing.basisWorkLimit) {
-            return null
-        }
-        val nextView = stagedRefresh(view, next, staging) ?: return null
-        val workspaceWork = simplexWorkspaceWork(m, numVars)
-        val copyHeaders = 6L * m + 64L
-        if (factors.additionalWork > Long.MAX_VALUE - copyHeaders ||
-            factors.additionalWork + copyHeaders > Long.MAX_VALUE - workspaceWork
-        ) throw LpProjectionStop()
-        staging.reserveConstruction(0L, workspaceWork + factors.additionalWork + copyHeaders)
-        if (token() || model !== previous || model.exactState !== source || numerical !== view ||
-            activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
-            !warm.basicVars.contentEquals(basicVar)
-        ) throw LpProjectionStop()
-        val remaining = staging.startConstruction()
-        val matrix = matrixView()
-        val copy = SimplexFactorCopy(matrix.columns, factors, warm.basicVars,
-            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights(),
-            refactorPolicy.exportResidualBackoff())
-        return LpScalarFork {
-            RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
-                trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder,
-                scalingOptions.copy(numericalMode = numericalMode),
-                feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
-                phaseOneIncrementalValues, singletonStart, initialScaling = nextView, initialMatrix = matrix,
-                allowUnscaledFallback = false, initialFactorCopy = copy, tuning = tuning,
-                numericalMode = numericalMode)
-        }
-    }
-
     override val hasRetainedFactors: Boolean
         get() = activeSolve == null && basisLifecycle.kept && basisLifecycle.factorized
 
@@ -477,7 +411,7 @@ class RevisedSimplex(
             val imported = warm != null && tryWarmStart(warm)
             if (!imported) coldStart()
             var prepared = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
-            if (prepared == SimplexBasisRefactor.FAILED && imported && !factorCopyFailed &&
+            if (prepared == SimplexBasisRefactor.FAILED && imported &&
                 repairStop == null && !token() &&
                 (workLimit == 0L || work.ops < workLimit)
             ) {
@@ -531,7 +465,7 @@ class RevisedSimplex(
         installUnscaledFallback(next)
     }
 
-    private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = allowUnscaledFallback): Boolean =
+    private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = true): Boolean =
         allowFallback && numerical.equilibrated && !solveControl.restartsExhausted(progress)
 
     private fun invalidateUncertainBasisState() {
@@ -640,7 +574,7 @@ class RevisedSimplex(
         observations.numericalMetrics = SimplexNumericalMetrics()
         numericalFailure = false
         return try {
-            var result = numericalSolve(progress, block, allowUnscaledFallback = allowUnscaledFallback)
+            var result = numericalSolve(progress, block, allowUnscaledFallback = true)
             if (result?.optimal != true &&
                 (progress.iterations >= solveControl.maxIterations || solveControl.workExhausted() ||
                     solveControl.restartsExhausted(progress))
@@ -767,7 +701,6 @@ class RevisedSimplex(
 
     private fun resetSolveState(warmAttempted: Boolean) {
         refactorPolicy.startSolve(m, n)
-        factorCopyFailed = false
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true
         artificialBounds.clear()
@@ -879,7 +812,7 @@ class RevisedSimplex(
                 if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
             )
             val factorization = if (initial == SimplexBasisRefactor.FAILED) {
-                if (repairStop != null || factorCopyFailed) return CoreStepOutcome.Done(null)
+                if (repairStop != null) return CoreStepOutcome.Done(null)
                 // The warm basis factorized singular, so the solve runs from the slack start after all.
                 coldDualFeasible = coldStart()
                 observations.warmStarted = false
@@ -1751,10 +1684,6 @@ class RevisedSimplex(
     private var optimalBasis: Basis? = null
 
     private var optimalPrimal: DoubleArray? = null
-
-    private fun probeFactorCopy(): BasisFactorCopy? = if (basisSolverFactory == null && basisLifecycle.factorized) {
-        basisLifecycle.current?.factorCopy?.takeIf { it.dimension == m }
-    } else null
 
     override fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,

@@ -9,7 +9,7 @@ import kotlin.test.assertNull
 
 class LpEngineTuningTest {
     @Test
-    fun `tuned engine factory should preserve scalar fork capability and solve cleanly`() {
+    fun `tuned engine factory should preserve scalar adoption capability and solve cleanly`() {
         val tuning = LpEngineTuning.DEFAULT.copy(
             defaultRefactorUpdateLimit = 32,
             minCrashPivotRatio = 0.05,
@@ -19,7 +19,6 @@ class LpEngineTuningTest {
         )
         val context = LpSolveContext.finite(numerical = false, tuning = tuning)
         val factory = context.tunedEngineFactory
-        assertIs<LpScalarForkFactory>(factory)
         assertIs<LpScalarAdoptionFactory>(factory)
 
         val model = LpBuilder().apply {

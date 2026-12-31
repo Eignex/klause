@@ -25,7 +25,6 @@ data class LpScopedMetrics(
     val componentScalarStages: Long = 0L,
     val componentRowStages: Long = 0L,
     val componentJoinStages: Long = 0L,
-    val componentScalarCopies: Long = 0L,
     val preparationAllocation: Long = 0L,
     val componentScalarAdoptions: Long = 0L,
 ) {

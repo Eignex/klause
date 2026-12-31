@@ -1,7 +1,6 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.linalg.SparseSlices
 
@@ -413,10 +412,9 @@ private class BasisOverride(source: BasisColumn) : BasisReadBuffer() {
     }
 }
 
-private class BasisOverrides(private val size: Int) {
+private class BasisOverrides(size: Int) {
     private val pages =
         arrayOfNulls<Array<BasisOverride?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
-    private val edited = IntArrayList()
 
     operator fun get(j: Int): BasisOverride? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
 
@@ -426,21 +424,10 @@ private class BasisOverrides(private val size: Int) {
         val slot = j and PAGE_MASK
         val entry = page[slot]
         if (entry == null) {
-            edited.add(j)
             page[slot] = BasisOverride(slice)
         } else {
             entry.replace(slice)
         }
-    }
-
-    fun fork(cancelled: () -> Boolean): BasisOverrides? {
-        val copy = BasisOverrides(size)
-        for (i in 0 until edited.size) {
-            if (i % 128 == 0 && cancelled()) return null
-            val j = edited[i]
-            copy[j] = checkNotNull(get(j)).source
-        }
-        return copy
     }
 }
 
@@ -530,16 +517,6 @@ internal class BasisOrder private constructor(
         return pos.toLong()
     }
 
-    fun copy(): BasisOrder = BasisOrder(
-        size = size,
-        prev = prev.copyOf(),
-        next = next.copyOf(),
-        rank = rank.copyOf(),
-        head = head,
-        tail = tail,
-        nextRank = nextRank,
-    )
-
     fun toIntArray(): IntArray {
         val result = IntArray(size)
         var out = 0
@@ -550,41 +527,21 @@ internal class BasisOrder private constructor(
         }
         return result
     }
-
-    fun contentEquals(other: BasisOrder): Boolean {
-        if (this === other) return true
-        if (size != other.size || head != other.head || tail != other.tail) return false
-        var left = head
-        var right = other.head
-        while (left >= 0 && left == right) {
-            left = nextOf(left)
-            right = other.nextOf(right)
-        }
-        return left < 0 && right < 0
-    }
 }
 
 // Reads immutable base CSC directly and allocates column overrides and custom orders only on Forrest-Tomlin edits.
-internal class BasisTriangularMatrix private constructor(
-    val size: Int,
-    private val basePointers: IntArray,
-    val baseIndices: IntArray,
-    val baseValues: DoubleArray,
-    private var overrides: BasisOverrides?,
-    customOrder: BasisOrder?,
-) {
-    constructor(matrix: SparseMatrix) : this(
-        matrix.rows,
-        matrix.colPointers,
-        matrix.rowIndices,
-        matrix.values,
-        null,
-        null,
-    ) {
+internal class BasisTriangularMatrix(matrix: SparseMatrix) {
+    val size: Int = matrix.rows
+    private val basePointers: IntArray = matrix.colPointers
+    val baseIndices: IntArray = matrix.rowIndices
+    val baseValues: DoubleArray = matrix.values
+    private var overrides: BasisOverrides? = null
+
+    init {
         require(matrix.rows == matrix.cols)
     }
 
-    var customOrder: BasisOrder? = customOrder
+    var customOrder: BasisOrder? = null
         private set
 
     var segmentTraversals = 0L
@@ -656,17 +613,6 @@ internal class BasisTriangularMatrix private constructor(
 
     fun orderArray(): IntArray = customOrder?.toIntArray() ?: IntArray(size) { it }
 
-    fun orderCopy(): BasisOrder? = customOrder?.copy()
-
-    fun orderEquals(other: BasisTriangularMatrix): Boolean {
-        val a = customOrder
-        val b = other.customOrder
-        if (a === b) return true
-        if (a == null || b == null) return false
-        return a.contentEquals(b)
-    }
-
-    // Mutates the owned permutation in place once initialized; forks receive an independent copy via [orderCopy].
     fun moveOrderToLastInPlace(pivot: Int): Long {
         require(pivot in 0 until size)
         var order = customOrder
@@ -680,11 +626,5 @@ internal class BasisTriangularMatrix private constructor(
 
     fun shareOrderFrom(other: BasisTriangularMatrix) {
         customOrder = other.customOrder
-    }
-
-    fun fork(cancelled: () -> Boolean, copiedOrder: BasisOrder?): BasisTriangularMatrix? {
-        val source = overrides
-        val copiedOverrides = if (source == null) null else source.fork(cancelled) ?: return null
-        return BasisTriangularMatrix(size, basePointers, baseIndices, baseValues, copiedOverrides, copiedOrder)
     }
 }
