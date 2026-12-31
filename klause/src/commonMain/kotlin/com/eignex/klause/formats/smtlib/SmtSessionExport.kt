@@ -213,19 +213,19 @@ private fun functionProblem(
     constants: ExportedConstants,
 ): TranscendentalProblem {
     val intByCol = HashMap<Int, String>()
-    for ((name, col) in constants.integers) intByCol.putIfAbsent(col, name)
+    for ((name, col) in constants.integers) if (col !in intByCol) intByCol[col] = name
     val intNames = LinkedHashMap<String, Int>(problem.numIntVars)
     for (col in 0 until problem.numIntVars) intNames[intByCol[col] ?: (INTEGER_PREFIX + col)] = col
 
     val realByCol = HashMap<Int, String>()
-    for ((name, col) in constants.reals) realByCol.putIfAbsent(col, name)
+    for ((name, col) in constants.reals) if (col !in realByCol) realByCol[col] = name
     val realNames = LinkedHashMap<String, Int>(problem.numRealVars)
     for (col in 0 until problem.numRealVars) {
         realNames[realByCol[col] ?: (REAL_PREFIX + col)] = problem.numIntVars + col
     }
 
     val boolByCol = HashMap<Int, String>()
-    for ((name, col) in constants.booleans) boolByCol.putIfAbsent(col, name)
+    for ((name, col) in constants.booleans) if (col !in boolByCol) boolByCol[col] = name
     val boolNames = LinkedHashMap<String, Int>(problem.numBoolVars)
     for (col in 0 until problem.numBoolVars) boolNames[boolByCol[col] ?: (BIT_PREFIX + col)] = col
 

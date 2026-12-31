@@ -293,14 +293,19 @@ internal class ProblemRecorder(
                 hi[col] = value
             }
         }
+        var cancelled = false
         forEachRow { row, guard, relation, strict ->
-            if (boundCancellation()) return
+            if (cancelled) return@forEachRow
+            if (boundCancellation()) {
+                cancelled = true
+                return@forEachRow
+            }
             if (guard != Lit.NONE || row.columns.size != 1 || !Term.isInt(row.columns[0])) return@forEachRow
             if (relation == LinearOp.NE) return@forEachRow
             val c = row.coefficients[0]
             if (c.isZero) return@forEachRow
             val col = Term.intVar(row.columns[0])
-            val rhs = row.bound / c
+            val rhs = row.bound * c.reciprocal()
             val effectiveOp = if (c.signum() < 0) {
                 when (relation) {
                     LinearOp.LE -> LinearOp.GE
@@ -317,6 +322,7 @@ internal class ProblemRecorder(
                 if (bound.fitsLong()) tightenLower(col, bound.toLongExact())
             }
         }
+        if (cancelled) return
         for (start in 0 until products.size step PRODUCT_SIZE) {
             if (boundCancellation()) return
             if (products[start + 3] != PRODUCT_INT) continue

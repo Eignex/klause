@@ -50,7 +50,7 @@ internal fun prepareSmtDocument(
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
         val lowered = try {
-            exportSmtProblem(polymorphic, settings, cancellation, boundCancellation, semantics)
+            exportSmtProblem(polymorphic, settings, cancellation, semantics, boundCancellation)
         } catch (exceeded: RecordedClauseLimitExceeded) {
             if (session != null || semantics.hasOverrides) {
                 return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, exceeded.message)
