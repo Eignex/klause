@@ -2,25 +2,21 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.lowering.CnfLowering
-import com.eignex.klause.lowering.DivModRelation
+import com.eignex.klause.lowering.DivModRelationIndex
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.ImpliedFactors
 import com.eignex.klause.lowering.ProblemBuilder
-import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.lowering.sharedBooleanInt
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.io.CharReader
 import com.eignex.util.io.CharSource
@@ -32,51 +28,38 @@ internal class FlatZincCompiler(
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
     internal val exactFloats: Boolean = false,
-    private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    private val semanticOverrides: SemanticOverrides = SemanticOverrides(),
-) : CnfLowering {
-    internal val sourceSemantics = FlatZincSemantics(
+    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+    semanticOverrides: SemanticOverrides = SemanticOverrides(),
+) : ProblemBuilder(
+    settings,
+    FlatZincSemantics(
         unboundedIntLo = unboundedIntLo,
         unboundedIntHi = unboundedIntHi,
         exactFloats = exactFloats,
-    ).resolve(semanticOverrides)
-    private val integerSemantics = checkNotNull(sourceSemantics.effective.undeclaredIntegers)
-    private val realSemantics = checkNotNull(sourceSemantics.effective.undeclaredReals)
+    ).resolve(semanticOverrides),
+) {
+    private val integerSemantics = checkNotNull(semantics.effective.undeclaredIntegers)
+    private val realSemantics = checkNotNull(semantics.effective.undeclaredReals)
     private val sourceRealLower = realSemantics.lower?.sourceRealBound() ?: Double.NEGATIVE_INFINITY
     private val sourceRealUpper = realSemantics.upper?.sourceRealBound() ?: Double.POSITIVE_INFINITY
     internal val unboundedIntLo = integerSemantics.lower ?: Long.MIN_VALUE
     internal val unboundedIntHi = integerSemantics.upper ?: Long.MAX_VALUE
-    private val builder = ProblemBuilder(settings, sourceSemantics)
     private val elementBooleanViews = MutableIntIntMap()
     internal val booleanArrayValues = HashMap<BooleanArray, LongArray>()
-    private val constIntVars = MutableLongIntMap()
     private val constFloatVars = HashMap<Long, FloatCoordinate>()
     private var constBoolTrue: Int = -1
     private var constBoolFalse: Int = -1
     private val implied = ImpliedFactors()
-    private val divisionDefinitions = HashMap<DivisionKey, IntRange>()
     private var compilingImpliedConstraint = false
 
     internal val params = HashMap<String, ParamValue>()
-    internal val boolVars get() = builder.boolVarIdByName
-    internal val intVars get() = builder.intVarIdByName
+    internal val boolVars get() = boolVarIdByName
+    internal val intVars get() = intVarIdByName
     internal var floatRepresentations: Map<String, FloatRepresentation> = emptyMap()
     internal val floatVars = HashMap<String, FloatCoordinate>()
     private val narrowedFloats = HashMap<Int, FloatCoordinate>()
     internal val arrays = HashMap<String, FlatZincArray>()
-    internal val intDomains get() = builder.intDomains
-    internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
-    override val factors: MutableList<Factor> get() = builder.factors
-    internal val numBoolVars get() = builder.numBoolVars
-
-    override fun newBool(): Int = builder.newBool()
-    override var trueLitCache: Int
-        get() = builder.trueLitCache
-        set(value) {
-            builder.trueLitCache = value
-        }
-
-    internal val numRealVars get() = builder.numRealVars
+    private val divModRelations = DivModRelationIndex(this) { newInt(it.min, it.max) }
 
     internal val enumLabelsByVar = HashMap<String, List<String>>()
 
@@ -130,7 +113,7 @@ internal class FlatZincCompiler(
         val solveDirective = compileSolve()
         // Source references may allocate fixed literal columns before the Problem snapshot.
         val definitionHints = collectDefinitionHints()
-        val problem = builder.build(implied.mask(factors.size), hasSymmetryBreaking)
+        val problem = build(implied.mask(factors.size), hasSymmetryBreaking)
         return FlatZincProgram(
             problem = problem,
             solve = solveDirective,
@@ -143,38 +126,23 @@ internal class FlatZincCompiler(
             enumLabelsByVar = enumLabelsByVar.toMap(),
             setVarsByName = setVarsByName.toMap(),
             floatRepresentations = floatRepresentations,
-            semantics = sourceSemantics,
+            semantics = semantics,
             definitionHints = definitionHints,
         )
     }
 
-    // Share each signed literal's integer channel. Any ordinary use must make the
-    // defining factor ordinary even when a classified constraint created it.
-    internal fun booleanElementView(literal: Int): Int {
-        val start = factors.size
-        val existing = elementBooleanViews.getOrDefault(literal, -1)
-        val column = if (existing >= 0) existing else {
-            val id = builder.newInt(IntDomain(0L, 1L, settings.storage))
-            elementBooleanViews.put(literal, id)
-            channelBoolTo01(factors, Lit.variable(literal), id, whenTrue = Lit.isPositive(literal))
-            id
-        }
-        implied.define(column, start, factors.size, compilingImpliedConstraint)
-        return column
-    }
+    internal fun booleanElementView(literal: Int): Int =
+        sharedBooleanInt(literal, elementBooleanViews, implied, compilingImpliedConstraint)
 
-    // Different divisions may write the same user column. Fixed divisors share by value,
-    // and a remainder-only overflow guard is a distinct definition from a later quotient.
-    private data class DivisionKey(val dividend: Int, val divisor: Int, val constant: Long?, val remainderOnly: Boolean)
-
-    internal fun postDivision(a: Int, b: Int, relation: DivModRelation) {
-        val fixed = intDomains[b].takeIf { it.isFixed }?.min
-        val key = DivisionKey(a, if (fixed == null) b else -1, fixed, relation.quotient < 0)
+    internal fun postDivision(a: Int, b: Int, result: Int, returnQuotient: Boolean) {
         val start = factors.size
-        factors.addAll(relation.factors)
-        val definition = divisionDefinitions.getOrPut(key) { start until factors.size }
-        if (!compilingImpliedConstraint && definition.first < start) {
-            implied.promote(definition.first, definition.last + 1)
+        val relation = divModRelations.retain(
+            a, b,
+            quotient = if (returnQuotient) result else null,
+            remainder = if (returnQuotient) null else result,
+        )
+        if (!compilingImpliedConstraint && relation.firstFactor < start) {
+            implied.promote(relation.firstFactor, relation.endFactor)
         }
     }
 
@@ -202,8 +170,9 @@ internal class FlatZincCompiler(
         recordEnumLabels(d)
     }
 
+    // Only source declarations and their array elements enter the name maps.
     private fun allocScalar(name: String, type: FznType): Int = when (type) {
-        FznType.Bool -> allocBool(name)
+        FznType.Bool -> newBool(name)
         FznType.IntAny -> allocUndeclaredInt(name)
         is FznType.IntRange -> allocInt(name, type.lo, type.hi)
         is FznType.IntSet -> allocIntSet(name, type)
@@ -230,7 +199,7 @@ internal class FlatZincCompiler(
             }
             is FloatRef.Var -> {
                 val current = ref.bk
-                val narrowed = builder.narrowReal(current.varId, type.lo, type.hi)
+                val narrowed = narrowReal(current.varId, type.lo, type.hi)
                 if (narrowed != null) {
                     if (narrowed.lo != current.lo || narrowed.hi != current.hi) narrowedFloats[current.varId] = narrowed
                     return narrowed
@@ -375,10 +344,6 @@ internal class FlatZincCompiler(
         is FznType.Array -> unsupportedHere("nested arrays not supported")
     }
 
-    // Only declared variables and their array elements enter the name maps. A generated column has no name, so no
-    // source spelling can alias it.
-    internal fun allocBool(name: String): Int = builder.newBool(name)
-
     // FlatZinc has one identifier namespace: a duplicate would let a later lookup select a different solver
     // variable than already-emitted factors reference.
     private fun ensureFreshName(name: String) {
@@ -398,19 +363,15 @@ internal class FlatZincCompiler(
 
     private fun allocUndeclaredInt(name: String): Int {
         val id = allocInt(name, unboundedIntLo, unboundedIntHi)
-        builder.markOpen(id, integerSemantics.lower == null, integerSemantics.upper == null)
+        markOpen(id, integerSemantics.lower == null, integerSemantics.upper == null)
         return id
-    }
-
-    internal fun newBool(value: Boolean): Int = newBool().also {
-        factors.add(Clause(intArrayOf(Lit.make(it, value))))
     }
 
     internal fun constBool(value: Boolean): Int {
         val start = factors.size
         val existing = if (value) constBoolTrue else constBoolFalse
         val id = if (existing >= 0) existing else {
-            newBool(value).also { created ->
+            newFixedBool(value).also { created ->
                 if (value) constBoolTrue = created else constBoolFalse = created
             }
         }
@@ -419,26 +380,18 @@ internal class FlatZincCompiler(
         return id
     }
 
-    internal fun newInt(lo: Long, hi: Long): Int = builder.newInt(IntDomain(lo, hi, settings.storage))
-
-    internal fun constInt(value: Long): Int {
-        val existing = constIntVars.getOrDefault(value, -1)
-        if (existing >= 0) return existing
-        return newInt(value, value).also { constIntVars.put(value, it) }
-    }
-
     internal fun allocInt(name: String, lo: Long, hi: Long): Int =
-        if (lo > hi) emptyInt(name) else builder.newInt(IntDomain(lo, hi, settings.storage), name)
+        if (lo > hi) emptyInt(name) else newInt(lo, hi, name)
 
     internal fun allocIntSet(name: String, t: FznType.IntSet): Int {
         val sorted = t.values.distinct().sorted().toLongArray()
         if (sorted.isEmpty()) return emptyInt(name)
-        return builder.newInt(intDomainFromSurvivors(sorted, settings.storage), name)
+        return newInt(intDomainFromSurvivors(sorted, settings.storage), name)
     }
 
     private fun emptyInt(name: String): Int {
         postFalseFactor()
-        return builder.newInt(IntDomain(0L, 0L, settings.storage), name)
+        return newInt(0L, 0L, name)
     }
 
     // One indicator Boolean per universe element.
@@ -467,7 +420,7 @@ internal class FlatZincCompiler(
                 if (values.isEmpty()) {
                     postFalseFactor()
                 } else {
-                    builder.restrictInt(id, intDomainFromSurvivors(values, settings.storage))
+                    restrictInt(id, intDomainFromSurvivors(values, settings.storage))
                 }
             }
 
@@ -482,7 +435,7 @@ internal class FlatZincCompiler(
                     postFalseFactor()
                     return
                 }
-                builder.restrictInt(id, raised.withMaxAtMost(type.hi))
+                restrictInt(id, raised.withMaxAtMost(type.hi))
             }
 
             else -> Unit
@@ -527,13 +480,13 @@ internal class FlatZincCompiler(
     internal fun allocOpenFloat(name: String): Int = allocFloat(name, sourceRealLower, sourceRealUpper)
 
     internal fun allocFloat(name: String, lo: Double, hi: Double): Int {
-        val id = builder.newReal(lo, hi)
+        val id = newReal(lo, hi)
         floatVars[name] = FloatCoordinate(id, lo, hi)
         return id
     }
 
     internal fun newFloat(value: Double): FloatCoordinate =
-        FloatCoordinate(builder.newReal(value, value), value, value)
+        FloatCoordinate(newReal(value, value), value, value)
 
     internal fun constFloat(value: Double): FloatCoordinate =
         constFloatVars.getOrPut(value.toRawBits()) { newFloat(value) }

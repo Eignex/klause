@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.selectionBounds
@@ -62,10 +61,10 @@ private fun Lowering.postGuardedUnary(tasks: UnaryTasks, gate: Int) {
 // Position zero denotes a valid schedule. Check the whole schedule in that case and the prefix before
 // the witness otherwise. Differences avoid storing a potentially overflowing end time.
 private fun Lowering.witnessOverlap(tasks: UnaryTasks): Int {
-    val index = newIntVar(IntDomain(0L, tasks.starts.lastIndex.toLong()))
+    val index = newInt(0L, tasks.starts.lastIndex.toLong())
     val gate = reifySingleVar(index, LinearOp.EQ, 0L)
-    val start = newIntVar(selectionBounds(tasks.starts, intDomains))
-    val duration = newIntVar(IntDomain(tasks.durations.min(), tasks.durations.max()))
+    val start = newInt(selectionBounds(tasks.starts, intDomains))
+    val duration = newInt(tasks.durations.min(), tasks.durations.max())
     val starts = LongArray(tasks.starts.size) { tasks.starts[it].toLong() }
     factors += Element(index, start, starts, arrIsVars = true, indexOffset = 0)
     factors += Element(index, duration, tasks.durations, arrIsVars = false, indexOffset = 0)

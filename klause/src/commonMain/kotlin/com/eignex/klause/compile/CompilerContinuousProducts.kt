@@ -21,9 +21,9 @@ internal fun Lowering.assertContinuousEquality(equality: ContinuousRealEquality)
                 if (terms.size == 1 && terms.values.single() == 1.0 && expression.constant == 0.0) {
                     ids.single()
                 } else if (terms.isEmpty()) {
-                    newRealVar(expression.constant, expression.constant)
+                    newReal(expression.constant, expression.constant)
                 } else {
-                    val result = newRealVar(
+                    val result = newReal(
                         Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY,
                     )
                     factors += Linear(
@@ -35,7 +35,7 @@ internal fun Lowering.assertContinuousEquality(equality: ContinuousRealEquality)
             }
             is ContinuousRealExpr.Power -> {
                 val base = lift(expression.base)
-                val result = target ?: newRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+                val result = target ?: newReal(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
                 factors += Power(Power.Coordinate.Real(SourceRealId(base)), expression.exponent,
                     Power.Coordinate.Real(SourceRealId(result)))
                 result
@@ -43,7 +43,7 @@ internal fun Lowering.assertContinuousEquality(equality: ContinuousRealEquality)
             is ContinuousRealExpr.Multiply -> {
                 val a = lift(expression.left)
                 val b = lift(expression.right)
-                val result = target ?: newRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+                val result = target ?: newReal(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
                 continuousProduct(a, b, result)
                 result
             }

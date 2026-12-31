@@ -17,7 +17,7 @@ internal fun Compiler.Builder.powerTerm(args: List<FExpr>): IntComb {
     val domain = domains[base]
     val bounds = powerBounds(domain.min, domain.max, exponent)
         ?: unsupportedPower("pow exceeds signed word range")
-    val result = newAuxVar(bounds.first, bounds.last)
+    val result = newInt(bounds.first, bounds.last)
     factors.add(Power(base, exponent, result))
     return intVariableTerm(result)
 }

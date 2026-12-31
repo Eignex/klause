@@ -3,7 +3,6 @@ package com.eignex.klause.compile
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.GlobalCardinality
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -37,7 +36,7 @@ internal fun Lowering.reifyGccOpt(expr: GccExprOpt): Int = reifyCounts(expr, exp
 // assignments that witness a coverage violation. Each distinct value contributes to the total once.
 private fun Lowering.reifyCounts(expr: GccExprOpt, terms: List<IntExpr>): Int {
     val presents = lowerAllBool(expr.presents)
-    val counts = expr.cover.distinct().associateWith { newIntVar(IntDomain(0L, terms.size.toLong())) }
+    val counts = expr.cover.distinct().associateWith { newInt(0L, terms.size.toLong()) }
     if (terms.all { canMaterializeFiniteIntTerm(it) }) {
         factors += GlobalCardinality(
             xs = IntArray(terms.size) { materializeIntVar(terms[it]) },

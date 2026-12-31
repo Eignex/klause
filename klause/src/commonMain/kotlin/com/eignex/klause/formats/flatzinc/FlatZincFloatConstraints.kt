@@ -114,7 +114,7 @@ internal fun FlatZincCompiler.emitFloatDiv(c: FznConstraint) {
         return
     }
     if (denominator is FloatRef.Var) postFloatBound(denominator.bk.varId, LinearOp.NE, 0.0)
-    if (sourceSemantics.relaxesFeasibility &&
+    if (semantics.relaxesFeasibility &&
         (denominator is FloatRef.Var || abs((denominator as FloatRef.Const).value) < 1.0)
     ) {
         factors.add(
@@ -161,7 +161,7 @@ private fun FlatZincCompiler.postRealProduct(a: FloatRef, b: FloatRef, c: FloatR
 
 // Constant-folds `a * b = c` into a linear row (or contradiction/tautology) instead of a nonlinear Product.real.
 private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: FloatRef) {
-    if (!sourceSemantics.relaxesFeasibility) {
+    if (!semantics.relaxesFeasibility) {
         val exactProduct = checkNotNull(BigFraction.ofDouble(a)) * checkNotNull(BigFraction.ofDouble(b))
         when (cRef) {
             is FloatRef.Const -> if (exactProduct != checkNotNull(BigFraction.ofDouble(cRef.value))) postFalseFactor()
@@ -184,7 +184,7 @@ private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: Flo
         return
     }
     val hasRelativeTolerance =
-        sourceSemantics.effective.feasibilityTolerance?.relative?.numerator?.isZero() == false
+        semantics.effective.feasibilityTolerance?.relative?.numerator?.isZero() == false
     val measured = MeasuredReal.exact(a) * MeasuredReal.exact(b)
     // Fold in numerical mode only when the binary64 product is exact and no relative feasibility tolerance
     // depends on Product's separate term-magnitude scale; otherwise keep Product.real without any exact fallback.

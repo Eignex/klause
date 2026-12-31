@@ -229,7 +229,7 @@ internal fun Lowering.lowerSetIn(expr: SetIn, reified: Boolean): Int {
     postSetMembership(
         x, intDomains[x], layout, target,
         view = { setIndicatorIntVar(Lit.variable(it)) },
-        column = { lo, hi -> if (lo == hi) constIntVar(lo) else newIntVar(IntDomain(lo, hi)) },
+        column = { lo, hi -> if (lo == hi) constInt(lo) else newInt(lo, hi) },
     )
     return target ?: Lit.NONE
 }

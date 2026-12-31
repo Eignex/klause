@@ -110,17 +110,7 @@ internal fun FlatZincCompiler.emitIntMaxMin(c: FznConstraint, max: Boolean) = bi
 
 // FlatZinc int_div truncates toward zero.
 internal fun FlatZincCompiler.emitIntDivMod(c: FznConstraint, returnQuotient: Boolean) = binaryInt(c) { a, b, result ->
-    val res = divModRelations.retain(
-        a,
-        b,
-        intDomains[a],
-        intDomains[b],
-        quotient = if (returnQuotient) result else null,
-        remainder = if (returnQuotient) null else result,
-        freshInt = { d -> newInt(d.min, d.max) },
-        freshBool = { newBool() },
-    )
-    postDivision(a, b, res)
+    postDivision(a, b, result, returnQuotient)
 }
 
 internal fun FlatZincCompiler.emitIntCmpImp(c: FznConstraint) {

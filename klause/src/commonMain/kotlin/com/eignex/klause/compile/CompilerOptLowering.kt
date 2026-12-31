@@ -2,7 +2,6 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
@@ -43,12 +42,12 @@ private fun Lowering.witnessAllDifferent(terms: List<IntExpr>, presentLits: IntA
     var hi = Long.MIN_VALUE
     for (term in terms) {
         val domain = if (term is IntColumn) {
-            if (problemBuilder.isOpen(term.id)) return null
+            if (isOpen(term.id)) return null
             intDomains[term.id]
         } else {
             if (presentLits == null) return null
             val form = affine(term).withoutZeroTerms()
-            if (form.coeffs.keys.any(problemBuilder::isOpen)) return null
+            if (form.coeffs.keys.any(::isOpen)) return null
             linearDomain(form, intDomains) ?: return null
         }
         lo = minOf(lo, domain.min)
@@ -64,7 +63,7 @@ private fun Lowering.witnessAllDifferent(terms: List<IntExpr>, presentLits: IntA
     } else {
         IntArray(n) { i -> presenceSubstituted(terms[i], presentLits[i], lo, top, (hi + 1 + i).toInt()) }
     }
-    return reifyAllDifferentWitness(ids, lo, size) { min, max -> newIntVar(IntDomain(min, max)) }
+    return reifyAllDifferentWitness(ids, lo, size) { min, max -> newInt(min, max) }
 }
 
 // Both directions are pinned: a free absent case would let two absent positions fake a duplicate.
@@ -75,7 +74,7 @@ private fun Lowering.presenceSubstituted(
     windowHi: Long,
     sentinel: Int,
 ): Int {
-    val column = newIntVar(IntDomain(windowLo, windowHi))
+    val column = newInt(windowLo, windowHi)
     val ref = IntColumn(column)
     val isTerm = reifyIntCompare(IntCompare(ref, IntCmpOp.EQ, term))
     val isSentinel = reifyIntCompare(IntCompare(ref, IntCmpOp.EQ, IntLit(sentinel)))

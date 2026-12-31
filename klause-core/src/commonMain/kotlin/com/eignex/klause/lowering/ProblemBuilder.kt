@@ -2,6 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -9,15 +10,16 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.defaultIrSemantics
+import com.eignex.util.collections.MutableLongIntMap
 
 // Source names stay available to callers that render a solution; the built problem is name-free.
 @InternalKlauseApi
-class ProblemBuilder(
-    private val settings: ProblemSettings = ProblemSettings(),
-    private val semantics: EffectiveSourceSemantics = defaultIrSemantics,
+open class ProblemBuilder(
+    protected val settings: ProblemSettings = ProblemSettings(),
+    val semantics: EffectiveSourceSemantics = defaultIrSemantics,
 ) : CnfLowering {
-    override val factors = mutableListOf<Factor>()
-    override var trueLitCache: Int = -1
+    final override val factors = mutableListOf<Factor>()
+    final override var trueLitCache: Int = -1
 
     private val allocatedIntDomains = mutableListOf<IntDomain>()
     private val realLowerBounds = mutableListOf<Double>()
@@ -32,9 +34,10 @@ class ProblemBuilder(
     val numIntVars: Int get() = allocatedIntDomains.size
     val numRealVars: Int get() = realLowerBounds.size
 
+    private var constants: MutableLongIntMap? = null
     private var nextBool = 0
 
-    override fun newBool(): Int = newBool(name = null)
+    final override fun newBool(): Int = newBool(name = null)
 
     fun newBool(name: String?): Int {
         check(nextBool <= Lit.MAX_VARIABLE) { "Boolean variable count exceeds supported literal range" }
@@ -43,12 +46,25 @@ class ProblemBuilder(
         return id
     }
 
+    fun newFixedBool(value: Boolean): Int = newBool().also {
+        factors.add(Clause(intArrayOf(Lit.make(it, value))))
+    }
+
     fun reserveBoolVars(count: Int) {
         require(count in nextBool..Lit.MAX_BOOL_VARS) {
             "cannot reserve $count Boolean variables after allocating $nextBool"
         }
         nextBool = count
     }
+
+    fun constInt(value: Long): Int {
+        val columns = constants ?: MutableLongIntMap().also { constants = it }
+        val existing = columns.getOrDefault(value, -1)
+        if (existing >= 0) return existing
+        return newInt(value, value).also { columns.put(value, it) }
+    }
+
+    fun newInt(lo: Long, hi: Long, name: String? = null): Int = newInt(IntDomain(lo, hi, settings.storage), name)
 
     fun newInt(domain: IntDomain, name: String? = null): Int {
         val id = allocatedIntDomains.size

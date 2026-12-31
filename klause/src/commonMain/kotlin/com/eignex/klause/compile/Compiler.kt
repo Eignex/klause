@@ -6,19 +6,18 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.lowering.CnfLowering
+import com.eignex.klause.lowering.DivModRelationIndex
 import com.eignex.klause.lowering.ImpliedFactors
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
-import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyRealLinear
+import com.eignex.klause.lowering.sharedBooleanInt
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.BoolExpr
@@ -45,7 +44,6 @@ import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.util.IdentityKey
 import com.eignex.skema.SchemaDef
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.collections.MutableLongIntMap
 
 internal class Compiler(
     config: KlauseConfig,
@@ -70,37 +68,28 @@ fun SchemaDef<SchemaEntry>.compile(
 
 internal class Lowering(
     settings: ProblemSettings,
-    val semantics: EffectiveSourceSemantics,
+    semantics: EffectiveSourceSemantics,
     val factorCodecs: FactorCodecs = FactorCodecs.builtin,
-) : CnfLowering {
-    internal val problemBuilder = ProblemBuilder(settings, semantics)
-
+) : ProblemBuilder(settings, semantics) {
     // Factors posted by implied or symmetry-breaking constraints.
     internal val implied = ImpliedFactors()
     internal var compilingImpliedConstraint = false
     var hasSymmetryBreaking = false
     val pinAbsentOptVars = checkNotNull(semantics.effective.pinAbsentOptionalValues)
 
-    override val factors get() = problemBuilder.factors
-    val boolVarIdByName get() = problemBuilder.boolVarIdByName
-    val intVarIdByName get() = problemBuilder.intVarIdByName
-
-    val intDomains get() = problemBuilder.intDomains
     internal val assertedConjunctions = HashSet<IdentityKey>()
     internal val literals = HashMap<IdentityKey, Int>()
     internal val liftedIntegers = HashMap<IdentityKey, IntExpr>()
     internal val integerColumns = HashMap<IdentityKey, Int>()
     internal val continuousColumns = HashMap<IdentityKey, Int>()
     internal val divModOperands = HashMap<IntComb.Wide, Int>()
-    internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
+    internal val divModRelations = DivModRelationIndex(this)
     internal val materializedSets = HashMap<IdentityKey, MaterializedSet>()
     internal val setMemberships = HashMap<SetMembership, Int>()
-    internal val setIndicatorIntVars = MutableIntIntMap()
-    internal val constIntVars = MutableLongIntMap()
+    private val setIndicatorIntVars = MutableIntIntMap()
     val nominalIndicators = mutableMapOf<String, Map<String, Int>>()
 
     val floatDecoders = mutableMapOf<String, FloatSpec>()
-    val realVarIdByName get() = problemBuilder.realVarIdByName
 
     // MultipleSpec sets share one compilation-wide label-id table so nominal sets compare by label identity.
     val setLayouts = mutableMapOf<String, SetLayout>()
@@ -108,53 +97,10 @@ internal class Lowering(
     val setLabelOrder = mutableMapOf<String, List<String>>()
     val nominalSetLabelIds = LinkedHashMap<String, Int>()
 
-    val numBoolVars get() = problemBuilder.numBoolVars
-    val numIntVars get() = problemBuilder.numIntVars
+    internal fun setIndicatorIntVar(boolId: Int): Int =
+        sharedBooleanInt(Lit.make(boolId, true), setIndicatorIntVars, implied, compilingImpliedConstraint)
 
-    override fun newBool(): Int = problemBuilder.newBool()
-    override var trueLitCache: Int
-        get() = problemBuilder.trueLitCache
-        set(value) {
-            problemBuilder.trueLitCache = value
-        }
-
-    fun newIntVar(domain: IntDomain): Int = problemBuilder.newInt(domain)
-
-    internal fun constIntVar(value: Long): Int {
-        val existing = constIntVars.getOrDefault(value, -1)
-        if (existing >= 0) return existing
-        return newIntVar(IntDomain(value, value)).also { constIntVars.put(value, it) }
-    }
-
-    // Shares one 0/1 integer channel per indicator Boolean across set membership constraints.
-    internal fun setIndicatorIntVar(boolId: Int): Int {
-        val start = factors.size
-        val existing = setIndicatorIntVars.getOrDefault(boolId, -1)
-        val column = if (existing >= 0) existing else {
-            newIntVar(IntDomain(0L, 1L)).also { id ->
-                setIndicatorIntVars.put(boolId, id)
-                channelBoolTo01(factors, boolId, id, whenTrue = true)
-            }
-        }
-        implied.define(column, start, factors.size, compilingImpliedConstraint)
-        return column
-    }
-
-    fun markOpenInt(id: Int, lower: Boolean, upper: Boolean) = problemBuilder.markOpen(id, lower, upper)
-
-    fun newRealVar(lower: Double, upper: Double, name: String? = null): Int =
-        problemBuilder.newReal(lower, upper, name)
-
-    fun continuousProduct(a: Int, b: Int, result: Int) = problemBuilder.continuousProduct(a, b, result)
-
-    fun buildProblem() = problemBuilder.build(
-        impliedFactorMask = implied.mask(factors.size),
-        hasSymmetryBreaking = hasSymmetryBreaking,
-    )
-
-    fun bindIntName(name: String, id: Int): Int = problemBuilder.bindIntName(name, id)
-
-    fun bindBoolName(name: String, id: Int): Int = problemBuilder.bindBoolName(name, id)
+    fun buildProblem() = build(implied.mask(factors.size), hasSymmetryBreaking)
 
     fun lowerAllBool(children: List<BoolExpr>): IntArray = IntArray(children.size) { lowerToLit(children[it]) }
 
@@ -185,11 +131,7 @@ internal class Lowering(
     internal fun nominalLabelId(label: String): Int =
         nominalSetLabelIds.getOrPut(label) { nominalSetLabelIds.size }
 
-    internal fun trueLit(): Int {
-        val v = newBool()
-        factors += Clause(intArrayOf(Lit.make(v, positive = true)))
-        return Lit.make(v, positive = true)
-    }
+    internal fun trueLit(): Int = Lit.make(newFixedBool(true), true)
 
     internal fun falseLit(): Int = Lit.negate(trueLit())
 }
@@ -206,7 +148,7 @@ fun VariableSchema.compile(
 private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
     for ((name, entry) in def.entries) {
         when (entry) {
-            is BoolSpec, is PresenceSpec -> bindBoolName(name, newBool())
+            is BoolSpec, is PresenceSpec -> newBool(name)
 
             is NominalSpec -> {
                 val ids = LinkedHashMap<String, Int>()
@@ -218,7 +160,7 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
                 factors += Cardinality.exactlyOne(lits)
             }
 
-            is IntSpec -> bindIntName(name, newIntVar(IntDomain(entry.min.toLong(), entry.max.toLong())))
+            is IntSpec -> newInt(entry.min.toLong(), entry.max.toLong(), name)
 
             is IntDomainSpec -> bindIntName(name, declareIntDomain(entry))
 
@@ -234,7 +176,7 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
 
             is FloatSpec -> {
                 floatDecoders[name] = entry
-                newRealVar(entry.min, entry.max, name)
+                newReal(entry.min, entry.max, name)
             }
 
             is NamedConstraint -> {}

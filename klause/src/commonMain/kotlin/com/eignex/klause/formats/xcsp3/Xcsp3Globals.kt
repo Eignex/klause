@@ -39,7 +39,7 @@ internal fun Compiler.Builder.count(e: XmlElement) {
     if (values.size != 1) throw UnsupportedXcsp3Exception("count: only a single value supported")
     val condition = requireNotNull(e.child("condition")).textContent.trim()
     val target = equalityTarget(condition)?.takeIf { it !in vars }
-    val cnt = target ?: newAuxVar(0L, vars.size.toLong())
+    val cnt = target ?: newInt(0L, vars.size.toLong())
     val channels = IntArray(vars.size) { i ->
         val x = vars[i]
         val domain = domains[x]
@@ -100,9 +100,9 @@ private fun Compiler.Builder.selectElement(
         return it.result
     }
     val output = result ?: if (variables) {
-        newAuxVar(domainMin(entries), domainMax(entries))
+        newInt(domainMin(entries), domainMax(entries))
     } else {
-        newAuxVar(entries.min().toLong(), entries.max().toLong())
+        newInt(entries.min().toLong(), entries.max().toLong())
     }
     elementSelections[key] = ElementSelection(output, factors.size)
     definedVars.add(output)
@@ -300,7 +300,7 @@ private fun Compiler.Builder.elementVarMatrix(
     require(cells <= Int.MAX_VALUE) { "element: matrix is too large" }
     restrict(i, rowOff.toLong(), rowOff.toLong() + rows.size - 1L)
     restrict(j, colOff.toLong(), colOff.toLong() + nCols - 1L)
-    val index = newAuxVar(0L, cells - 1L)
+    val index = newInt(0L, cells - 1L)
     definedVars.add(index)
     factors.add(
         Linear(
@@ -376,7 +376,7 @@ internal fun Compiler.Builder.channelPartial(x: IntArray, y: IntArray, xStart: I
         factors.add(
             Element(
                 idx = x[i],
-                result = constVar(i.toLong() + xStart),
+                result = constInt(i.toLong() + xStart),
                 arr = cells,
                 arrIsVars = true,
                 indexOffset = yStart,
@@ -420,7 +420,7 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
                     val dom = domains[capVar]
                     val lo = if (dom.min > 0L) dom.min + cap else 0L
                     val hi = dom.max + cap
-                    val adjusted = newAuxVar(lo, hi)
+                    val adjusted = newInt(lo, hi)
                     val coeffs = longArrayOf(1L, -1L)
                     val vars = intArrayOf(adjusted, capVar)
                     factors.add(Linear(coeffs, vars, LinearOp.EQ, cap))
@@ -484,7 +484,7 @@ internal fun Compiler.Builder.circuit(e: XmlElement) {
         rawSucc
     } else {
         IntArray(rawSucc.size) { i ->
-            val shifted = newAuxVar(0L, (rawSucc.size - 1).toLong())
+            val shifted = newInt(0L, (rawSucc.size - 1).toLong())
             val coeffs = longArrayOf(1L, -1L)
             val vars = intArrayOf(shifted, rawSucc[i])
             factors.add(Linear(coeffs, vars, LinearOp.EQ, -offset.toLong()))
@@ -679,7 +679,7 @@ internal fun Compiler.Builder.minMax(e: XmlElement, max: Boolean) {
     // Posting onto an `(eq, v)` target avoids an alias row that presolve could collapse onto the auxiliary,
     // dropping the result's definition.
     val target = condition?.let { equalityTarget(it) }?.takeIf { it !in vars }
-    val m = target ?: newAuxVar(domainMin(vars), domainMax(vars))
+    val m = target ?: newInt(domainMin(vars), domainMax(vars))
     factors.add(ArrayMinMax(result = m, xs = vars, max = max))
     definedVars.add(m)
     defineExtreme(m, vars, max)
@@ -870,7 +870,7 @@ internal fun Compiler.Builder.nValues(e: XmlElement) {
 }
 
 internal fun Compiler.Builder.distinctCountVar(vars: IntArray, except: Set<Int> = emptySet()): Int {
-    val cnt = newAuxVar(0L, vars.size.toLong())
+    val cnt = newInt(0L, vars.size.toLong())
     if (vars.isNotEmpty()) {
         factors.add(NValue(n = cnt, xs = vars, exceptSet = except.map { it.toLong() }.toLongArray()))
     }

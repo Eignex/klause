@@ -206,9 +206,9 @@ class Xcsp3SelectionTest {
     fun `empty constant matrix selection should be unsatisfiable`() {
         for (rows in listOf(emptyList(), listOf(intArrayOf(), intArrayOf()))) {
             val builder = Compiler.Builder()
-            val row = builder.newAuxVar(0, 1)
-            val column = builder.newAuxVar(0, 1)
-            val value = builder.newAuxVar(0, 1)
+            val row = builder.newInt(0, 1)
+            val column = builder.newInt(0, 1)
+            val value = builder.newInt(0, 1)
             builder.elementConstantMatrix(rows, row, column, value, rowOffset = 0, columnOffset = 0)
 
             val result = builder.build().problem.bake().solve()
