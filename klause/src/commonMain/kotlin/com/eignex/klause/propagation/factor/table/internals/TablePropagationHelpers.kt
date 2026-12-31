@@ -2,8 +2,57 @@ package com.eignex.klause.propagation.factor.table.internals
 
 import com.eignex.klause.factor.table.internals.ExtensionalSupportIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.funded
+
+// Charges nominal work skipped by retired or unchanged columns without polling inside the inner cell loop.
+internal fun chargeTableWork(state: PropagationState, units: Long) {
+    if (units <= 0L) return
+    val room = state.workLimit - state.work
+    if (units <= room && units <= Int.MAX_VALUE.toLong()) {
+        state.finiteWork.check(units.toInt())
+        state.work += units
+        return
+    }
+    chargeTableWorkSlow(state, units)
+}
+
+private fun chargeTableWorkSlow(state: PropagationState, units: Long) {
+    var remaining = units
+    while (remaining > 0L) {
+        val room = state.workLimit - state.work
+        if (room <= 0L) throw FinitePropagationInterrupted()
+        val step = minOf(remaining, room)
+        val chunk = minOf(step, Int.MAX_VALUE.toLong()).toInt()
+        state.finiteWork.check(chunk)
+        state.work += chunk
+        remaining -= chunk
+        if (remaining > 0L) throw FinitePropagationInterrupted()
+    }
+}
+
+internal suspend fun SequenceScope<Boolean?>.chargeTableWorkFunded(state: PropagationState, units: Long) {
+    var remaining = units
+    while (remaining > 0L) {
+        val room = (state.workLimit - state.work).coerceAtLeast(0L)
+        if (room == 0L) {
+            yield(null)
+            continue
+        }
+        val step = minOf(remaining, room)
+        val chunk = minOf(step, Int.MAX_VALUE.toLong()).toInt()
+        try {
+            state.finiteWork.check(chunk)
+        } catch (_: FinitePropagationInterrupted) {
+            yield(null)
+            continue
+        }
+        state.work += chunk
+        remaining -= chunk
+        if (remaining > 0L) yield(null)
+    }
+}
 
 internal suspend fun SequenceScope<Boolean?>.supportsFunded(
     cache: TableGroupCache,
