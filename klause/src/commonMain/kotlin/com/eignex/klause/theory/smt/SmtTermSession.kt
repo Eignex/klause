@@ -465,10 +465,10 @@ class SmtTermSession internal constructor(
         return flat
     }
 
-    internal fun bvFromLiterals(bits: IntArray): SmtTerm {
+    internal fun bvFromLiterals(immutableBits: IntArray): SmtTerm {
         checkOpen()
-        require(bits.isNotEmpty()) { "bitvector width must be positive" }
-        return registerTerm(SmtTermSort.BitVector(bits.size), bits = bits.copyOf())
+        require(immutableBits.isNotEmpty()) { "bitvector width must be positive" }
+        return registerTerm(SmtTermSort.BitVector(immutableBits.size), bits = immutableBits)
     }
 
     // Concatenates MSB-first [parts] using shared slices without copying intermediate prefixes.
