@@ -554,55 +554,26 @@ private fun applyFeasibleWithRevert(
     val costBefore = state.cost
     if (costBefore == 0L) {
         revertValues.clear()
-        saveMoveValues(state, move, revertValues)
+        move.forEachPart { if (it !is Move.BoolFlip) revertValues.add(state.currentOperand(it)) }
     }
     timing.inPhase("application") {
         state.apply(move)
-        if (costBefore == 0L && state.cost != 0L) revertMove(state, move, revertValues, revertValues.size)
+        if (costBefore == 0L && state.cost != 0L) {
+            // Each part must see the restored state of the ones after it.
+            var end = revertValues.size
+            val parts = (move as? Move.Compound)?.parts
+            for (i in (parts?.lastIndex ?: 0) downTo 0) {
+                val part = parts?.get(i) ?: move
+                if (part is Move.BoolFlip) {
+                    state.apply(part)
+                } else {
+                    val old = revertValues[--end]
+                    if (state.currentOperand(part) != old) state.apply(state.inverseOf(part, old))
+                }
+            }
+        }
     }
 }
-
-private fun saveMoveValues(state: LocalSearchState, move: Move, out: LongArrayList) {
-    when (move) {
-        is Move.BoolFlip -> Unit
-        is Move.IntSet -> out.add(state.assignment.intValue(move.varId))
-        is Move.RealSet -> out.add(state.assignment.realValue(move.varId).toRawBits())
-        is Move.Compound -> for (part in move.parts) saveMoveValues(state, part, out)
-    }
-}
-
-private fun revertMove(state: LocalSearchState, move: Move, saved: LongArrayList, end: Int): Int =
-    when (move) {
-        is Move.BoolFlip -> {
-            state.apply(move)
-            end
-        }
-
-        is Move.IntSet -> {
-            val next = end - 1
-            val old = saved[next]
-            if (old != state.assignment.intValue(move.varId)) state.apply(Move.IntSet(move.varId, old))
-            next
-        }
-
-        is Move.RealSet -> {
-            val next = end - 1
-            val oldBits = saved[next]
-            if (oldBits != state.assignment.realValue(move.varId).toRawBits()) {
-                state.apply(Move.RealSet(move.varId, Double.fromBits(oldBits)))
-            }
-            next
-        }
-
-        is Move.Compound -> {
-            // Revert in reverse order so each part sees the post-apply state of the ones after it.
-            var cursor = end
-            for (i in move.parts.lastIndex downTo 0) {
-                cursor = revertMove(state, move.parts[i], saved, cursor)
-            }
-            cursor
-        }
-    }
 
 // Whether this objective's integer sum can pass the 64-bit range over `domains`.
 private fun LinearObjective.isWideOver(domains: Array<IntDomain>): Boolean {

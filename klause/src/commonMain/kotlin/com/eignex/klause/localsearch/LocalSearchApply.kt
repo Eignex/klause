@@ -40,20 +40,25 @@ internal inline fun LocalSearchState.commitMove(commit: () -> Unit) {
     }
 }
 
-internal fun LocalSearchState.applyCore(move: Move): Unit = when (move) {
-    is Move.BoolFlip -> applyBoolFlip(move.varId)
-
-    is Move.IntSet -> applyIntSet(move.varId, move.newValue)
-
-    is Move.RealSet -> applyRealSet(move.varId, move.newValue)
-
-    is Move.Compound -> {
-        for (p in move.parts) {
-            applyCore(p)
-            probe.checkWork()
-        }
+internal inline fun Move.forEachPart(visit: (Move) -> Unit) {
+    if (this is Move.Compound) {
+        for (part in parts) visit(part)
+    } else {
+        visit(this)
     }
 }
+
+internal fun LocalSearchState.slotOf(part: Move): Int = tabu.slotOf(MoveSink.keyOf(part))
+
+internal fun LocalSearchState.currentOperand(part: Move): Long = when (part) {
+    is Move.IntSet -> assignment.intValue(part.varId)
+    is Move.RealSet -> assignment.realValue(part.varId).toRawBits()
+    is Move.BoolFlip -> 0L
+    is Move.Compound -> error("Compound parts must be primitive")
+}
+
+internal fun LocalSearchState.inverseOf(part: Move, operand: Long = currentOperand(part)): Move =
+    if (part is Move.BoolFlip) part else MoveSink.decode(MoveSink.keyOf(part), operand)
 
 // Each phase is a per-move-type method holding one loop, so C2 compiles them apart instead of recompiling the
 // whole move on-stack for each loop it enters.

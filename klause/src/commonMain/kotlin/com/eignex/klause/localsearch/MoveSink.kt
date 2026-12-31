@@ -77,12 +77,12 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     /** Queue a Boolean-flip move on [varId]. */
     fun addBoolFlip(varId: Int) {
         if (!allowsBool(varId)) return
-        appendBoolFlip(varId)
+        append(encodeBoolFlip(varId), 0L)
     }
 
-    private fun appendBoolFlip(varId: Int) {
-        lane.add(encodeBoolFlip(varId))
-        valueLane.add(0L)
+    private fun append(key: Long, operand: Long) {
+        lane.add(key)
+        valueLane.add(operand)
         cachedList = null
     }
 
@@ -93,8 +93,8 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         val keepSecond = net?.isDefinedBool(second) != true
         when {
             keepFirst && keepSecond -> appendCompound(listOf(Move.BoolFlip(first), Move.BoolFlip(second)))
-            keepFirst -> appendBoolFlip(first)
-            keepSecond -> appendBoolFlip(second)
+            keepFirst -> append(encodeBoolFlip(first), 0L)
+            keepSecond -> append(encodeBoolFlip(second), 0L)
         }
     }
 
@@ -122,50 +122,44 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
 
     /** Queue an int-set move on [varId]. */
     fun addIntSet(varId: Int, newValue: Long) {
-        if (!allowsInt(varId)) return
+        if (allowsInt(varId) && admitsInt(varId, newValue)) append(encodeIntSet(varId), newValue)
+    }
+
+    private fun admitsInt(varId: Int, newValue: Long): Boolean {
         val deductions = assumptions.deductions
-        if (!deductions.isEmpty && !deductions.admitsInt(varId, newValue)) return
-        lane.add(encodeIntSet(varId))
-        valueLane.add(newValue)
-        cachedList = null
+        return deductions.isEmpty || deductions.admitsInt(varId, newValue)
     }
 
     /** Queue a real-set move on [varId]; real columns are never pinned, defined or owned. */
-    fun addRealSet(varId: Int, newValue: Double) {
-        lane.add(encodeRealSet(varId))
-        valueLane.add(newValue.toRawBits())
-        cachedList = null
-    }
+    fun addRealSet(varId: Int, newValue: Double): Unit = append(encodeRealSet(varId), newValue.toRawBits())
 
     /** Adds an atomic multi-variable move, skipped whole when any part touches a frozen variable. Parts on defined
      *  or foreign-owned variables are dropped individually; a single survivor is added as a primitive move. */
     fun addCompound(parts: List<Move>) {
-        if (touchesFrozen(parts)) return
-        val kept = withoutRedundantParts(parts)
-        if (kept.isEmpty()) return
-        if (kept.size == 1) {
-            // Compound requires two parts; the survivor already passed the frozen/defined filters.
-            addPrimitive(keyOf(kept[0]), operandOf(kept[0]))
-            return
-        }
-        appendCompound(kept)
+        offerParts(parts)
     }
 
-    private fun appendCompound(parts: List<Move>) {
+    private fun offerParts(parts: List<Move>): Move? {
+        if (touchesFrozen(parts)) return null
+        val kept = withoutRedundantParts(parts)
+        return when (kept.size) {
+            0 -> null
+            1 -> kept[0].also { append(keyOf(it), operandOf(it)) }
+            else -> appendCompound(kept)
+        }
+    }
+
+    private fun appendCompound(parts: List<Move>): Move.Compound {
         val side = compounds ?: ArrayList<Move.Compound>(2).also { compounds = it }
-        side.add(Move.Compound(parts))
         cachedList = null
+        return Move.Compound(parts).also { side.add(it) }
     }
 
     private fun touchesFrozen(parts: List<Move>): Boolean {
-        val deductions = assumptions.deductions
-        val checkDeductions = !deductions.isEmpty
         for (p in parts) {
             when (p) {
                 is Move.BoolFlip -> if (assumptions.isFrozenBool(p.varId)) return true
-                is Move.IntSet -> if (assumptions.isFrozenInt(p.varId) ||
-                    (checkDeductions && !deductions.admitsInt(p.varId, p.newValue))
-                ) return true
+                is Move.IntSet -> if (assumptions.isFrozenInt(p.varId) || !admitsInt(p.varId, p.newValue)) return true
                 is Move.RealSet -> {}
                 is Move.Compound -> error("Compound parts must be primitive (BoolFlip/IntSet/RealSet)")
             }
@@ -249,8 +243,12 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         }
         if (assumptions.isFrozenInt(varId)) return
         val compound = state.channelingCompound(varId, newValue)
-        if (compound == null) addIntSet(varId, newValue) else addCompound(compound.parts)
-        addElementPreservingVariant(state) { compound ?: Move.IntSet(varId, newValue) }
+        if (compound != null) {
+            addChannelingCompound(state, compound.parts)
+        } else if (admitsInt(varId, newValue)) {
+            append(encodeIntSet(varId), newValue)
+            addElementPreservingVariant(state) { Move.IntSet(varId, newValue) }
+        }
     }
 
     internal fun addChannelingRealSet(state: LocalSearchState, varId: Int, newValue: Double) {
@@ -271,23 +269,14 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     }
 
     internal fun addChannelingCompound(state: LocalSearchState, parts: List<Move>) {
-        addCompound(parts)
-        if (parts.isNotEmpty()) {
-            val move = if (parts.size == 1) parts[0] else Move.Compound(parts)
-            addElementPreservingVariant(state) { move }
-        }
+        val base = offerParts(parts) ?: return
+        addElementPreservingVariant(state) { base }
     }
 
     private inline fun addElementPreservingVariant(state: LocalSearchState, materialize: () -> Move) {
         if (elementPreservingProbes >= MAX_ELEMENT_PRESERVING_PROBES) return
-        val move = materialize()
-        val parts = if (move is Move.Compound) move.parts else listOf(move)
-        if (touchesFrozen(parts)) return
-        val kept = withoutRedundantParts(parts)
-        if (kept.isEmpty()) return
         elementPreservingProbes++
-        val base = if (kept.size == 1) kept[0] else Move.Compound(kept)
-        val variant = state.elementPreservingMove(base, this) as? Move.Compound ?: return
+        val variant = state.elementPreservingMove(materialize(), this) ?: return
         addCompound(variant.parts)
     }
 

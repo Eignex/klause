@@ -4,90 +4,64 @@ import com.eignex.klause.localsearch.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
-internal fun LocalSearchState.applyWithDefinitions(move: Move, affected: IntArrayList?) {
-    applyCore(move)
-    val net = invariants
-    val propagated = if (net != null) propagateInvariants(net, move, affected) else affected
-    val realOps = realOperators
-    val realDefs = realDefinitions
-    if (realOps != null) {
-        realOps.propagate(this, move, net, propagated) { updatedReal ->
-            if (realDefs != null) propagateRealDefinitionForReal(realDefs, move, updatedReal)
-        }
-    }
-    if (realDefs != null) propagateRealDefinitions(realDefs, move, net, propagated)
-}
-
-private fun LocalSearchState.propagateRealDefinitionForReal(
-    realDefs: RealLinearDefinitions,
-    move: Move,
-    realVar: Int,
-) {
-    realDefs.forEachAffectedByReal(this, move, realVar) { fid, definedReal ->
-        val inv = factors[fid] as? FloatLinearInvariant ?: return@forEachAffectedByReal
-        val target = inv.solveForReal(this, fid, definedReal)
-        if (target.isFinite() && target.toRawBits() != assignment.realValue(definedReal).toRawBits()) {
-            applyRealSet(definedReal, target)
-        }
-    }
-}
-
-private fun LocalSearchState.propagateRealDefinitions(
-    realDefs: RealLinearDefinitions,
-    move: Move,
-    net: InvariantNetwork?,
-    affected: IntArrayList?,
-) {
-    realDefs.forEachAffected(this, move, net, affected) { fid, realVar ->
-        val inv = factors[fid] as? FloatLinearInvariant ?: return@forEachAffected
-        val target = inv.solveForReal(this, fid, realVar)
-        if (target.isFinite() && target.toRawBits() != assignment.realValue(realVar).toRawBits()) {
-            applyRealSet(realVar, target)
-        }
-    }
-}
+internal fun LocalSearchState.applyWithDefinitions(move: Move, affected: IntArrayList?) =
+    applyWithDefinitions(move, affected, ::applyIntSet, afterPart = { probe.checkWork() }, pause = {})
 
 internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = sequence {
     commitMove {
-        applyCoreSteps(this@applyStepsImpl, move)
-        val net = invariants
-        var nodes: IntArrayList? = null
-        if (net != null) {
+        applyWithDefinitions(
+            move,
+            affected = null,
+            setInt = { v, value -> applyIntSetSteps(this@applyStepsImpl, v, value) },
+            afterPart = {},
+            pause = { yield(Unit) },
+        )
+    }
+}
+
+private inline fun LocalSearchState.applyWithDefinitions(
+    move: Move,
+    affected: IntArrayList?,
+    setInt: (Int, Long) -> Unit,
+    afterPart: () -> Unit,
+    pause: () -> Unit,
+) {
+    move.forEachPart { part ->
+        when (part) {
+            is Move.BoolFlip -> applyBoolFlip(part.varId)
+            is Move.IntSet -> setInt(part.varId, part.newValue)
+            is Move.RealSet -> applyRealSet(part.varId, part.newValue)
+            is Move.Compound -> error("Compound parts must be primitive")
+        }
+        if (move is Move.Compound) afterPart()
+    }
+    val net = invariants
+    var nodes = affected
+    if (net != null) {
+        if (nodes == null) {
             collectMoveSeeds(move)
-            val affected = affectedDefinitions(net)
-            nodes = affected
-            forEachPendingDefinition(
-                net,
-                affected,
-                propagate = { values, idx -> propagateDefinitionSteps(this@applyStepsImpl, net, values, idx) },
-                pause = { yield(Unit) },
-            )
+            nodes = affectedDefinitions(net)
         }
-        val realOps = realOperators
-        val realDefs = realDefinitions
-        if (realOps != null) {
-            realOps.propagate(this@applyStepsImpl, move, net, nodes) { updatedReal ->
-                if (realDefs != null) propagateRealDefinitionForReal(realDefs, move, updatedReal)
-            }
-        }
-        if (realDefs != null) propagateRealDefinitions(realDefs, move, net, nodes)
+        forEachPendingDefinition(net, nodes, { values, idx -> propagateDefinition(net, values, idx, setInt) }, pause)
     }
+    if (realOperators != null || realDefinitions != null) propagateReals(move, net, nodes)
 }
 
-private suspend fun SequenceScope<Unit>.applyCoreSteps(state: LocalSearchState, move: Move) {
-    when (move) {
-        is Move.IntSet -> applyIntSetSteps(state, move.varId, move.newValue)
-        is Move.Compound -> for (part in move.parts) applyCoreSteps(state, part)
-        else -> state.applyCore(move)
+private fun LocalSearchState.propagateReals(move: Move, net: InvariantNetwork?, nodes: IntArrayList?) {
+    val realDefs = realDefinitions
+    realOperators?.propagate(this, move, net, nodes) { updatedReal ->
+        realDefs?.forEachAffectedByReal(this, move, updatedReal, ::updateRealDefinition)
     }
+    realDefs?.forEachAffected(this, move, net, nodes, ::updateRealDefinition)
 }
 
-private suspend fun SequenceScope<Unit>.propagateDefinitionSteps(
-    state: LocalSearchState,
-    net: InvariantNetwork,
-    values: DefinitionValues,
-    idx: Int,
-): Unit = state.propagateDefinition(net, values, idx) { intVar, value -> applyIntSetSteps(state, intVar, value) }
+private fun LocalSearchState.updateRealDefinition(fid: Int, realVar: Int) {
+    val inv = factors[fid] as? FloatLinearInvariant ?: return
+    val target = inv.solveForReal(this, fid, realVar)
+    if (target.isFinite() && target.toRawBits() != assignment.realValue(realVar).toRawBits()) {
+        applyRealSet(realVar, target)
+    }
+}
 
 private suspend fun SequenceScope<Unit>.applyIntSetSteps(
     state: LocalSearchState,
@@ -115,34 +89,33 @@ private fun LocalSearchState.affectedDefinitions(net: InvariantNetwork): IntArra
 private fun LocalSearchState.collectMoveSeeds(move: Move) {
     moveIntSeeds.clear()
     moveBoolSeeds.clear()
-    fun collect(part: Move) {
-        probe.checkWork()
-        when (part) {
-            is Move.BoolFlip -> moveBoolSeeds.add(part.varId)
-            is Move.IntSet -> moveIntSeeds.add(part.varId)
-            is Move.RealSet -> {}
-            is Move.Compound -> for (p in part.parts) collect(p)
-        }
-    }
-    collect(move)
+    probe.forEachInput(move, null, null, { moveBoolSeeds.add(it) }, { moveIntSeeds.add(it) }, {})
 }
 
-private fun LocalSearchState.propagateInvariants(
-    net: InvariantNetwork,
+internal inline fun LocalSearchProbe.forEachInput(
     move: Move,
+    net: InvariantNetwork?,
     affected: IntArrayList?,
-): IntArrayList {
-    val nodes = affected ?: run {
-        collectMoveSeeds(move)
-        affectedDefinitions(net)
+    bool: (Int) -> Unit,
+    int: (Int) -> Unit,
+    real: (Int) -> Unit,
+) {
+    if (move is Move.Compound) checkWork()
+    move.forEachPart { part ->
+        checkWork()
+        when (part) {
+            is Move.BoolFlip -> bool(part.varId)
+            is Move.IntSet -> int(part.varId)
+            is Move.RealSet -> real(part.varId)
+            is Move.Compound -> error("Compound parts must be primitive")
+        }
     }
-    forEachPendingDefinition(
-        net,
-        nodes,
-        propagate = { values, idx -> propagateDefinition(net, values, idx) },
-        pause = {},
-    )
-    return nodes
+    if (net == null || affected == null) return
+    for (position in 0 until affected.size) {
+        checkWork()
+        val node = net.node(affected[position])
+        if (node.outIsBool) bool(node.out) else int(node.out)
+    }
 }
 
 // Visits the cone's pending definitions in topological order; `pause` marks where a stepped commit may stop.
@@ -172,9 +145,6 @@ private inline fun LocalSearchState.forEachPendingDefinition(
         pause()
     }
 }
-
-private fun LocalSearchState.propagateDefinition(net: InvariantNetwork, values: DefinitionValues, idx: Int): Unit =
-    propagateDefinition(net, values, idx) { intVar, value -> applyIntSet(intVar, value) }
 
 private inline fun LocalSearchState.propagateDefinition(
     net: InvariantNetwork,
