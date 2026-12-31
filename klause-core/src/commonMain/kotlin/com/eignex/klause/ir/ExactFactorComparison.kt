@@ -13,7 +13,8 @@ import kotlin.math.abs
 internal fun ExactOrderedTerms.row(bound: BigFraction, strict: Boolean): ExactRationalInequality =
     ExactRationalInequality(columns, coefficients, bound, strict)
 
-internal fun ExactOrderedTerms.negatedRow(bound: BigFraction, strict: Boolean): ExactRationalInequality =
+@InternalKlauseApi
+fun ExactOrderedTerms.negatedRow(bound: BigFraction, strict: Boolean): ExactRationalInequality =
     ExactRationalInequality(columns, negated().coefficients, bound, strict)
 
 @InternalKlauseApi

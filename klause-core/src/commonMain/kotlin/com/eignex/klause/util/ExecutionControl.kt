@@ -156,12 +156,12 @@ open class ExecutionControl(
 
     @InternalKlauseApi
     fun encodingPreparationScope(): ExecutionControl =
-        if (this is EncodingPreparationCancellation) this else EncodingPreparationCancellation(this)
+        if (this is PreparationStop) this else PreparationStop(this)
 
     // Polling the parent before its scope can consume a transient stop without latching it.
     @InternalKlauseApi
     fun withPreparationStop(stop: ExecutionControl): ExecutionControl =
-        if (this === stop || (stop is EncodingPreparationCancellation && this === stop.containingStop)) stop
+        if (this === stop || (stop is PreparationStop && this === stop.containingStop)) stop
         else this or stop
 
     // Count direct charges alone, or include settlements from admitted arithmetic work.

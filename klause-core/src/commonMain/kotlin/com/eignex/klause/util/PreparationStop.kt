@@ -6,7 +6,7 @@ import com.eignex.klause.InternalKlauseApi
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
-internal class EncodingPreparationCancellation(private val parent: ExecutionControl) : ExecutionControl(parent) {
+internal class PreparationStop(private val parent: ExecutionControl) : ExecutionControl(parent) {
     override val containingStop get() = parent
     private val stopped = AtomicBoolean(false)
 
