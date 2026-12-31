@@ -123,3 +123,9 @@ internal const val TRACE_STORED_IDENTITY_LIMIT: Int = 64
 // ensuring a stalled session re-probes within 256 conflicts if search enters a productive region.
 internal const val INTEGER_LEARNING_BACKOFF_WARMUP: Int = 16
 internal const val INTEGER_LEARNING_BACKOFF_MAX_STRIDE: Int = 256
+
+// Variable-to-parity-system CSR routing uses a dense offset array while `maxVar <= postings * factor + slack`,
+// matching `AffineXorSeed`'s dense/sparse cutoff: 4 bytes per dense slot stays smaller than a 2x-loaded primitive
+// open-addressed map (~16 bytes per entry) within this ratio, and sparse high-id blocks switch to the map.
+internal const val PARITY_ROUTING_DENSE_FACTOR: Long = 4L
+internal const val PARITY_ROUTING_DENSE_SLACK: Long = 64L
