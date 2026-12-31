@@ -109,6 +109,7 @@ class CoveragePolicyPreIncumbentTaperingTest {
                 failed = false,
                 initializationCancelled = false,
             )
+            scheduler.paused(openingPeer, openingConsumedSlice = true, noMoves = false)
             scheduler.finish(openingPeer, 0L)
             scheduler.endFeasibilityCoverage()
 
@@ -123,6 +124,7 @@ class CoveragePolicyPreIncumbentTaperingTest {
                 failed = false,
                 initializationCancelled = false,
             )
+            scheduler.paused(followUp, openingConsumedSlice = true, noMoves = false)
             scheduler.finish(followUp, 0L)
 
             val afterFollowUp = checkNotNull(scheduler.claim(0))
