@@ -56,7 +56,11 @@ internal class MpsSourceNumbers(
                 constraintBounds.getOrElse(rowIds[i]) { row.lower.toRowBoundSource() to row.upper.toRowBoundSource() }
             },
             objectiveCoefficients = model.objective.coeffs.retained(objectiveCoefficients.takeIf { sameObjective }),
-            objectiveConstant = if (sameObjective) objectiveConstant else MpsSourceNumber.ieee(model.objective.constant),
+            objectiveConstant = if (sameObjective) {
+                objectiveConstant
+            } else {
+                MpsSourceNumber.ieee(model.objective.constant)
+            },
             explicitVariableRanges = variableIds.map { explicitVariableRanges.getOrElse(it) { true } },
         ).attachedTo(model)
     }
