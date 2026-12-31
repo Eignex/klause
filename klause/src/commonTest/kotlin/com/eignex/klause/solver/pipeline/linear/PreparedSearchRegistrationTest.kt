@@ -272,19 +272,30 @@ class PreparedSearchRegistrationTest {
             Clause(intArrayOf(Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true))),
         )
-        fun reg(name: String, factors: List<Int>, booleans: List<Int>) = booleanRegistration(
-            source, name, booleans = booleans, factors = factors,
-        ) { listOf(ClauseSearchComponent(emptyList())) }
 
         assertFailsWith<IllegalArgumentException> {
             PreparedSearchRegistrations(
                 source,
-                listOf(reg("a", listOf(0, 1), listOf(0, 1)), reg("b", listOf(1, 2), listOf(2))),
+                listOf(
+                    booleanRegistration(source, "a", booleans = listOf(0, 1), factors = listOf(0, 1)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                    booleanRegistration(source, "b", booleans = listOf(2), factors = listOf(1, 2)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                ),
             )
         }
         PreparedSearchRegistrations(
             source,
-            listOf(reg("a", listOf(0, 1), listOf(0, 1)), reg("b", listOf(2), listOf(2))),
+            listOf(
+                booleanRegistration(source, "a", booleans = listOf(0, 1), factors = listOf(0, 1)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+                booleanRegistration(source, "b", booleans = listOf(2), factors = listOf(2)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+            ),
         )
     }
 
@@ -296,19 +307,30 @@ class PreparedSearchRegistrationTest {
             Clause(intArrayOf(Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true))),
         )
-        fun reg(name: String, factors: List<Int>, booleans: List<Int>) = booleanRegistration(
-            source, name, booleans = booleans, factors = factors,
-        ) { listOf(ClauseSearchComponent(emptyList())) }
 
         assertFailsWith<IllegalArgumentException> {
             PreparedSearchRegistrations(
                 source,
-                listOf(reg("a", listOf(0, 2), listOf(0, 2)), reg("b", listOf(1), listOf(2))),
+                listOf(
+                    booleanRegistration(source, "a", booleans = listOf(0, 2), factors = listOf(0, 2)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                    booleanRegistration(source, "b", booleans = listOf(2), factors = listOf(1)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                ),
             )
         }
         PreparedSearchRegistrations(
             source,
-            listOf(reg("a", listOf(0, 2), listOf(0, 2)), reg("b", listOf(1), listOf(1))),
+            listOf(
+                booleanRegistration(source, "a", booleans = listOf(0, 2), factors = listOf(0, 2)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+                booleanRegistration(source, "b", booleans = listOf(1), factors = listOf(1)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+            ),
         )
     }
 
@@ -320,19 +342,24 @@ class PreparedSearchRegistrationTest {
             Clause(intArrayOf(Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true))),
         )
-        fun reg(name: String, factors: List<Int>, booleans: List<Int>) = booleanRegistration(
-            source, name, booleans = booleans, factors = factors,
-        ) { listOf(ClauseSearchComponent(emptyList())) }
 
         assertFailsWith<IllegalArgumentException> {
             PreparedSearchRegistrations(
                 source,
-                listOf(reg("a", listOf(0, 3), listOf(0, 1, 2))),
+                listOf(
+                    booleanRegistration(source, "a", booleans = listOf(0, 1, 2), factors = listOf(0, 3)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                ),
             )
         }
         PreparedSearchRegistrations(
             source,
-            listOf(reg("a", listOf(0, 2), listOf(0, 1, 2))),
+            listOf(
+                booleanRegistration(source, "a", booleans = listOf(0, 1, 2), factors = listOf(0, 2)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+            ),
         )
     }
 }
