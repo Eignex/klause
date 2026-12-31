@@ -1118,71 +1118,37 @@ internal class NativeSatState(
             }
             var chunk = chunkStart
             while (chunk > 0) {
-                var remaining = pendingScan
+                chunk--
+                val remaining = pendingScan
                 pendingScan = 0
-                var raw = 0
-                var blocker = 0
-                var blockerTruth = 0
-                var baseRow: IntArray? = null
-                // Hoist page and array resolution across each contiguous span before settling non-satisfied postings.
-                if (repPage != null) {
-                    var found = false
-                    while (chunk > 0) {
-                        chunk--
-                        val slot = wi + spanBias
-                        val cached = repPage[slot]
-                        val entry = if (cached != 0L) cached and Long.MAX_VALUE
-                        else fillReplacementPosting(falseLit, sourceStart + wi, repPage, slot)
-                        raw = entry.toInt()
-                        blocker = (entry ushr 32).toInt()
-                        work += 2L
-                        blockerTruth = watchTruth(blocker, truthPage)
-                        if (blockerTruth != 2 - (blocker and 1)) {
-                            found = true
-                            break
-                        }
-                        remaining = 0
-                        wi++
+                val raw: Int
+                val blocker: Int
+                val baseRow: IntArray?
+                val postingSlot = wi + spanBias
+                if (handlePage != null) {
+                    val h = if (compactSeed) readCompactPostingHandle(handlePage, postingSlot) else handlePage[postingSlot]
+                    val row = if (baseLits != null) baseLits[h] else (baseFactors[h] as Clause).literals
+                    val first = row[0]
+                    blocker = if (first == falseLit) row[1] else first
+                    raw = if (row.size == 2) h or WATCH_BINARY_BIT else h
+                    baseRow = row
+                } else {
+                    val entry = if (repPage != null) {
+                        val cached = repPage[postingSlot]
+                        if (cached != 0L) cached and Long.MAX_VALUE
+                        else fillReplacementPosting(falseLit, sourceStart + wi, repPage, postingSlot)
+                    } else {
+                        checkNotNull(directEntries)[postingSlot]
                     }
-                    if (!found) break
-                } else if (directEntries != null) {
-                    var found = false
-                    while (chunk > 0) {
-                        chunk--
-                        val entry = directEntries[wi + spanBias]
-                        raw = entry.toInt()
-                        blocker = (entry ushr 32).toInt()
-                        work += 2L
-                        blockerTruth = watchTruth(blocker, truthPage)
-                        if (blockerTruth != 2 - (blocker and 1)) {
-                            found = true
-                            break
-                        }
-                        remaining = 0
-                        wi++
-                    }
-                    if (!found) break
-                } else if (handlePage != null) {
-                    var found = false
-                    while (chunk > 0) {
-                        chunk--
-                        val slot = wi + spanBias
-                        val h = if (compactSeed) readCompactPostingHandle(handlePage, slot) else handlePage[slot]
-                        val row = if (baseLits != null) baseLits[h] else (baseFactors[h] as Clause).literals
-                        val first = row[0]
-                        blocker = if (first == falseLit) row[1] else first
-                        work += 2L
-                        blockerTruth = watchTruth(blocker, truthPage)
-                        if (blockerTruth != 2 - (blocker and 1)) {
-                            raw = if (row.size == 2) h or WATCH_BINARY_BIT else h
-                            baseRow = row
-                            found = true
-                            break
-                        }
-                        remaining = 0
-                        wi++
-                    }
-                    if (!found) break
+                    raw = entry.toInt()
+                    blocker = (entry ushr 32).toInt()
+                    baseRow = null
+                }
+                work += 2L
+                val blockerTruth = watchTruth(blocker, truthPage)
+                if (blockerTruth == 2 - (blocker and 1)) {
+                    wi++
+                    continue
                 }
                 // Binary-clause inline fast path: the other literal is carried directly in the blocker word.
                 if (raw < 0) {
