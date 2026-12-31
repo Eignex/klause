@@ -622,58 +622,31 @@ internal class FlatLearnedClauseStore(
         }
         val new0 = literals[start]
         val new1 = literals[start + 1]
-        updateRecheckedWatches(id, len, old0, old1, new0, new1)
+        updateRecheckedWatches(id, old0, old1, new0, new1)
         watchVisits++
         return deduceFromWatches(id, new0, new1, host)
     }
 
-    @Suppress("LongParameterList")
-    private fun updateRecheckedWatches(id: Int, len: Int, old0: Int, old1: Int, new0: Int, new1: Int) {
+    private fun updateRecheckedWatches(id: Int, old0: Int, old1: Int, new0: Int, new1: Int) {
         if (new0 == old0 && new1 == old1) return
         val positions = watchPositions
         val first = 2 * id
         val second = first + 1
-        if (new0 == old1 && new1 == old0) {
+        val crossed = new0 != old0 && new1 != old1 && (new0 == old1 || new1 == old0)
+        if (crossed) {
             val tmp = positions[first]
             positions[first] = positions[second]
             positions[second] = tmp
-            return
+            if (new0 == old1 && new1 == old0) return
         }
-        if (len <= 2) return
-        when {
-            new0 == old0 -> {
-                removeWatchSlot(old1, positions, second)
-                updateWatchBlocker(new0, positions[first], new1, id)
-                positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
-            }
-            new1 == old1 -> {
-                removeWatchSlot(old0, positions, first)
-                updateWatchBlocker(new1, positions[second], new0, id)
-                positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
-            }
-            new0 == old1 -> {
-                removeWatchSlot(old0, positions, first)
-                val kept = positions[second]
-                positions[first] = kept
-                positions[second] = -1
-                updateWatchBlocker(new0, kept, new1, id)
-                positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
-            }
-            new1 == old0 -> {
-                removeWatchSlot(old1, positions, second)
-                val kept = positions[first]
-                positions[second] = kept
-                positions[first] = -1
-                updateWatchBlocker(new1, kept, new0, id)
-                positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
-            }
-            else -> {
-                removeWatchSlot(old0, positions, first)
-                removeWatchSlot(old1, positions, second)
-                positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
-                positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
-            }
-        }
+        val previous0 = if (crossed) old1 else old0
+        val previous1 = if (crossed) old0 else old1
+        if (new0 != previous0) removeWatchSlot(previous0, positions, first)
+        if (new1 != previous1) removeWatchSlot(previous1, positions, second)
+        if (new0 == previous0) updateWatchBlocker(new0, positions[first], new1, id)
+        else positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
+        if (new1 == previous1) updateWatchBlocker(new1, positions[second], new0, id)
+        else positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
     }
 
     private fun deduceFromWatches(id: Int, l0: Int, l1: Int, host: ClauseWatchHost): ComponentResult =
