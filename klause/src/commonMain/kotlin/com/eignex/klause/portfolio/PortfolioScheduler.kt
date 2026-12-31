@@ -750,7 +750,8 @@ private class SingleCoreFastStart(
         if (outcome.turnInterrupted) {
             staggerWorkSpent = saturatedAdd(staggerWorkSpent, charge.coerceAtLeast(0L))
             if (!settings.workScheduled) staggerNanosSpent = saturatedAdd(staggerNanosSpent, totalNanos)
-            val timeSatisfied = !settings.workScheduled && staggerNanosSpent >= millisToNanos(settings.slices.baseMillis)
+            val timeSatisfied =
+                !settings.workScheduled && staggerNanosSpent >= millisToNanos(settings.slices.baseMillis)
             if (staggerWorkSpent < settings.slices.baseWork && !timeSatisfied) return
         }
         resetStagger(coldWakeupCooldown - 1)

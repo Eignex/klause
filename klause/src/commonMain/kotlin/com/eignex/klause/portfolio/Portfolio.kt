@@ -319,7 +319,7 @@ class Portfolio(
         }
     }
 
-    private abstract inner class Session<H : ResumableHandle, R : Any>(
+    private abstract class Session<H : ResumableHandle, R : Any>(
         private val schedule: Schedule<H>,
         private val kind: String,
     ) : ResumableHandle {
@@ -342,7 +342,7 @@ class Portfolio(
             terminal?.let { return it }
             check(!closed) { "portfolio $kind session is closed" }
             if (pause.isCancelled() || nodes == 0L) return null
-            val active = activeTurnFor(millis, nodes, pause, schedule.workScheduled)
+            val active = schedule.activeTurnFor(millis, nodes, pause)
             try {
                 execute(active)
             } catch (failure: Throwable) {
@@ -371,26 +371,6 @@ class Portfolio(
                 finalStats = schedule.folded()
             }
         }
-    }
-
-    private fun activeTurnFor(
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
-        workScheduled: Boolean,
-    ): ActiveTurn? {
-        val bounded = sliceNodes >= 0L || sliceMillis != Long.MAX_VALUE || pause !== Cancellation.Never
-        if (!bounded) return null
-        val decisionAllowance = if (sliceNodes >= 0L && nodeBudget != null) sliceNodes else Long.MAX_VALUE
-        val workAllowance = when {
-            sliceNodes < 0L -> Long.MAX_VALUE
-            nodeBudget != null -> maxOf(sliceNodes, MIN_TURN_WORK)
-            else -> sliceNodes
-        }
-        val deadline = if (!workScheduled && sliceMillis != Long.MAX_VALUE) {
-            runTimeSource.markNow() + sliceMillis.milliseconds
-        } else null
-        return ActiveTurn(decisionAllowance, workAllowance, nodeBudget?.spent ?: 0L, deadline, pause)
     }
 
     private fun sourceSemantics(): EffectiveSourceSemantics? {
@@ -1052,6 +1032,25 @@ class Portfolio(
     ) {
         private val observedContinuations = if (onProgress == null) null else BooleanArray(workers.size)
         val exits = if (workerExitReporting) onProgress?.let { PortfolioExitObservations(workers.size) } else null
+
+        fun activeTurnFor(
+            sliceMillis: Long,
+            sliceNodes: Long,
+            pause: Cancellation,
+        ): ActiveTurn? {
+            val bounded = sliceNodes >= 0L || sliceMillis != Long.MAX_VALUE || pause !== Cancellation.Never
+            if (!bounded) return null
+            val decisionAllowance = if (sliceNodes >= 0L && nodeBudget != null) sliceNodes else Long.MAX_VALUE
+            val workAllowance = when {
+                sliceNodes < 0L -> Long.MAX_VALUE
+                nodeBudget != null -> maxOf(sliceNodes, MIN_TURN_WORK)
+                else -> sliceNodes
+            }
+            val deadline = if (!workScheduled && sliceMillis != Long.MAX_VALUE) {
+                runTimeSource.markNow() + sliceMillis.milliseconds
+            } else null
+            return ActiveTurn(decisionAllowance, workAllowance, nodeBudget?.spent ?: 0L, deadline, pause)
+        }
 
         fun recordOpening(
             claim: PortfolioClaim,
