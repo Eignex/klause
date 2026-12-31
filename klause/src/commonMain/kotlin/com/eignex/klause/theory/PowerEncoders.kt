@@ -40,16 +40,22 @@ internal object PowerEncoders {
             target == EncodingTarget.LINEAR && baseCoord is Power.Coordinate.Integer -> Encoder(
                 EncoderSupport.CONDITIONED, listOf(baseCoord.id),
             ) { view, encoding ->
-            view as Power
-            val base = encoding.fixedInteger((view.base as Power.Coordinate.Integer).id)
-                ?: return@Encoder EncoderDecline.CONDITIONS
-            if (!base.fitsLong()) return@Encoder EncoderDecline.UNSUPPORTED
-            val value = integerPowerOrNull(base.toLongExact(), view.exponent)
-                ?: return@Encoder EncoderDecline.UNSUPPORTED
-            encoding.linear(ExactSearchRow.of(intArrayOf(view.result.reference()), listOf(BigFraction.ONE),
-                LinearOp.EQ, BigFraction.ofLong(value)).linearForm)
-            null
-        }
+                view as Power
+                val base = encoding.fixedInteger((view.base as Power.Coordinate.Integer).id)
+                    ?: return@Encoder EncoderDecline.CONDITIONS
+                if (!base.fitsLong()) return@Encoder EncoderDecline.UNSUPPORTED
+                val value = integerPowerOrNull(base.toLongExact(), view.exponent)
+                    ?: return@Encoder EncoderDecline.UNSUPPORTED
+                encoding.linear(
+                    ExactSearchRow.of(
+                        intArrayOf(view.result.reference()),
+                        listOf(BigFraction.ONE),
+                        LinearOp.EQ,
+                        BigFraction.ofLong(value),
+                    ).linearForm,
+                )
+                null
+            }
             else -> unsupported
         }
     }

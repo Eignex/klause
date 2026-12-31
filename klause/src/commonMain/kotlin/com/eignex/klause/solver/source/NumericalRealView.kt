@@ -133,7 +133,8 @@ internal fun Problem.withNumericalRealSemantics(
                     changed = true
                 }
 
-                lowerChoices && factor is Product && factor.finiteChoices?.let { !it.hasGuards && it.size > 1 } == true -> {
+                lowerChoices && factor is Product &&
+                    factor.finiteChoices?.let { !it.hasGuards && it.size > 1 } == true -> {
                     val choices = checkNotNull(factor.finiteChoices)
                     if (!scan.visit(choices.size.toLong())) return null
                     val element = elementByReal[choices.operand]
