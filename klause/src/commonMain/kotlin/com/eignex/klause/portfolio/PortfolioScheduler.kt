@@ -448,7 +448,9 @@ private class LpRetirementPolicy(
         if (stats.run.backend == "bnb") observedBnb[arm] = true
         if (!isLpBoundingArm(arm)) return null
         if (newSearch) resetBaseline(arm)
-        val declined = checkDeclined(arm, claim, stats, work, failed, initializationCancelled, turnInterrupted)
+        val declined = checkDeclined(
+            arm, claim, stats, progress, work, failed, initializationCancelled, turnInterrupted,
+        )
         if (declined != null) return declined
         return checkUnproductive(arm, claim, stats, progress, charge, failed, initializationCancelled, turnInterrupted)
     }
@@ -476,6 +478,7 @@ private class LpRetirementPolicy(
         arm: Int,
         claim: PortfolioClaim,
         stats: SolveStats,
+        progress: PortfolioProgress,
         work: Long,
         failed: Boolean,
         initializationCancelled: Boolean,
@@ -492,9 +495,30 @@ private class LpRetirementPolicy(
         val noRootLpActivity = lp.rootPasses.sum == 0.0 && lp.rootPivots.sum == 0.0 &&
             lp.standalonePasses.sum == 0.0 && lp.componentPasses.sum == 0.0 && lp.rootBound.isNaN()
         declinedSegments[arm]++
-        val threshold = if (noRootLpActivity) 1 else LP_DECLINED_POST_ROOT_SEGMENTS
+        val threshold = if (noRootLpActivity || hasVacuousDeclinedRoot(arm, lp, progress)) {
+            1
+        } else {
+            LP_DECLINED_POST_ROOT_SEGMENTS
+        }
         return if (declinedSegments[arm] >= threshold) ArmRetirement(arm, "lp-declined") else null
     }
+
+    private fun nodeTemplateDeclined(lp: LpStats): Boolean {
+        val outcomes = lp.phases["TEMPLATE_PREPARATION_NODE"]?.outcomes ?: return false
+        return (outcomes["DECLINED"] ?: 0L) > 0L && (outcomes["PREPARED"] ?: 0L) == 0L
+    }
+
+    private fun hasVacuousDeclinedRoot(arm: Int, lp: LpStats, progress: PortfolioProgress): Boolean =
+        !lpEvidence[arm] && !idleSharedUse[arm] &&
+            Signal.CutUses.name !in progress.credit && Signal.BoundUses.name !in progress.credit &&
+            lp.rootReducedCostFixes.sum == 0.0 && lp.backjumps.sum == 0.0 &&
+            (lp.rootBound.isNaN() || lp.rootBound <= 0.0) &&
+            nodeTemplateDeclined(lp)
+
+    private fun isVacuousPostRootLp(arm: Int, lp: LpStats): Boolean =
+        !lpEvidence[arm] && lp.nodePasses.sum > 0.0 && lp.pruned.sum == 0.0 &&
+            lp.fixed.sum == 0.0 && lp.rootReducedCostFixes.sum == 0.0 &&
+            (lp.rootBound == 0.0 || nodeTemplateDeclined(lp))
 
     @Suppress("LongParameterList")
     private fun checkUnproductive(
@@ -536,10 +560,10 @@ private class LpRetirementPolicy(
         }
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
-        val threshold = if (reserved && (observedBnb[arm] || stats.lp.solves.sum == 0.0)) {
-            LP_RESERVED_UNPRODUCTIVE_SEGMENTS
-        } else {
-            LP_UNPRODUCTIVE_SEGMENTS
+        val threshold = when {
+            reserved && (observedBnb[arm] || stats.lp.solves.sum == 0.0) -> LP_RESERVED_UNPRODUCTIVE_SEGMENTS
+            !reserved && isVacuousPostRootLp(arm, stats.lp) -> LP_VACUOUS_UNPRODUCTIVE_SEGMENTS
+            else -> LP_UNPRODUCTIVE_SEGMENTS
         }
         return if (!claim.initialProbe && unproductiveSegments[arm] >= threshold) {
             ArmRetirement(arm, "lp-unproductive")

@@ -156,10 +156,10 @@ rewards second:
   stalled heuristic search tapers, divided across the active complete proof workers. Most
   of the standard workers do restart, and compete by reward instead.
 - When complete proof workers are available and local or neighborhood search runs several
-  consecutive turns without improving the best solution (or, before a first solution with a
-  single active heuristic walk, without lowering constraint violation), their combined share
-  — including stalled companion arms — tapers geometrically toward a small floor so
-  complete search receives the bulk of remaining optimality and refutation time. Before a
+  consecutive turns without improving the best solution (or, before a first solution, without
+  lowering its own constraint violation), stalled heuristic arms taper geometrically toward a
+  small combined floor so complete search receives the bulk of remaining optimality and
+  refutation time, while any walk still reducing its own violation remains untapered. Before a
   first solution, a walk that has substantially reduced constraint violation and continues
   making progress keeps a guaranteed feasibility floor so near-feasible walks are not
   starved by backtrack internal learning rewards, while stalled walks still taper cleanly
