@@ -22,6 +22,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TablePropagatorSupportSweepTest {
+    private val wildcardXs = intArrayOf(0, 1, 2, 3, 4, 5)
+    private val earlyWildcardLo = longArrayOf(
+        0, 0, 0, 0, 0, 0,
+        0, 1, 1, 0, 0, 0,
+        0, 1, 0, 1, 0, 0,
+        0, 1, 0, 0, 1, 0,
+        0, 1, 0, 0, 0, 1,
+        1, 0, 0, 0, 0, 0,
+    )
+    private val earlyWildcardHi = longArrayOf(
+        0, 0, 0, 0, 0, 0,
+        0, 1, 1, 1, 1, 1,
+        0, 1, 1, 1, 1, 1,
+        0, 1, 1, 1, 1, 1,
+        0, 1, 1, 1, 1, 1,
+        1, 0, 1, 1, 1, 1,
+    )
 
     @Test
     fun `early full support retires columns while preserving nominal sweep work for ground and interval tables`() {
@@ -29,55 +46,30 @@ class TablePropagatorSupportSweepTest {
         val survivingRows = 256
         val rows = survivingRows + 1
         val xs = IntArray(arity) { it }
-        val earlyTuples = LongArray(rows * arity) { cell ->
+        fun tuplesWithSupportRow(supportRow: Int) = LongArray(rows * arity) { cell ->
             val r = cell / arity
-            val c = cell % arity
-            if (c == 0) {
-                if (r == survivingRows) 1L else 0L
-            } else {
-                if (r == 1) 1L else 0L
-            }
+            if (cell % arity == 0) if (r == survivingRows) 1L else 0L
+            else if (r == supportRow) 1L else 0L
         }
-        val lateTuples = LongArray(rows * arity) { cell ->
-            val r = cell / arity
-            val c = cell % arity
-            if (c == 0) {
-                if (r == survivingRows) 1L else 0L
-            } else {
-                if (r == survivingRows - 1) 1L else 0L
-            }
-        }
+        val earlyTuples = tuplesWithSupportRow(1)
+        val lateTuples = tuplesWithSupportRow(survivingRows - 1)
 
         for (interval in listOf(false, true)) {
-            val earlyState = rootPropagatedState(
-                intProblem(
-                    Table(xs, earlyTuples, hi = if (interval) earlyTuples else null),
-                    *Array(arity) { IntDomain(0, 1) },
-                ),
-            )
-            val lateState = rootPropagatedState(
-                intProblem(
-                    Table(xs, lateTuples, hi = if (interval) lateTuples else null),
-                    *Array(arity) { IntDomain(0, 1) },
-                ),
-            )
-
-            earlyState.currentLevel = 1
-            lateState.currentLevel = 1
-            check(earlyState.tightenIntMax(0, 0L))
-            check(lateState.tightenIntMax(0, 0L))
-            val earlyBefore = earlyState.work
-            assertNull(earlyState.runToFixpoint(allFactors = false))
-            val earlySweepWork = earlyState.work - earlyBefore
-            val earlyVisits = requireNotNull(earlyState.tableBitsetScratch).lastSweepSupportVisits
-
-            val lateBefore = lateState.work
-            assertNull(lateState.runToFixpoint(allFactors = false))
-            val lateSweepWork = lateState.work - lateBefore
-            val lateVisits = requireNotNull(lateState.tableBitsetScratch).lastSweepSupportVisits
+            fun runSweep(tuples: LongArray): Triple<PropagationState, Long, Long> {
+                val table = Table(xs, tuples, hi = if (interval) tuples else null)
+                val state = rootPropagatedState(intProblem(table, *Array(arity) { IntDomain(0, 1) }))
+                state.currentLevel = 1
+                check(state.tightenIntMax(0, 0L))
+                val before = state.work
+                assertNull(state.runToFixpoint(allFactors = false))
+                val visits = requireNotNull(state.tableBitsetScratch).lastSweepSupportVisits
+                return Triple(state, state.work - before, visits)
+            }
+            val (earlyState, earlyWork, earlyVisits) = runSweep(earlyTuples)
+            val (lateState, lateWork, lateVisits) = runSweep(lateTuples)
 
             assertTrue(earlyVisits < lateVisits)
-            assertEquals(lateSweepWork, earlySweepWork)
+            assertEquals(lateWork, earlyWork)
             for (col in 1 until arity) {
                 assertEquals(IntDomain(0, 1), earlyState.intDomains[col])
                 assertEquals(IntDomain(0, 1), lateState.intDomains[col])
@@ -87,23 +79,6 @@ class TablePropagatorSupportSweepTest {
 
     @Test
     fun `wildcard retirement and changed column filtering preserve slice budget boundaries`() {
-        val xs = intArrayOf(0, 1, 2, 3, 4, 5)
-        val earlyLo = longArrayOf(
-            0, 0, 0, 0, 0, 0,
-            0, 1, 1, 0, 0, 0,
-            0, 1, 0, 1, 0, 0,
-            0, 1, 0, 0, 1, 0,
-            0, 1, 0, 0, 0, 1,
-            1, 0, 0, 0, 0, 0,
-        )
-        val earlyHi = longArrayOf(
-            0, 0, 0, 0, 0, 0,
-            0, 1, 1, 1, 1, 1,
-            0, 1, 1, 1, 1, 1,
-            0, 1, 1, 1, 1, 1,
-            0, 1, 1, 1, 1, 1,
-            1, 0, 1, 1, 1, 1,
-        )
         val lateLo = longArrayOf(
             0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0,
@@ -120,37 +95,31 @@ class TablePropagatorSupportSweepTest {
             0, 1, 1, 1, 1, 1,
             1, 0, 1, 1, 1, 1,
         )
-
-        val early = rootPropagatedState(intProblem(Table(xs, earlyLo, hi = earlyHi), *Array(6) { IntDomain(0, 1) }))
-        val late = rootPropagatedState(intProblem(Table(xs, lateLo, hi = lateHi), *Array(6) { IntDomain(0, 1) }))
+        val early = rootPropagatedState(
+            intProblem(Table(wildcardXs, earlyWildcardLo, hi = earlyWildcardHi), *Array(6) { IntDomain(0, 1) }),
+        )
+        val late = rootPropagatedState(
+            intProblem(Table(wildcardXs, lateLo, hi = lateHi), *Array(6) { IntDomain(0, 1) }),
+        )
         assertEquals(late.work, early.work)
-        val earlyRoot = early.mark()
-        val lateRoot = late.mark()
 
-        val earlyBudget = SliceBudget({ 0L }, { 0L }, { early.work })
-        val lateBudget = SliceBudget({ 0L }, { 0L }, { late.work })
-        earlyBudget.begin(Long.MAX_VALUE, sliceNodes = 1L)
-        lateBudget.begin(Long.MAX_VALUE, sliceNodes = 1L)
-
-        var earlySteps = 0
-        var lateSteps = 0
-        while (!earlyBudget.expired() && earlySteps < 200) {
-            early.currentLevel = 1
-            check(early.tightenIntMax(0, 0L))
-            assertNull(early.runToFixpoint(allFactors = false))
-            early.undoTo(earlyRoot)
-            earlySteps++
+        fun exhaustBudget(state: PropagationState): Int {
+            val root = state.mark()
+            val budget = SliceBudget({ 0L }, { 0L }, { state.work }).apply { begin(Long.MAX_VALUE, sliceNodes = 1L) }
+            var steps = 0
+            while (!budget.expired() && steps < 200) {
+                state.currentLevel = 1
+                check(state.tightenIntMax(0, 0L))
+                assertNull(state.runToFixpoint(allFactors = false))
+                state.undoTo(root)
+                steps++
+            }
+            assertTrue(budget.expired())
+            return steps
         }
-        while (!lateBudget.expired() && lateSteps < 200) {
-            late.currentLevel = 1
-            check(late.tightenIntMax(0, 0L))
-            assertNull(late.runToFixpoint(allFactors = false))
-            late.undoTo(lateRoot)
-            lateSteps++
-        }
+        val earlySteps = exhaustBudget(early)
+        val lateSteps = exhaustBudget(late)
 
-        assertTrue(earlyBudget.expired())
-        assertTrue(lateBudget.expired())
         assertTrue(earlySteps > 1)
         assertEquals(lateSteps, earlySteps)
         assertEquals(late.work, early.work)
@@ -162,24 +131,9 @@ class TablePropagatorSupportSweepTest {
 
     @Test
     fun `single unit grants finish bitset sweep when skipped column work exceeds grant size`() {
-        val xs = intArrayOf(0, 1, 2, 3, 4, 5)
-        val lo = longArrayOf(
-            0, 0, 0, 0, 0, 0,
-            0, 1, 1, 0, 0, 0,
-            0, 1, 0, 1, 0, 0,
-            0, 1, 0, 0, 1, 0,
-            0, 1, 0, 0, 0, 1,
-            1, 0, 0, 0, 0, 0,
+        val problem = intProblem(
+            Table(wildcardXs, earlyWildcardLo, hi = earlyWildcardHi), *Array(6) { IntDomain(0, 1) },
         )
-        val hi = longArrayOf(
-            0, 0, 0, 0, 0, 0,
-            0, 1, 1, 1, 1, 1,
-            0, 1, 1, 1, 1, 1,
-            0, 1, 1, 1, 1, 1,
-            0, 1, 1, 1, 1, 1,
-            1, 0, 1, 1, 1, 1,
-        )
-        val problem = intProblem(Table(xs, lo, hi = hi), *Array(6) { IntDomain(0, 1) })
         val direct = rootPropagatedState(problem, resumable = true)
         direct.levelToDecisionVar.add(0)
         direct.currentLevel = 1
@@ -207,53 +161,38 @@ class TablePropagatorSupportSweepTest {
             }
         }
 
-        assertTrue(finished)
-        assertTrue(steps > 1)
-        for (col in xs.indices) {
-            assertEquals(direct.intDomains[col], resumable.intDomains[col])
-        }
+        assertTrue(finished && steps > 1)
+        for (col in wildcardXs.indices) assertEquals(direct.intDomains[col], resumable.intDomains[col])
     }
 
     @Test
     fun `column retirement still filters trailing dead rows and restores them after undo`() {
-        val tuples = longArrayOf(
-            // First two rows fully support columns 1 and 2 while x0 = 0.
-            0, 0, 0,
-            0, 1, 1,
-            // Trailing rows require x0 = 1 and carry values 2 and 3 in later checks.
-            1, 0, 2,
-            1, 1, 3,
-        )
+        val tuples = longArrayOf(0, 0, 0, 0, 1, 1, 1, 0, 2, 1, 1, 3)
         for (interval in listOf(false, true)) {
-            val problem = intProblem(
-                Table(intArrayOf(0, 1, 2), tuples, hi = if (interval) tuples else null),
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 3),
+            val state = rootPropagatedState(
+                intProblem(
+                    Table(intArrayOf(0, 1, 2), tuples, hi = if (interval) tuples else null),
+                    IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3),
+                ),
             )
-            val state = rootPropagatedState(problem)
             val root = state.mark()
 
-            // Level 1: x0 = 0 retires col 1 immediately; trailing rows must still be filtered out.
             state.currentLevel = 1
             check(state.tightenIntMax(0, 0L))
             assertNull(state.runToFixpoint(allFactors = false))
             assertEquals(IntDomain(0, 1), state.intDomains[1])
             assertEquals(IntDomain(0, 1), state.intDomains[2])
 
-            // Level 2: narrowing col 1 to 1 must leave only (0, 1, 1), not the already-filtered (1, 1, 3).
             val level1 = state.mark()
             state.currentLevel = 2
             check(state.tightenIntMin(1, 1L))
             assertNull(state.runToFixpoint(allFactors = false))
             assertEquals(IntDomain(1, 1), state.intDomains[2])
 
-            // Undo to level 1 and check conflict with x2 = 2.
             state.undoTo(level1)
             state.currentLevel = 2
             assertFalse(state.tightenIntMin(2, 2L))
 
-            // Undo to root and switch to sibling branch x0 = 1; trailing rows must be restored.
             state.undoTo(root)
             state.currentLevel = 1
             check(state.tightenIntMin(0, 1L))
@@ -261,7 +200,6 @@ class TablePropagatorSupportSweepTest {
             assertEquals(IntDomain(0, 1), state.intDomains[1])
             assertEquals(IntDomain(2, 3), state.intDomains[2])
 
-            // Further narrow col 1 on sibling branch to confirm baseline tracking after undo.
             state.currentLevel = 2
             check(state.tightenIntMax(1, 0L))
             assertNull(state.runToFixpoint(allFactors = false))
@@ -272,26 +210,15 @@ class TablePropagatorSupportSweepTest {
     @Test
     fun `interval column retirement across word boundaries and sparse domains preserves exact pruning`() {
         val sparse = SurvivorsDomain(0, 130, longArrayOf(0, 63, 64, 130))
-        val lo = longArrayOf(
-            // col 0: unsupported 2; col 1: wildcard; col 2: multi-word full coverage; col 3: sparse; col 4: prunes 1.
-            0, -5, 0, 0, 0,
-            1, 0, 64, 64, 2,
-            0, 1, 30, 130, 0,
+        val lo = longArrayOf(0, -5, 0, 0, 0, 1, 0, 64, 64, 2, 0, 1, 30, 130, 0)
+        val hi = longArrayOf(0, 200, 63, 63, 0, 1, 1, 130, 64, 2, 0, 1, 90, 130, 0)
+        val state = PropagationState(
+            intProblem(
+                Table(intArrayOf(0, 1, 2, 3, 4), lo, hi = hi),
+                IntDomain(0, 2), IntDomain(0, 5), IntDomain(0, 130), sparse, IntDomain(0, 2),
+            ),
+            Assumptions.None,
         )
-        val hi = longArrayOf(
-            0, 200, 63, 63, 0,
-            1, 1, 130, 64, 2,
-            0, 1, 90, 130, 0,
-        )
-        val problem = intProblem(
-            Table(intArrayOf(0, 1, 2, 3, 4), lo, hi = hi),
-            IntDomain(0, 2),
-            IntDomain(0, 5),
-            IntDomain(0, 130),
-            sparse,
-            IntDomain(0, 2),
-        )
-        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
 
@@ -304,27 +231,19 @@ class TablePropagatorSupportSweepTest {
 
     @Test
     fun `short grants finish bitset sweep and pruning after out of order column retirement`() {
-        val rows = 160
         val arity = 5
-        val lo = LongArray(rows * arity) { cell ->
+        val lo = LongArray(160 * arity) { cell ->
             val r = cell / arity
             when (cell % arity) {
-                0 -> (r % 3).toLong() // supports 0..2 out of 0..3 -> stays active
-                1 -> (r % 2).toLong() // retires on row 1
-                2 -> if (r == 0) 0L else 1L // retires on row 1 (swapped with col 4)
-                3 -> (r % 2).toLong() // retires on row 1
-                else -> (r % 2 * 2).toLong() // supports 0 and 2 out of 0..3 -> stays active
+                0 -> (r % 3).toLong()
+                1, 3 -> (r % 2).toLong()
+                2 -> if (r == 0) 0L else 1L
+                else -> (r % 2 * 2).toLong()
             }
         }
+        val domains = arrayOf(IntDomain(0, 3), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3))
         for (interval in listOf(false, true)) {
             val table = Table(IntArray(arity) { it }, lo, hi = if (interval) lo else null)
-            val domains = arrayOf(
-                IntDomain(0, 3),
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 3),
-            )
             val reference = PropagationState(intProblem(table, *domains), Assumptions.None)
             assertNull(reference.runToFixpoint(allFactors = true))
 
@@ -338,16 +257,13 @@ class TablePropagatorSupportSweepTest {
             }
 
             assertFalse(state.rootFixpointPending)
-            for (col in 0 until arity) {
-                assertEquals(reference.intDomains[col], state.intDomains[col])
-            }
+            for (col in 0 until arity) assertEquals(reference.intDomains[col], state.intDomains[col])
         }
     }
 
     @Test
     fun `short warm grants resume after undo and changed column feasibility detects conflict`() {
-        val rows = 64
-        val lo = LongArray(rows * 3) { cell ->
+        val lo = LongArray(64 * 3) { cell ->
             val r = cell / 3
             when (cell % 3) {
                 0 -> (r % 2).toLong()
@@ -355,13 +271,10 @@ class TablePropagatorSupportSweepTest {
                 else -> if (r < 32) (r % 2).toLong() else 2L
             }
         }
-        val problem = intProblem(
-            Table(intArrayOf(0, 1, 2), lo, hi = lo),
-            IntDomain(0, 1),
-            IntDomain(0, 1),
-            IntDomain(0, 2),
+        val state = rootPropagatedState(
+            intProblem(Table(intArrayOf(0, 1, 2), lo, hi = lo), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
+            resumable = true,
         )
-        val state = rootPropagatedState(problem, resumable = true)
         val root = state.mark()
 
         state.levelToDecisionVar.add(1)

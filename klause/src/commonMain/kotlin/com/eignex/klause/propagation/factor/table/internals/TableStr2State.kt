@@ -137,18 +137,11 @@ internal class TableStr2State(
     )
 
     private inline fun commitImpl(poll: () -> Unit, checkStop: () -> Unit) {
-        if (index != null) {
-            for (col in xs.indices) {
-                poll()
-                val swept = requireNotNull(sweepDomains[col])
-                if (baseline[col] !== swept) baseline[col] = swept
-            }
-        } else {
-            for (col in xs.indices) {
-                checkStop()
-                val swept = requireNotNull(sweepDomains[col])
-                if (baseline[col] !== swept) baseline[col] = swept
-            }
+        val indexed = index != null
+        for (col in xs.indices) {
+            if (indexed) poll() else checkStop()
+            val swept = requireNotNull(sweepDomains[col])
+            if (baseline[col] !== swept) baseline[col] = swept
         }
         started = true
     }

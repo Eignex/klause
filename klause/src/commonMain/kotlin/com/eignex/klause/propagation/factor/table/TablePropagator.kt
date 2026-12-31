@@ -169,7 +169,7 @@ internal class TablePropagator(
         val bestLits = IntArrayList()
         visitRemovedRows(state, col, kind, value) { row ->
             state.checkFiniteWork()
-            if (kind != VALUE && cellAt(state, row, col, snapshot, null) == Cell.KILLED) return@visitRemovedRows
+            if (kind != VALUE && cellKilled(state, row, col, snapshot)) return@visitRemovedRows
             val killed = explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)
             check(killed) { "a removed ground value must have no historical support" }
         }
@@ -210,7 +210,7 @@ internal class TablePropagator(
             state.checkFiniteWork()
             if (!explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)) {
                 // The table cannot fail with a tuple standing, so a conflict found elsewhere rests on every domain.
-                for (c in 0 until arity) columnLiterals(state, c, snapshot, out)
+                for (c in 0 until arity) citeColumn(state, c, snapshot, null, out)
                 return out.toArray()
             }
         }
@@ -243,7 +243,7 @@ internal class TablePropagator(
         val otherCols = order.cols
         for (row in 0 until numTuples) {
             state.checkFiniteWork()
-            if (cellAt(state, row, col, snapshot, null) == Cell.KILLED) continue
+            if (cellKilled(state, row, col, snapshot)) continue
             val a = maxOf(cellLo(row, col), colMin)
             val b = minOf(cellHi(row, col), colMax)
             val cellMask = if (useMask) bitRangeMask((a - colMin).toInt(), (b - colMin).toInt()) else 0L
@@ -369,31 +369,10 @@ internal class TablePropagator(
             commitSingleLiteral(bestSingleLit, bestKind, bestCol, order, out)
             return true
         }
-        if (knownKiller >= 0 && order.posOf[knownKiller] >= citedCount) {
-            pick.clear()
-            val res = evalCell(state, row, knownKiller, snapshot, order, pick)
-            if (res != CELL_LIVE) {
-                killed = true
-                if (res == CELL_COVERED) return true
-                if (res == CELL_KILLED_LOWER || res == CELL_KILLED_UPPER || pick.size == 1) {
-                    commitSingleLiteral(pick[0], res, knownKiller, order, out)
-                    order.promoteColumn(knownKiller)
-                    return true
-                }
-                if (pick.size < bestCost) {
-                    bestCost = pick.size
-                    bestKind = res
-                    bestCol = knownKiller
-                    copyInto(pick, bestLits)
-                }
-            }
-        }
-        for (pos in citedCount until cols.size) {
-            val c = cols[pos]
-            if (c == knownKiller) continue
+        fun tryUncited(c: Int): Boolean {
             pick.clear()
             val res = evalCell(state, row, c, snapshot, order, pick)
-            if (res == CELL_LIVE) continue
+            if (res == CELL_LIVE) return false
             killed = true
             if (res == CELL_COVERED) return true
             if (res == CELL_KILLED_LOWER || res == CELL_KILLED_UPPER || pick.size == 1) {
@@ -407,6 +386,12 @@ internal class TablePropagator(
                 bestCol = c
                 copyInto(pick, bestLits)
             }
+            return false
+        }
+        if (knownKiller >= 0 && order.posOf[knownKiller] >= citedCount && tryUncited(knownKiller)) return true
+        for (pos in citedCount until cols.size) {
+            val c = cols[pos]
+            if (c != knownKiller && tryUncited(c)) return true
         }
         if (!killed) return false
         for (i in 0 until bestLits.size) out.add(bestLits[i])
@@ -454,7 +439,7 @@ internal class TablePropagator(
         }
         if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return CELL_LIVE
         val before = into?.size ?: 0
-        if (interiorCell(c, lo, hiC, snapshot, into) == Cell.LIVE) return CELL_LIVE
+        if (!interiorCellKilled(c, lo, hiC, snapshot, into)) return CELL_LIVE
         if (into != null && into.size == before) return CELL_COVERED
         return CELL_KILLED_INTERIOR
     }
@@ -463,7 +448,7 @@ internal class TablePropagator(
         state: PropagationState,
         col: Int,
         snapshot: ExplanationSnapshot,
-        order: ColumnOrder,
+        order: ColumnOrder?,
         out: LitSet,
     ) {
         val v = xs[col]
@@ -472,80 +457,53 @@ internal class TablePropagator(
         var cited = false
         if (d.min > root.min) {
             out.add(snapshot.lowerLiteral(col))
-            order.markLowerCited(col)
+            order?.markLowerCited(col)
             cited = true
         }
         if (d.max < root.max) {
             out.add(snapshot.upperLiteral(col))
-            order.markUpperCited(col)
+            order?.markUpperCited(col)
             cited = true
         }
         if (d.holeCount > 0) {
             snapshot.intervals[v].cite(d.min, d.max, out::add)
             cited = true
         }
-        if (cited) order.promoteColumn(col)
+        if (cited) order?.promoteColumn(col)
     }
 
-    private enum class Cell { LIVE, KILLED }
-
-    // When the cell missed column c's historical domain, adds the literals saying so: the bound it fell past and
-    // each interior exclusion on the path. Root facts need no literal.
-    @Suppress("NOTHING_TO_INLINE") // The support scan checks endpoints without collecting literals.
-    private inline fun cellAt(
-        state: PropagationState,
-        row: Int,
-        c: Int,
-        snapshot: ExplanationSnapshot,
-        into: IntArrayList?,
-    ): Cell {
+    private fun cellKilled(state: PropagationState, row: Int, c: Int, snapshot: ExplanationSnapshot): Boolean {
         state.checkFiniteWork()
         val lo = cellLo(row, c)
         val hiC = hi?.get(row * arity + c) ?: lo
         val min = snapshot.minima[c]
         val max = snapshot.maxima[c]
-        if (hiC < min || lo > max) {
-            if (into != null) {
-                if (hiC < min && hiC >= snapshot.rootMin[c]) into.add(snapshot.lowerLiteral(c))
-                if (lo > max && lo <= snapshot.rootMax[c]) into.add(snapshot.upperLiteral(c))
-            }
-            return Cell.KILLED
-        }
+        if (hiC < min || lo > max) return true
         // A cell covering either endpoint or a contiguous domain has a witness even in a sparse domain.
-        if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return Cell.LIVE
-        return interiorCell(c, lo, hiC, snapshot, into)
+        if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return false
+        return interiorCellKilled(c, lo, hiC, snapshot, null)
     }
 
-    private fun interiorCell(
+    private fun interiorCellKilled(
         c: Int,
         lo: Long,
         hiC: Long,
         snapshot: ExplanationSnapshot,
         into: IntArrayList?,
-    ): Cell {
+    ): Boolean {
         val d = snapshot.domains[c]
         if (lo == hiC) {
-            if (lo in d) return Cell.LIVE
+            if (lo in d) return false
             val hole = snapshot.points.hole(c, lo, into != null)
-            if (hole == CARVED_LATER) return Cell.LIVE
+            if (hole == CARVED_LATER) return false
             if (hole >= 0) into?.add(hole)
-            return Cell.KILLED
+            return true
         }
-        if (d.overlapsRange(lo, hiC)) return Cell.LIVE
+        if (d.overlapsRange(lo, hiC)) return false
         val history = snapshot.intervals[xs[c]]
-        if (history.hasLaterHole(lo, hiC)) return Cell.LIVE
+        if (history.hasLaterHole(lo, hiC)) return false
         if (into != null) history.cite(lo, hiC) { into.add(it) }
-        return Cell.KILLED
-    }
-
-    // Historical bounds above the root and the holes carved on the path inside them.
-    private fun columnLiterals(state: PropagationState, col: Int, snapshot: ExplanationSnapshot, out: LitSet) {
-        val v = xs[col]
-        val root = state.rootDomains[v]
-        val d = snapshot.domains[col]
-        if (d.min > root.min) out.add(snapshot.lowerLiteral(col))
-        if (d.max < root.max) out.add(snapshot.upperLiteral(col))
-        if (d.holeCount > 0) snapshot.intervals[v].cite(d.min, d.max, out::add)
+        return true
     }
 
     // One explanation is synchronous, so its historical reads are stable. Keeping this cache local
@@ -624,18 +582,15 @@ internal class TablePropagator(
             posOf[c] = pos
         }
 
-        fun markLowerCited(c: Int) {
-            lowerCited[c] = true
-            if (!hasAliases) return
-            val v = xs[c]
-            for (k in xs.indices) if (xs[k] == v) lowerCited[k] = true
-        }
+        fun markLowerCited(c: Int) = markCited(c, lowerCited)
 
-        fun markUpperCited(c: Int) {
-            upperCited[c] = true
+        fun markUpperCited(c: Int) = markCited(c, upperCited)
+
+        private fun markCited(c: Int, cited: BooleanArray) {
+            cited[c] = true
             if (!hasAliases) return
             val v = xs[c]
-            for (k in xs.indices) if (xs[k] == v) upperCited[k] = true
+            for (k in xs.indices) if (xs[k] == v) cited[k] = true
         }
 
         fun promoteColumn(c: Int) {
@@ -772,33 +727,13 @@ internal class TablePropagator(
 
     private fun propagateDirect(state: PropagationState, s: TableStr2State, bitsetEligible: Boolean): Boolean {
         try {
-            val gc = groupCache
-            var contiguous = false
-            var mins: LongArray? = null
-            var maxs: LongArray? = null
-            if (gc != null && bitsetEligible && !gc.hasNoop) {
-                contiguous = true
-                mins = LongArray(arity)
-                maxs = LongArray(arity)
-                for (col in 0 until arity) {
-                    state.checkFiniteWork()
-                    val d = state.intDomains[xs[col]]
-                    mins[col] = d.min
-                    maxs[col] = d.max
-                    if (d.holeCount != 0L) contiguous = false
-                }
-            }
-            val ok = if (bitsetEligible) propagateBitset(state, s) else propagateWide(state, s)
-            if (ok) {
-                s.commit()
-                if (gc != null && contiguous && mins != null && maxs != null) {
-                    gc.recordIfUnchanged(mins, maxs) { col ->
-                        state.checkFiniteWork()
-                        state.intDomains[xs[col]]
-                    }
-                }
-            }
-            return ok
+            return runSweep(
+                state = state,
+                bitsetEligible = bitsetEligible,
+                poll = { state.checkFiniteWork() },
+                sweep = { if (bitsetEligible) propagateBitset(state, s) else propagateWide(state, s) },
+                commit = { s.commit() },
+            )
         } catch (stop: FinitePropagationInterrupted) {
             s.started = false
             s.resumeNext = true
@@ -815,7 +750,18 @@ internal class TablePropagator(
         val paused = s.ensurePausedSweep()
         paused.snapshotDomains(state)
         val pass = iterator<Boolean?> {
-            yield(runResumableSweep(state, s, paused, bitsetEligible))
+            yield(
+                runSweep(
+                    state = state,
+                    bitsetEligible = bitsetEligible,
+                    poll = { funded { state.checkFiniteWork() } },
+                    sweep = {
+                        if (bitsetEligible) propagateBitsetFunded(state, s, paused)
+                        else propagateWideFunded(state, s, paused)
+                    },
+                    commit = { s.run { commitFunded() } },
+                ),
+            )
         }
         s.started = false
         val ok = paused.advance(state, pass)
@@ -824,11 +770,12 @@ internal class TablePropagator(
         return ok
     }
 
-    private suspend fun SequenceScope<Boolean?>.runResumableSweep(
+    private inline fun runSweep(
         state: PropagationState,
-        s: TableStr2State,
-        paused: TablePausedSweep,
         bitsetEligible: Boolean,
+        poll: () -> Unit,
+        sweep: () -> Boolean,
+        commit: () -> Unit,
     ): Boolean {
         val gc = groupCache
         var contiguous = false
@@ -839,24 +786,18 @@ internal class TablePropagator(
             mins = LongArray(arity)
             maxs = LongArray(arity)
             for (col in 0 until arity) {
-                funded { state.checkFiniteWork() }
+                poll()
                 val d = state.intDomains[xs[col]]
                 mins[col] = d.min
                 maxs[col] = d.max
                 if (d.holeCount != 0L) contiguous = false
             }
         }
-        val ok = if (bitsetEligible) {
-            propagateBitsetFunded(state, s, paused)
-        } else {
-            propagateWideFunded(state, s, paused)
-        }
+        val ok = sweep()
         if (ok) {
-            s.run { commitFunded() }
+            commit()
             if (gc != null && contiguous && mins != null && maxs != null) {
-                gc.recordIfUnchanged(mins, maxs, onStep = { funded { state.checkFiniteWork() } }) {
-                    state.intDomains[xs[it]]
-                }
+                gc.recordIfUnchanged(mins, maxs, onStep = poll) { state.intDomains[xs[it]] }
             }
         }
         return ok
@@ -1036,16 +977,14 @@ internal class TablePropagator(
         return ok
     }
 
+    // Separate non-inline direct stages keep HotSpot C2 compilation independent for sweep and prune loops.
     private fun sweepBitsetSupportsDirect(
         state: PropagationState,
         s: TableStr2State,
         scratch: BitsetScratch,
         delta: Boolean,
     ): Int = sweepBitsetSupports(
-        state = state,
-        s = s,
-        scratch = scratch,
-        delta = delta,
+        state, s, scratch, delta,
         poll = { state.checkFiniteWork() },
         charge = { chargeTableWork(state, it) },
         rebuildLive = { s.rebuildLive() },
@@ -1053,8 +992,7 @@ internal class TablePropagator(
 
     private fun pruneBitsetColumnsDirect(state: PropagationState, scratch: BitsetScratch): Boolean =
         pruneBitsetColumns(
-            state = state,
-            scratch = scratch,
+            state, scratch,
             poll = { state.checkFiniteWork() },
             charge = { chargeTableWork(state, it) },
             coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
@@ -1073,10 +1011,7 @@ internal class TablePropagator(
         val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
         state.tableBitsetScratch = null
         val status = sweepBitsetSupports(
-            state = state,
-            s = s,
-            scratch = scratch,
-            delta = delta,
+            state, s, scratch, delta,
             poll = { funded { state.checkFiniteWork() } },
             charge = { chargeTableWorkFunded(state, it) },
             rebuildLive = { s.run { rebuildLiveFunded() } },
@@ -1085,8 +1020,7 @@ internal class TablePropagator(
             SWEEP_CONFLICT -> false
             SWEEP_ALL_SUPPORTED -> true
             else -> pruneBitsetColumns(
-                state = state,
-                scratch = scratch,
+                state, scratch,
                 poll = { funded { state.checkFiniteWork() } },
                 charge = { chargeTableWorkFunded(state, it) },
                 coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
@@ -1207,46 +1141,34 @@ internal class TablePropagator(
                     val hiC = hiArr[cell]
                     val colLo = domLo[col]
                     val colHi = domHi[col]
-                    if (lo <= colLo && hiC >= colHi) {
+                    // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
+                    val retired = if (lo <= colLo && hiC >= colHi) {
+                        true
+                    } else {
+                        val bits = requireNotNull(supportBits[col])
+                        val first = (maxOf(lo, colLo) - colLo).toInt()
+                        val lastBit = (minOf(hiC, colHi) - colLo).toInt()
+                        if (first == lastBit) {
+                            val word = first ushr 6
+                            val mask = 1L shl (first and 63)
+                            if (bits[word] and mask == 0L) {
+                                bits[word] = bits[word] or mask
+                                --remainingSupports[col] == 0
+                            } else {
+                                false
+                            }
+                        } else {
+                            val added = PackedBits.fillRangeCount(bits, first, lastBit + 1, poll)
+                            added > 0 && (remainingSupports[col] - added).also { remainingSupports[col] = it } == 0
+                        }
+                    }
+                    if (retired) {
                         val last = --activeCount
                         if (k != last) {
                             activeCols[k] = activeCols[last]
                             activeOrderChanged = true
                         }
                         continue
-                    }
-                    // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
-                    val bits = requireNotNull(supportBits[col])
-                    val first = (maxOf(lo, colLo) - colLo).toInt()
-                    val lastBit = (minOf(hiC, colHi) - colLo).toInt()
-                    if (first == lastBit) {
-                        val word = first ushr 6
-                        val mask = 1L shl (first and 63)
-                        if (bits[word] and mask == 0L) {
-                            bits[word] = bits[word] or mask
-                            if (--remainingSupports[col] == 0) {
-                                val last = --activeCount
-                                if (k != last) {
-                                    activeCols[k] = activeCols[last]
-                                    activeOrderChanged = true
-                                }
-                                continue
-                            }
-                        }
-                    } else {
-                        val added = PackedBits.fillRangeCount(bits, first, lastBit + 1, poll)
-                        if (added > 0) {
-                            val rem = remainingSupports[col] - added
-                            remainingSupports[col] = rem
-                            if (rem == 0) {
-                                val last = --activeCount
-                                if (k != last) {
-                                    activeCols[k] = activeCols[last]
-                                    activeOrderChanged = true
-                                }
-                                continue
-                            }
-                        }
                     }
                     k++
                 }
@@ -1591,19 +1513,10 @@ internal class TablePropagator(
         minSup: Long,
         maxSup: Long,
         sharedReason: IntArray?,
-    ): Boolean {
-        val v = xs[col]
-        val perValue = hi == null && state.currentLevel != 0 && state.undoLogging
-        if (minSup > state.intDomains[v].min) {
-            val reason = if (perValue) groundReason(state, col, LOWER, minSup) else sharedReason
-            if (!state.tightenIntMin(v, minSup, reason)) return false
-        }
-        if (maxSup < state.intDomains[v].max) {
-            val reason = if (perValue) groundReason(state, col, UPPER, maxSup) else sharedReason
-            if (!state.tightenIntMax(v, maxSup, reason)) return false
-        }
-        return true
-    }
+    ): Boolean = tightenColumnBoundsImpl(state, col, minSup, maxSup, sharedReason,
+        { v, min, reason -> state.tightenIntMin(v, min, reason) },
+        { v, max, reason -> state.tightenIntMax(v, max, reason) },
+    )
 
     private suspend fun SequenceScope<Boolean?>.tightenColumnBoundsFunded(
         state: PropagationState,
@@ -1612,16 +1525,32 @@ internal class TablePropagator(
         minSup: Long,
         maxSup: Long,
         sharedReason: IntArray?,
+    ): Boolean = tightenColumnBoundsImpl(state, col, minSup, maxSup, sharedReason,
+        { v, min, reason -> commitMutation(state, paused, v) { state.tightenIntMin(v, min, reason) } },
+        { v, max, reason -> commitMutation(state, paused, v) { state.tightenIntMax(v, max, reason) } },
+    )
+
+    @Suppress("LongParameterList")
+    private inline fun tightenColumnBoundsImpl(
+        state: PropagationState,
+        col: Int,
+        minSup: Long,
+        maxSup: Long,
+        sharedReason: IntArray?,
+        tightenMin: (Int, Long, IntArray?) -> Boolean,
+        tightenMax: (Int, Long, IntArray?) -> Boolean,
     ): Boolean {
         val v = xs[col]
         val perValue = hi == null && state.currentLevel != 0 && state.undoLogging
-        if (minSup > state.intDomains[v].min) {
-            val reason = if (perValue) groundReason(state, col, LOWER, minSup) else sharedReason
-            if (!commitMutation(state, paused, v) { state.tightenIntMin(v, minSup, reason) }) return false
+        if (minSup > state.intDomains[v].min &&
+            !tightenMin(v, minSup, if (perValue) groundReason(state, col, LOWER, minSup) else sharedReason)
+        ) {
+            return false
         }
-        if (maxSup < state.intDomains[v].max) {
-            val reason = if (perValue) groundReason(state, col, UPPER, maxSup) else sharedReason
-            if (!commitMutation(state, paused, v) { state.tightenIntMax(v, maxSup, reason) }) return false
+        if (maxSup < state.intDomains[v].max &&
+            !tightenMax(v, maxSup, if (perValue) groundReason(state, col, UPPER, maxSup) else sharedReason)
+        ) {
+            return false
         }
         return true
     }
