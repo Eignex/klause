@@ -239,18 +239,9 @@ internal class SmtSessionChecks(
             decisions++
         }
 
-        override fun onCommitBoolean(literal: Int, decisionLevel: Int) {
-            decisions++
-        }
-
         override fun onConflict(decision: SearchDecision?) {
             conflicts++
             branching.onConflict(decision)
-        }
-
-        override fun onConflictBoolean(literal: Int) {
-            conflicts++
-            branching.onConflictBoolean(literal)
         }
 
         override fun onLearnedConflict(conflict: SearchLearnedConflict) {
