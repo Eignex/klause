@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 
 // The policy columns every learned row store keeps, whichever engine owns the row's payload and watches.
@@ -375,38 +374,6 @@ internal open class LearnedPolicyRows(
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
         const val ADMISSION_INTS = 2
-    }
-}
-
-// Compact grow-on-demand per-slot bitset used to mirror retired slots or dirty watch lists without touching row pages.
-internal class SlotBitSet {
-    private var words: LongArray = emptyLongArray()
-
-    val wordCount: Long get() = words.size.toLong()
-
-    operator fun get(index: Int): Boolean {
-        val word = index ushr 6
-        return word < words.size && (words[word] and (1L shl index)) != 0L
-    }
-
-    fun set(index: Int) {
-        val word = index ushr 6
-        if (word >= words.size) words = words.copyOf(maxOf(word + 1, words.size * 2))
-        words[word] = words[word] or (1L shl index)
-    }
-
-    fun clear(index: Int) {
-        val word = index ushr 6
-        if (word < words.size) words[word] = words[word] and (1L shl index).inv()
-    }
-
-    fun ensureBitCapacity(bitCount: Int) {
-        val needed = (bitCount + 63) ushr 6
-        if (needed > words.size) words = words.copyOf(needed)
-    }
-
-    fun reset() {
-        words = emptyLongArray()
     }
 }
 

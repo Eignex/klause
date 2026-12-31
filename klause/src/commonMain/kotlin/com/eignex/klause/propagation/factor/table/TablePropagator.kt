@@ -32,7 +32,6 @@ import com.eignex.klause.propagation.factor.table.internals.chargeTableWork
 import com.eignex.klause.propagation.factor.table.internals.chargeTableWorkFunded
 import com.eignex.klause.propagation.factor.table.internals.firstSetBit
 import com.eignex.klause.propagation.factor.table.internals.lastSetBit
-import com.eignex.klause.propagation.factor.table.internals.setBitRangeCount
 import com.eignex.klause.propagation.factor.table.internals.supportsFunded
 import com.eignex.klause.propagation.funded
 import com.eignex.klause.propagation.lazyReasonSlots
@@ -46,6 +45,7 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.storage.PackedBits
 
 internal class TablePropagator(
     private val xs: IntArray,
@@ -1234,7 +1234,7 @@ internal class TablePropagator(
                             }
                         }
                     } else {
-                        val added = setBitRangeCount(bits, first, lastBit, poll)
+                        val added = PackedBits.fillRangeCount(bits, first, lastBit + 1, poll)
                         if (added > 0) {
                             val rem = remainingSupports[col] - added
                             remainingSupports[col] = rem
