@@ -222,24 +222,6 @@ class LearnedPolicyRowsTest {
     }
 
     @Test
-    fun `slot bitset should track high indices and release words on reset`() {
-        val bits = SlotBitSet()
-        bits.set(0)
-        bits.set(63)
-        bits.set(130)
-
-        assertTrue(bits[0])
-        assertTrue(bits[63])
-        assertTrue(bits[130])
-        assertFalse(bits[64])
-        bits.clear(63)
-        assertFalse(bits[63])
-        bits.reset()
-        assertEquals(0L, bits.wordCount)
-        assertFalse(bits[130])
-    }
-
-    @Test
     fun `learned clause queue should compact retired entries and remap surviving handles`() {
         val queue = LearnedClauseQueue()
         for (fid in intArrayOf(10, 11, 12, 13, 14)) queue.add(fid)

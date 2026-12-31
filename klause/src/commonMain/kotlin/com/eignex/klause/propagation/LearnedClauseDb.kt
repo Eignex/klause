@@ -3,8 +3,9 @@ package com.eignex.klause.propagation
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedPolicyRows
-import com.eignex.klause.solver.search.SlotBitSet
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.storage.wordCount
 
 // Every learned constraint is stored as a `Propagator`, so clauses and PB constraints share the policy columns
 // and forgetting machinery. Registration, lookup and pruning live in `ClauseDb.kt`.
@@ -34,17 +35,17 @@ internal class LearnedClauseDb(
     // One bit per slot mirrors the retired stage, so the propagation path tests retirement without reading the row
     // page. Bits at or past `size` stay clear: retirement sets one below it, and compaction clears the set and marks
     // only the retired survivors.
-    private val retiredBits = SlotBitSet()
+    private val retiredBits = DynamicBits()
 
-    internal val retiredBitWords: Long get() = retiredBits.wordCount
+    internal val retiredBitWords: Long get() = retiredBits.wordCount.toLong()
 
-    internal fun retiredBit(index: Int): Boolean = retiredBits[index]
+    internal fun retiredBit(index: Int): Boolean = retiredBits.getOrFalse(index)
 
     internal fun markRetiredBit(index: Int) = retiredBits.set(index)
 
     // Compaction re-marks only the retired survivors, so the bitmap restarts empty instead of keeping its high-water
     // words; a store that shrank releases them.
-    internal fun clearRetiredBits() = retiredBits.reset()
+    internal fun clearRetiredBits() = retiredBits.release()
 
     internal fun trackCapObject(index: Int, isPermanent: Boolean, kind: LearnedKind = LearnedKind.Clause): Long {
         var work = 1L

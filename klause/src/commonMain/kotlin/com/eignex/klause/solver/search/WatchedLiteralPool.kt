@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.jvm.JvmField
@@ -161,7 +162,7 @@ internal class FlatWatchTable(
     @JvmField
     var sizes: IntArray = emptyIntArray()
 
-    internal val retiredBits = SlotBitSet()
+    internal val retiredBits = DynamicBits()
 
     // Incremental watch-cleanup cursor for [sweepRetired].
     internal var cleanupLit = 0
@@ -177,7 +178,7 @@ internal class FlatWatchTable(
         charge(newCap.toLong())
         lists = lists.copyOf(newCap)
         sizes = sizes.copyOf(newCap)
-        retiredBits.ensureBitCapacity(newCap)
+        retiredBits.ensureCapacity(newCap)
     }
 
     inline fun add(lit: Int, clause: Int, blocker: Int, binary: Boolean, charge: (Long) -> Unit) {
@@ -204,7 +205,7 @@ internal class FlatWatchTable(
         retiredBits.set(lit)
     }
 
-    fun hasRetired(lit: Int): Boolean = retiredBits[lit]
+    fun hasRetired(lit: Int): Boolean = retiredBits.getOrFalse(lit)
 
     fun clearRetired(lit: Int) = retiredBits.clear(lit)
 

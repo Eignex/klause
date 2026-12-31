@@ -62,64 +62,6 @@ internal suspend fun SequenceScope<Boolean?>.supportsFunded(
     !cache.isPrepared
 }
 
-internal inline fun setBitRange(bits: LongArray, first: Int, last: Int, poll: () -> Unit) {
-    val firstWord = first ushr 6
-    val lastWord = last ushr 6
-    val firstMask = -1L shl (first and 63)
-    val lastMask = -1L ushr (63 - (last and 63))
-    if (firstWord == lastWord) {
-        bits[firstWord] = bits[firstWord] or (firstMask and lastMask)
-    } else {
-        bits[firstWord] = bits[firstWord] or firstMask
-        for (word in firstWord + 1 until lastWord) {
-            poll()
-            bits[word] = -1L
-        }
-        bits[lastWord] = bits[lastWord] or lastMask
-    }
-}
-
-// Sets `[first, last]` in `bits` and returns the number of bits that transitioned from 0 to 1.
-internal inline fun setBitRangeCount(bits: LongArray, first: Int, last: Int, poll: () -> Unit): Int {
-    val firstWord = first ushr 6
-    val lastWord = last ushr 6
-    val firstMask = -1L shl (first and 63)
-    val lastMask = -1L ushr (63 - (last and 63))
-    if (firstWord == lastWord) {
-        val mask = firstMask and lastMask
-        val prev = bits[firstWord]
-        val added = mask and prev.inv()
-        if (added == 0L) return 0
-        bits[firstWord] = prev or mask
-        return added.countOneBits()
-    }
-    var count = 0
-    val prevFirst = bits[firstWord]
-    val addedFirst = firstMask and prevFirst.inv()
-    if (addedFirst != 0L) {
-        bits[firstWord] = prevFirst or firstMask
-        count += addedFirst.countOneBits()
-    }
-    for (word in firstWord + 1 until lastWord) {
-        poll()
-        val prev = bits[word]
-        if (prev != -1L) {
-            bits[word] = -1L
-            count += prev.inv().countOneBits()
-        }
-    }
-    val prevLast = bits[lastWord]
-    val addedLast = lastMask and prevLast.inv()
-    if (addedLast != 0L) {
-        bits[lastWord] = prevLast or lastMask
-        count += addedLast.countOneBits()
-    }
-    return count
-}
-
-internal fun setBitRange(state: PropagationState, bits: LongArray, first: Int, last: Int) =
-    setBitRange(bits, first, last) { state.checkFiniteWork() }
-
 // The lowest set bit of the first `words` words, or -1 when they are empty.
 internal inline fun firstSetBit(bits: LongArray, words: Int, poll: () -> Unit): Int {
     for (w in 0 until words) {
