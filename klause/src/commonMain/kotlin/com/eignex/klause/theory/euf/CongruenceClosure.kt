@@ -286,11 +286,7 @@ internal class CongruenceClosure {
         if (targetLevel == currentLevel) return
         var top = undoLevel.size - 1
         while (top >= 0 && undoLevel[top] > targetLevel) {
-            if (undoProofLink[top] == NO_PROOF_EDGE) {
-                undoAppIndex(top)
-            } else {
-                undoMerge(top)
-            }
+            undoEntry(top)
             top--
         }
         val newSize = top + 1
@@ -362,42 +358,36 @@ internal class CongruenceClosure {
         }
     }
 
-    private fun undoAppIndex(index: Int) {
+    private fun undoEntry(index: Int) {
         val insertedStart = undoInsertedStart[index]
-        if (trailInsertedSigKeys.size > insertedStart) {
-            signatureTable.remove(trailInsertedSigKeys[insertedStart])
-            trailInsertedSigKeys.truncateTo(insertedStart)
-        }
-        val repR = undoRepB[index]
-        if (repR >= 0) {
-            val listR = useList[repR]
-            listR.truncateTo(listR.size - 1)
-        }
-        val listL = useList[undoRepA[index]]
-        listL.truncateTo(listL.size - 1)
-    }
-
-    private fun undoMerge(index: Int) {
-        val insertedStart = undoInsertedStart[index]
-        // Later app indexes and merges have already unwound. Each inserted signature appended one
-        // use, and the absorbed class still holds exactly the members appended to the survivor.
         val inserted = trailInsertedSigKeys.size - insertedStart
-        for (i in trailInsertedSigKeys.size - 1 downTo insertedStart) {
-            signatureTable.remove(trailInsertedSigKeys[i])
-        }
-        trailInsertedSigKeys.truncateTo(insertedStart)
+        val proofLink = undoProofLink[index]
         val repA = undoRepA[index]
         val repB = undoRepB[index]
-        val usesB = useList[repB]
-        usesB.truncateTo(usesB.size - inserted)
-        if (undoProofLink[index] == USES_ONLY) return
+        if (inserted > 0) {
+            for (i in trailInsertedSigKeys.size - 1 downTo insertedStart) {
+                signatureTable.remove(trailInsertedSigKeys[i])
+            }
+            trailInsertedSigKeys.truncateTo(insertedStart)
+        }
+        // An application adds one use per distinct argument, a merge one per new signature.
+        if (proofLink == NO_PROOF_EDGE) {
+            val leftUses = useList[repA]
+            leftUses.truncateTo(leftUses.size - 1)
+        }
+        val count = if (proofLink == NO_PROOF_EDGE) 1 else inserted
+        if (repB >= 0 && count > 0) {
+            val uses = useList[repB]
+            uses.truncateTo(uses.size - count)
+        }
+        if (proofLink == NO_PROOF_EDGE || proofLink == USES_ONLY) return
         val membersB = classMembers[repB]
         val membersA = classMembers[repA]
         membersB.truncateTo(membersB.size - membersA.size)
         for (i in 0 until membersA.size) {
             rep[membersA[i]] = repA
         }
-        reverseProofPath(repA, undoProofLink[index], -1, -1, -1, -1)
+        reverseProofPath(repA, proofLink, -1, -1, -1, -1)
     }
 
     // Each representative is the root of its proof tree. The absorbed root and the link
