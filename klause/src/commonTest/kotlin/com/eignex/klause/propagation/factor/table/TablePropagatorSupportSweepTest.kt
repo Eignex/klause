@@ -4,10 +4,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.intdomain.SurvivorsDomain
-import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.completePendingFiniteMutation
-import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
@@ -25,32 +22,56 @@ class TablePropagatorSupportSweepTest {
     @Test
     fun `early full support retires columns and reduces sweep work for ground and interval tables`() {
         val arity = 10
-        val rows = 256
+        val survivingRows = 256
+        val rows = survivingRows + 1
         val xs = IntArray(arity) { it }
-        val earlyTuples = LongArray(rows * arity) { cell -> if (cell / arity == 1) 1L else 0L }
-        val lateTuples = LongArray(rows * arity) { cell -> if (cell / arity == rows - 1) 1L else 0L }
+        val earlyTuples = LongArray(rows * arity) { cell ->
+            val r = cell / arity
+            val c = cell % arity
+            if (c == 0) {
+                if (r == survivingRows) 1L else 0L
+            } else {
+                if (r == 1) 1L else 0L
+            }
+        }
+        val lateTuples = LongArray(rows * arity) { cell ->
+            val r = cell / arity
+            val c = cell % arity
+            if (c == 0) {
+                if (r == survivingRows) 1L else 0L
+            } else {
+                if (r == survivingRows - 1) 1L else 0L
+            }
+        }
 
         for (interval in listOf(false, true)) {
-            val earlyState = PropagationState(
+            val earlyState = rootPropagatedState(
                 intProblem(
                     Table(xs, earlyTuples, hi = if (interval) earlyTuples else null),
                     *Array(arity) { IntDomain(0, 1) },
                 ),
-                Assumptions.None,
             )
-            val lateState = PropagationState(
+            val lateState = rootPropagatedState(
                 intProblem(
                     Table(xs, lateTuples, hi = if (interval) lateTuples else null),
                     *Array(arity) { IntDomain(0, 1) },
                 ),
-                Assumptions.None,
             )
 
-            assertNull(earlyState.runToFixpoint(allFactors = true))
-            assertNull(lateState.runToFixpoint(allFactors = true))
+            earlyState.currentLevel = 1
+            lateState.currentLevel = 1
+            check(earlyState.tightenIntMax(0, 0L))
+            check(lateState.tightenIntMax(0, 0L))
+            val earlyBefore = earlyState.work
+            assertNull(earlyState.runToFixpoint(allFactors = false))
+            val earlySweepWork = earlyState.work - earlyBefore
 
-            assertTrue(earlyState.work < lateState.work)
-            for (col in 0 until arity) {
+            val lateBefore = lateState.work
+            assertNull(lateState.runToFixpoint(allFactors = false))
+            val lateSweepWork = lateState.work - lateBefore
+
+            assertTrue(earlySweepWork < lateSweepWork)
+            for (col in 1 until arity) {
                 assertEquals(IntDomain(0, 1), earlyState.intDomains[col])
                 assertEquals(IntDomain(0, 1), lateState.intDomains[col])
             }
@@ -207,24 +228,18 @@ class TablePropagatorSupportSweepTest {
         val state = rootPropagatedState(problem, resumable = true)
         val root = state.mark()
 
+        state.levelToDecisionVar.add(1)
         state.currentLevel = 1
         check(state.tightenIntMax(1, 0L))
-        state.currentFactor = 0
-        val factor = state.factorAt(0)
-        var finished = false
+        state.beginSeedFixpoint().forEach { }
         var steps = 0
-        while (!finished && steps < 4_000) {
+        while (state.rootFixpointPending && steps < 4_000) {
             steps++
             state.workLimit = state.work + 1
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-            } catch (_: FinitePropagationInterrupted) {
-                state.workLimit = Long.MAX_VALUE
-                if (state.pendingFiniteMutation != null) state.completePendingFiniteMutation()
-            }
+            assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
         }
-        assertTrue(finished)
+        assertFalse(state.rootFixpointPending)
+        assertTrue(steps > 10)
         assertEquals(IntDomain(0, 1), state.intDomains[2])
 
         state.undoTo(root)
