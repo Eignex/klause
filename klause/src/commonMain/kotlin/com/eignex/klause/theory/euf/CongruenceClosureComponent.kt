@@ -16,6 +16,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -650,9 +651,9 @@ class CongruenceClosureComponent : SearchComponent {
     private fun appendDiseq(rep: Int, other: Int, watchIndex: Int, level: Int) {
         val list = diseqsByRep[rep] ?: DiseqList().also { diseqsByRep[rep] = it }
         if (level > 0 && list.trailedLevel != level) {
-            diseqUndo.trailSize(list, list.size, level)
+            diseqUndo.trailSize(list, list.entries.size, level)
         }
-        list.add(CongruenceClosure.packPair(other, watchIndex))
+        list.entries.add(CongruenceClosure.packPair(other, watchIndex))
     }
 
     private fun moveDistinctGroup(group: Int, repA: Int, repB: Int, level: Int): SearchExplanation? {
@@ -717,7 +718,7 @@ class CongruenceClosureComponent : SearchComponent {
         }
 
         val diseqsA = diseqsByRep[repA]
-        if (diseqsA != null && diseqsA.size > 0 && mergeDiseqs.next < diseqsA.size) {
+        if (diseqsA != null && diseqsA.entries.size > 0 && mergeDiseqs.next < diseqsA.entries.size) {
             val diseqs = transferDisequalities(diseqsA, repB, level, context)
             if (diseqs != MergeResult.Complete) return diseqs
         }
@@ -739,17 +740,19 @@ class CongruenceClosureComponent : SearchComponent {
     ): MergeResult {
         val diseqsB = diseqsByRep[repB]
         // Active disequalities sit on both endpoint classes, so an empty survivor cannot conflict.
-        if (diseqsB == null || diseqsB.size == 0) {
+        if (diseqsB == null || diseqsB.entries.size == 0) {
             if (level > 0) diseqUndo.trailAlias(repB, diseqsB, level)
             diseqsByRep[repB] = diseqsA
             mergeDiseqs.next = Int.MAX_VALUE
             return MergeResult.Complete
         }
-        val oldSizeB = diseqsB.size
-        val reps = cc.repArray()
         val entriesA = diseqsA.entries
-        val sizeA = diseqsA.size
-        var cursor = mergeDiseqs.next
+        val entriesB = diseqsB.entries
+        val oldSizeB = entriesB.size
+        val reps = cc.repArray()
+        val sizeA = entriesA.size
+        val startCursor = mergeDiseqs.next
+        var cursor = startCursor
         var paused = false
         while (cursor < sizeA) {
             val end = cursor + minOf(sizeA - cursor, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
@@ -761,16 +764,12 @@ class CongruenceClosureComponent : SearchComponent {
                 }
             }
             if (conflictIndex >= 0) {
-                if (diseqsB.size > oldSizeB && level > 0 && diseqsB.trailedLevel != level) {
-                    diseqUndo.trailSize(diseqsB, oldSizeB, level)
-                }
                 val watchIdx = CongruenceClosure.unpackSecond(entriesA[conflictIndex])
                 chargeContext((conflictIndex - cursor + 1).toLong())
                 pendingConflict = buildDiseqConflict(eqWatches[watchIdx])
                 resetMergeCursors()
                 return MergeResult.Conflict
             }
-            diseqsB.appendRange(entriesA, cursor, end)
             val count = end - cursor
             cursor = end
             mergeDiseqs.next = end
@@ -782,12 +781,18 @@ class CongruenceClosureComponent : SearchComponent {
         }
         // Record each survivor's pre-level length at most once per decision level;
         // late registrations between interrupted slices append in order and unwind with the same cutoff.
-        if (diseqsB.size > oldSizeB && level > 0 && diseqsB.trailedLevel != level) {
-            diseqUndo.trailSize(diseqsB, oldSizeB, level)
+        if (cursor > startCursor) {
+            if (startCursor == 0 && cursor == sizeA) {
+                if (sizeA == 1) entriesB.add(entriesA[0]) else entriesB.addAll(entriesA)
+            } else {
+                for (i in startCursor until cursor) entriesB.add(entriesA[i])
+            }
+            if (level > 0 && diseqsB.trailedLevel != level) {
+                diseqUndo.trailSize(diseqsB, oldSizeB, level)
+            }
         }
-        if (paused) return MergeResult.Paused
-        mergeDiseqs.next = Int.MAX_VALUE
-        return MergeResult.Complete
+        if (cursor == sizeA) mergeDiseqs.next = Int.MAX_VALUE
+        return if (paused) MergeResult.Paused else MergeResult.Complete
     }
 
     private fun transferEqualityWatches(
@@ -1043,20 +1048,21 @@ class CongruenceClosureComponent : SearchComponent {
         val listA = diseqsByRep[repA]
         val listB = diseqsByRep[repB]
         if (listA == null || listB == null) return null
-        val sizeA = listA.size
-        val sizeB = listB.size
+        val entriesA = listA.entries
+        val entriesB = listB.entries
+        val sizeA = entriesA.size
+        val sizeB = entriesB.size
         if (sizeA == 0 || sizeB == 0) return null
-        val list: DiseqList
+        val entries: LongArrayList
         val targetRep: Int
         if (sizeA <= sizeB) {
-            list = listA
+            entries = entriesA
             targetRep = repB
         } else {
-            list = listB
+            entries = entriesB
             targetRep = repA
         }
-        val entries = list.entries
-        val size = list.size
+        val size = entries.size
         val reps = cc.repArray()
         val ctx = context
         val chunk = EUF_CHARGE_FLUSH_THRESHOLD.toInt()
@@ -1116,33 +1122,8 @@ class CongruenceClosureComponent : SearchComponent {
 
     // Packs `(otherTerm, watchIndex)` so merges and lookups check `rep[otherTerm]` without touching `eqWatches`.
     private class DiseqList {
-        var entries: LongArray = LongArray(2)
-        var size: Int = 0
+        val entries = LongArrayList(2)
         var trailedLevel: Int = 0
-
-        fun add(entry: Long) {
-            val index = size
-            if (index == entries.size) grow(index + 1)
-            entries[index] = entry
-            size = index + 1
-        }
-
-        fun appendRange(src: LongArray, from: Int, to: Int) {
-            val count = to - from
-            val oldSize = size
-            val newSize = oldSize + count
-            if (newSize > entries.size) grow(newSize)
-            if (count == 1) {
-                entries[oldSize] = src[from]
-            } else {
-                src.copyInto(entries, oldSize, from, to)
-            }
-            size = newSize
-        }
-
-        private fun grow(required: Int) {
-            entries = entries.copyOf(maxOf(required, entries.size shl 1))
-        }
     }
 
     private class DiseqUndo {
@@ -1239,7 +1220,7 @@ class CongruenceClosureComponent : SearchComponent {
                 pos--
                 val list = checkNotNull(lists[pos])
                 lists[pos] = null
-                list.size = values[pos]
+                list.entries.truncateTo(values[pos])
                 list.trailedLevel = 0
             }
             sizeCount = targetCount
