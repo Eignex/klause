@@ -157,7 +157,7 @@ class SearchSession(
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
-    internal fun denseBoolAssignmentsOrNull(): LongArray? = trail.denseAssignmentsOrNull()
+    internal fun denseBoolLevelAndValueOrNull(): IntArray? = trail.denseLevelAndValueOrNull()
 
     internal fun booleansWithFalseDefault(count: Int): BooleanArray {
         val literals = trail.boolTrail

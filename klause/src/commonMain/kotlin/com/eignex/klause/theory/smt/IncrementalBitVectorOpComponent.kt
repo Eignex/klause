@@ -11,6 +11,9 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.denseBoolValue
+import com.eignex.klause.solver.search.denseIsAssigned
+import com.eignex.klause.solver.search.denseLiteralTruth
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.rawBoolValue
 import com.eignex.klause.solver.search.rawLiteralTruth
@@ -159,7 +162,7 @@ internal class IncrementalBitVectorOpComponent(
         val producer = entries[pIdx]
         if (producer.evalStamp != checkGeneration) {
             if (producer.blasted) return -1
-            val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+            val dense = (context as? SearchSession)?.denseBoolLevelAndValueOrNull()
             ensureEvaluated(context, dense, producer, allowCancel = false)
         }
         return if (producer.cachedBit(producerBit[variable])) 1 else 0
@@ -169,7 +172,7 @@ internal class IncrementalBitVectorOpComponent(
     fun applyCompletedValues(context: SearchContext, values: BooleanArray) {
         if (!leafActive || unblastedCount == 0) return
         val gen = checkGeneration
-        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        val dense = (context as? SearchSession)?.denseBoolLevelAndValueOrNull()
         for (entry in entries) {
             if (entry.blasted && entry.evalStamp != gen) continue
             if (entry.evalStamp != gen) {
@@ -193,7 +196,7 @@ internal class IncrementalBitVectorOpComponent(
         }
         if (!rootCheckPending || context.decisionLevel != 0) return ComponentResult.Consistent
         rootCheckPending = false
-        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        val dense = (context as? SearchSession)?.denseBoolLevelAndValueOrNull()
         // At root only a clause whose entire support is fixed can refute the partial assignment.
         for (entry in entries) {
             if (entry.blasted) continue
@@ -217,7 +220,7 @@ internal class IncrementalBitVectorOpComponent(
         // Registration order is topological. Unassigned results are evaluated on demand when a later assigned
         // operation or an accepted model reads them, avoiding full Boolean completion on rejected leaves.
         nextGeneration()
-        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        val dense = (context as? SearchSession)?.denseBoolLevelAndValueOrNull()
         val cancellation = context.executionControls.cancellation
         val scanStride = PollStride()
         var pendingScanWork = 0L
@@ -270,7 +273,7 @@ internal class IncrementalBitVectorOpComponent(
         return flushPendingClauses(context).toCheck()
     }
 
-    private fun mismatchRoot(context: SearchContext, dense: LongArray?, entry: LazyOpEntry): IntArray? {
+    private fun mismatchRoot(context: SearchContext, dense: IntArray?, entry: LazyOpEntry): IntArray? {
         val lhs = entry.lhs
         val rhs = entry.rhs
         val kind = entry.kind
@@ -309,7 +312,7 @@ internal class IncrementalBitVectorOpComponent(
 
     // Evaluates [entry] at the current leaf generation (assuming dependencies are evaluated) and returns the lowest
     // wrong bit's conflict clause, or null. All computed bits are retained on [entry] for downstream consumers.
-    private fun mismatchLeaf(context: SearchContext, dense: LongArray?, entry: LazyOpEntry): IntArray? {
+    private fun mismatchLeaf(context: SearchContext, dense: IntArray?, entry: LazyOpEntry): IntArray? {
         val kind = entry.kind
         val a: BigInt
         val b: BigInt
@@ -395,7 +398,7 @@ internal class IncrementalBitVectorOpComponent(
         expBit: Boolean,
         root: Boolean,
     ): IntArray = buildSmallConflictClause { add ->
-        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        val dense = (context as? SearchSession)?.denseBoolLevelAndValueOrNull()
         fun litValue(lit: Int): Boolean =
             if (root) rootTruth(context, dense, lit) else leafTruth(context, dense, lit)
 
@@ -711,7 +714,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun ensureDependencies(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         entry: LazyOpEntry,
     ): Boolean {
         evalStack.clear()
@@ -722,7 +725,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun ensureEvaluated(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         target: LazyOpEntry,
         allowCancel: Boolean,
     ): Boolean {
@@ -734,7 +737,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun drainEvalStack(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         allowCancel: Boolean,
     ): Boolean {
         val gen = checkGeneration
@@ -763,7 +766,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun pushInputDependencies(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         entry: LazyOpEntry,
     ) {
         val gen = checkGeneration
@@ -790,7 +793,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun pushBitDependencies(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         bits: IntArray,
     ) {
         val gen = checkGeneration
@@ -804,7 +807,7 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun computeLeafValue(context: SearchContext, dense: LongArray?, entry: LazyOpEntry) {
+    private fun computeLeafValue(context: SearchContext, dense: IntArray?, entry: LazyOpEntry) {
         val kind = entry.kind
         if (kind.isBitwiseOrIte()) {
             evaluateBitwiseLeaf(context, dense, entry, allUnassigned = true)
@@ -823,7 +826,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun evaluateBitwiseLeaf(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         entry: LazyOpEntry,
         allUnassigned: Boolean,
     ) {
@@ -892,35 +895,22 @@ internal class IncrementalBitVectorOpComponent(
         entry.evalStamp = checkGeneration
     }
 
-    private fun trailBoolValue(context: SearchContext, dense: LongArray?, variable: Int): Int = if (dense != null) {
-        if (variable in dense.indices) {
-            val packed = dense[variable]
-            if (packed < 0L) -1 else (packed and 1L).toInt()
-        } else {
-            -1
-        }
+    private fun trailBoolValue(context: SearchContext, dense: IntArray?, variable: Int): Int = if (dense != null) {
+        denseBoolValue(dense, variable)
     } else {
         context.rawBoolValue(variable)
     }
 
-    private fun trailLiteralTruth(context: SearchContext, dense: LongArray?, lit: Int): Int = if (dense != null) {
-        val v = lit ushr 1
-        if (v in dense.indices) {
-            val packed = dense[v]
-            if (packed < 0L) -1 else (packed.toInt() xor lit) and 1
-        } else {
-            -1
-        }
+    private fun trailLiteralTruth(context: SearchContext, dense: IntArray?, lit: Int): Int = if (dense != null) {
+        denseLiteralTruth(dense, lit)
     } else {
         context.rawLiteralTruth(lit)
     }
 
-    private fun hasAssignedBit(context: SearchContext, dense: LongArray?, bits: IntArray): Boolean {
+    private fun hasAssignedBit(context: SearchContext, dense: IntArray?, bits: IntArray): Boolean {
         if (dense != null) {
-            val size = dense.size
             for (lit in bits) {
-                val v = lit ushr 1
-                if (v < size && dense[v] >= 0L) return true
+                if (denseIsAssigned(dense, lit ushr 1)) return true
             }
             return false
         }
@@ -930,28 +920,28 @@ internal class IncrementalBitVectorOpComponent(
         return false
     }
 
-    private fun allAssigned(context: SearchContext, dense: LongArray?, literals: IntArray): Boolean {
+    private fun allAssigned(context: SearchContext, dense: IntArray?, literals: IntArray): Boolean {
         for (lit in literals) {
             if (trailBoolValue(context, dense, lit ushr 1) < 0) return false
         }
         return true
     }
 
-    private fun isFalsifiedClause(context: SearchContext, dense: LongArray?, clause: IntArray): Boolean {
+    private fun isFalsifiedClause(context: SearchContext, dense: IntArray?, clause: IntArray): Boolean {
         for (lit in clause) {
             if (trailLiteralTruth(context, dense, lit) != 0) return false
         }
         return true
     }
 
-    private fun rootTruth(context: SearchContext, dense: LongArray?, lit: Int): Boolean {
+    private fun rootTruth(context: SearchContext, dense: IntArray?, lit: Int): Boolean {
         if (lit == trueLit) return true
         if (lit == (trueLit xor 1)) return false
         val assigned = trailLiteralTruth(context, dense, lit)
         return if (assigned >= 0) assigned == 1 else !Lit.isPositive(lit)
     }
 
-    private fun leafTruth(context: SearchContext, dense: LongArray?, lit: Int): Boolean {
+    private fun leafTruth(context: SearchContext, dense: IntArray?, lit: Int): Boolean {
         val assigned = trailLiteralTruth(context, dense, lit)
         if (assigned >= 0) return assigned == 1
         return unassignedLeafTruth(lit)
@@ -972,7 +962,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun leafOperandSmall(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         bits: IntArray,
         producerMatch: ProducerMatch?,
     ): Long {
@@ -988,23 +978,17 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun packWordLeaf(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         bits: IntArray,
         start: Int,
         width: Int,
     ): Long {
         var word = 0L
         if (dense != null) {
-            val denseSize = dense.size
             for (i in 0 until width) {
                 val lit = bits[start + i]
-                val v = lit ushr 1
-                val packed = if (v < denseSize) dense[v] else -1L
-                val bit = if (packed >= 0L) {
-                    ((packed.toInt() xor lit) and 1) != 0
-                } else {
-                    unassignedLeafTruth(lit)
-                }
+                val truth = denseLiteralTruth(dense, lit)
+                val bit = if (truth >= 0) truth != 0 else unassignedLeafTruth(lit)
                 if (bit) word = word or (1L shl i)
             }
             return word
@@ -1017,7 +1001,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun leafUnsigned(
         context: SearchContext,
-        dense: LongArray?,
+        dense: IntArray?,
         bits: IntArray,
         producerMatch: ProducerMatch?,
     ): BigInt {
@@ -1037,7 +1021,7 @@ internal class IncrementalBitVectorOpComponent(
         return pack(0, bits.size)
     }
 
-    private fun packWordRoot(context: SearchContext, dense: LongArray?, bits: IntArray, start: Int, width: Int): Long {
+    private fun packWordRoot(context: SearchContext, dense: IntArray?, bits: IntArray, start: Int, width: Int): Long {
         var word = 0L
         for (i in 0 until width) {
             if (rootTruth(context, dense, bits[start + i])) word = word or (1L shl i)
@@ -1045,7 +1029,7 @@ internal class IncrementalBitVectorOpComponent(
         return word
     }
 
-    private fun rootUnsigned(context: SearchContext, dense: LongArray?, bits: IntArray): BigInt {
+    private fun rootUnsigned(context: SearchContext, dense: IntArray?, bits: IntArray): BigInt {
         if (bits.size <= Long.SIZE_BITS) return bigIntOf(packWordRoot(context, dense, bits, 0, bits.size).toULong())
         fun pack(start: Int, width: Int): BigInt {
             if (width <= Long.SIZE_BITS) return bigIntOf(packWordRoot(context, dense, bits, start, width).toULong())

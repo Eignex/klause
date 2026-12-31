@@ -165,6 +165,8 @@ internal class FlatLearnedClauseStore(
         private set
     var watchVisits = 0L
         private set
+    var lastPropagatedTrail = 0
+        private set
     var signatureUnlinkVisits = 0L
         private set
 
@@ -536,8 +538,8 @@ internal class FlatLearnedClauseStore(
         host: ClauseWatchHost,
         cancelled: () -> Boolean = { false },
         trailSize: Int = -1,
+        meter: WorkMeter? = activeMeter(),
     ): ComponentResult {
-        val meter = activeMeter()
         val clause = clauses.pageFor(id)
         val literals = clause.slab
         val start = clause.offsets[id and ClausePages.PAGE_MASK]
@@ -573,16 +575,18 @@ internal class FlatLearnedClauseStore(
         return deduceFromWatches(id, l0, l1, host)
     }
 
+    @Suppress("LongParameterList")
     fun recheck(
         id: Int,
         host: ClauseWatchHost,
         preserveReason: ((Int) -> Unit)? = null,
         cancelled: () -> Boolean = { false },
         trailSize: Int = -1,
+        meter: WorkMeter? = activeMeter(),
+        trail: SearchTrail? = null,
     ): ComponentResult {
         if (isRetired(id)) return ComponentResult.Consistent
-        if (!isAttached(id)) return attach(id, host, cancelled, trailSize)
-        val meter = activeMeter()
+        if (!isAttached(id)) return attach(id, host, cancelled, trailSize, meter)
         val clause = clauses.pageFor(id)
         val literals = clause.slab
         val start = clause.offsets[id and ClausePages.PAGE_MASK]
@@ -591,15 +595,21 @@ internal class FlatLearnedClauseStore(
             meter?.charge(1L)
             watchVisits++
             val lit = literals[start]
-            return when (host.truth(lit)) {
-                true -> ComponentResult.Consistent
-                false -> conflict(id, host)
-                null -> imply(id, lit, host)
+            val truth = if (trail != null) trail.literalTruth(lit) else host.truth(lit)?.let { if (it) 1 else 0 } ?: -1
+            return when (truth) {
+                1 -> ComponentResult.Consistent
+                0 -> conflict(id, host)
+                else -> imply(id, lit, host)
             }
         }
         val old0 = literals[start]
         val old1 = literals[start + 1]
-        if (host.truth(old0) != false && host.truth(old1) != false) {
+        val watchesValid = if (trail != null) {
+            !trail.isFalseLiteral(old0) && !trail.isFalseLiteral(old1)
+        } else {
+            host.truth(old0) != false && host.truth(old1) != false
+        }
+        if (watchesValid) {
             meter?.charge(1L)
             watchVisits++
             return ComponentResult.Consistent
@@ -678,7 +688,12 @@ internal class FlatLearnedClauseStore(
             null -> if (host.truth(l1) != false) ComponentResult.Consistent else imply(id, l0, host)
         }
 
-    fun propagateUnits(host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
+    fun propagateUnits(
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean = { false },
+        meter: WorkMeter? = activeMeter(),
+        trail: SearchTrail? = null,
+    ): ComponentResult {
         var steps = 0
         while (unitRead < unitClauses.size) {
             if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return ComponentResult.Indeterminate
@@ -687,7 +702,7 @@ internal class FlatLearnedClauseStore(
             if (id >= 0 && !isRetired(id)) {
                 val lit = clauses.literalAt(id, 0)
                 if (host.truth(lit) != true || host.levelOf(lit) != 0) {
-                    result = recheck(id, host, cancelled = cancelled)
+                    result = recheck(id, host, cancelled = cancelled, meter = meter, trail = trail)
                     if (result is ComponentResult.Indeterminate) return result
                     if (result is ComponentResult.Conflict || host.truth(lit) != true || host.levelOf(lit) != 0) {
                         unitClauses[unitWrite++] = id
@@ -720,6 +735,53 @@ internal class FlatLearnedClauseStore(
         return due
     }
 
+    @Suppress("LongParameterList")
+    fun propagateTrail(
+        host: ClauseWatchHost,
+        trail: SearchTrail,
+        startTrail: Int,
+        bounded: Boolean,
+        cancelled: () -> Boolean,
+        meter: WorkMeter?,
+    ): ComponentResult {
+        val boolTrail = trail.boolTrail
+        var pos = startTrail
+        val first = pos
+        val checkRetired = retiredSlots > 0
+        var emptyWork = 0L
+        while (pos < boolTrail.size) {
+            if (trailPollDue(bounded, pos == first)) {
+                if (emptyWork > 0L) {
+                    meter?.charge(emptyWork)
+                    emptyWork = 0L
+                }
+                if (cancelled()) {
+                    lastPropagatedTrail = pos
+                    return ComponentResult.Indeterminate
+                }
+            }
+            val falsified = boolTrail[pos] xor 1
+            val watching = watchesOf(falsified)
+            if (watching == null) {
+                emptyWork++
+                pos++
+                continue
+            }
+            val outcome = propagateWatching(
+                falsified, watching, host, trail, checkRetired, cancelled, meter, emptyWork + 1L,
+            )
+            emptyWork = 0L
+            if (outcome !is ComponentResult.Consistent) {
+                lastPropagatedTrail = pos
+                return outcome
+            }
+            pos++
+        }
+        if (emptyWork > 0L) meter?.charge(emptyWork)
+        lastPropagatedTrail = pos
+        return ComponentResult.Consistent
+    }
+
     fun propagate(
         falsified: Int,
         host: ClauseWatchHost,
@@ -732,20 +794,47 @@ internal class FlatLearnedClauseStore(
             meter?.charge(1L)
             return ComponentResult.Consistent
         }
+        return propagateWatching(falsified, watching, host, trail, retiredSlots > 0, cancelled, meter, 1L)
+    }
+
+    @Suppress("LongParameterList")
+    private fun propagateWatching(
+        falsified: Int,
+        watching: LongArrayList,
+        host: ClauseWatchHost,
+        trail: SearchTrail,
+        checkRetired: Boolean,
+        cancelled: () -> Boolean,
+        meter: WorkMeter?,
+        initialWork: Long,
+    ): ComponentResult {
+        // Cache the dense level/value array across the watch scan, refreshing only when an implication may grow it.
+        var dense = trail.denseLevelAndValueOrNull()
+        var visits = 0L
         // A charge climbs every enclosing control, so the visits add up here and are charged together.
-        var work = 1L
+        var work = initialWork
         val outcome = propagateWatches(
             falsified, watching,
             admit = { entry ->
                 work++
-                val live = !isRetired(watchClause(entry))
-                if (live) watchVisits++
+                val live = !checkRetired || !isRetired(watchClause(entry))
+                if (live) visits++
                 live
             },
-            truth = { trail.literalTruth(it) },
-            isFalse = { trail.isFalseLiteral(it) },
+            truth = { literal ->
+                val arr = dense
+                if (arr != null) denseLiteralTruth(arr, literal) else trail.literalTruth(literal)
+            },
+            isFalse = { literal ->
+                val arr = dense
+                if (arr != null) denseIsFalseLiteral(arr, literal) else trail.isFalseLiteral(literal)
+            },
             charge = { work += it },
-            imply = { id, literal -> imply(id, literal, host) },
+            imply = { id, literal ->
+                val result = imply(id, literal, host)
+                dense = trail.denseLevelAndValueOrNull()
+                result
+            },
             conflict = { id -> conflict(id, host) },
             scan = watchScan,
             stopped = {
@@ -772,6 +861,7 @@ internal class FlatLearnedClauseStore(
                 onWatchMoved(falsified, entry, from, to)
             },
         )
+        watchVisits += visits
         if (work > 0) meter?.charge(work)
         if (watching.size == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
             removeSparse(falsified)
@@ -955,18 +1045,19 @@ internal class FlatLearnedClauseStore(
         val slot = id and ClausePages.PAGE_MASK
         val literals = clause.slab
         val start = clause.offsets[slot]
+        val dense = trail.denseLevelAndValueOrNull()
         val l0 = literals[start]
-        val p0 = trail.packedAssignment(l0 ushr 1)
-        if (p0 >= 0L && ((p0.toInt() xor l0) and 1) == 1) {
-            val level = p0.toInt() ushr 1
+        val t0 = if (dense != null) denseLiteralTruth(dense, l0) else trail.literalTruth(l0)
+        if (t0 == 1) {
+            val level = if (dense != null) dense[l0 ushr 1] ushr 1 else trail.levelOf(l0)
             if (level > 0) permanentWitness[scan] = l0
             permanentSettledLevel = level
             return PERMANENT_CLAUSE_SATISFIED
         }
         val l1 = literals[start + 1]
-        val p1 = trail.packedAssignment(l1 ushr 1)
-        if (p1 >= 0L && ((p1.toInt() xor l1) and 1) == 1) {
-            val level = p1.toInt() ushr 1
+        val t1 = if (dense != null) denseLiteralTruth(dense, l1) else trail.literalTruth(l1)
+        if (t1 == 1) {
+            val level = if (dense != null) dense[l1 ushr 1] ushr 1 else trail.levelOf(l1)
             if (level > 0) permanentWitness[scan] = l1
             permanentSettledLevel = level
             return PERMANENT_CLAUSE_SATISFIED
@@ -977,23 +1068,35 @@ internal class FlatLearnedClauseStore(
         var witnessLevel = -1
         var resuming = scan == cursor && permanentLitOffset > 2
         if (resuming && permanentUnassigned >= 0) {
-            val pu = trail.packedAssignment(permanentUnassigned ushr 1)
-            if (pu >= 0L && ((pu.toInt() xor permanentUnassigned) and 1) == 0) {
+            val tu = if (dense != null) {
+                denseLiteralTruth(dense, permanentUnassigned)
+            } else {
+                trail.literalTruth(permanentUnassigned)
+            }
+            if (tu == 0) {
                 resetPermanentLitScan()
                 resuming = false
             }
         }
         var unassigned = -1
         if (resuming && permanentUnassigned >= 0) {
-            val pu = trail.packedAssignment(permanentUnassigned ushr 1)
-            if (pu < 0L) {
+            val tu = if (dense != null) {
+                denseLiteralTruth(dense, permanentUnassigned)
+            } else {
+                trail.literalTruth(permanentUnassigned)
+            }
+            if (tu < 0) {
                 unassigned = permanentUnassigned
-            } else if (((pu.toInt() xor permanentUnassigned) and 1) == 1) {
+            } else if (tu == 1) {
                 witness = permanentUnassigned
-                witnessLevel = pu.toInt() ushr 1
+                witnessLevel = if (dense != null) {
+                    dense[permanentUnassigned ushr 1] ushr 1
+                } else {
+                    trail.levelOf(permanentUnassigned)
+                }
             }
         } else if (!resuming) {
-            if (p0 < 0L) unassigned = l0 else if (p1 < 0L) unassigned = l1
+            if (t0 < 0) unassigned = l0 else if (t1 < 0) unassigned = l1
         }
         val startOffset = if (resuming && permanentLitOffset < length) permanentLitOffset else 2
         if (witness < 0) {
@@ -1010,16 +1113,13 @@ internal class FlatLearnedClauseStore(
                 }
                 innerWork++
                 val lit = literals[pos]
-                val packed = trail.packedAssignment(lit ushr 1)
-                if (packed < 0L) {
+                val truth = if (dense != null) denseLiteralTruth(dense, lit) else trail.literalTruth(lit)
+                if (truth < 0) {
                     if (unassigned < 0) unassigned = lit
-                } else {
-                    val low = packed.toInt()
-                    if (((low xor lit) and 1) == 1) {
-                        witness = lit
-                        witnessLevel = low ushr 1
-                        break
-                    }
+                } else if (truth == 1) {
+                    witness = lit
+                    witnessLevel = if (dense != null) dense[lit ushr 1] ushr 1 else trail.levelOf(lit)
+                    break
                 }
             }
             if (innerWork > 0L) meter?.charge(innerWork)

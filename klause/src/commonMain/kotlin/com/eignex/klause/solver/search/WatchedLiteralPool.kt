@@ -216,7 +216,7 @@ internal abstract class WatchedLiteralPool(
     }
 
     // Visits the clauses in [watching], the list of [falsified], until one is not consistent. `admit` drops an entry's
-    // watch by returning false. `truth` is 1 for a true literal, 0 for a false one and -1 for an unassigned one.
+    // watch by returning false. `truth` is 1 for a true literal, 0 for a false one and negative for an unassigned one.
     @Suppress("LongParameterList")
     protected inline fun propagateWatches(
         falsified: Int,
@@ -239,8 +239,9 @@ internal abstract class WatchedLiteralPool(
         var offset = if (resume) checkNotNull(scan).offset else 0
         scan?.reset()
         var steps = scan?.steps ?: 0
+        val watchCount = watching.size
         var outcome: ComponentResult = ComponentResult.Consistent
-        while (source < watching.size) {
+        while (source < watchCount) {
             if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
                 if (stopped()) return scan.pause(watching, source, target)
                 steps = 1
@@ -254,11 +255,22 @@ internal abstract class WatchedLiteralPool(
             }
             val blocker = watchBlocker(entry)
             val blockerTruth = truth(blocker)
+            if (blockerTruth == 1) {
+                if (target != source) {
+                    watching[target] = entry
+                    onWatchMoved(entry, source, target)
+                    if (scan != null) watching[source] = DEAD_WATCH
+                }
+                target++
+                source++
+                offset = 0
+                continue
+            }
             val clause = watchClause(entry)
             var retained = entry
-            if (blockerTruth != 1 && watchIsBinary(entry)) {
+            if (watchIsBinary(entry)) {
                 outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
-            } else if (blockerTruth != 1) {
+            } else {
                 val page = clauses.pageFor(clause)
                 val slot = clause and ClausePages.PAGE_MASK
                 val literals = page.slab
@@ -312,7 +324,7 @@ internal abstract class WatchedLiteralPool(
             if (outcome !is ComponentResult.Consistent) break
         }
         if (target != source) {
-            while (source < watching.size) {
+            while (source < watchCount) {
                 if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
                     if (stopped()) return outcome
                     steps = 1

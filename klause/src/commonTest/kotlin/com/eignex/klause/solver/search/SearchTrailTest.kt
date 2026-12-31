@@ -2,6 +2,8 @@ package com.eignex.klause.solver.search
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -179,5 +181,94 @@ class SearchTrailTest {
         trail.enterBool(7)
 
         assertEquals(listOf(SearchDecision.Bool(2), SearchDecision.Bool(7)), trail.decisionPrefix(0))
+    }
+
+    @Test
+    fun `dense level and value array should clear retracted assignments and retain new reassignments`() {
+        val trail = SearchTrail()
+        val vars = intArrayOf(0, 31, 32, 63, 64)
+        trail.enter(SearchDecision.Bool(0))
+        for ((index, variable) in vars.withIndex()) {
+            trail.assignBool(variable, value = index and 1, source = null, atoms = null)
+        }
+        val dense = assertNotNull(trail.denseLevelAndValueOrNull())
+        for ((index, variable) in vars.withIndex()) {
+            val expectedValue = index and 1
+            val posLit = variable shl 1
+            val negLit = posLit or 1
+            assertEquals(expectedValue, trail.rawBoolValue(variable))
+            assertEquals(expectedValue, denseBoolValue(dense, variable))
+            assertTrue(denseIsAssigned(dense, variable))
+            assertEquals(expectedValue, trail.literalTruth(posLit))
+            assertEquals(1 - expectedValue, trail.literalTruth(negLit))
+            assertEquals(expectedValue, denseLiteralTruth(dense, posLit))
+            assertEquals(1 - expectedValue, denseLiteralTruth(dense, negLit))
+            assertEquals(expectedValue == 0, trail.isFalseLiteral(posLit))
+            assertEquals(expectedValue == 1, trail.isFalseLiteral(negLit))
+            assertEquals(expectedValue == 0, denseIsFalseLiteral(dense, posLit))
+            assertEquals(expectedValue == 1, denseIsFalseLiteral(dense, negLit))
+            assertEquals(if (expectedValue == 1) 1 else -1, trail.trueLiteralLevel(posLit))
+            assertEquals(if (expectedValue == 0) 1 else -1, trail.trueLiteralLevel(negLit))
+        }
+        assertEquals(-1, trail.rawBoolValue(95))
+        assertEquals(-1, trail.literalTruth(95 shl 1))
+        assertFalse(trail.isFalseLiteral(95 shl 1))
+        assertFalse(denseIsAssigned(dense, 95))
+        assertTrue(denseLiteralTruth(dense, 95 shl 1) < 0)
+
+        val prefix = trail.premisePrefix()
+        trail.retractTo(0, listener = null)
+        val afterRetract = assertNotNull(trail.denseLevelAndValueOrNull())
+        for (variable in vars) {
+            val posLit = variable shl 1
+            val negLit = posLit or 1
+            assertEquals(-1, trail.rawBoolValue(variable))
+            assertEquals(-1, trail.literalTruth(posLit))
+            assertEquals(-1, trail.literalTruth(negLit))
+            assertFalse(trail.isFalseLiteral(posLit))
+            assertFalse(trail.isFalseLiteral(negLit))
+            assertEquals(0, trail.levelOf(posLit))
+            assertEquals(-1, trail.trailPosition(variable))
+            assertEquals(-1, trail.trueLiteralLevel(posLit))
+            assertEquals(-1, trail.trueLiteralLevel(negLit))
+            assertFalse(trail.canCiteFrom(prefix, posLit))
+            assertFalse(denseIsAssigned(afterRetract, variable))
+            assertTrue(denseLiteralTruth(afterRetract, posLit) < 0)
+            assertTrue(denseLiteralTruth(afterRetract, negLit) < 0)
+        }
+
+        trail.enter(SearchDecision.Bool(64))
+        trail.enter(SearchDecision.Bool(0))
+        trail.assignBool(variable = 32, value = 1, source = null, atoms = null)
+        assertEquals(2, trail.trueLiteralLevel(64))
+        assertEquals(-1, trail.trueLiteralLevel(65))
+        assertEquals(2, trail.levelOf(64))
+        assertEquals(0, trail.trailPosition(32))
+    }
+
+    @Test
+    fun `sparse boolean assignments should disable dense view while keeping lookups and retraction exact`() {
+        val trail = SearchTrail()
+        trail.enter(SearchDecision.Bool(64))
+        trail.enter(SearchDecision.Bool(0))
+        trail.assignBool(variable = 32, value = 1, source = null, atoms = null)
+
+        val sparseVar = TRAIL_DENSE_BOOL_LIMIT
+        val sparsePos = sparseVar shl 1
+        trail.assignBool(variable = sparseVar, value = 0, source = null, atoms = null)
+        assertNull(trail.denseLevelAndValueOrNull())
+        assertEquals(0, trail.rawBoolValue(sparseVar))
+        assertEquals(0, trail.literalTruth(sparsePos))
+        assertEquals(1, trail.literalTruth(sparsePos or 1))
+        assertTrue(trail.isFalseLiteral(sparsePos))
+        assertFalse(trail.isFalseLiteral(sparsePos or 1))
+        assertEquals(2, trail.trueLiteralLevel(sparsePos or 1))
+        assertEquals(-1, trail.trueLiteralLevel(sparsePos))
+        assertEquals(1, trail.rawBoolValue(32))
+
+        trail.retractTo(0, listener = null)
+        assertEquals(-1, trail.rawBoolValue(sparseVar))
+        assertFalse(trail.isFalseLiteral(sparsePos))
+        assertEquals(-1, trail.trueLiteralLevel(sparsePos or 1))
     }
 }
