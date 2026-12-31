@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.DomainMaxRegret
 import com.eignex.klause.backtrack.selector.IndomainMax
@@ -9,8 +10,10 @@ import com.eignex.klause.backtrack.selector.LargestDomain
 import com.eignex.klause.backtrack.selector.LastConflict
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
+import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -32,6 +35,8 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -49,10 +54,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class BacktrackSolverTest {
+class BacktrackSolverTest : RuntimeInitializedTest() {
     @Test
     fun `LP free satisfaction should consume a cumulative subset conflict before deciding`() {
         val problem = Problem(0, 4, arrayOf(
@@ -556,6 +562,157 @@ class BacktrackSolverTest {
         // Tight boundary solutions: (b1,b2,b3,b4)=true (sum 10) and (b0,b3,b6)=true (sum 10).
         assertTrue(((1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl 4)) in masks)
         assertTrue(((1 shl 0) or (1 shl 3) or (1 shl 6)) in masks)
+    }
+
+    @Test
+    fun `pure-Boolean minimize should prove the optimum with negative weights`() {
+        val p = boolProblem(3, Cardinality(IntArray(3) { Lit.make(it, true) }, min = 0, max = 1))
+        val obj = LinearObjective(boolWeights = longArrayOf(-1, -1, -1))
+        val r = BacktrackSolver(p.bake()).minimize(obj, BacktrackParams(randomSeed = 1L))
+        val opt = assertIs<MinimizeResult.Optimal>(r)
+        assertEquals(-1.0, opt.objective)
+    }
+
+    private fun pbParams(seed: Long) = BacktrackParams(randomSeed = seed, pbLearning = true)
+
+    private fun pbHolds(pb: PseudoBoolean, model: BooleanArray): Boolean {
+        var sum = 0L
+        for (i in pb.literals.indices) {
+            val lit = pb.literals[i]
+            if (model[Lit.variable(lit)] == Lit.isPositive(lit)) sum += pb.weights[i]
+        }
+        return when (pb.op) {
+            PbOp.GE -> sum >= pb.bound
+            PbOp.LE -> sum <= pb.bound
+            PbOp.EQ -> sum == pb.bound
+        }
+    }
+
+    private fun clauseHolds(c: Clause, model: BooleanArray): Boolean =
+        c.literals.any { model[Lit.variable(it)] == Lit.isPositive(it) }
+
+    private fun satisfies(factors: List<Factor>, model: BooleanArray): Boolean = factors.all {
+        when (it) {
+            is PseudoBoolean -> pbHolds(it, model)
+            is Clause -> clauseHolds(it, model)
+            else -> true
+        }
+    }
+
+    @Test
+    fun `pb learning should return a satisfying witness`() {
+        val factors = listOf<Factor>(
+            PseudoBoolean(
+                longArrayOf(2, 1, 1),
+                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                PbOp.GE,
+                2,
+            ),
+            PseudoBoolean(longArrayOf(1, 1), intArrayOf(Lit.make(1, false), Lit.make(2, false)), PbOp.GE, 1),
+        )
+        val problem = Problem(3, 0, emptyArray(), factors.toTypedArray())
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(problem.bake()).solve(pbParams(0L)))
+        assertTrue(satisfies(factors, sat.assignment.bools), "witness ${sat.assignment.bools.toList()} must satisfy")
+    }
+
+    @Test
+    fun `pb learning should stay sound under aggressive forgetting`() {
+        fun lits(vararg pairs: Pair<Int, Boolean>) =
+            pairs.map { (v, pos) -> Lit.make(v, pos) }.toIntArray()
+
+        val satFactors = listOf<Factor>(
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to true, 1 to true, 2 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to false, 3 to true, 4 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(1 to true, 3 to true, 5 to true), PbOp.LE, 3),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(2 to true, 3 to true, 4 to true), PbOp.LE, 4),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(0 to true, 3 to true, 5 to false), PbOp.GE, 1),
+        )
+        val unsatFactors = listOf<Factor>(
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to true, 1 to true, 2 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to false, 3 to true, 4 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(1 to true, 3 to true, 5 to true), PbOp.LE, 2),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(2 to true, 4 to true, 5 to false), PbOp.LE, 2),
+        )
+        val forget = BacktrackParams(
+            randomSeed = 5L,
+            pbLearning = true,
+            maxLearnedClauses = 3,
+            lubyRestartBase = 8L,
+        )
+        for ((name, factors, expectSat) in listOf(
+            Triple("sat", satFactors, true),
+            Triple("unsat", unsatFactors, false),
+        )) {
+            val problem = { Problem(6, 0, emptyArray(), factors.toTypedArray()) }
+            val pb = BacktrackSolver(problem().bake()).solve(forget)
+            val cl = BacktrackSolver(problem().bake()).solve(forget.copy(pbLearning = false))
+            assertEquals(expectSat, pb is SolveResult.Sat, "pb verdict wrong on $name")
+            assertEquals(expectSat, cl is SolveResult.Sat, "clause verdict wrong on $name")
+            if (pb is SolveResult.Sat) {
+                assertTrue(satisfies(factors, pb.assignment.bools), "PB witness invalid under forgetting on $name")
+            }
+        }
+    }
+
+    private fun pooledHintProblem() = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8))
+
+    private val pooledWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L)
+
+    private val pooledOptimum = 6.0 // 1 (var4) + 2 (var6) + 3 (var1)
+
+    private val pooledHint = Sample(BooleanArray(8) { it < 3 }, LongArray(0))
+
+    private fun hintExchange() = IncumbentExchange.minimizing<Sample>().apply { offer(pooledHint, 15.0) }
+
+    @Test
+    fun `solution-guided optimization should retain its first descent before adopting pooled guidance`() {
+        val objectives = ArrayList<Double>()
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder,
+            valueSelector = SolutionGuided(IndomainMin),
+            pooledIncumbents = hintExchange(),
+            onEvent = { if (it is SearchEvent.Incumbent) objectives += it.objective },
+        )
+
+        BacktrackSolver(pooledHintProblem().bake()).minimize(LinearObjective(boolWeights = pooledWeights), params)
+
+        assertEquals(16.0, objectives.first())
+    }
+
+    @Test
+    fun `LP value guidance should not admit an infeasible pooled point`() {
+        val objective = LinearObjective(boolWeights = pooledWeights)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            valueSelector = SolutionGuided(IndomainMin),
+            phaseSaving = true,
+            solutionPhasing = true,
+            relaxation = LpBacktrackConfig(
+                lpPlan = LpPlan(bounding = true, branching = true, rootMaxWork = 1L, rootCutHarvest = false),
+            ),
+            pooledIncumbents = IncumbentExchange.minimizing<Sample>().apply {
+                offer(Sample(BooleanArray(8), LongArray(0)), 0.0)
+            },
+        )
+
+        val result = BacktrackSolver(pooledHintProblem().bake()).minimize(objective, params)
+
+        assertEquals(pooledOptimum, objective.evaluate(assertNotNull(result.assignment)))
+    }
+
+    @Test
+    fun `a suboptimal pooled hint should not compromise the proven optimum`() {
+        val objective = LinearObjective(boolWeights = pooledWeights)
+        val params = BacktrackParams(
+            solutionPhasing = true,
+            lubyRestartBase = 1L,
+            randomSeed = 1L,
+            pooledIncumbents = hintExchange(),
+        )
+        val result = BacktrackSolver(pooledHintProblem().bake()).minimize(objective, params)
+        val sample = assertNotNull(result.assignment)
+        assertEquals(pooledOptimum, objective.evaluate(sample))
     }
 }
 

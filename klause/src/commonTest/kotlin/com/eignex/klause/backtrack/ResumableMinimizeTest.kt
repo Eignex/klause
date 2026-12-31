@@ -1,26 +1,35 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.withLp
+import com.eignex.klause.lp.engine.LpCertificationPolicy
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -28,26 +37,32 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.plan.default
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.threeBatchPreparation
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class ResumableMinimizeTest {
+class ResumableMinimizeTest : RuntimeInitializedTest() {
     @Test
     fun `a selected source projection should keep an exactly checked completion that tolerance rejects`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf<Factor>(
@@ -393,6 +408,204 @@ class ResumableMinimizeTest {
         }
         error("no verdict within $limit slices")
     }
+
+    @Test
+    fun `gap exhaustion should retain the weakest proved bound across pruned regions`() {
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(10, 12, 14, 0))
+        val gap = OptimalityGap(OptimalityTolerance(SemanticRational.of(bigIntOf(17))), integral = true)
+        val params = BacktrackParams(
+            randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, learn = true)), optimalityGap = gap,
+        )
+
+        for (numerical in listOf(false, true)) {
+            val context = if (numerical) LpSolveContext(numericalDeductions = true,
+                certificationPolicy = LpCertificationPolicy { _, _ -> false }) else LpSolveContext.Production
+
+            val result = ResumableMinimize(BacktrackSolver.withLp(problem, context), objective, params,
+                pausable = false,
+                initialCandidate = Sample(booleanArrayOf(), longArrayOf(1, 1, 1, 1))).use {
+                assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+            }
+
+            assertEquals(36.0, result.objective)
+            assertEquals(22.0, result.gapBound)
+        }
+    }
+
+    private fun objective() = LinearObjective(intCoefficients = LongArray(6) { (it % 4 + 1).toLong() })
+
+    private fun handle() =
+        BacktrackSolver(sixVariableCover().bake()).resumable(objective(), BacktrackParams(randomSeed = 0L))
+
+    @Test
+    fun `a local pause stops before the next shared decision`() {
+        val budget = NodeBudget(1_000L)
+        val pauseAt = 2L
+        val search = BacktrackSolver(sixVariableCover().bake()).resumable(
+            objective(), BacktrackParams(randomSeed = 0L, nodeBudget = budget),
+        )
+
+        assertIs<SlicePausableSearch>(search).use {
+            val result = it.runSlice(
+                SliceAllowance(
+                    ExecutionControl.Never, 60_000L, 1_000L, pause = Cancellation { budget.spent >= pauseAt },
+                ),
+            ) { }
+
+            assertNull(result)
+            assertEquals(pauseAt, budget.spent)
+            assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, 60_000L, -1L) { })
+        }
+    }
+
+    @Test
+    fun `successive node budgeted slices should resume instead of restart`() {
+        val budget = 8L
+        handle().use { search ->
+            search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
+            val afterFirst = search.stats.search.nodes.sum
+            search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
+            val afterSecond = search.stats.search.nodes.sum
+
+            assertTrue(afterFirst > 0.0)
+            assertTrue(afterSecond > afterFirst)
+        }
+    }
+
+    @Test
+    fun `mixed search sliced one node at a time should prove its optimum`() {
+        val n = 3
+        val problem = realProblem(
+            Linear(LongArray(n) { 1L }, IntArray(n) { it }, doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 5L),
+            intDomains = Array(n) { IntDomain(0, 2) },
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(2L, 3L, 1L),
+            realCoefficients = doubleArrayOf(1.5),
+        )
+        val search = BacktrackSolver.withLp(problem).resumable(objective, BacktrackParams(randomSeed = 0L))
+
+        var terminal: MinimizeResult? = null
+        var slices = 0
+        while (terminal == null && slices < 1000) {
+            terminal = search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 1L) { }
+            slices++
+        }
+        search.close()
+
+        assertTrue(slices > 1)
+        assertEquals(6.5, assertIs<MinimizeResult.Optimal>(terminal).objective)
+    }
+
+    private fun knapsack(n: Int = 20, rows: Int = 3): Problem {
+        val vars = IntArray(n) { it }
+        return Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, 1) },
+            factors = Array<Factor>(rows) { row ->
+                Linear(LongArray(n) { ((it * 7 + row * 13) % 17 + 3).toLong() }, vars, LinearOp.LE, 4L * n + row * 7)
+            },
+        )
+    }
+
+    private fun knapsackLp(n: Int = 20, rows: Int = 3) = BacktrackSolver(knapsack(n, rows).bake()).resumable(
+        LinearObjective(intCoefficients = LongArray(n) { -((it * 11 % 19) + 5).toLong() }),
+        BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = LpConfig.AGGRESSIVE)),
+    )
+
+    @Test
+    fun `LP arm should repay overspent LP work with idle slices`() {
+        val search = knapsackLp()
+
+        val idle = (1..50).count {
+            val before = search.stats.search.nodes.sum
+            search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 1L) { } == null &&
+                search.stats.search.nodes.sum == before
+        }
+
+        assertTrue(idle > 0)
+    }
+
+    @Test
+    fun `single node slices should preserve the optimum and node count`() {
+        val whole = handle()
+        val expected = whole.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = -1L) { }
+        val search = handle()
+        var terminal: MinimizeResult? = null
+        var slices = 0
+
+        while (terminal == null && slices++ < 1_000) {
+            terminal = search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 1L) { }
+        }
+
+        assertEquals(
+            assertIs<MinimizeResult.Optimal>(expected).objective,
+            assertIs<MinimizeResult.Optimal>(terminal).objective,
+        )
+        assertEquals(whole.stats.search.nodes, search.stats.search.nodes)
+    }
+
+    @Test
+    fun `root refutation should return infeasible within the first slice`() {
+        val variables = 5_000
+        val problem = intProblem(
+            Array(variables) { IntDomain(0, 1) },
+            Linear(LongArray(variables) { 1L }, IntArray(variables) { it }, LinearOp.GE, variables + 1L),
+        ).bake()
+        val search = BacktrackSolver(problem).resumable(LinearObjective(), BacktrackParams(randomSeed = 0L))
+
+        val verdict = search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 1L) { }
+
+        assertIs<MinimizeResult.Infeasible>(verdict)
+    }
+
+    @Test
+    fun `a slice pause while excluding a consumed model should keep the optimality proof`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 3), IntDomain(1, 3)),
+            AllDifferent(intArrayOf(0, 1)),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, 2L))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            relaxation = LpBacktrackConfig(lpConfig = LpConfig.AUTO),
+            assumptions = Assumptions.None.withInt(0, 1L),
+        )
+        for (pauseAt in listOf(240, 241)) {
+            var polls = 0
+            val search = BacktrackSolver(problem).resumable(objective, params)
+            assertIs<SlicePausableSearch>(search).use {
+                val first = it.runSlice(
+                    SliceAllowance(
+                        ExecutionControl.Never, 60_000L, -1L,
+                        pause = Cancellation { ++polls >= pauseAt },
+                    ),
+                ) {}
+                val verdict = first ?: it.runSlice(ExecutionControl.Never, 60_000L, -1L) {}
+                assertEquals(2.0, assertIs<MinimizeResult.Optimal>(verdict).objective)
+            }
+        }
+    }
+}
+
+internal fun sixVariableCover(): Problem {
+    val n = 6
+    val vars = IntArray(n) { it }
+    return intProblem(
+        Array(n) { IntDomain(0, 3) },
+        Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
+        Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
+        Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
+    )
 }
 
 private fun pooledFive() = IncumbentExchange.minimizing<Sample>().apply {
