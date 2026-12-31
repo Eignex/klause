@@ -272,4 +272,18 @@ class LpModeTest {
 
         assertEquals("{\"schema\":\"lp-row-scale-v1\",\"base\":2,\"exponents\":{\"0\":-12,\"1\":5}}", scale)
     }
+
+    @Test
+    fun `an exact LP function should share the indicator column with its objective`() {
+        for (quadratic in listOf(false, true)) {
+            val row = if (quadratic) "[ x^2 ] <= 4" else ""
+            val output = solveMip(
+                "Maximize\n b\nSubject To\n b = 1 -> x <= 2\n $row\nBounds\n x = 0\n" +
+                    "General Constraints\n y = SIN ( x )\nEnd",
+                "--exact",
+                suffix = ".lp",
+            )
+            assertPrints(output, "o 1", "v b=1 x=0 y=0")
+        }
+    }
 }

@@ -18,10 +18,15 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.model.BoolRef
+import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.IntAbs
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntDomainSpec
+import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntMul
+import com.eignex.klause.model.IntPower
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
@@ -38,21 +43,30 @@ import com.eignex.klause.schema.IntHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.div
+import com.eignex.klause.schema.element
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.gt
+import com.eignex.klause.schema.ifThenElse
 import com.eignex.klause.schema.iff
+import com.eignex.klause.schema.max
+import com.eignex.klause.schema.min
 import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
+import com.eignex.klause.schema.unaryMinus
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.skema.SchemaDef
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.parseBigInt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -571,5 +585,73 @@ class CompilerLiftTest {
 
         val sample = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(0L, compiled.decode(IntHandle("__aux_int_0", 0L, 0L), sample))
+    }
+
+    @Test
+    fun `lifted open integer operations should admit source witnesses above Long maximum`() {
+        val x = IntRef("x")
+        val b = BoolRef("b")
+        val limit = IntRef("limit")
+        val terms = listOf(
+            x.max(0),
+            x.abs(),
+            x / 1,
+            element(IntLit(0), listOf(x, limit)),
+            ifThenElse(b, x, 0),
+        )
+        for (term in terms) {
+            val source = SchemaDef<SchemaEntry>(
+                mapOf(
+                    "x" to IntDomainSpec(lower = 0L),
+                    "limit" to IntDomainSpec(Long.MAX_VALUE, Long.MAX_VALUE),
+                    "b" to BoolSpec,
+                    "enabled" to NamedConstraint(b),
+                    "large" to NamedConstraint(x gt limit),
+                    "derived" to NamedConstraint(term gt limit),
+                ),
+            ).compile().problem
+            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+            val witness = assertIs<OpenTheoryResult.Sat>(result, term.toString()).assignment
+            assertTrue(parseBigInt(witness.intValue(0)) > bigIntOf(Long.MAX_VALUE))
+        }
+    }
+
+    @Test
+    fun `an open product should keep its finite negative corner`() {
+        val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
+        lowering.bindIntName("x", lowering.declareIntDomain(IntDomainSpec(lower = -4L)))
+        lowering.bindIntName("y", lowering.declareIntDomain(IntDomainSpec(0L, 2L)))
+
+        val product = assertIs<IntColumn>(lowering.lift(IntRef("x") * IntRef("y")))
+        val bounds = lowering.buildProblem().intBounds
+
+        assertEquals(-8L, bounds.lower(product.id))
+        assertTrue(bounds.isOpenUpper(product.id))
+    }
+
+    @Test
+    fun `lifted open integer expressions should propagate lower and upper open rays`() {
+        val x = IntRef("x")
+        val y = IntRef("y")
+        val cases: List<Triple<IntExpr, Boolean, Boolean>> = listOf(
+            Triple(x.min(y), true, false),
+            Triple(x.max(y), false, true),
+            Triple(x.abs(), false, true),
+            Triple(IntPower(x, 3), true, false),
+            Triple(IntPower(x, 2), false, true),
+            Triple(x * y, true, false),
+            Triple(x / -2, false, true),
+            Triple(x % y, true, false),
+            Triple(element(IntLit(0), listOf(x, y)), true, true),
+            Triple(element(IntLit(0), listOf(-x + 1)), false, true),
+        )
+        for ((term, lower, upper) in cases) {
+            val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
+            lowering.bindIntName("x", lowering.declareIntDomain(IntDomainSpec(upper = -1L)))
+            lowering.bindIntName("y", lowering.declareIntDomain(IntDomainSpec(lower = 1L)))
+            val id = assertIs<IntColumn>(lowering.lift(term)).id
+            val bounds = lowering.buildProblem().intBounds
+            assertEquals(lower to upper, bounds.isOpenLower(id) to bounds.isOpenUpper(id), term.toString())
+        }
     }
 }
