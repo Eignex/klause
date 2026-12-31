@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.solver.search.BooleanRegionResult
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
@@ -12,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PolynomialBooleanPropagationTest {
@@ -301,6 +303,50 @@ class PolynomialBooleanPropagationTest {
             propagation.enter(PolynomialBooleanPropagation.lit(0, TRUE), implied = false)
             propagation.propagate()
         }
+    }
+
+    @Test
+    fun `numeric atom initial phase prefers closed and disequality sides regardless of sign mirroring`() {
+        val arithmetic = PolynomialArithmetic()
+        val variants = listOf(
+            "(declare-const x Real) (declare-const y Real) (declare-const m Real) " +
+                "(assert (or (< (- x y) 0) (> m 0)))",
+            "(declare-const x Real) (declare-const y Real) (declare-const m Real) " +
+                "(assert (or (not (<= (- y x) 0)) (not (<= m 0))))",
+        )
+        for (smt in variants) {
+            val source = SmtLibPolynomial.parse(smt)
+            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+            val first = formula.booleanRegions(arithmetic, arithmeticPruning = false)
+                .asSequence().filterNotNull().first()
+            val asserted = first.atoms.entries.map { (id, truth) -> formula.atoms[id].asserted(truth) }
+            assertEquals(2, asserted.size)
+            assertTrue(asserted.any { it.relation == PolynomialRelation.GE || it.relation == PolynomialRelation.LE })
+            assertTrue(
+                asserted.any { atom ->
+                    atom.polynomial.variables == listOf(2) && atom.relation == PolynomialRelation.GT
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `negated strict disjunction matches direct strict disjunction on nonlinear regions`() {
+        val direct = unprobedSource(
+            "(assert (>= x2 0)) " +
+                "(assert (= (+ (* x0 x0) (* (- 2) x0) 2) x3)) " +
+                "(assert (or (< x3 0) (> x2 0)))",
+        )
+        val mirrored = unprobedSource(
+            "(assert (>= x2 0)) " +
+                "(assert (= (+ (* x0 x0) (* (- 2) x0) 2) x3)) " +
+                "(assert (or (not (<= (- x3) 0)) (not (<= x2 0))))",
+        )
+        val directResult = assertIs<QfNraResult.Satisfiable>(direct.solve())
+        val mirroredResult = assertIs<QfNraResult.Satisfiable>(mirrored.solve())
+        assertEquals(directResult.stats.booleanTheoryRegions, mirroredResult.stats.booleanTheoryRegions)
+        assertEquals(directResult.stats.projectedPolynomials, mirroredResult.stats.projectedPolynomials)
+        assertEquals(1, mirroredResult.assignment.realValue(2).rational?.signum())
     }
 
     private fun pinnedBooleansWithConflictAndAtoms(pinnedBoolCount: Int, atomCount: Int): Pair<List<FormulaNode>, Int> {
