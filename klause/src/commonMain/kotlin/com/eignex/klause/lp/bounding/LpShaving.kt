@@ -7,10 +7,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpCertifier
+import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
-import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -346,19 +346,17 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
         numericalDeductions = numericalDeductions,
     )
     return simplex.use {
-        // Only a dual-unbounded ray that survives Farkas checking proves infeasibility.
+        // Exact deductions need a dual-unbounded ray that survives Farkas checking.
         val result = try {
             simplex.solve()
         } finally {
             observeRootSolve(simplex)
         }
         if (result != null) return@use false
-        val floatRay = simplex.infeasibleRay ?: return@use false
         if (numericalDeductions) {
-            return@use numericalRefutationRay(
-                model, floatRay, token, solveContext.feasibilityTolerance, solveContext.tuning,
-            ) != null
+            return@use simplex.lastTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
         }
+        val floatRay = simplex.infeasibleRay ?: return@use false
         solveContext.certificationPolicy.acceptNullable(
             LpCertifier.EXACT_FARKAS,
             integerFarkasRay(
