@@ -1912,8 +1912,16 @@ class PropagationSession private constructor(
 
     private var impliedBoolScratch: IntArrayList? = null
     private var impliedIntScratch: IntArrayList? = null
-    private var impliedIntKeysScratch: IntArrayList? = null
-    private var impliedIntValsScratch: LongArrayList? = null
+    private var impliedBounds: ImpliedBounds? = null
+
+    private class ImpliedBounds {
+        val fixed = IntArrayList()
+        val values = LongArrayList()
+        val mins = IntArrayList()
+        val minValues = LongArrayList()
+        val maxs = IntArrayList()
+        val maxValues = LongArrayList()
+    }
 
     // Read off the undo log in O(changes) rather than scanning every variable; keys come out sorted as
     // `PropagationResult.Implied` requires.
@@ -1927,7 +1935,7 @@ class PropagationSession private constructor(
         for (i in base until top) {
             val v = state.undoVarAt(i)
             if (state.undoIsBoolAt(i)) {
-                bRaw.add(v)
+                if (decisionBoolPin(v) == -1 && state.boolAssignedAt(v)) bRaw.add(v)
             } else if (!intPinnedSet[v] && impliedIntUndo[v] < 0 && state.undo.domain[i] != null) {
                 // Interior carves preserve endpoints; the first full snapshot precedes every endpoint move.
                 impliedIntUndo[v] = i
@@ -1937,35 +1945,28 @@ class PropagationSession private constructor(
         var boolKeys = emptyIntArray()
         var boolValues = EMPTY_BOOLEAN_ARRAY
         if (bRaw.size > 0) {
-            val sorted = bRaw.toIntArray()
-            sorted.sort()
-            var prev = -1
+            bRaw.sort()
             var count = 0
-            for (v in sorted) {
-                if (v == prev) continue
-                prev = v
-                if (decisionBoolPin(v) != -1) continue // decision var — excluded from implied
-                if (!state.boolAssignedAt(v)) continue // must be determined
-                sorted[count++] = v
+            bRaw.forEach { v ->
+                if (count == 0 || bRaw[count - 1] != v) bRaw[count++] = v
             }
-            if (count > 0) {
-                boolKeys = if (count == sorted.size) sorted else sorted.copyOf(count)
-                boolValues = BooleanArray(count) { state.boolValueAt(boolKeys[it]) }
-            }
+            bRaw.truncateTo(count)
+            boolKeys = bRaw.toIntArray()
+            boolValues = BooleanArray(count) { state.boolValueAt(boolKeys[it]) }
         }
         var intKeys = emptyIntArray()
         var intValues = emptyLongArray()
         var deductions = DeducedRestrictions.None
         if (iRaw.size > 0) {
-            val iKeys = (impliedIntKeysScratch ?: IntArrayList().also { impliedIntKeysScratch = it }).apply { clear() }
-            val iVals = (impliedIntValsScratch ?: LongArrayList().also { impliedIntValsScratch = it }).apply { clear() }
-            val sorted = iRaw.toIntArray()
-            sorted.sort()
-            val mins = IntArrayList()
-            val minVals = LongArrayList()
-            val maxs = IntArrayList()
-            val maxVals = LongArrayList()
-            for (v in sorted) {
+            val bounds = impliedBounds ?: ImpliedBounds().also { impliedBounds = it }
+            val iKeys = bounds.fixed.apply { clear() }
+            val iVals = bounds.values.apply { clear() }
+            val mins = bounds.mins.apply { clear() }
+            val minVals = bounds.minValues.apply { clear() }
+            val maxs = bounds.maxs.apply { clear() }
+            val maxVals = bounds.maxValues.apply { clear() }
+            iRaw.sort()
+            iRaw.forEach { v ->
                 val prior = requireNotNull(state.undo.domain[impliedIntUndo[v]])
                 impliedIntUndo[v] = -1
                 val d = state.intDomains[v]
@@ -1999,13 +2000,7 @@ class PropagationSession private constructor(
         if (boolKeys.isEmpty() && intKeys.isEmpty() && deductions === DeducedRestrictions.None) {
             return PropagationResult.Implied.EMPTY
         }
-        return PropagationResult.Implied(
-            boolKeys = boolKeys,
-            boolValues = boolValues,
-            intKeys = intKeys,
-            intValues = intValues,
-            deductions = deductions,
-        )
+        return PropagationResult.Implied(boolKeys, boolValues, intKeys, intValues, deductions = deductions)
     }
 
     // Pure-Boolean undo entries are distinct pins in [base, top), so count and materialize directly without
