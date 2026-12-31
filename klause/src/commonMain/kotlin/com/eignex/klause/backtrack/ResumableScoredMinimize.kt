@@ -42,7 +42,7 @@ internal class ResumableScoredMinimize(
         { sink.search.searchWork },
         { traversal.lpWork() },
         { traversal.propagationWork() },
-        theoryWork = if (params0.componentFactory == null) null else ({ traversal.componentWork() }),
+        theoryWork = if (params0.componentFactory == null) null else SliceBudget.Counter { traversal.componentWork() },
     )
     private val control = SliceControl(params0.cancellation, slice, pausable = pausable)
     private val params = if (!pausable) params0 else params0.copy(cancellation = control.sliceEnd)

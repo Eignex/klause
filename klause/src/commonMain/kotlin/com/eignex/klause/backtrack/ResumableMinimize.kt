@@ -164,7 +164,7 @@ internal class ResumableMinimize(
     private val lpWork: Long
         get() = (relaxation?.totalSolveWork() ?: 0L) +
             (relaxationProvider?.standaloneWork(sink) ?: 0L) + realLeaf.work
-    private val propagationWork: () -> Long = {
+    private val propagationWork = SliceBudget.Counter {
         (if (::finite.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
             (relaxation?.primalPropagationWork ?: 0L) + stripEnergyWork
     }
@@ -175,7 +175,7 @@ internal class ResumableMinimize(
         propagationWork,
         preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
-        theoryWork = if (params0.componentFactory == null) null else ::componentWork,
+        theoryWork = if (params0.componentFactory == null) null else SliceBudget.Counter(::componentWork),
     )
     private val control = SliceControl(
         params0.cancellation,

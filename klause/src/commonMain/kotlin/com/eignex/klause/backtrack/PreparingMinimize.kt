@@ -61,7 +61,7 @@ internal class PreparingMinimize(
         { 0L },
         { 0L },
         { propagationWork },
-        theoryWork = if (params.componentFactory == null) null else ({ componentWork }),
+        theoryWork = if (params.componentFactory == null) null else SliceBudget.Counter { componentWork },
     )
 
     override val canReseed: Boolean get() = !preparationPending && search?.canReseed != false

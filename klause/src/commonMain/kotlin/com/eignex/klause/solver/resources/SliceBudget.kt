@@ -16,15 +16,20 @@ import kotlin.time.TimeSource
 // A unit is one search node; LP work costs LP_WORK_PER_NODE, propagation work PROPAGATION_WORK_PER_NODE, and component
 // theory work THEORY_WORK_PER_NODE per unit.
 internal class SliceBudget(
-    private val nodeCount: () -> Long,
-    private val lpWork: () -> Long,
-    private val propagationWork: () -> Long = { 0L },
+    private val nodeCount: Counter,
+    private val lpWork: Counter,
+    private val propagationWork: Counter = Counter { 0L },
     preparation: SliceBudget? = null,
     // A containing budget already charges cumulative work and repays overspend for private searches.
     private val ownsWorkDebt: Boolean = true,
     private val lpWorkPerNode: Long = LP_WORK_PER_NODE,
-    private val theoryWork: (() -> Long)? = null,
+    private val theoryWork: Counter? = null,
 ) {
+    // Keep cumulative work unboxed on every slice poll.
+    fun interface Counter {
+        operator fun invoke(): Long
+    }
+
     var deadline: TimeSource.Monotonic.ValueTimeMark? = null
         private set
 
