@@ -46,7 +46,7 @@ data class BacktrackParams(
      * Additional theory or lemma components for this search.
      *
      * The factory runs once per shared search run, outside the decision hot path. Components observe the
-     * shared trail through [com.eignex.klause.solver.search.SearchSession] and must not read CP domains.
+     * shared trail through `SearchSession` and must not read CP domains.
      */
     val componentFactory: (() -> List<SearchComponent>)? = null,
     /**
@@ -192,7 +192,7 @@ data class BacktrackParams(
     /**
      * Shared objective upper bound for branch-and-bound minimization: the search prunes a subtree whose proved
      * objective lower bound is `≥ supplier()`, alongside its own incumbent. An objective known only by its score
-     * needs [com.eignex.klause.solver.objective.BoundedObjective] to prune; its improvements must beat the bound
+     * needs `BoundedObjective` to prune; its improvements must beat the bound
      * either way. `null` (default) disables external bound sharing.
      */
     val objectiveBoundSupplier: (() -> Double)? = null,

@@ -17,7 +17,7 @@ interface Propagator {
     /**
      * Literals whose falsification wakes this factor, or `null` (the default) to wake on any change to its
      * `Factor.boolVars`. The factor keeps the index in sync as watches move, via
-     * [com.eignex.klause.propagation.moveBoolWatcher]. [com.eignex.klause.factor.bool.Clause] uses it for
+     * [com.eignex.klause.propagation.moveBoolWatcher]. `Clause` uses it for
      * two-watched-literal propagation (Moskewicz et al., "Chaff: engineering an efficient SAT solver", DAC 2001,
      * https://doi.org/10.1145/378239.379017).
      */
@@ -26,7 +26,7 @@ interface Propagator {
     /**
      * Blocking literals aligned with [initialBoolWatchers]: a true blocker proves the factor satisfied, so the
      * wake is skipped. A stale blocker only costs a missed skip. Only sound for factors satisfied by any single
-     * true literal, such as [com.eignex.klause.factor.bool.Clause]; it must stay `null` for cardinality.
+     * true literal, such as `Clause`; it must stay `null` for cardinality.
      */
     val initialBoolWatcherBlockers: IntArray? get() = null
 
