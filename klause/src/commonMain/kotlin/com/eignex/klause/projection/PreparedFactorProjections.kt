@@ -81,10 +81,23 @@ class PreparedFactorProjections internal constructor(
 
     internal fun hasCapturedTarget(target: EncodingTarget): Boolean = target in encoders
 
-    private val declarations = if (propagation.isUniform && scoring.isUniform && relaxation.isUniform) {
-        ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, declaration(0))
-    } else {
-        ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::declaration)
+    private val declarations = run {
+        val prefix = minOf(propagation.uniformSpan, scoring.uniformSpan, relaxation.uniformSpan)
+        when {
+            problem.numFactors == 0 ->
+                ProjectionTable.capture(0, providers.usesBuiltInRoleProviders, ::declaration)
+            prefix == problem.numFactors ->
+                ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, declaration(0))
+            providers.usesBuiltInRoleProviders && prefix > 0 ->
+                ProjectionTable.prefixed(
+                    problem.numFactors,
+                    compact = true,
+                    prefix = prefix,
+                    prefixValue = declaration(0),
+                    selectSuffix = ::declaration,
+                )
+            else -> ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::declaration)
+        }
     }
 
     private fun declaration(id: Int) = describeRoles(propagation[id], scoring[id], relaxation[id])
@@ -99,8 +112,8 @@ class PreparedFactorProjections internal constructor(
     }
     internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
     internal val uniformExactScoring: Boolean
-        get() = builtInScoring && declarations.isUniform &&
-            declarations.getOrNull(0)?.assignmentCheck == AssignmentCheckCapability.EXACT
+        get() = problem.numFactors > 0 && builtInScoring &&
+            declarations.all { it.assignmentCheck == AssignmentCheckCapability.EXACT }
     internal val builtInRelaxation: Boolean = providers.relaxation === BuiltInRelaxationProjectionProvider ||
         relaxation.indices.all(::usesBuiltInRelaxation)
 
@@ -152,16 +165,20 @@ class PreparedFactorProjections internal constructor(
             "projection factor mapping differs from its prepared source"
         }
         return PreparedFactorProjections(view, providers,
-            propagation.reselect(factorIndices.size) { propagation[factorIndices[it]] },
-            scoring.reselect(factorIndices.size) { scoring[factorIndices[it]] },
-            relaxation.reselect(factorIndices.size) { relaxation[factorIndices[it]] },
+            propagation.projectUniformOrReselect(factorIndices.size, { it }) { propagation[factorIndices[it]] },
+            scoring.projectUniformOrReselect(factorIndices.size, { it }) { scoring[factorIndices[it]] },
+            relaxation.projectUniformOrReselect(factorIndices.size, { it }) { relaxation[factorIndices[it]] },
             encoders.mapValues { (_, selected) ->
-                selected.reselect(factorIndices.size) {
+                selected.projectUniformOrReselect(
+                    factorIndices.size,
+                    { if (remap == null) it else it.remapped(remap) },
+                ) {
                     val encoder = selected[factorIndices[it]]
                     if (remap == null) encoder else encoder.remapped(remap)
                 }
             },
-            if (remap == null) lpPreparation.inherited() else LpPreparationCache())
+            if (remap == null) lpPreparation.inherited() else LpPreparationCache(),
+            uniformClauseModel = uniformClauseModel && view.numFactors > 0)
     }
 
     internal fun retained(mapping: RetainedFactors): PreparedFactorProjections {
@@ -314,7 +331,7 @@ private inline fun <reified T> ProjectionTable<T>.keepingFirst(
     kept: Int,
     view: Problem,
     select: (Factor) -> T,
-): ProjectionTable<T> = reselect(view.numFactors) { if (it < kept) get(it) else select(view.factors[it]) }
+): ProjectionTable<T> = keepingPrefix(kept, view.numFactors) { select(view.factors[it]) }
 
 internal fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
     (this as? BakedProblem)?.factorProjections
