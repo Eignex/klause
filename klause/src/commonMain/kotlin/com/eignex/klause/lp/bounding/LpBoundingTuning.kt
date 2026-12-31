@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.util.TuningBounds
+
 // Every tuning constant of LP bounding that is not a float margin, in one place so that each can be read against the
 // others. The float margins are in `LpBoundingMargins.kt`; option defaults are on `LpPlan`.
 
@@ -121,40 +123,38 @@ internal data class LpBoundingTuning(
         get() = minOf(ladderWarmup.toLong() * ladderWarmup.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
     init {
-        require(ladderWarmup >= 1) { "ladderWarmup must be >= 1" }
-        require(ladderWindow >= 1) { "ladderWindow must be >= 1" }
-        require(ladderReprobeBase >= 1) { "ladderReprobeBase must be >= 1" }
-        require(ladderReprobeMax >= 1) { "ladderReprobeMax must be >= 1" }
-        require(ladderCutCostWeight >= 1) { "ladderCutCostWeight must be >= 1" }
-        require(minNodeWorkOps >= 1L) { "minNodeWorkOps must be >= 1" }
-        require(maxNodeWorkOps >= 1L) { "maxNodeWorkOps must be >= 1" }
-        require(initialNodeWorkOps >= 1L) { "initialNodeWorkOps must be >= 1" }
-        require(sizeBudgetExtentFactor >= 1L) { "sizeBudgetExtentFactor must be >= 1" }
-        require(workBudgetDegenerateShare.isFinite() && workBudgetDegenerateShare in 0.0..1.0) {
-            "workBudgetDegenerateShare must be in [0, 1]"
-        }
-        require(workBudgetShrinkScale >= 1) { "workBudgetShrinkScale must be >= 1" }
-        require(gatedUpdateLimit >= 1) { "gatedUpdateLimit must be >= 1" }
-        require(rootPrimalGuidanceBytes >= 0L) { "rootPrimalGuidanceBytes must be >= 0" }
-        require(rootProgressCheckWork >= 0L) { "rootProgressCheckWork must be >= 0" }
-        require(rootRoundingUnproductiveWorkDivisor >= 1L) { "rootRoundingUnproductiveWorkDivisor must be >= 1" }
-        require(gomoryCutsPerRound >= 0) { "gomoryCutsPerRound must be >= 0" }
-        require(searchCutRounds >= 0) { "searchCutRounds must be >= 0" }
-        require(minRowGenerationBatch >= 1) { "minRowGenerationBatch must be >= 1" }
-        require(lpNogoodPoolDefaultCap >= 0) { "lpNogoodPoolDefaultCap must be >= 0" }
-        require(shaveMaxIters >= 0) { "shaveMaxIters must be >= 0" }
-        require(obbtMaxVars >= 0) { "obbtMaxVars must be >= 0" }
-        require(lpHarvestMaxRelaxationCost >= 0L) { "lpHarvestMaxRelaxationCost must be >= 0" }
-        require(minComponentCells >= 0L) { "minComponentCells must be >= 0" }
-        require(maxComponentBytes >= 0L) { "maxComponentBytes must be >= 0" }
-        require(maxReuseComponents >= 0) { "maxReuseComponents must be >= 0" }
-        require(maxComponentPreparationWork >= 0L) { "maxComponentPreparationWork must be >= 0" }
-        require(componentLadderWindow >= 1) { "componentLadderWindow must be >= 1" }
-        require(componentChecksPerOffer >= 1) { "componentChecksPerOffer must be >= 1" }
-        require(componentRestorationWorkPerCheck >= 0L) { "componentRestorationWorkPerCheck must be >= 0" }
-        require(componentRefutationMargin >= 0L) { "componentRefutationMargin must be >= 0" }
-        require(maxProofComponents >= 0) { "maxProofComponents must be >= 0" }
-        require(maxProofDimension >= 0) { "maxProofDimension must be >= 0" }
+        TuningBounds.positive(ladderWarmup, "ladderWarmup")
+        TuningBounds.positive(ladderWindow, "ladderWindow")
+        TuningBounds.positive(ladderReprobeBase, "ladderReprobeBase")
+        TuningBounds.positive(ladderReprobeMax, "ladderReprobeMax")
+        TuningBounds.positive(ladderCutCostWeight, "ladderCutCostWeight")
+        TuningBounds.positive(minNodeWorkOps, "minNodeWorkOps")
+        TuningBounds.positive(maxNodeWorkOps, "maxNodeWorkOps")
+        TuningBounds.positive(initialNodeWorkOps, "initialNodeWorkOps")
+        TuningBounds.positive(sizeBudgetExtentFactor, "sizeBudgetExtentFactor")
+        TuningBounds.fraction(workBudgetDegenerateShare, "workBudgetDegenerateShare")
+        TuningBounds.positive(workBudgetShrinkScale, "workBudgetShrinkScale")
+        TuningBounds.positive(gatedUpdateLimit, "gatedUpdateLimit")
+        TuningBounds.nonNegative(rootPrimalGuidanceBytes, "rootPrimalGuidanceBytes")
+        TuningBounds.nonNegative(rootProgressCheckWork, "rootProgressCheckWork")
+        TuningBounds.positive(rootRoundingUnproductiveWorkDivisor, "rootRoundingUnproductiveWorkDivisor")
+        TuningBounds.nonNegative(gomoryCutsPerRound, "gomoryCutsPerRound")
+        TuningBounds.nonNegative(searchCutRounds, "searchCutRounds")
+        TuningBounds.positive(minRowGenerationBatch, "minRowGenerationBatch")
+        TuningBounds.nonNegative(lpNogoodPoolDefaultCap, "lpNogoodPoolDefaultCap")
+        TuningBounds.nonNegative(shaveMaxIters, "shaveMaxIters")
+        TuningBounds.nonNegative(obbtMaxVars, "obbtMaxVars")
+        TuningBounds.nonNegative(lpHarvestMaxRelaxationCost, "lpHarvestMaxRelaxationCost")
+        TuningBounds.nonNegative(minComponentCells, "minComponentCells")
+        TuningBounds.nonNegative(maxComponentBytes, "maxComponentBytes")
+        TuningBounds.nonNegative(maxReuseComponents, "maxReuseComponents")
+        TuningBounds.nonNegative(maxComponentPreparationWork, "maxComponentPreparationWork")
+        TuningBounds.positive(componentLadderWindow, "componentLadderWindow")
+        TuningBounds.positive(componentChecksPerOffer, "componentChecksPerOffer")
+        TuningBounds.nonNegative(componentRestorationWorkPerCheck, "componentRestorationWorkPerCheck")
+        TuningBounds.nonNegative(componentRefutationMargin, "componentRefutationMargin")
+        TuningBounds.nonNegative(maxProofComponents, "maxProofComponents")
+        TuningBounds.nonNegative(maxProofDimension, "maxProofDimension")
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.util.TuningBounds
+
 // Fixed non-heuristic presolve constants: diagnostic signature cap, cancellation poll cadences,
 // and work-unit accounting weights relative to one simplex operation.
 
@@ -134,8 +136,33 @@ internal data class PresolveTuning(
     val compactExpansionTableCap: Long = 65_536L,
 ) {
     init {
-        validateScheduleAndBudgets()
-        validateProbingAndLinear()
+        TuningBounds.nonNegative(maxPresolveRounds, "maxPresolveRounds")
+        TuningBounds.fraction(abortFraction, "abortFraction")
+        TuningBounds.fraction(rerunChangeFraction, "rerunChangeFraction")
+        TuningBounds.positive(maxPassSliceDivisor, "maxPassSliceDivisor")
+        TuningBounds.positive(maxNonShrinkingRounds, "maxNonShrinkingRounds")
+        TuningBounds.positive(fastPassCooldownDivisor, "fastPassCooldownDivisor")
+        TuningBounds.nonNegative(maxPresolveHarvestRounds, "maxPresolveHarvestRounds")
+        TuningBounds.positive(preProbingLpBudgetDivisor, "preProbingLpBudgetDivisor")
+        TuningBounds.positive(maxFruitlessPreBakeColumns, "maxFruitlessPreBakeColumns")
+        TuningBounds.positive(underdeterminedRatio, "underdeterminedRatio")
+        TuningBounds.nonNegative(occurrenceEagerRemoveLimit, "occurrenceEagerRemoveLimit")
+        TuningBounds.positive(occurrenceCompactRatio, "occurrenceCompactRatio")
+        TuningBounds.nonNegative(domainCarveSpanCap, "domainCarveSpanCap")
+        require(probeBudgetPerVar == null || probeBudgetPerVar >= 0) { "probeBudgetPerVar must be non-negative" }
+        require(probeTotalBudget == null || probeTotalBudget >= 0) { "probeTotalBudget must be non-negative" }
+        TuningBounds.nonNegative(integerProbeInitialCredit, "integerProbeInitialCredit")
+        TuningBounds.nonNegative(integerProbeCreditPerRefutation, "integerProbeCreditPerRefutation")
+        TuningBounds.positive(integerProbeBudgetDivisor, "integerProbeBudgetDivisor")
+        TuningBounds.positive(probeSourceVisitsPerRow, "probeSourceVisitsPerRow")
+        TuningBounds.nonNegative(probeMaxAmoPairSize, "probeMaxAmoPairSize")
+        TuningBounds.positive(probeLiftSliceFloor, "probeLiftSliceFloor")
+        TuningBounds.nonNegative(probeLiftSliceRatio, "probeLiftSliceRatio")
+        TuningBounds.nonNegative(affineWideFillIn, "affineWideFillIn")
+        TuningBounds.nonNegative(foldAbsorbCap, "foldAbsorbCap")
+        TuningBounds.positive(subSumMaxScale, "subSumMaxScale")
+        TuningBounds.nonNegative(maxExpandedBins, "maxExpandedBins")
+        TuningBounds.nonNegative(compactExpansionTableCap, "compactExpansionTableCap")
     }
 
     // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
@@ -147,43 +174,6 @@ internal data class PresolveTuning(
             .coerceAtMost(Int.MAX_VALUE.toDouble())
             .toInt()
         return maxOf(probeLiftSliceFloor, scaled)
-    }
-
-    private fun validateScheduleAndBudgets() {
-        require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
-        require(abortFraction.isFinite() && abortFraction in 0.0..1.0) { "abortFraction must be in [0, 1]" }
-        require(rerunChangeFraction.isFinite() && rerunChangeFraction in 0.0..1.0) {
-            "rerunChangeFraction must be in [0, 1]"
-        }
-        require(maxPassSliceDivisor > 0) { "maxPassSliceDivisor must be positive" }
-        require(maxNonShrinkingRounds > 0) { "maxNonShrinkingRounds must be positive" }
-        require(fastPassCooldownDivisor > 0) { "fastPassCooldownDivisor must be positive" }
-        require(maxPresolveHarvestRounds >= 0) { "maxPresolveHarvestRounds must be non-negative" }
-        require(preProbingLpBudgetDivisor > 0L) { "preProbingLpBudgetDivisor must be positive" }
-        require(maxFruitlessPreBakeColumns > 0) { "maxFruitlessPreBakeColumns must be positive" }
-        require(underdeterminedRatio > 0) { "underdeterminedRatio must be positive" }
-        require(occurrenceEagerRemoveLimit >= 0) { "occurrenceEagerRemoveLimit must be non-negative" }
-        require(occurrenceCompactRatio >= 1) { "occurrenceCompactRatio must be positive" }
-        require(domainCarveSpanCap >= 0L) { "domainCarveSpanCap must be non-negative" }
-    }
-
-    private fun validateProbingAndLinear() {
-        require(probeBudgetPerVar == null || probeBudgetPerVar >= 0) { "probeBudgetPerVar must be non-negative" }
-        require(probeTotalBudget == null || probeTotalBudget >= 0) { "probeTotalBudget must be non-negative" }
-        require(integerProbeInitialCredit >= 0) { "integerProbeInitialCredit must be non-negative" }
-        require(integerProbeCreditPerRefutation >= 0) { "integerProbeCreditPerRefutation must be non-negative" }
-        require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }
-        require(probeSourceVisitsPerRow > 0L) { "probeSourceVisitsPerRow must be positive" }
-        require(probeMaxAmoPairSize >= 0) { "probeMaxAmoPairSize must be non-negative" }
-        require(probeLiftSliceFloor > 0) { "probeLiftSliceFloor must be positive" }
-        require(probeLiftSliceRatio.isFinite() && probeLiftSliceRatio >= 0.0) {
-            "probeLiftSliceRatio must be non-negative"
-        }
-        require(affineWideFillIn >= 0) { "affineWideFillIn must be non-negative" }
-        require(foldAbsorbCap >= 0) { "foldAbsorbCap must be non-negative" }
-        require(subSumMaxScale > 0L) { "subSumMaxScale must be positive" }
-        require(maxExpandedBins >= 0) { "maxExpandedBins must be non-negative" }
-        require(compactExpansionTableCap >= 0L) { "compactExpansionTableCap must be non-negative" }
     }
 
     companion object {

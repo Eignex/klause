@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.util.TuningBounds
+
 // Fixed non-heuristic local-search constants: yield/cancellation batching cadences, work calibration,
 // initial buffer capacities, and diagnostic residual truncation caps.
 
@@ -155,57 +157,37 @@ internal data class LocalSearchTuning(
     val maxPickProbeWork: Long = 16_384L,
 ) {
     init {
-        validateCoreAndRepairs()
-        validateRealsAndSources()
-    }
-
-    private fun validateCoreAndRepairs() {
-        require(impliedFactorInitialWeight.isFinite() && impliedFactorInitialWeight > 0.0) {
-            "impliedFactorInitialWeight must be positive"
-        }
-        require(scheduleWindow >= 1L) { "scheduleWindow must be positive" }
-        require(wideDomainDraws >= 1) { "wideDomainDraws must be positive" }
+        TuningBounds.positive(impliedFactorInitialWeight, "impliedFactorInitialWeight")
+        TuningBounds.positive(scheduleWindow, "scheduleWindow")
+        TuningBounds.positive(wideDomainDraws, "wideDomainDraws")
         require(anchoredDrawBits in 0..61) { "anchoredDrawBits must be in [0, 61]" }
-        require(scoredObjectiveMaxBatch >= 1) { "scoredObjectiveMaxBatch must be positive" }
-        require(repairMaxDepth >= 0) { "repairMaxDepth must be non-negative" }
-        require(repairMaxAlternatives >= 1) { "repairMaxAlternatives must be positive" }
-        require(repairMaxChoiceValues >= 1L) { "repairMaxChoiceValues must be positive" }
-    }
-
-    private fun validateRealsAndSources() {
-        require(realRefreshInterval >= 1) { "realRefreshInterval must be positive" }
-        require(realEquationNewtonRounds >= 0) { "realEquationNewtonRounds must be non-negative" }
-        require(realMoveOpenReach.isFinite() && realMoveOpenReach > 0.0) { "realMoveOpenReach must be positive" }
-        require(realMoveStepRatio.isFinite() && realMoveStepRatio > 1.0) {
-            "realMoveStepRatio must be greater than 1"
-        }
-        require(argminMaxSatisfiedBreakpoints >= 0) { "argminMaxSatisfiedBreakpoints must be non-negative" }
-        require(argminFallbackRandomTries >= 0) { "argminFallbackRandomTries must be non-negative" }
-        require(greedyInitMaxTries >= 1) { "greedyInitMaxTries must be positive" }
-        require(objectiveSeedMaxStep >= 1) { "objectiveSeedMaxStep must be positive" }
-        require(stallSwapAttemptsPerSwap >= 1) { "stallSwapAttemptsPerSwap must be positive" }
-        require(partitionRelocationProposals >= 0) { "partitionRelocationProposals must be non-negative" }
-        require(partitionRelocationAttempts >= 0) { "partitionRelocationAttempts must be non-negative" }
-        require(continuousPolishCadence >= 1) { "continuousPolishCadence must be positive" }
-        require(continuousPolishMaxRounds >= 1) { "continuousPolishMaxRounds must be positive" }
-        require(continuousPolishMaxIterations >= 1) { "continuousPolishMaxIterations must be positive" }
-        require(continuousPolishRequiredDecrease.isFinite() && continuousPolishRequiredDecrease in 0.0..1.0) {
-            "continuousPolishRequiredDecrease must be in [0, 1]"
-        }
-        require(continuousPolishLineSearchBacktracks >= 0) {
-            "continuousPolishLineSearchBacktracks must be non-negative"
-        }
-        require(continuousPolishObjectiveSteps >= 0) { "continuousPolishObjectiveSteps must be non-negative" }
-        require(continuousPolishObjectiveBacktracks >= 0) {
-            "continuousPolishObjectiveBacktracks must be non-negative"
-        }
-        require(continuousPolishObjectiveReprojRounds >= 0) {
-            "continuousPolishObjectiveReprojRounds must be non-negative"
-        }
-        require(continuousManifoldVarsPerPick >= 1) { "continuousManifoldVarsPerPick must be positive" }
-        require(infeasibleCompletionViolatedStep >= 1) { "infeasibleCompletionViolatedStep must be positive" }
-        require(infeasibleCompletionMaxMultiplier >= 1L) { "infeasibleCompletionMaxMultiplier must be positive" }
-        require(maxPickProbeWork >= 1L) { "maxPickProbeWork must be positive" }
+        TuningBounds.positive(scoredObjectiveMaxBatch, "scoredObjectiveMaxBatch")
+        TuningBounds.nonNegative(repairMaxDepth, "repairMaxDepth")
+        TuningBounds.positive(repairMaxAlternatives, "repairMaxAlternatives")
+        TuningBounds.positive(repairMaxChoiceValues, "repairMaxChoiceValues")
+        TuningBounds.positive(realRefreshInterval, "realRefreshInterval")
+        TuningBounds.nonNegative(realEquationNewtonRounds, "realEquationNewtonRounds")
+        TuningBounds.positive(realMoveOpenReach, "realMoveOpenReach")
+        TuningBounds.growthFactor(realMoveStepRatio, "realMoveStepRatio")
+        TuningBounds.nonNegative(argminMaxSatisfiedBreakpoints, "argminMaxSatisfiedBreakpoints")
+        TuningBounds.nonNegative(argminFallbackRandomTries, "argminFallbackRandomTries")
+        TuningBounds.positive(greedyInitMaxTries, "greedyInitMaxTries")
+        TuningBounds.positive(objectiveSeedMaxStep, "objectiveSeedMaxStep")
+        TuningBounds.positive(stallSwapAttemptsPerSwap, "stallSwapAttemptsPerSwap")
+        TuningBounds.nonNegative(partitionRelocationProposals, "partitionRelocationProposals")
+        TuningBounds.nonNegative(partitionRelocationAttempts, "partitionRelocationAttempts")
+        TuningBounds.positive(continuousPolishCadence, "continuousPolishCadence")
+        TuningBounds.positive(continuousPolishMaxRounds, "continuousPolishMaxRounds")
+        TuningBounds.positive(continuousPolishMaxIterations, "continuousPolishMaxIterations")
+        TuningBounds.fraction(continuousPolishRequiredDecrease, "continuousPolishRequiredDecrease")
+        TuningBounds.nonNegative(continuousPolishLineSearchBacktracks, "continuousPolishLineSearchBacktracks")
+        TuningBounds.nonNegative(continuousPolishObjectiveSteps, "continuousPolishObjectiveSteps")
+        TuningBounds.nonNegative(continuousPolishObjectiveBacktracks, "continuousPolishObjectiveBacktracks")
+        TuningBounds.nonNegative(continuousPolishObjectiveReprojRounds, "continuousPolishObjectiveReprojRounds")
+        TuningBounds.positive(continuousManifoldVarsPerPick, "continuousManifoldVarsPerPick")
+        TuningBounds.positive(infeasibleCompletionViolatedStep, "infeasibleCompletionViolatedStep")
+        TuningBounds.positive(infeasibleCompletionMaxMultiplier, "infeasibleCompletionMaxMultiplier")
+        TuningBounds.positive(maxPickProbeWork, "maxPickProbeWork")
     }
 
     companion object {

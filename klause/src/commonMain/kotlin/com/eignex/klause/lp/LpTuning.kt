@@ -4,6 +4,7 @@ import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.relaxation.LpRelaxationTuning
+import com.eignex.klause.util.TuningBounds
 
 // Every tuning constant of the model-facing LP layer that is not a float margin, in one place so that each can be
 // read against the others. The float margins are in `LpMargins.kt`.
@@ -62,14 +63,14 @@ internal data class LpTuning(
         get() = minOf(bounding.obbtMaxVars.toLong() * 2L, Int.MAX_VALUE.toLong()).toInt()
 
     init {
-        require(obbtMaxLpRows >= 0) { "obbtMaxLpRows must be >= 0" }
-        require(obbtNeighborhoodRows >= 1) { "obbtNeighborhoodRows must be >= 1" }
-        require(fbbtMaxPasses >= 0) { "fbbtMaxPasses must be >= 0" }
-        require(maxRefutationRounds >= 0) { "maxRefutationRounds must be >= 0" }
-        require(maxRefutationEliminations >= 0) { "maxRefutationEliminations must be >= 0" }
-        require(maxRefutationRowTerms >= 1) { "maxRefutationRowTerms must be >= 1" }
-        require(sourceLpWorkQuantum >= 1L) { "sourceLpWorkQuantum must be >= 1" }
-        require(sourceLpMaxOperations >= 0) { "sourceLpMaxOperations must be >= 0" }
+        TuningBounds.nonNegative(obbtMaxLpRows, "obbtMaxLpRows")
+        TuningBounds.positive(obbtNeighborhoodRows, "obbtNeighborhoodRows")
+        TuningBounds.nonNegative(fbbtMaxPasses, "fbbtMaxPasses")
+        TuningBounds.nonNegative(maxRefutationRounds, "maxRefutationRounds")
+        TuningBounds.nonNegative(maxRefutationEliminations, "maxRefutationEliminations")
+        TuningBounds.positive(maxRefutationRowTerms, "maxRefutationRowTerms")
+        TuningBounds.positive(sourceLpWorkQuantum, "sourceLpWorkQuantum")
+        TuningBounds.nonNegative(sourceLpMaxOperations, "sourceLpMaxOperations")
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.util.TuningBounds
+
 // Every tuning constant of cut separation and the cut pool that is not a float margin, in one place so that each can
 // be read against the others. The float margins are in `CutMargins.kt`.
 
@@ -110,51 +112,43 @@ internal data class CutTuning(
         get() = if (rootCutWorkLimit > 0L) (rootCutWorkLimit / 2L).coerceAtLeast(1L) else 0L
 
     init {
-        require(cutPoolMaxCuts >= 0) { "cutPoolMaxCuts must be >= 0" }
-        require(cutPoolMaxPreparationUnits >= 0L) { "cutPoolMaxPreparationUnits must be >= 0" }
-        require(cutPoolMinOrthogonality.isFinite() && cutPoolMinOrthogonality in 0.0..1.0) {
-            "cutPoolMinOrthogonality must be in [0, 1]"
-        }
-        require(cutActivityDecay.isFinite() && cutActivityDecay > 0.0 && cutActivityDecay <= 1.0) {
-            "cutActivityDecay must be in (0, 1]"
-        }
-        require(cutPoolMaxConsecutiveInactive >= 1) { "cutPoolMaxConsecutiveInactive must be >= 1" }
-        require(maxAggregationRows >= 0) { "maxAggregationRows must be >= 0" }
-        require(maxAggregationCuts >= 0) { "maxAggregationCuts must be >= 0" }
-        require(maxAssignmentValues >= 0) { "maxAssignmentValues must be >= 0" }
-        require(maxCircuitCuts >= 0) { "maxCircuitCuts must be >= 0" }
-        require(maxGccVars >= 0) { "maxGccVars must be >= 0" }
-        require(maxGccValues >= 0) { "maxGccValues must be >= 0" }
-        require(maxImpliedBoundCandidates >= 0) { "maxImpliedBoundCandidates must be >= 0" }
-        require(maxCoverLiftCapacity >= 0L) { "maxCoverLiftCapacity must be >= 0" }
-        require(modelCutMaxMirRows >= 0) { "modelCutMaxMirRows must be >= 0" }
-        require(modelCutMaxRowWidth >= 0) { "modelCutMaxRowWidth must be >= 0" }
-        require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }
-        require(modelCutMaxColPairDegree >= 0) { "modelCutMaxColPairDegree must be >= 0" }
-        require(modelCutMaxDivisorsPerRow >= 0) { "modelCutMaxDivisorsPerRow must be >= 0" }
-        require(modelCutMaxAggDivisors >= 0) { "modelCutMaxAggDivisors must be >= 0" }
-        require(modelCutMaxCandidates >= 0) { "modelCutMaxCandidates must be >= 0" }
-        require(modelCutMaxCuts >= 0) { "modelCutMaxCuts must be >= 0" }
-        require(modelCutMaxIntCoeff >= 1L) { "modelCutMaxIntCoeff must be >= 1" }
-        require(modelCutMaxIntRhs >= 1L) { "modelCutMaxIntRhs must be >= 1" }
-        require(modelCutMaxExactBits >= 1) { "modelCutMaxExactBits must be >= 1" }
-        require(defaultRootCutRounds >= 0) { "defaultRootCutRounds must be >= 0" }
-        require(maxRootCutsPerRound >= 0) { "maxRootCutsPerRound must be >= 0" }
-        require(maxRootCuts >= 0) { "maxRootCuts must be >= 0" }
-        require(rootCutWorkLimit >= 0L) { "rootCutWorkLimit must be >= 0" }
-        require(nodeCutWorkDivisor > 0L) { "nodeCutWorkDivisor must be > 0" }
-        require(nodeCutActiveRowCeilingMultiplier >= 1) { "nodeCutActiveRowCeilingMultiplier must be >= 1" }
-        require(minCutEfficacy.isFinite() && minCutEfficacy >= 0.0) { "minCutEfficacy must be >= 0" }
-        require(cutTailingOffRelative.isFinite() && cutTailingOffRelative >= 0.0) {
-            "cutTailingOffRelative must be >= 0"
-        }
+        TuningBounds.nonNegative(cutPoolMaxCuts, "cutPoolMaxCuts")
+        TuningBounds.nonNegative(cutPoolMaxPreparationUnits, "cutPoolMaxPreparationUnits")
+        TuningBounds.fraction(cutPoolMinOrthogonality, "cutPoolMinOrthogonality")
+        TuningBounds.positiveFraction(cutActivityDecay, "cutActivityDecay")
+        TuningBounds.positive(cutPoolMaxConsecutiveInactive, "cutPoolMaxConsecutiveInactive")
+        TuningBounds.nonNegative(maxAggregationRows, "maxAggregationRows")
+        TuningBounds.nonNegative(maxAggregationCuts, "maxAggregationCuts")
+        TuningBounds.nonNegative(maxAssignmentValues, "maxAssignmentValues")
+        TuningBounds.nonNegative(maxCircuitCuts, "maxCircuitCuts")
+        TuningBounds.nonNegative(maxGccVars, "maxGccVars")
+        TuningBounds.nonNegative(maxGccValues, "maxGccValues")
+        TuningBounds.nonNegative(maxImpliedBoundCandidates, "maxImpliedBoundCandidates")
+        TuningBounds.nonNegative(maxCoverLiftCapacity, "maxCoverLiftCapacity")
+        TuningBounds.nonNegative(modelCutMaxMirRows, "modelCutMaxMirRows")
+        TuningBounds.nonNegative(modelCutMaxRowWidth, "modelCutMaxRowWidth")
+        TuningBounds.nonNegative(modelCutMaxPairRows, "modelCutMaxPairRows")
+        TuningBounds.nonNegative(modelCutMaxColPairDegree, "modelCutMaxColPairDegree")
+        TuningBounds.nonNegative(modelCutMaxDivisorsPerRow, "modelCutMaxDivisorsPerRow")
+        TuningBounds.nonNegative(modelCutMaxAggDivisors, "modelCutMaxAggDivisors")
+        TuningBounds.nonNegative(modelCutMaxCandidates, "modelCutMaxCandidates")
+        TuningBounds.nonNegative(modelCutMaxCuts, "modelCutMaxCuts")
+        TuningBounds.positive(modelCutMaxIntCoeff, "modelCutMaxIntCoeff")
+        TuningBounds.positive(modelCutMaxIntRhs, "modelCutMaxIntRhs")
+        TuningBounds.positive(modelCutMaxExactBits, "modelCutMaxExactBits")
+        TuningBounds.nonNegative(defaultRootCutRounds, "defaultRootCutRounds")
+        TuningBounds.nonNegative(maxRootCutsPerRound, "maxRootCutsPerRound")
+        TuningBounds.nonNegative(maxRootCuts, "maxRootCuts")
+        TuningBounds.nonNegative(rootCutWorkLimit, "rootCutWorkLimit")
+        TuningBounds.positive(nodeCutWorkDivisor, "nodeCutWorkDivisor")
+        TuningBounds.positive(nodeCutActiveRowCeilingMultiplier, "nodeCutActiveRowCeilingMultiplier")
+        TuningBounds.nonNegative(minCutEfficacy, "minCutEfficacy")
+        TuningBounds.nonNegative(cutTailingOffRelative, "cutTailingOffRelative")
         require(modelCutMinFractionalPart.isFinite() && modelCutMinFractionalPart > 0.0 &&
             modelCutMinFractionalPart < 0.5) {
             "modelCutMinFractionalPart must be in (0, 0.5)"
         }
-        require(schedulingCompletionMinGap.isFinite() && schedulingCompletionMinGap >= 0.0) {
-            "schedulingCompletionMinGap must be >= 0"
-        }
+        TuningBounds.nonNegative(schedulingCompletionMinGap, "schedulingCompletionMinGap")
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.util.TuningBounds
+
 // Fixed non-heuristic backtracking constants: per-operation work charges and initial growing-table capacity.
 
 // Root learned retirement work charged per capture.
@@ -97,40 +99,32 @@ internal data class BacktrackTuning(
         paramEdits.values.fold(params) { edited, edit -> edit(edited) }
 
     init {
-        validateInprocessingAndPrimal()
-        validateLpAndSelector()
-    }
-
-    private fun validateInprocessingAndPrimal() {
-        require(learnedCapAdmissionDivisor >= 1) { "learnedCapAdmissionDivisor must be positive" }
-        require(learnedReductionInterval >= 1L) { "learnedReductionInterval must be positive" }
+        TuningBounds.positive(learnedCapAdmissionDivisor, "learnedCapAdmissionDivisor")
+        TuningBounds.positive(learnedReductionInterval, "learnedReductionInterval")
         require(learnedIdleRetiredPerMille in 0..1000) { "learnedIdleRetiredPerMille must be in [0, 1000]" }
-        require(probeNeighborhoodClauses >= 0) { "probeNeighborhoodClauses must be non-negative" }
-        require(probeNeighborhoodLiterals >= 0) { "probeNeighborhoodLiterals must be non-negative" }
-        require(rootLiteralLimit >= 1) { "rootLiteralLimit must be positive" }
-        require(probeImplicationLimit >= 0) { "probeImplicationLimit must be non-negative" }
-        require(inprocessingInitialWork >= 0L) { "inprocessingInitialWork must be non-negative" }
-        require(inprocessingWorkPerConflict >= 0L) { "inprocessingWorkPerConflict must be non-negative" }
-        require(inprocessingMinConflictSliceWork >= 0L) { "inprocessingMinConflictSliceWork must be non-negative" }
-        require(subsumptionIndexClauses >= 1) { "subsumptionIndexClauses must be positive" }
-        require(parityWorkCap >= 0L) { "parityWorkCap must be non-negative" }
-        require(parityMaxBytes >= 0L) { "parityMaxBytes must be non-negative" }
-        require(parityMaxLearnedBinaryScan >= 0) { "parityMaxLearnedBinaryScan must be non-negative" }
-        require(lpVerifyWorkDivisor >= 1L) { "lpVerifyWorkDivisor must be positive" }
-        require(clausePrimalInitialWork >= 0L) { "clausePrimalInitialWork must be non-negative" }
-        require(clausePrimalWorkDivisor >= 1L) { "clausePrimalWorkDivisor must be positive" }
-    }
-
-    private fun validateLpAndSelector() {
-        require(lpGuidanceMaxCandidates >= 0) { "lpGuidanceMaxCandidates must be non-negative" }
-        require(directionalHistoryMaxDepth >= 0) { "directionalHistoryMaxDepth must be non-negative" }
-        require(checkedHistoryWorkShare >= 1L) { "checkedHistoryWorkShare must be positive" }
-        require(checkedHistoryMinWork >= 0L) { "checkedHistoryMinWork must be non-negative" }
-        require(pumpRounds >= 0) { "pumpRounds must be non-negative" }
-        require(pumpMaxRestarts >= 0) { "pumpMaxRestarts must be non-negative" }
-        require(pumpMinFlip >= 1) { "pumpMinFlip must be positive" }
-        require(pumpAssemblyMaxStorageUnits >= 0L) { "pumpAssemblyMaxStorageUnits must be non-negative" }
-        require(pumpComponentStorageBytes >= 0L) { "pumpComponentStorageBytes must be non-negative" }
+        TuningBounds.nonNegative(probeNeighborhoodClauses, "probeNeighborhoodClauses")
+        TuningBounds.nonNegative(probeNeighborhoodLiterals, "probeNeighborhoodLiterals")
+        TuningBounds.positive(rootLiteralLimit, "rootLiteralLimit")
+        TuningBounds.nonNegative(probeImplicationLimit, "probeImplicationLimit")
+        TuningBounds.nonNegative(inprocessingInitialWork, "inprocessingInitialWork")
+        TuningBounds.nonNegative(inprocessingWorkPerConflict, "inprocessingWorkPerConflict")
+        TuningBounds.nonNegative(inprocessingMinConflictSliceWork, "inprocessingMinConflictSliceWork")
+        TuningBounds.positive(subsumptionIndexClauses, "subsumptionIndexClauses")
+        TuningBounds.nonNegative(parityWorkCap, "parityWorkCap")
+        TuningBounds.nonNegative(parityMaxBytes, "parityMaxBytes")
+        TuningBounds.nonNegative(parityMaxLearnedBinaryScan, "parityMaxLearnedBinaryScan")
+        TuningBounds.positive(lpVerifyWorkDivisor, "lpVerifyWorkDivisor")
+        TuningBounds.nonNegative(clausePrimalInitialWork, "clausePrimalInitialWork")
+        TuningBounds.positive(clausePrimalWorkDivisor, "clausePrimalWorkDivisor")
+        TuningBounds.nonNegative(lpGuidanceMaxCandidates, "lpGuidanceMaxCandidates")
+        TuningBounds.nonNegative(directionalHistoryMaxDepth, "directionalHistoryMaxDepth")
+        TuningBounds.positive(checkedHistoryWorkShare, "checkedHistoryWorkShare")
+        TuningBounds.nonNegative(checkedHistoryMinWork, "checkedHistoryMinWork")
+        TuningBounds.nonNegative(pumpRounds, "pumpRounds")
+        TuningBounds.nonNegative(pumpMaxRestarts, "pumpMaxRestarts")
+        TuningBounds.positive(pumpMinFlip, "pumpMinFlip")
+        TuningBounds.nonNegative(pumpAssemblyMaxStorageUnits, "pumpAssemblyMaxStorageUnits")
+        TuningBounds.nonNegative(pumpComponentStorageBytes, "pumpComponentStorageBytes")
     }
 
     companion object {
