@@ -325,16 +325,7 @@ interface RetainedLpSolver : LpSolver {
 @InternalKlauseApi
 interface ResumableLpSolver : RetainedLpSolver {
     val currentWork: Long
-    fun openSolve(
-        allowance: LpFloatAllowance? = null,
-        retainFundingStop: Boolean = false,
-    ): WorkCursor<FloatLpResult?>
-    fun openSolve(
-        allowance: LpFloatAllowance? = null,
-        retainFundingStop: Boolean = false,
-        warm: Basis? = null,
-    ): WorkCursor<FloatLpResult?> = openSolve(allowance, retainFundingStop)
-    fun promoteSolve(allowance: LpFloatAllowance): Boolean = false
+    fun openSolve(allowance: LpFloatAllowance? = null, warm: Basis? = null): WorkCursor<FloatLpResult?>
 }
 
 @InternalKlauseApi

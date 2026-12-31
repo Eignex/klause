@@ -179,7 +179,7 @@ class ComponentLpSolver(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> {
+    override fun openSolve(allowance: LpFloatAllowance?, warm: Basis?): WorkCursor<FloatLpResult?> {
         check(!isClosed && activeSolve == null) { "LP solve is closed or suspended" }
         val effective = allowance ?: queryAllowance
         return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
@@ -190,7 +190,7 @@ class ComponentLpSolver(
                 var started = false
                 try {
                     if (child is ResumableLpSolver) {
-                        child.openSolve(remainingAllowance(effective), retainFundingStop).use { cursor ->
+                        child.openSolve(remainingAllowance(effective)).use { cursor ->
                             activeChild = child
                             started = true
                             var step = cursor.advance(shouldPause = { shouldPause(currentWork) })

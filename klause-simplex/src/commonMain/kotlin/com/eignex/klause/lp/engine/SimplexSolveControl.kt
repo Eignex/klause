@@ -13,7 +13,6 @@ internal class SimplexSolveControl(
 ) {
     val work = LpWork()
     var floatAllowance: LpFloatAllowance? = null
-    var retainFundingStop = false
     var stopToken = token
         set(value) {
             field = value
@@ -69,7 +68,7 @@ internal class SimplexSolveControl(
 
     fun workExhausted(): Boolean = effectiveWorkLimit > 0L && work.ops >= effectiveWorkLimit
 
-    fun iterationsRemain(progress: SolveProgress): Boolean = retainFundingStop || progress.iterations < maxIterations
+    fun iterationsRemain(progress: SolveProgress): Boolean = progress.iterations < maxIterations
 
     fun restartsExhausted(progress: SolveProgress): Boolean = progress.restarts >= maxRestarts
 }

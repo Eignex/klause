@@ -3,7 +3,7 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.InternalKlauseApi
 
 @InternalKlauseApi
-enum class LearnedKind { Clause, Pb, Integer, SourceRefutation }
+enum class LearnedKind { Clause, Pb, Integer }
 
 @InternalKlauseApi
 enum class LearnedStage { Constructed, Admitted, Asserted, Consumed, Retired }
