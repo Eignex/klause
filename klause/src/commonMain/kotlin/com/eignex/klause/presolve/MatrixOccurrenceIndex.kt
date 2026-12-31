@@ -320,6 +320,61 @@ internal class MatrixOccurrenceIndex(
     }
 }
 
+// A finished snapshot stays fixed while the pass edits the matrix. A partial one can resume only
+// while both the slot log and the length of the posting list still agree with its cursor.
+internal class OccurrenceSnapshot {
+    val slots = IntArrayList()
+    var position = -1
+        private set
+    var readIndex = 0
+    private val cursor = MatrixChangeCursor()
+    private var next = 0
+    private var listSize = 0
+    private var done = false
+
+    fun clear(position: Int = -1) {
+        this.position = position
+        readIndex = 0
+        slots.clear()
+        cursor.reset()
+        next = 0
+        listSize = 0
+        done = false
+    }
+
+    inline fun collect(
+        matrix: PresolveMatrix,
+        raw: () -> IntArrayList?,
+        prepare: () -> IntArrayList?,
+        visit: () -> Boolean,
+        accept: (Int) -> Boolean,
+    ): Boolean {
+        if (done) return true
+        val current = raw()
+        val list = if (next > 0 && matrix.changeLog.unchangedSince(cursor) &&
+            current != null && current.size == listSize
+        ) {
+            current
+        } else {
+            slots.clear()
+            next = 0
+            val prepared = prepare()
+            listSize = prepared?.size ?: 0
+            matrix.syncCursor(cursor)
+            prepared
+        }
+        if (list != null) {
+            while (next < list.size) {
+                if (!visit()) return false
+                val slot = list[next++]
+                if (accept(slot)) slots.add(slot)
+            }
+        }
+        done = true
+        return true
+    }
+}
+
 // Occurrence lists and exact live degrees of the columns in one variable namespace.
 internal class ColumnOccurrences(
     count: Int,

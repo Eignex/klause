@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
 // Resumable queue and scan cursor retained across interrupted clause-subsumption rounds on one PresolveMatrix.
@@ -20,7 +19,6 @@ internal class ClauseSubsumptionState {
     var activeClauseRef: Clause? = null
     var activeCheckReverse: Boolean = false
     var activeLitIdx: Int = 0
-    var activePeerIdx: Int = 0
 
     // Resumable per-active-slot prep state.
     val clauseSet = IntHashSet()
@@ -33,14 +31,7 @@ internal class ClauseSubsumptionState {
 
     val seen = IntHashSet()
 
-    // Cached peer posting snapshot for (activeSlot, activeClauseRef, activePeerLitIdx) so resumed grants
-    // avoid rebuilding the occurrence buffer outside the work meter.
-    val peerBuf = IntArrayList()
-    var activePeerLitIdx: Int = -1
-    var peerCollectIdx: Int = 0
-    var peerCollectListSize: Int = 0
-    var peerCollectDone: Boolean = false
-    val peerCollectCursor = MatrixChangeCursor()
+    val peers = OccurrenceSnapshot()
 
     // Intra-clause comparison cursor for (activeSlot, activeClauseRef) against (activePeerSlot, activePeerClauseRef).
     var activePeerSlot: Int = -1
@@ -91,15 +82,6 @@ internal class ClauseSubsumptionState {
         rarestDone = checkReverse || clause.literals.size <= 1
     }
 
-    fun clearPeers() {
-        peerBuf.clear()
-        activePeerLitIdx = -1
-        peerCollectIdx = 0
-        peerCollectListSize = 0
-        peerCollectDone = false
-        peerCollectCursor.reset()
-    }
-
     fun startMatch(peerSlot: Int, peerClause: Clause, mayForward: Boolean, mayReverse: Boolean) {
         activePeerSlot = peerSlot
         activePeerClauseRef = peerClause
@@ -134,7 +116,6 @@ internal class ClauseSubsumptionState {
         activeClauseRef = null
         activeCheckReverse = false
         activeLitIdx = 0
-        activePeerIdx = 0
         clauseSet.clear()
         clauseSetIdx = 0
         clauseSetDone = false
@@ -143,7 +124,7 @@ internal class ClauseSubsumptionState {
         rarestBestDeg = Int.MAX_VALUE
         rarestDone = false
         seen.clear()
-        clearPeers()
+        peers.clear()
         clearMatch()
     }
 
@@ -368,14 +349,15 @@ internal object OriginalClauseSubsumption {
             val li = state.activeLitIdx
             val v = Lit.variable(clause[li])
             if (!ensurePeersCollected(matrix, state, li, v, work)) return SCAN_PAUSED
-            while (state.activePeerIdx < state.peerBuf.size) {
-                val pi = state.activePeerIdx
-                val other = state.peerBuf[pi]
+            val peers = state.peers
+            while (peers.readIndex < peers.slots.size) {
+                val pi = peers.readIndex
+                val other = peers.slots[pi]
                 val resumingThisPeer = state.activePeerSlot == other
                 if (!resumingThisPeer) {
                     if (!work.visit()) return SCAN_PAUSED
                     if (other == slot || (checkReverse && !state.seen.add(other))) {
-                        state.activePeerIdx = pi + 1
+                        peers.readIndex = pi + 1
                         continue
                     }
                 }
@@ -388,7 +370,7 @@ internal object OriginalClauseSubsumption {
                 val mayReverse = peer != null && reverseSigOk && peer.size <= clause.size
                 if (peerObj == null || peer == null || (!mayForward && !mayReverse)) {
                     state.clearMatch()
-                    state.activePeerIdx = pi + 1
+                    peers.readIndex = pi + 1
                     continue
                 }
                 if (state.activePeerSlot != other ||
@@ -422,11 +404,10 @@ internal object OriginalClauseSubsumption {
                         return SCAN_SLOT_REPLACED
                     }
                 }
-                state.activePeerIdx = pi + 1
+                peers.readIndex = pi + 1
             }
             state.activeLitIdx = li + 1
-            state.activePeerIdx = 0
-            state.clearPeers()
+            peers.clear()
         }
         return SCAN_DONE
     }
@@ -438,37 +419,17 @@ internal object OriginalClauseSubsumption {
         v: Int,
         work: Work,
     ): Boolean {
-        if (state.activePeerLitIdx != li) {
-            state.clearPeers()
+        if (state.peers.position != li) {
+            state.peers.clear(li)
             state.clearMatch()
-            state.activePeerLitIdx = li
-            state.activePeerIdx = 0
         }
-        if (state.peerCollectDone) return true
-        val raw = matrix.occurrences.rawBoolSlotList(v)
-        val canResume = state.peerCollectIdx > 0 &&
-            matrix.changeLog.unchangedSince(state.peerCollectCursor) &&
-            raw != null &&
-            raw.size == state.peerCollectListSize
-        val list = if (canResume) {
-            raw
-        } else {
-            state.peerBuf.clear()
-            state.peerCollectIdx = 0
-            val prepared = matrix.occurrences.prepareBoolSlotList(v, matrix)
-            state.peerCollectListSize = prepared?.size ?: 0
-            matrix.syncCursor(state.peerCollectCursor)
-            prepared
-        }
-        if (list != null) {
-            while (state.peerCollectIdx < list.size) {
-                if (!work.visit()) return false
-                val s = list[state.peerCollectIdx++]
-                if (matrix.isLive(s)) state.peerBuf.add(s)
-            }
-        }
-        state.peerCollectDone = true
-        return true
+        return state.peers.collect(
+            matrix,
+            raw = { matrix.occurrences.rawBoolSlotList(v) },
+            prepare = { matrix.occurrences.prepareBoolSlotList(v, matrix) },
+            visit = work::visit,
+            accept = matrix::isLive,
+        )
     }
 
     private fun eligibleClauseOrNull(matrix: PresolveMatrix, slot: Int): Clause? {

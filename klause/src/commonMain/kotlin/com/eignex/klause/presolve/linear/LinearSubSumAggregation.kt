@@ -7,6 +7,7 @@ import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixReadBatch
 import com.eignex.klause.presolve.MatrixRow
+import com.eignex.klause.presolve.OccurrenceSnapshot
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.SweepResume
 import com.eignex.klause.util.ExecutionControl
@@ -64,14 +65,7 @@ internal class SparsifyResume : SweepResume() {
     internal val seen = IntHashSet()
     internal var premiseTermIdx: Int = 0
 
-    // Cached candidate posting snapshot for (activePremiseSlot, candTermIdx).
-    internal var candTermIdx: Int = -1
-    internal val candidates = IntArrayList()
-    internal var candCollectIdx: Int = 0
-    internal var candCollectListSize: Int = 0
-    internal var candCollectDone: Boolean = false
-    internal val candCollectCursor = MatrixChangeCursor()
-    internal var candIdx: Int = 0
+    internal val candidates = OccurrenceSnapshot()
 
     internal val target = SparsifyTarget()
 
@@ -99,16 +93,6 @@ internal class SparsifyResume : SweepResume() {
         activeEqMag = eqMag
     }
 
-    fun clearCandidates() {
-        candTermIdx = -1
-        candidates.clear()
-        candCollectIdx = 0
-        candCollectListSize = 0
-        candCollectDone = false
-        candCollectCursor.reset()
-        candIdx = 0
-    }
-
     fun clearPremise() {
         activePremiseSlot = -1
         activeEqRowRef = null
@@ -118,7 +102,7 @@ internal class SparsifyResume : SweepResume() {
         pivotsDone = false
         seen.clear()
         premiseTermIdx = 0
-        clearCandidates()
+        candidates.clear()
         target.clear()
     }
 
@@ -490,7 +474,7 @@ internal object LinearSubSumAggregation {
                 matrix, batch, control, work, resume, premiseSlot, eqRow, eqMag, maxScale, sweep,
             )
             if (!completed) return false
-            resume.clearCandidates()
+            resume.candidates.clear()
             resume.premiseTermIdx = term + 1
         }
         resume.clearPremise()
@@ -507,48 +491,22 @@ internal object LinearSubSumAggregation {
         variable: Int,
         work: Work,
     ): Boolean {
-        if (resume.candTermIdx != term) {
-            resume.clearCandidates()
+        if (resume.candidates.position != term) {
+            resume.candidates.clear(term)
             resume.target.clear()
-            resume.candTermIdx = term
         }
-        if (resume.candCollectDone) return true
-        val raw = matrix.occurrences.rawIntSlotList(variable)
-        val canResume = resume.candCollectIdx > 0 &&
-            matrix.changeLog.unchangedSince(resume.candCollectCursor) &&
-            raw != null &&
-            raw.size == resume.candCollectListSize
-        val list = if (canResume) {
-            raw
-        } else {
-            resume.candidates.clear()
-            resume.candCollectIdx = 0
-            val prepared = matrix.occurrences.prepareIntSlotList(variable, matrix)
-            resume.candCollectListSize = prepared?.size ?: 0
-            matrix.syncCursor(resume.candCollectCursor)
-            prepared
+        return resume.candidates.collect(
+            matrix,
+            raw = { matrix.occurrences.rawIntSlotList(variable) },
+            prepare = { matrix.occurrences.prepareIntSlotList(variable, matrix) },
+            visit = work::visit,
+        ) { slot ->
+            if (slot == premiseSlot || !matrix.isLive(slot) ||
+                slot in resume.rewritten || slot in resume.retained || !resume.seen.add(slot)
+            ) return@collect false
+            val row = matrix.rowOrNull(slot) ?: return@collect false
+            isSparsifiableTarget(row, matrix.columns) && eqRow.size <= row.size + 1
         }
-        if (list != null) {
-            while (resume.candCollectIdx < list.size) {
-                if (!work.visit()) return false
-                val s = list[resume.candCollectIdx++]
-                if (s == premiseSlot || !matrix.isLive(s) ||
-                    s in resume.rewritten || s in resume.retained || !resume.seen.add(s)
-                ) {
-                    continue
-                }
-                val targetRow = matrix.rowOrNull(s)
-                if (targetRow == null ||
-                    !isSparsifiableTarget(targetRow, matrix.columns) ||
-                    eqRow.size > targetRow.size + 1
-                ) {
-                    continue
-                }
-                resume.candidates.add(s)
-            }
-        }
-        resume.candCollectDone = true
-        return true
     }
 
     @Suppress("LongParameterList", "ReturnCount")
@@ -565,8 +523,9 @@ internal object LinearSubSumAggregation {
         sweep: CandidateSweep,
     ): Boolean {
         val scratch = resume.target
-        resume.candIdx = batch.scan<MatrixRow>(
-            resume.candIdx, resume.candidates.size, slotAt = { resume.candidates[it] },
+        val candidates = resume.candidates
+        candidates.readIndex = batch.scan<MatrixRow>(
+            candidates.readIndex, candidates.slots.size, slotAt = { candidates.slots[it] },
             canStart = { !matrix.infeasible },
             stopped = { work.stopped },
             analyze = { slot ->
@@ -595,7 +554,7 @@ internal object LinearSubSumAggregation {
                 sweep.markChanged()
             },
         )
-        return resume.candIdx == resume.candidates.size
+        return candidates.readIndex == candidates.slots.size
     }
 
     @Suppress("LongParameterList", "ReturnCount")
