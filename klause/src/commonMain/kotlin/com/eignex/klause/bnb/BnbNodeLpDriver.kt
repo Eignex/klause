@@ -26,12 +26,23 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.saturatedAdd
 
+internal enum class NodeInfeasibleCheck {
+    // The ray refutes the model even after any source tolerance slack, so the node can be pruned.
+    REFUTED,
+
+    // The ray refutes the unwidened LP (confirming the solve and basis are valid), but not after tolerance slack.
+    UNWIDENED_REFUTED,
+
+    // The ray does not refute even the unwidened LP, so a warm start may be numerically trapped and should retry.
+    UNREFUTED,
+}
+
 internal data class NodeLpSolveOutcome(
     val termination: LpFloatTermination?,
     val result: FloatLpResult?,
     val pivots: Int,
     val paused: Boolean = false,
-    val infeasibleRefuted: Boolean? = null,
+    val infeasibleCheck: NodeInfeasibleCheck? = null,
 )
 
 internal interface BnbPrimalLpScope {
@@ -72,7 +83,6 @@ internal class BnbNodeLpDriver(
     private var lastSolveUsedLive = false
     private var lastSolveUsedWarm = false
     private var shallowBacktrackReusable = false
-    private var coldUnrefutedDepth = Int.MAX_VALUE
     private var pendingFloatNode: BnbNode? = null
     private var pendingFloatUsedLive = false
     private var pendingFloatUsedWarm = false
@@ -123,7 +133,6 @@ internal class BnbNodeLpDriver(
                     false
                 } else {
                     popOriginsAbove(depth)
-                    if (depth < coldUnrefutedDepth) coldUnrefutedDepth = Int.MAX_VALUE
                     lastSolvedNode = null
                     true
                 }
@@ -278,11 +287,11 @@ internal class BnbNodeLpDriver(
         return term to attempt?.second
     }
 
-    // Solve the currently synced node LP. When live retained LU factors fail numerically or return an unrefuted
-    // infeasibility candidate, refactorize a saved `warm` basis before falling back to a single cold start. When
-    // even a cold start ends in unrefuted infeasibility, retain its clean factorization and mark the subtree so
-    // tightened descendants reuse live factors instead of repeating cold starts. Returns the last attempt with the
-    // pivots of all attempts, or `paused = true` when preempted mid-LP with state kept.
+    // Solve the currently synced node LP. When live retained LU factors fail numerically or return a spurious
+    // `UNREFUTED` infeasibility candidate, refactorize a saved `warm` basis before falling back to a single cold
+    // start. When the ray refutes the unwidened LP (`UNWIDENED_REFUTED`) and is only kept open by source tolerance
+    // slack, keep the clean live basis without retrying cold. Returns the last attempt with the pivots of all
+    // attempts, or `paused = true` when preempted mid-LP with state kept.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     fun solveNodeFloat(
         node: BnbNode,
@@ -291,7 +300,7 @@ internal class BnbNodeLpDriver(
         stats: LpStatsSink,
         pause: (() -> Boolean)? = null,
         allowance: LpFloatAllowance? = null,
-        refutesInfeasible: ((ExecutionControl) -> Boolean)? = null,
+        checkInfeasible: ((ExecutionControl) -> NodeInfeasibleCheck)? = null,
     ): NodeLpSolveOutcome {
         var pivots = 0
         var lastUsedLive = false
@@ -317,72 +326,55 @@ internal class BnbNodeLpDriver(
             return solved
         }
 
-        fun checkInfeasible(term: LpFloatTermination?): Boolean? =
-            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE && refutesInfeasible != null && !stop()) {
-                refutesInfeasible(stop)
+        fun classifyInfeasible(term: LpFloatTermination?): NodeInfeasibleCheck? =
+            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE && checkInfeasible != null && !stop()) {
+                checkInfeasible(stop)
             } else {
                 null
             }
 
-        fun needsRetry(
-            term: LpFloatTermination?,
-            infeasibleAccepted: Boolean?,
-            allowUnrefutedInfeasible: Boolean,
-        ): Boolean = (allowUnrefutedInfeasible &&
-            term == LpFloatTermination.INFEASIBLE_CANDIDATE &&
-            infeasibleAccepted == false) ||
-            when (term) {
-                LpFloatTermination.OPTIMAL_CANDIDATE,
-                LpFloatTermination.INFEASIBLE_CANDIDATE,
-                LpFloatTermination.UNBOUNDED_CANDIDATE,
-                LpFloatTermination.CANCELLED,
-                LpFloatTermination.PIVOTS,
-                LpFloatTermination.WORK,
-                -> false
-                else -> true
-            }
+        fun needsRetry(term: LpFloatTermination?, infeasibleCheck: NodeInfeasibleCheck?): Boolean =
+            (term == LpFloatTermination.INFEASIBLE_CANDIDATE && infeasibleCheck == NodeInfeasibleCheck.UNREFUTED) ||
+                when (term) {
+                    LpFloatTermination.OPTIMAL_CANDIDATE,
+                    LpFloatTermination.INFEASIBLE_CANDIDATE,
+                    LpFloatTermination.UNBOUNDED_CANDIDATE,
+                    LpFloatTermination.CANCELLED,
+                    LpFloatTermination.PIVOTS,
+                    LpFloatTermination.WORK,
+                    -> false
+                    else -> true
+                }
 
         fun canRetry(): Boolean = !stop() && (pause == null || !pause())
 
         var solved = attempt(warm)
         if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
-        var infeasibleAccepted = checkInfeasible(solved.first)
-        val inColdUnrefutedSubtree = solver.state.depth >= coldUnrefutedDepth
+        var infeasibleCheck = classifyInfeasible(solved.first)
 
-        if (lastUsedLive && warm != null && canRetry() &&
-            needsRetry(solved.first, infeasibleAccepted, allowUnrefutedInfeasible = !inColdUnrefutedSubtree)
-        ) {
+        if (lastUsedLive && warm != null && canRetry() && needsRetry(solved.first, infeasibleCheck)) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
             solved = attempt(warm)
             if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
-            infeasibleAccepted = checkInfeasible(solved.first)
+            infeasibleCheck = classifyInfeasible(solved.first)
         }
 
-        if (lastUsedWarm && canRetry() &&
-            needsRetry(solved.first, infeasibleAccepted, allowUnrefutedInfeasible = !inColdUnrefutedSubtree)
-        ) {
+        if (lastUsedWarm && canRetry() && needsRetry(solved.first, infeasibleCheck)) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
             solved = attempt(null)
             if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
-            infeasibleAccepted = checkInfeasible(solved.first)
+            infeasibleCheck = classifyInfeasible(solved.first)
         }
 
-        if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE && infeasibleAccepted == false) {
-            if (!lastUsedWarm) {
-                coldUnrefutedDepth = minOf(coldUnrefutedDepth, solver.state.depth)
-            } else if (!inColdUnrefutedSubtree) {
-                forgetLiveBasis()
-                solver.discardRetainedBasis()
-            }
-        } else if (solved.first == LpFloatTermination.OPTIMAL_CANDIDATE ||
-            solved.first == LpFloatTermination.UNBOUNDED_CANDIDATE ||
-            infeasibleAccepted == true
+        if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE &&
+            infeasibleCheck == NodeInfeasibleCheck.UNREFUTED
         ) {
-            coldUnrefutedDepth = Int.MAX_VALUE
+            forgetLiveBasis()
+            solver.discardRetainedBasis()
         }
-        return NodeLpSolveOutcome(solved.first, solved.second, pivots, infeasibleRefuted = infeasibleAccepted)
+        return NodeLpSolveOutcome(solved.first, solved.second, pivots, infeasibleCheck = infeasibleCheck)
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
@@ -550,7 +542,6 @@ internal class BnbNodeLpDriver(
         }
         clearPendingFloat()
         forgetLiveBasis()
-        coldUnrefutedDepth = Int.MAX_VALUE
         stats.observeSolve()
         val attempt = solver.solveFloat(warm = null, token = stop)
         val metrics = solver.lastMetrics
@@ -571,7 +562,6 @@ internal class BnbNodeLpDriver(
         }
         active.retainRoot()
         forgetLiveBasis()
-        coldUnrefutedDepth = Int.MAX_VALUE
         clearPendingFloat()
         return true
     }
@@ -598,14 +588,12 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         active.clear()
         forgetLiveBasis()
-        coldUnrefutedDepth = Int.MAX_VALUE
         clearPendingFloat()
     }
 
     // Invalidate live-plunge basis reuse without clearing the held path (e.g., after probing another objective).
     fun clearLastSolved() {
         forgetLiveBasis()
-        coldUnrefutedDepth = Int.MAX_VALUE
         clearPendingFloat()
     }
 
@@ -613,7 +601,6 @@ internal class BnbNodeLpDriver(
         onCompacted = null
         active.clear()
         lastSolvedNode = null
-        coldUnrefutedDepth = Int.MAX_VALUE
         clearPendingFloat()
         localRowOrigins.clear()
         scopedOriginDepths.clear()
