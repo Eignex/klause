@@ -454,15 +454,21 @@ class SmtTermSession internal constructor(
     }
 
     internal fun bvLiterals(term: SmtTerm): IntArray {
-        checkOpen()
-        require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
-        val slice = requireNotNull(termBits[term.id])
-        slice.asIntArrayOrNull()?.let { return it }
-        val flat = slice.toIntArray {
-            chargeStep()
+        val slice = bvBitSlice(term)
+        return slice.asIntArrayOrNull() ?: slice.toIntArray { chargeStep() }.also {
+            termBits[term.id] = intBitSliceOf(it)
         }
-        termBits[term.id] = intBitSliceOf(flat)
-        return flat
+    }
+
+    internal fun resolveRootWord(bits: IntArray): IntArray {
+        var resolved = bits
+        for (i in bits.indices) {
+            val literal = resolveRootLiteral(bits[i])
+            if (literal == bits[i]) continue
+            if (resolved === bits) resolved = bits.copyOf()
+            resolved[i] = literal
+        }
+        return resolved
     }
 
     internal fun bvFromLiterals(bits: IntArray): SmtTerm {
@@ -952,11 +958,9 @@ class SmtTermSession internal constructor(
             val resolvedC = resolveRootLiteral(c)
             if (resolvedC == trueLit) return thenBranch
             if (resolvedC == (trueLit xor 1)) return elseBranch
-            val tBits = bvLiterals(thenBranch)
-            val eBits = bvLiterals(elseBranch)
+            val resolvedT = resolveRootWord(bvLiterals(thenBranch))
+            val resolvedE = resolveRootWord(bvLiterals(elseBranch))
             val falseLit = trueLit xor 1
-            val resolvedT = IntArray(tBits.size) { resolveRootLiteral(tBits[it]) }
-            val resolvedE = IntArray(eBits.size) { resolveRootLiteral(eBits[it]) }
             var diffBits = 0
             for (i in resolvedT.indices) {
                 val t = resolvedT[i]
@@ -1689,8 +1693,8 @@ class SmtTermSession internal constructor(
         !recordsClauses && permanentClauseCount + estimate > eagerWordClauses
 
     private fun bvBitsEqualTerm(bitsA: IntArray, bitsB: IntArray): SmtTerm {
-        val resolvedA = IntArray(bitsA.size) { resolveRootLiteral(bitsA[it]) }
-        val resolvedB = IntArray(bitsB.size) { resolveRootLiteral(bitsB[it]) }
+        val resolvedA = resolveRootWord(bitsA)
+        val resolvedB = resolveRootWord(bitsB)
         var nonTrivial = 0
         var diffCount = 0
         for (i in resolvedA.indices) {

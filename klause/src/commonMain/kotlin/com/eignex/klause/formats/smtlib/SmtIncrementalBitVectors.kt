@@ -59,12 +59,8 @@ internal class SmtIncrementalBitVectors(
     // The word and the constant that a sum was built from.
     private val offsets = HashMap<List<Int>, Pair<List<Int>, List<Int>>>()
 
-    private fun resolve(lit: Int): Int = termSession.resolveRootLiteral(lit)
-
-    private fun resolvedBits(term: SmtTerm): List<Int> {
-        val raw = termSession.bvLiterals(term)
-        return LiteralWord(IntArray(raw.size) { resolve(raw[it]) })
-    }
+    private fun resolvedBits(term: SmtTerm): List<Int> =
+        LiteralWord(termSession.resolveRootWord(termSession.bvLiterals(term)))
 
     private fun canEagerlyBlast(estimatedClauses: Long): Boolean {
         if (termSession.recordsClauses || estimatedClauses <= 0L) return true
@@ -117,7 +113,7 @@ internal class SmtIncrementalBitVectors(
 
     fun ite(condition: SmtTerm, whenTrue: SmtTerm, whenFalse: SmtTerm): SmtTerm {
         if (whenTrue.id == whenFalse.id) return whenTrue
-        val c = resolve(termSession.boolLiteralOf(condition))
+        val c = termSession.resolveRootLiteral(termSession.boolLiteralOf(condition))
         if (c == gates.one) return whenTrue
         if (c == gates.zero) return whenFalse
         val tBits = resolvedBits(whenTrue)
@@ -317,7 +313,7 @@ internal class SmtIncrementalBitVectors(
         val weights = ArrayList<BigInt>()
         for (i in literals.indices) {
             poll()
-            val bit = resolve(literals[i])
+            val bit = termSession.resolveRootLiteral(literals[i])
             if (bit == termSession.falseLiteral) continue
             val weight = if (signed && i == literals.lastIndex) -(BIG_ONE shl i) else (BIG_ONE shl i)
             if (bit == termSession.trueLiteral) {
