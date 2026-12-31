@@ -230,9 +230,6 @@ class SourceLiraComponent internal constructor(
         return Alternative(holds.literal, SearchDecision.Theory(holds), SearchDecision.Theory(fails))
     }
 
-    override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult =
-        linear.assertBoolean(literal, context)
-
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
         linear.assert(decision, context)
 
