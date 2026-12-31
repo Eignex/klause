@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDatatypeConstructor
@@ -52,10 +53,12 @@ internal class SmtLibIncrementalBackend(
     recorder: ProblemRecorder? = null,
     // Whether the recorded script has a function that is undefined somewhere, which only an unselected branch permits.
     guardsDomains: Boolean = false,
-    // Whether real equalities hold within a tolerance, so none fixes the value of a term.
-    relaxesReals: Boolean = false,
+    // The slack of the relations between reals, for a recorder.
+    realTolerance: SourceTolerance? = null,
 ) : AutoCloseable {
-    private val termSession = SmtTermSession(cancellation, recorder, datatypeLayout = ::datatypeLayout)
+    private val termSession = SmtTermSession(
+        cancellation, recorder, datatypeLayout = ::datatypeLayout, realTolerance = realTolerance,
+    )
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
     private val bitVectors = SmtIncrementalBitVectors(
         termSession = termSession,
@@ -66,7 +69,6 @@ internal class SmtLibIncrementalBackend(
     private val arithmetic = SmtIncrementalArithmetic(
         termSession = termSession,
         realFunctions = realFunctions,
-        relaxesReals = relaxesReals,
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
     )

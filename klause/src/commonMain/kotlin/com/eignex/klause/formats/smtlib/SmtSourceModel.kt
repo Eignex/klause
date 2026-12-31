@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -394,10 +393,7 @@ internal class SmtSourceWitnessRejected : IllegalArgumentException(
 
 internal fun SmtLibProblem.withSourceWitnessValidation(): SmtLibProblem {
     if (sourceChecks.isEmpty()) return this
-    val validator = SourceWitnessValidator { found, cancellation ->
-        val assignment = if (found is OpenTheoryAssignment.Sampled) {
-            OpenTheoryAssignment.Sampled(modelPoint(found.sample))
-        } else found
+    val validator = SourceWitnessValidator { assignment, cancellation ->
         try {
             withSmtModelValues(this, assignment::boolValue, assignment::intValue,
                 { assignment.smtRealValue(it, cancellation) },

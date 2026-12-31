@@ -37,7 +37,6 @@ import com.eignex.util.numbers.unaryMinus
 internal class SmtIncrementalArithmetic(
     private val termSession: SmtTermSession,
     private val realFunctions: SmtRealFunctions,
-    private val relaxesReals: Boolean,
     private val poll: () -> Unit,
     private val bail: () -> Nothing,
 ) {
@@ -106,7 +105,9 @@ internal class SmtIncrementalArithmetic(
     }
 
     fun recordRootEquality(lhs: SmtTerm, rhs: SmtTerm) {
-        if (lhs.sort != SmtTermSort.Int && (relaxesReals || lhs.sort != SmtTermSort.Real)) return
+        if (lhs.sort != SmtTermSort.Int && lhs.sort != SmtTermSort.Real) return
+        // An equality with slack leaves its terms apart, so neither has the value of the other.
+        if (lhs.sort == SmtTermSort.Real && termSession.relaxesReals) return
         val leftConst = resolveRootConstant(lhs)
         val rightConst = resolveRootConstant(rhs)
         if (leftConst == null && rightConst != null) {
