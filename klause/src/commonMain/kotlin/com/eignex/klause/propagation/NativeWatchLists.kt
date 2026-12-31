@@ -135,8 +135,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun promotedFlat(lit: Int): LongArray? =
         contiguous?.get(lit ushr TAIL_SHIFT)?.entries?.get(lit and TAIL_MASK)
 
-    fun borrowContiguous(lit: Int): LongArray? =
-        promotedFlat(lit) ?: if (capacity(lit) == 0 && overflow.isNotEmpty()) overflow[lit] else null
+    fun borrowContiguous(lit: Int, capacity: Int = capacity(lit)): LongArray? =
+        promotedFlat(lit) ?: if (capacity == 0 && overflow.isNotEmpty()) overflow[lit] else null
 
     fun borrowOverflow(lit: Int): LongArray? = if (overflow.isNotEmpty()) overflow[lit] else null
 
