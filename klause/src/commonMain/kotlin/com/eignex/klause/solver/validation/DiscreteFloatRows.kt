@@ -4,7 +4,9 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.counting
 import com.eignex.util.collections.IntArrayList
 
 // The rows of `problem` with binary64 constants over integers and Booleans alone. They have no propagator, and an LP
@@ -50,5 +52,16 @@ internal class DiscreteFloatRows(private val problem: Problem) {
             }
         }
         return if (cancellation() || (undecided && violated.isEmpty())) null else violated.toIntArray()
+    }
+}
+
+// The verdict of the binary64 rows over discrete columns on `candidate`, whose reals they leave open.
+internal fun DiscreteFloatRows.decide(candidate: Sample, cancellation: ExecutionControl): Completion {
+    var work = 0L
+    val violated = violatedBy(candidate, cancellation.counting { work += it })
+    return when {
+        violated == null -> Completion.Undecided(work)
+        violated.isEmpty() -> Completion.Witness(candidate, work)
+        else -> Completion.Refuted(violated, work)
     }
 }

@@ -33,6 +33,10 @@ import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.search.ContinuousLocalSupport
+import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import kotlin.random.Random
 
 /**
@@ -61,11 +65,13 @@ class LocalSearchSolver(
     /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point, and
      *  also supplies continuous witnesses during model counting and [SampleQuality.ACCURATE] sampling (a point-only
      *  refutation leaves the discrete assignment undecided rather than excluding other continuous points). Without
-     *  one, such a model is declined except by minimization of an [Objective] known only by its score, which
-     *  completes its own candidates at the continuous values it scored, or at the nearest feasible ones. */
+     *  one, such a model is declined unless continuous support is attached for a scored [Objective]. */
     val completion: CandidateCompletion? = null,
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
+
+    internal var continuousSupport: ContinuousLocalSupport? = null
+        private set
 
     internal var engine: LocalSearchEngine = newEngine(LocalSearchTuning.DEFAULT)
         private set
@@ -74,6 +80,7 @@ class LocalSearchSolver(
         tuning: LocalSearchTuning,
         model: BakedProblem = problem,
         sharesStrategyWith: LocalSearchEngine? = null,
+        support: ContinuousLocalSupport? = continuousSupport,
     ): LocalSearchEngine = LocalSearchEngine(
         LocalSearchModel.of(model.compactRoot, tuning.scheduleWindow),
         strategy = strategy,
@@ -85,10 +92,20 @@ class LocalSearchSolver(
         completion = completion,
         tuning = tuning,
         sharesStrategyWith = sharesStrategyWith,
+        continuousSupport = support,
     )
 
     internal fun withTuning(tuning: LocalSearchTuning): LocalSearchSolver {
         if (tuning == engine.tuning) return this
+        return copyWith(tuning = tuning, support = continuousSupport)
+    }
+
+    internal fun withContinuousSupport(support: ContinuousLocalSupport?): LocalSearchSolver {
+        if (continuousSupport === support) return this
+        return copyWith(tuning = engine.tuning, support = support)
+    }
+
+    private fun copyWith(tuning: LocalSearchTuning, support: ContinuousLocalSupport?): LocalSearchSolver {
         val copy = LocalSearchSolver(
             problem = problem,
             strategy = strategy,
@@ -99,7 +116,10 @@ class LocalSearchSolver(
             perMoveInvariants = perMoveInvariants,
             completion = completion,
         )
-        copy.engine = newEngine(tuning, sharesStrategyWith = engine).also { it.objectiveBound = engine.objectiveBound }
+        copy.continuousSupport = support
+        copy.engine = copy.newEngine(tuning, sharesStrategyWith = engine, support = support).also {
+            it.objectiveBound = engine.objectiveBound
+        }
         return copy
     }
 

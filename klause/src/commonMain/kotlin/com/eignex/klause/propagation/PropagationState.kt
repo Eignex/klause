@@ -23,6 +23,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.monotonicNanos
+import com.eignex.klause.util.prepared
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

@@ -15,7 +15,6 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
@@ -77,6 +76,8 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
+import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.suppressing
@@ -271,7 +272,11 @@ private inline fun <T> FiniteExecutionRequest.withLocalSearch(
         )
     } else null
     return try {
-        run(LocalSearchSolver(problem, completion = completion).withTuning(executionOptions.tuning.localSearch))
+        run(
+            LocalSearchSolver(problem, completion = completion)
+                .withTuning(executionOptions.tuning.localSearch)
+                .withContinuousSupport(DefaultContinuousLocalSupport),
+        )
     } finally {
         completion?.close()
     }

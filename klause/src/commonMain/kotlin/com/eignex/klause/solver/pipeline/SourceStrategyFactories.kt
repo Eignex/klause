@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
 
 /** Select this strategy with shared source preparation and exact witness completion. */
 fun BacktrackSolver.Companion.source(problem: Problem): SourceStrategy = SourceStrategy(problem, FiniteEngine.BACKTRACK)
@@ -28,3 +29,7 @@ fun LocalSearchSolver.Companion.source(compiled: CompiledSchema): SourceStrategy
 
 /** Compile once and select this strategy for the resulting original source. */
 fun LocalSearchSolver.Companion.source(schema: VariableSchema): SourceStrategy = source(schema.compile())
+
+/** Attach default LP/theory continuous completion and segment moves to this local-search solver. */
+fun LocalSearchSolver.withContinuousSupport(): LocalSearchSolver =
+    withContinuousSupport(DefaultContinuousLocalSupport)

@@ -36,7 +36,10 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.pipeline.withContinuousSupport
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
@@ -215,8 +218,18 @@ class LocalSearchSolverScoredObjectiveTest {
     }
 
     @Test
-    fun `only a caller score should be completed without a configured completion`() {
+    fun `standalone local search should decline continuous models without completion or continuous support`() {
         val solver = LocalSearchSolver(coupled())
+        val params = LocalSearchParams(maxFlips = 200, randomSeed = 1)
+
+        val scored = solver.minimize(Objective { it.approximateRealValue(0) }, params)
+
+        assertEquals(TerminationReason.Unsupported, assertIs<MinimizeResult.Unknown>(scored).reason)
+    }
+
+    @Test
+    fun `only a caller score should be completed without a configured completion`() {
+        val solver = LocalSearchSolver(coupled()).withContinuousSupport()
         val params = LocalSearchParams(maxFlips = 200, randomSeed = 1)
         val linear = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
@@ -237,7 +250,7 @@ class LocalSearchSolverScoredObjectiveTest {
             gap * gap + s.intValue(0)
         }
 
-        val incumbents = LocalSearchSolver(problem)
+        val incumbents = LocalSearchSolver(problem).withContinuousSupport()
             .improvements(objective, LocalSearchParams(maxFlips = 500, randomSeed = 1))
             .filterIsInstance<MinimizeResult.WithSample>().toList()
 
@@ -273,7 +286,7 @@ class LocalSearchSolverScoredObjectiveTest {
 
         val found = listOf(scalar, batch, incremental).map { objective ->
             assertIs<MinimizeResult.BestFound>(
-                LocalSearchSolver(realBox(2)).minimize(objective, realStart(80, 0.0, 0.0)),
+                LocalSearchSolver(realBox(2)).withContinuousSupport().minimize(objective, realStart(80, 0.0, 0.0)),
             ).objective
         }
 
@@ -284,6 +297,7 @@ class LocalSearchSolverScoredObjectiveTest {
     fun `annealing should descend a real column`() {
         val objective = Objective { s -> abs(s.approximateRealValue(0) - 3.7) }
         val solver = LocalSearchSolver(realLine(), SimulatedAnnealing.optimizer(Geometric(1.0, 0.9, 1e-6)))
+            .withContinuousSupport()
 
         val result = solver.minimize(objective, realStart(400, 0.0))
 
@@ -299,7 +313,7 @@ class LocalSearchSolverScoredObjectiveTest {
             x * x + y * y
         }
 
-        val result = LocalSearchSolver(problem).minimize(objective, realStart(80, 1.0, 0.0))
+        val result = LocalSearchSolver(problem).withContinuousSupport().minimize(objective, realStart(80, 1.0, 0.0))
 
         assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 0.125 + 1e-8)
     }
@@ -311,7 +325,8 @@ class LocalSearchSolverScoredObjectiveTest {
             -3.0 * s.approximateRealValue(0) - s.approximateRealValue(1) - s.approximateRealValue(2)
         }
 
-        val result = LocalSearchSolver(problem).minimize(objective, realStart(20, 0.0, 1.0, 1.0))
+        val result = LocalSearchSolver(problem).withContinuousSupport()
+            .minimize(objective, realStart(20, 0.0, 1.0, 1.0))
 
         assertEquals(-3.0, assertIs<MinimizeResult.BestFound>(result).objective, 1e-9)
     }
@@ -324,7 +339,8 @@ class LocalSearchSolverScoredObjectiveTest {
             shares.indices.sumOf { (s.approximateRealValue(it) - shares[it]).let { gap -> gap * gap } }
         }
 
-        val incumbents = LocalSearchSolver(problem).improvements(objective, realStart(80, 1.0, 0.0, 0.0))
+        val incumbents = LocalSearchSolver(problem).withContinuousSupport()
+            .improvements(objective, realStart(80, 1.0, 0.0, 0.0))
             .filterIsInstance<MinimizeResult.WithSample>().toList()
 
         assertTrue(incumbents.last().objectiveValue < 1e-8)
@@ -336,7 +352,8 @@ class LocalSearchSolverScoredObjectiveTest {
         val rows = arrayOf(realRow(LinearOp.LE, 0.0, 1.0, -1.0, 0.0), realRow(LinearOp.LE, 0.0, 0.0, 1.0, -2.0))
         val problem = tolerantReals(rows, DoubleArray(3), DoubleArray(3) { 10.0 }).bake()
 
-        val result = LocalSearchSolver(problem).minimize(scoreOf(0, 7.3), realStart(60, 0.0, 0.0, 0.0))
+        val result = LocalSearchSolver(problem).withContinuousSupport()
+            .minimize(scoreOf(0, 7.3), realStart(60, 0.0, 0.0, 0.0))
 
         assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-6)
     }
@@ -349,7 +366,8 @@ class LocalSearchSolverScoredObjectiveTest {
             realLower = doubleArrayOf(0.0, -open), realUpper = doubleArrayOf(10.0, open),
         ).bake()
 
-        val result = LocalSearchSolver(problem).minimize(scoreOf(1, 7.3), realStart(60, 0.0, 0.0))
+        val result = LocalSearchSolver(problem).withContinuousSupport()
+            .minimize(scoreOf(1, 7.3), realStart(60, 0.0, 0.0))
 
         assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-6)
     }
@@ -358,7 +376,8 @@ class LocalSearchSolverScoredObjectiveTest {
     fun `columns the score does not read should make way for one it does`() {
         val problem = realBox(3, realRow(LinearOp.LE, 0.0, 1.0, -1.0, 0.0), realRow(LinearOp.LE, 0.0, 0.0, 1.0, -2.0))
 
-        val result = LocalSearchSolver(problem).minimize(scoreOf(0, 7.3), realStart(60, 0.0, 0.0, 0.0))
+        val result = LocalSearchSolver(problem).withContinuousSupport()
+            .minimize(scoreOf(0, 7.3), realStart(60, 0.0, 0.0, 0.0))
 
         assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-6)
     }
@@ -371,7 +390,8 @@ class LocalSearchSolverScoredObjectiveTest {
             realLower = doubleArrayOf(-open), realUpper = doubleArrayOf(open),
         ).bake()
 
-        val result = LocalSearchSolver(problem).minimize(scoreOf(0, 123_456.7), realStart(60, 0.0))
+        val result = LocalSearchSolver(problem).withContinuousSupport()
+            .minimize(scoreOf(0, 123_456.7), realStart(60, 0.0))
 
         assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-2)
     }
@@ -387,7 +407,8 @@ class LocalSearchSolverScoredObjectiveTest {
             target.indices.sumOf { (s.approximateRealValue(it) - target[it]).let { gap -> gap * gap } }
         }
 
-        val incumbents = LocalSearchSolver(problem).improvements(objective, realStart(80, 1.0, 1.0, 1.0))
+        val incumbents = LocalSearchSolver(problem).withContinuousSupport()
+            .improvements(objective, realStart(80, 1.0, 1.0, 1.0))
             .filterIsInstance<MinimizeResult.WithSample>().toList()
 
         assertTrue(incumbents.last().objectiveValue < 1e-5)
@@ -399,7 +420,8 @@ class LocalSearchSolverScoredObjectiveTest {
         val params = fromZero(maxFlips = 10)
             .copy(initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(2.0, 5.0)))
 
-        val first = LocalSearchSolver(coupled()).improvements(Objective { 0.0 }, params)
+        val first = LocalSearchSolver(coupled()).withContinuousSupport()
+            .improvements(Objective { 0.0 }, params)
             .filterIsInstance<MinimizeResult.WithSample>().first().sample
 
         assertEquals(1L, first.intValue(0))
@@ -411,7 +433,7 @@ class LocalSearchSolverScoredObjectiveTest {
         val objective = Objective { s -> abs(s.approximateRealValue(0) - 7.0) }
         val start = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
 
-        val result = LocalSearchSolver(realLine())
+        val result = LocalSearchSolver(realLine()).withContinuousSupport()
             .minimize(objective, LocalSearchParams(maxFlips = 1_000, randomSeed = 1, initialAssignment = start))
 
         assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1.0)

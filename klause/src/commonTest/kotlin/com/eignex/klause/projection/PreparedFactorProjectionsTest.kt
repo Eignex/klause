@@ -19,7 +19,6 @@ import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchProblem
@@ -54,6 +53,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.executionCapabilities
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl

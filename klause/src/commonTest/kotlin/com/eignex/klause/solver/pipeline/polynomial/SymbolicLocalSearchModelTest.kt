@@ -2,12 +2,12 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.RealOperatorDefinitions
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

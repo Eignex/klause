@@ -3,13 +3,12 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.LocalSearchArm
@@ -24,6 +23,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
@@ -48,7 +49,7 @@ internal class FiniteCompletionSearch(
 
     fun localSearch(optimizing: Boolean = false, arm: LocalSearchArm? = null): LocalSearchSolver =
         (arm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing))
-            .solver(finite, completion, tuning.localSearch)
+            .solver(finite, completion, tuning.localSearch, LpContinuousLocalSupport)
 
     fun slice(stop: ExecutionControl, instructions: Long?): LocalSearchParams =
         local().let { it.copy(cancellation = it.cancellation or stop).withinInstructions(instructions) }

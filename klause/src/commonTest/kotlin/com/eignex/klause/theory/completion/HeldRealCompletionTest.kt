@@ -1,4 +1,4 @@
-package com.eignex.klause.localsearch
+package com.eignex.klause.theory.completion
 
 import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Abs
@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

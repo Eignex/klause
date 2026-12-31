@@ -11,8 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.ir.toleranceRows
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.SourceLpBudget
@@ -50,6 +48,8 @@ import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.weighs
 import com.eignex.klause.solver.resources.lpWorkToMoves
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation

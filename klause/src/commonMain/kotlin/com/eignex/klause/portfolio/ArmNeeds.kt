@@ -10,7 +10,6 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.localsearch.hasFixedLinearRows
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
@@ -24,6 +23,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.theory.completion.hasFixedLinearRows
 import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.util.ExecutionControl
 

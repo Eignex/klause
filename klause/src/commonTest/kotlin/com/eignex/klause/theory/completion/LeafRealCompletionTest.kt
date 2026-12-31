@@ -1,4 +1,4 @@
-package com.eignex.klause.localsearch
+package com.eignex.klause.theory.completion
 
 import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.backtrack.tolerantReals
@@ -30,6 +30,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.theory.BuiltInEncoderProvider

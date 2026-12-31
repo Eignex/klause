@@ -1,5 +1,7 @@
-package com.eignex.klause.localsearch
+package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -47,4 +49,45 @@ sealed interface Completion {
 
     /** The check could neither confirm nor refute the candidate within its budget. */
     class Undecided(override val work: Long = 0L) : Completion
+}
+
+internal fun Completion.after(earlier: Long): Completion = if (earlier == 0L) this else when (this) {
+    is Completion.Witness -> Completion.Witness(sample, earlier + work)
+    is Completion.Refuted -> Completion.Refuted(factors, earlier + work)
+    is Completion.Undecided -> Completion.Undecided(earlier + work)
+}
+
+internal interface HeldRealCompleter : ResumableCandidateCompletion, AutoCloseable {
+    fun nearestCompletion(): ResumableCandidateCompletion
+}
+
+internal class ShiftLpResult(
+    val primal: DoubleArray?,
+    val workOps: Double,
+)
+
+internal fun interface ContinuousShiftLpSolver {
+    @Suppress("LongParameterList")
+    fun maximizeShift(
+        lower: DoubleArray,
+        upper: DoubleArray,
+        cost: DoubleArray,
+        rowIndices: Array<IntArray>,
+        rowWeights: Array<DoubleArray>,
+        rowLower: DoubleArray,
+        rowUpper: DoubleArray,
+        cancellation: ExecutionControl,
+    ): ShiftLpResult
+}
+
+internal interface ContinuousLocalSupport {
+    val supportsHeldCompletion: Boolean get() = false
+
+    fun createShiftSolver(problem: Problem): ContinuousShiftLpSolver? = null
+
+    fun openHeldCompletion(
+        problem: Problem,
+        held: (ExecutionControl) -> IntArray?,
+        selection: PreparedFactorProjections?,
+    ): HeldRealCompleter? = null
 }

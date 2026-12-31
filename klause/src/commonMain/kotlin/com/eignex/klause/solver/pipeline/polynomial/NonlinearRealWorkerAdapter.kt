@@ -12,11 +12,10 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
@@ -53,6 +52,8 @@ import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -253,7 +254,9 @@ internal object NonlinearRealWorkerAdapter {
                 }
                 Completion.Witness(witness, work)
             }
-            val lsEngine = recipe.engine(searchModel, candidateCompletion, tuning.localSearch)
+            val lsEngine = recipe.engine(
+                searchModel, candidateCompletion, tuning.localSearch, LpContinuousLocalSupport,
+            )
             val lsParams = controls.copy(
                 assumptions = assumptions,
                 cancellation = stop,

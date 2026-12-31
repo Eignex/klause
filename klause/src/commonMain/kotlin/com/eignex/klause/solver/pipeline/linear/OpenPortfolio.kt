@@ -18,12 +18,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.ArmFamily
@@ -85,6 +84,8 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceMinimization
 import com.eignex.klause.solver.source.SourceSolveArm
@@ -712,7 +713,7 @@ internal class OpenPortfolio(
                 } else {
                     null
                 }
-                val engine = recipe.engine(searchModel, completion, tuning.localSearch)
+                val engine = recipe.engine(searchModel, completion, tuning.localSearch, LpContinuousLocalSupport)
                 val declined: () -> Boolean = { theory?.declined == true }
                 val baseStop = local.cancellation or local.timeout
                 val completionStop = if (theoryMoveLimited) {

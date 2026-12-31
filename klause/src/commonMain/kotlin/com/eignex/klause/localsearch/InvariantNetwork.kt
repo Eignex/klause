@@ -1,9 +1,9 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.propagation.prepared
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.paused
+import com.eignex.klause.util.prepared
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

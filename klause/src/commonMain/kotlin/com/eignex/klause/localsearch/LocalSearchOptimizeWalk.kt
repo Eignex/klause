@@ -16,9 +16,12 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.search.HeldRealCompleter
+import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongArrayList
@@ -47,7 +50,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
     val scored = state.scoredGuide
     val holding = if (scored != null && completesByDefault(scorer)) {
-        HeldRealCompletion(problem, scored::heldReals, model.selection ?: problem.selectedEncoderProjections())
+        continuousSupport?.openHeldCompletion(problem, scored::heldReals, model.selection)
     } else null
     try {
         runMinimizeLoop(
@@ -63,7 +66,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
 private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
     engine: LocalSearchEngine,
     state: LocalSearchState,
-    holding: HeldRealCompletion?,
+    holding: HeldRealCompleter?,
     objective: Objective,
     params: LocalSearchParams,
     effectiveAssumptions: Assumptions,

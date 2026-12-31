@@ -44,14 +44,13 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
@@ -108,6 +107,8 @@ import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.finiteFactorPeer
 import com.eignex.klause.solver.plan.hasFinitePeer
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.PreparedLinearSource
@@ -811,6 +812,7 @@ private class NumericalPolynomialExecution(
                         restartPolicy = recipe.strategy.schedule.restart ?: FixedCadenceRestart(),
                         completion = lsCompletion,
                         tuning = tuning.localSearch,
+                        continuousSupport = LpContinuousLocalSupport,
                     ).also { it.objectiveBound = boundHandle }
                     val slotMaxMoves = if (configuredMaxMoves == Long.MAX_VALUE) {
                         Long.MAX_VALUE

@@ -22,6 +22,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.search.ContinuousLocalSupport
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.emptyIntArray
@@ -45,6 +46,7 @@ class LocalSearchState private constructor(
     val projection: LocalSearchProblem,
     buffers: LocalSearchBuffers,
     internal val tuning: LocalSearchTuning,
+    internal val continuousSupport: ContinuousLocalSupport? = null,
 ) {
     internal val realSolveTolerance: Double =
         realResidualSolveTolerance(model.problem.semantics.effective.feasibilityTolerance)
@@ -67,6 +69,7 @@ class LocalSearchState private constructor(
         rng: Random,
         tuning: LocalSearchTuning,
         assumptions: Assumptions = Assumptions.None,
+        continuousSupport: ContinuousLocalSupport? = null,
     ) : this(
         model,
         rng,
@@ -74,6 +77,7 @@ class LocalSearchState private constructor(
         model.openProjection(),
         LocalSearchBuffers.preparation(model.problem).filterNotNull().first(),
         tuning,
+        continuousSupport,
     )
 
     internal constructor(
@@ -81,7 +85,8 @@ class LocalSearchState private constructor(
         rng: Random,
         tuning: LocalSearchTuning,
         assumptions: Assumptions = Assumptions.None,
-    ) : this(LocalSearchModel.of(problem, tuning.scheduleWindow), rng, tuning, assumptions)
+        continuousSupport: ContinuousLocalSupport? = null,
+    ) : this(LocalSearchModel.of(problem, tuning.scheduleWindow), rng, tuning, assumptions, continuousSupport)
 
     internal companion object {
         fun preparation(
@@ -91,9 +96,14 @@ class LocalSearchState private constructor(
             projection: LocalSearchProblem,
             tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
             work: WorkMeter? = null,
+            continuousSupport: ContinuousLocalSupport? = null,
         ): Sequence<LocalSearchState?> = sequence {
             for (buffers in LocalSearchBuffers.preparation(model.problem)) {
-                yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it, tuning) })
+                yield(
+                    buffers?.let {
+                        LocalSearchState(model, rng, assumptions, projection, it, tuning, continuousSupport)
+                    },
+                )
             }
         }
     }

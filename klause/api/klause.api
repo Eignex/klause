@@ -5761,40 +5761,10 @@ public final class com/eignex/klause/localsearch/BuiltInScoringProjectionProvide
 	public fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/localsearch/ScoringProjection;
 }
 
-public abstract interface class com/eignex/klause/localsearch/CandidateCompletion {
-	public abstract fun complete (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/localsearch/Completion;
-}
-
 public final class com/eignex/klause/localsearch/ChannelingSink {
 	public final fun add (Lcom/eignex/klause/solution/Move;)V
 	public final fun isPinned (I)Z
 	public final fun pin (I)V
-}
-
-public abstract interface class com/eignex/klause/localsearch/Completion {
-	public abstract fun getWork ()J
-}
-
-public final class com/eignex/klause/localsearch/Completion$Refuted : com/eignex/klause/localsearch/Completion {
-	public fun <init> ()V
-	public fun <init> ([IJ)V
-	public synthetic fun <init> ([IJILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getFactors ()[I
-	public fun getWork ()J
-}
-
-public final class com/eignex/klause/localsearch/Completion$Undecided : com/eignex/klause/localsearch/Completion {
-	public fun <init> ()V
-	public fun <init> (J)V
-	public synthetic fun <init> (JILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun getWork ()J
-}
-
-public final class com/eignex/klause/localsearch/Completion$Witness : com/eignex/klause/localsearch/Completion {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;J)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public fun getWork ()J
 }
 
 public abstract interface class com/eignex/klause/localsearch/CostShaping {
@@ -6115,8 +6085,8 @@ public final class com/eignex/klause/localsearch/LocalSearchSession : com/eignex
 
 public final class com/eignex/klause/localsearch/LocalSearchSolver : com/eignex/klause/engine/ResumableOptimizer, com/eignex/klause/engine/ResumableSolver {
 	public static final field Companion Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;
-	public fun <init> (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/RestartPolicy;ZLcom/eignex/klause/localsearch/DefinitionalSweep;ZLcom/eignex/klause/localsearch/CandidateCompletion;)V
-	public synthetic fun <init> (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/RestartPolicy;ZLcom/eignex/klause/localsearch/DefinitionalSweep;ZLcom/eignex/klause/localsearch/CandidateCompletion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/RestartPolicy;ZLcom/eignex/klause/localsearch/DefinitionalSweep;ZLcom/eignex/klause/solver/search/CandidateCompletion;)V
+	public synthetic fun <init> (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/RestartPolicy;ZLcom/eignex/klause/localsearch/DefinitionalSweep;ZLcom/eignex/klause/solver/search/CandidateCompletion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
 	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
 	public synthetic fun describe (Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
@@ -6125,7 +6095,7 @@ public final class com/eignex/klause/localsearch/LocalSearchSolver : com/eignex/
 	public synthetic fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun enumerate (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
 	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public final fun getCompletion ()Lcom/eignex/klause/localsearch/CandidateCompletion;
+	public final fun getCompletion ()Lcom/eignex/klause/solver/search/CandidateCompletion;
 	public final fun getDefinitionalSweep ()Lcom/eignex/klause/localsearch/DefinitionalSweep;
 	public final fun getGreedyRepairOnRestart ()Z
 	public final fun getOptimizeStrategy ()Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
@@ -12658,6 +12628,7 @@ public final class com/eignex/klause/solver/pipeline/SourceStrategyFactoriesKt {
 	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
 	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
 	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public static final fun withContinuousSupport (Lcom/eignex/klause/localsearch/LocalSearchSolver;)Lcom/eignex/klause/localsearch/LocalSearchSolver;
 }
 
 public final class com/eignex/klause/solver/plan/ComponentPlan {
@@ -13219,6 +13190,10 @@ public abstract interface class com/eignex/klause/solver/search/BranchingState {
 	public abstract fun needsIntDecision (I)Z
 }
 
+public abstract interface class com/eignex/klause/solver/search/CandidateCompletion {
+	public abstract fun complete (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/search/Completion;
+}
+
 public final class com/eignex/klause/solver/search/CardinalitySearchComponent : com/eignex/klause/solver/search/SearchComponent {
 	public fun <init> (Ljava/lang/Iterable;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
@@ -13249,6 +13224,32 @@ public final class com/eignex/klause/solver/search/ClauseSearchComponent : com/e
 	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
 	public fun retract (I)V
 	public fun truth (I)Ljava/lang/Boolean;
+}
+
+public abstract interface class com/eignex/klause/solver/search/Completion {
+	public abstract fun getWork ()J
+}
+
+public final class com/eignex/klause/solver/search/Completion$Refuted : com/eignex/klause/solver/search/Completion {
+	public fun <init> ()V
+	public fun <init> ([IJ)V
+	public synthetic fun <init> ([IJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFactors ()[I
+	public fun getWork ()J
+}
+
+public final class com/eignex/klause/solver/search/Completion$Undecided : com/eignex/klause/solver/search/Completion {
+	public fun <init> ()V
+	public fun <init> (J)V
+	public synthetic fun <init> (JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getWork ()J
+}
+
+public final class com/eignex/klause/solver/search/Completion$Witness : com/eignex/klause/solver/search/Completion {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;J)V
+	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
+	public fun getWork ()J
 }
 
 public abstract interface class com/eignex/klause/solver/search/ComponentCheck {
