@@ -7,31 +7,22 @@ import com.eignex.klause.factor.arithmetic.Linear.Reification
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.addExactOrNull
 
-// The comparison in an `int_` or `int_lin_` constraint name, reified or not.
-internal fun intComparison(name: String): Pair<LinearOp, Int>? =
-    namedComparison(name.removePrefix("int_").removePrefix("lin_").removeSuffix("_reif").removeSuffix("_imp"))
-
-private fun FlatZincCompiler.comparisonOf(c: FznConstraint): Pair<LinearOp, Int> =
-    intComparison(c.name) ?: failHere("unhandled int comparison `${c.name}`")
-
-internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint) {
+    val target = reificationTarget(c, 2)
     val a = resolveIntVar(c.args[0])
     val b = resolveIntVar(c.args[1])
-    val reifyLit = if (reified) resolveBoolLit(c.args[2]) else null
+    val reifyLit = target?.let(::resolveBoolLit)
     val (op, bound) = comparisonOf(c)
     postLinear(longArrayOf(1L, -1L), intArrayOf(a, b), op, bound.toLong(), reifyLit)
 }
 
 // A non-null reifyLit's variable channels the relation's truth.
-internal fun FlatZincCompiler.postLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long, reifyLit: Int?) {
+private fun FlatZincCompiler.postLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long, reifyLit: Int?) {
     if (vars.isEmpty()) return postKnownResult(op.holds(0L.compareTo(bound)), reifyLit)
     factors.add(
         if (reifyLit != null) {
@@ -130,22 +121,6 @@ internal fun FlatZincCompiler.emitIntDivMod(c: FznConstraint, returnQuotient: Bo
         freshBool = { newBool() },
     )
     postDivision(a, b, res)
-}
-
-internal fun FlatZincCompiler.emitArrayIntElement(c: FznConstraint, varArray: Boolean) {
-    expectArity(c, 3)
-    val idx = resolveIntVar(c.args[0])
-    val result = resolveIntVar(c.args[2])
-    val arr = if (varArray) {
-        evalIntVarArray(c.args[1]).let { a -> LongArray(a.size) { a[it].toLong() } }
-    } else {
-        evalIntConstArrayLong(c.args[1])
-    }
-    if (arr.isEmpty()) {
-        postFalseFactor()
-        return
-    }
-    factors.add(Element(idx = idx, result = result, arr = arr, arrIsVars = varArray, indexOffset = 1))
 }
 
 internal fun FlatZincCompiler.emitIntCmpImp(c: FznConstraint) {

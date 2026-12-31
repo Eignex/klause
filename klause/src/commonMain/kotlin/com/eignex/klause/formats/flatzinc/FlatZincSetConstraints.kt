@@ -116,11 +116,10 @@ private fun FlatZincCompiler.resolveIntConstOrNull(e: FznExpr): Long? = when (e)
     else -> null
 }
 
-internal fun FlatZincCompiler.emitSetIn(c: FznConstraint, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitSetIn(c: FznConstraint) {
+    val rExpr = reificationTarget(c, 2)
     val elem = c.args[0]
     val sExpr = c.args[1]
-    val rExpr = if (reified) c.args[2] else null
     val compactSet = tryResolveCompactSet(sExpr)
     if (compactSet != null) {
         emitSetInCompactSet(elem, compactSet, rExpr)
@@ -216,25 +215,22 @@ private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rEx
     if (member == null) postKnownResult(false, reifier) else postLiteralResult(member, reifier)
 }
 
-internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint) {
+    val target = reificationTarget(c, 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
-    if (reified) reifySubset(s, t, resolveBoolLit(c.args[2])) else assertSubset(s, t)
+    if (target == null) assertSubset(s, t) else reifySubset(s, t, resolveBoolLit(target))
 }
 
-internal fun FlatZincCompiler.emitSetEq(c: FznConstraint, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitSetEquality(c: FznConstraint, negate: Boolean) {
+    val target = reificationTarget(c, 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
-    if (reified) reifySetEquality(s, t, resolveBoolLit(c.args[2])) else assertSetEquality(s, t)
-}
-
-internal fun FlatZincCompiler.emitSetNe(c: FznConstraint, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
-    val s = resolveSetVar(c.args[0])
-    val t = resolveSetVar(c.args[1])
-    val r = if (reified) resolveBoolLit(c.args[2]) else null
+    val r = target?.let(::resolveBoolLit)
+    if (!negate) {
+        if (r == null) assertSetEquality(s, t) else reifySetEquality(s, t, r)
+        return
+    }
     val eqLit = Lit.make(newBool(), true)
     if (r != null) addClause(r, eqLit)
     addKnownClause(r?.let(Lit::negate), Lit.negate(eqLit))
@@ -258,12 +254,12 @@ internal fun FlatZincCompiler.resolveSetVarArray(e: FznExpr): List<SetLayout> = 
     else -> failHere("expected an array of set vars, got ${e::class.simpleName}")
 }
 
-internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean) {
+    val rExpr = reificationTarget(c, 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
     val universe = (s.universe.toSet() + t.universe.toSet()).sorted().toIntArray()
-    if (universe.isEmpty()) return postKnownResult(!strict, if (reified) resolveBoolLit(c.args[2]) else null)
+    if (universe.isEmpty()) return postKnownResult(!strict, rExpr?.let(::resolveBoolLit))
     val last = universe.last()
     var sLater = s.literal(last)
     var tLater = t.literal(last)
@@ -295,8 +291,8 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
         }
     }
     val holds = if (strict) strictOrder(s, t, ordered[0]) else ordered[0]
-    if (reified) {
-        val r = resolveBoolLit(c.args[2])
+    if (rExpr != null) {
+        val r = resolveBoolLit(rExpr)
         addClause(r, Lit.negate(holds))
         addClause(Lit.negate(r), holds)
     } else {

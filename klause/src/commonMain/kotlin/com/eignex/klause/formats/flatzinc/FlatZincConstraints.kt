@@ -7,45 +7,38 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.assertDifference
 import com.eignex.klause.lowering.assertIntersection
 import com.eignex.klause.lowering.assertUnion
+import com.eignex.klause.lowering.namedComparison
+
+internal fun comparisonOperator(name: String): Pair<LinearOp, Int>? =
+    namedComparison(name.substringAfter('_').removePrefix("lin_").removeSuffix("_reif").removeSuffix("_imp"))
+
+internal fun FlatZincCompiler.comparisonOf(c: FznConstraint): Pair<LinearOp, Int> =
+    comparisonOperator(c.name) ?: failHere("unhandled comparison `${c.name}`")
+
+// Resolve the target only after its operands so generated columns keep source order.
+internal fun FlatZincCompiler.reificationTarget(c: FznConstraint, arity: Int): FznExpr? {
+    val reified = c.name.endsWith("_reif")
+    expectArity(c, if (reified) arity + 1 else arity)
+    return if (reified) c.args[arity] else null
+}
 
 internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name) {
     "bool_clause" -> emitBoolClause(c)
 
-    "bool_eq" -> emitBoolEq(c, negate = false)
+    "bool_eq", "bool_eq_reif" -> emitBoolCmp(c, BoolCmpOp.EQ)
+    "bool_not" -> emitBoolCmp(c, BoolCmpOp.NE)
+    "bool_le", "bool_le_reif" -> emitBoolCmp(c, BoolCmpOp.LE)
+    "bool_lt", "bool_lt_reif" -> emitBoolCmp(c, BoolCmpOp.LT)
 
-    "bool_not" -> emitBoolEq(c, negate = true)
-
-    "bool_xor" -> emitBoolXor(c)
-
-    "array_bool_or" -> emitArrayBoolReduction(c, isOr = true)
-
-    "array_bool_and" -> emitArrayBoolReduction(c, isOr = false)
-
-    "array_bool_xor" -> emitArrayBoolXor(c)
+    "bool_xor", "bool_xor_reif", "array_bool_xor" -> emitBoolXor(c)
+    "bool_and", "bool_and_reif", "array_bool_and" -> emitBoolReduction(c, and = true)
+    "bool_or", "bool_or_reif", "array_bool_or" -> emitBoolReduction(c, and = false)
 
     "bool2int" -> emitBool2Int(c)
 
-    "bool_and", "bool_and_reif" -> emitBoolAndOr(c, and = true)
-
-    "bool_or", "bool_or_reif" -> emitBoolAndOr(c, and = false)
-
-    "bool_xor_reif" -> emitBoolXor(c)
-
-    "bool_le" -> emitBoolCmp(c, lt = false)
-
-    "bool_lt" -> emitBoolCmp(c, lt = true)
-
-    "bool_eq_reif" -> emitBoolCmpReif(c, BoolCmpOp.EQ)
-
-    "bool_le_reif" -> emitBoolCmpReif(c, BoolCmpOp.LE)
-
-    "bool_lt_reif" -> emitBoolCmpReif(c, BoolCmpOp.LT)
-
-    "int_le", "int_lt", "int_eq", "int_ne", "int_ge", "int_gt" -> emitIntCmp(c, reified = false)
-
-    "int_eq_reif", "int_ne_reif", "int_le_reif", "int_lt_reif",
-    "int_ge_reif", "int_gt_reif",
-    -> emitIntCmp(c, reified = true)
+    "int_le", "int_lt", "int_eq", "int_ne", "int_ge", "int_gt",
+    "int_eq_reif", "int_ne_reif", "int_le_reif", "int_lt_reif", "int_ge_reif", "int_gt_reif",
+    -> emitIntCmp(c)
 
     "int_lin_le", "int_lin_eq", "int_lin_ne" -> emitIntLinear(c, Reification.NONE)
 
@@ -59,31 +52,15 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "bool_lin_le", "bool_lin_eq" -> emitBoolLinear(c)
 
-    "float_lin_le", "float_lin_eq", "float_lin_ne" -> emitFloatLinear(c, reified = false)
-
-    "float_lin_le_reif", "float_lin_eq_reif", "float_lin_ne_reif" -> emitFloatLinear(c, reified = true)
+    "float_lin_le", "float_lin_eq", "float_lin_ne", "float_lin_lt",
+    "float_lin_le_reif", "float_lin_eq_reif", "float_lin_ne_reif", "float_lin_lt_reif",
+    -> emitFloatLinear(c)
 
     "int2float" -> emitInt2Float(c)
 
-    "float_eq" -> emitFloatBinaryCmp(c, op = LinearOp.EQ, strict = false, reified = false)
-
-    "float_eq_reif" -> emitFloatBinaryCmp(c, op = LinearOp.EQ, strict = false, reified = true)
-
-    "float_le" -> emitFloatBinaryCmp(c, op = LinearOp.LE, strict = false, reified = false)
-
-    "float_le_reif" -> emitFloatBinaryCmp(c, op = LinearOp.LE, strict = false, reified = true)
-
-    "float_lt" -> emitFloatBinaryCmp(c, op = LinearOp.LE, strict = true, reified = false)
-
-    "float_lt_reif" -> emitFloatBinaryCmp(c, op = LinearOp.LE, strict = true, reified = true)
-
-    "float_ne" -> emitFloatBinaryCmp(c, op = LinearOp.NE, strict = false, reified = false)
-
-    "float_ne_reif" -> emitFloatBinaryCmp(c, op = LinearOp.NE, strict = false, reified = true)
-
-    "float_lin_lt" -> emitFloatLinear(c, reified = false, strict = true)
-
-    "float_lin_lt_reif" -> emitFloatLinear(c, reified = true, strict = true)
+    "float_eq", "float_le", "float_lt", "float_ne",
+    "float_eq_reif", "float_le_reif", "float_lt_reif", "float_ne_reif",
+    -> emitFloatBinaryCmp(c)
 
     "float_min" -> emitRealMinMax(c, max = false)
 
@@ -124,7 +101,7 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
     "all_different_int", "fzn_all_different_int", "klause_all_different_int" -> emitAllDifferent(c)
 
     "alldifferent_except_0", "fzn_alldifferent_except_0", "klause_alldifferent_except_0" ->
-        emitAllDifferentExceptZero(c)
+        emitAllDifferent(c, exceptZero = true)
 
     "all_equal_int", "fzn_all_equal_int", "klause_all_equal_int" -> emitAllEqual(c)
 
@@ -145,9 +122,13 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "atmost_nvalues", "fzn_atmost_nvalues" -> emitNValue(c, NValue.Mode.AtMost)
 
-    "lex_less_int", "fzn_lex_less_int", "klause_lex_less_int" -> emitLexLess(c, strict = true)
+    "lex_less_int", "fzn_lex_less_int", "klause_lex_less_int",
+    "lex_less_bool", "fzn_lex_less_bool",
+    -> emitLexLess(c, strict = true)
 
-    "lex_lesseq_int", "fzn_lex_lesseq_int", "klause_lex_lesseq_int" -> emitLexLess(c, strict = false)
+    "lex_lesseq_int", "fzn_lex_lesseq_int", "klause_lex_lesseq_int",
+    "lex_lesseq_bool", "fzn_lex_lesseq_bool",
+    -> emitLexLess(c, strict = false)
 
     "value_precede_int", "fzn_value_precede_int", "klause_value_precede_int" -> emitValuePrecede(c)
 
@@ -163,7 +144,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "klause_diffn_nonstrict_k" -> emitDiffnK(c, nonStrict = true)
 
-    "table_int", "fzn_table_int", "klause_table_int" -> emitTable(c)
+    "table_int", "fzn_table_int", "klause_table_int",
+    "table_bool", "fzn_table_bool",
+    -> emitTable(c)
 
     "regular", "fzn_regular", "klause_regular" -> emitRegular(c)
 
@@ -206,13 +189,8 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "int_mod" -> emitIntDivMod(c, returnQuotient = false)
 
-    "array_int_element" -> emitArrayIntElement(c, varArray = false)
-
-    "array_var_int_element" -> emitArrayIntElement(c, varArray = true)
-
-    "array_bool_element" -> emitArrayBoolElement(c, varArray = false)
-
-    "array_var_bool_element" -> emitArrayBoolElement(c, varArray = true)
+    "array_int_element", "array_bool_element" -> emitArrayElement(c, varArray = false)
+    "array_var_int_element", "array_var_bool_element" -> emitArrayElement(c, varArray = true)
 
     "at_least_int", "fzn_at_least_int" -> emitCountComparison(c) { n, count -> n to count }
 
@@ -233,14 +211,21 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "distribute", "fzn_distribute" -> emitDistribute(c)
 
-    "increasing_int", "fzn_increasing_int", "klause_increasing_int" -> emitMonotone(c, MonotoneOp.INCREASING)
+    "increasing_int", "fzn_increasing_int", "klause_increasing_int",
+    "increasing_bool", "fzn_increasing_bool",
+    -> emitMonotone(c, MonotoneOp.INCREASING)
 
-    "decreasing_int", "fzn_decreasing_int" -> emitMonotone(c, MonotoneOp.DECREASING)
+    "decreasing_int", "fzn_decreasing_int",
+    "decreasing_bool", "fzn_decreasing_bool",
+    -> emitMonotone(c, MonotoneOp.DECREASING)
 
-    "strictly_increasing_int", "fzn_strictly_increasing_int", "klause_strictly_increasing_int" ->
-        emitMonotone(c, MonotoneOp.STRICTLY_INCREASING)
+    "strictly_increasing_int", "fzn_strictly_increasing_int", "klause_strictly_increasing_int",
+    "strictly_increasing_bool", "fzn_strictly_increasing_bool",
+    -> emitMonotone(c, MonotoneOp.STRICTLY_INCREASING)
 
-    "strictly_decreasing_int", "fzn_strictly_decreasing_int" -> emitMonotone(c, MonotoneOp.STRICTLY_DECREASING)
+    "strictly_decreasing_int", "fzn_strictly_decreasing_int",
+    "strictly_decreasing_bool", "fzn_strictly_decreasing_bool",
+    -> emitMonotone(c, MonotoneOp.STRICTLY_DECREASING)
 
     "array_int_maximum", "fzn_array_int_maximum",
     "maximum_int", "fzn_maximum_int",
@@ -252,51 +237,19 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "exactly_int", "fzn_exactly_int" -> emitCountComparison(c) { n, _ -> n to n }
 
-    "increasing_bool", "fzn_increasing_bool" -> emitMonotoneBool(c, MonotoneOp.INCREASING)
-
-    "decreasing_bool", "fzn_decreasing_bool" -> emitMonotoneBool(c, MonotoneOp.DECREASING)
-
-    "strictly_increasing_bool", "fzn_strictly_increasing_bool" -> emitMonotoneBool(c, MonotoneOp.STRICTLY_INCREASING)
-
-    "strictly_decreasing_bool", "fzn_strictly_decreasing_bool" -> emitMonotoneBool(c, MonotoneOp.STRICTLY_DECREASING)
-
-    "lex_less_bool", "fzn_lex_less_bool" -> emitLexLessBool(c, strict = true)
-
-    "lex_lesseq_bool", "fzn_lex_lesseq_bool" -> emitLexLessBool(c, strict = false)
-
-    "table_bool", "fzn_table_bool" -> emitTableBool(c)
-
     "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
     "redundant_constraint", "fzn_redundant_constraint",
     -> emitAnnotationConstraint(c)
 
-    "set_in", "fzn_set_in" -> emitSetIn(c, reified = false)
-
-    "set_in_reif", "fzn_set_in_reif" -> emitSetIn(c, reified = true)
-
-    "set_subset", "fzn_set_subset" -> emitSetSubset(c, reified = false)
-
-    "set_subset_reif", "fzn_set_subset_reif" -> emitSetSubset(c, reified = true)
-
-    "set_eq", "fzn_set_eq" -> emitSetEq(c, reified = false)
-
-    "set_eq_reif", "fzn_set_eq_reif" -> emitSetEq(c, reified = true)
-
-    "set_le", "fzn_set_le" -> emitSetLex(c, strict = false, reified = false)
-
-    "set_le_reif", "fzn_set_le_reif" -> emitSetLex(c, strict = false, reified = true)
-
-    "set_lt", "fzn_set_lt" -> emitSetLex(c, strict = true, reified = false)
-
-    "set_lt_reif", "fzn_set_lt_reif" -> emitSetLex(c, strict = true, reified = true)
+    "set_in", "fzn_set_in", "set_in_reif", "fzn_set_in_reif" -> emitSetIn(c)
+    "set_subset", "fzn_set_subset", "set_subset_reif", "fzn_set_subset_reif" -> emitSetSubset(c)
+    "set_eq", "fzn_set_eq", "set_eq_reif", "fzn_set_eq_reif" -> emitSetEquality(c, negate = false)
+    "set_ne", "fzn_set_ne", "set_ne_reif", "fzn_set_ne_reif" -> emitSetEquality(c, negate = true)
+    "set_le", "fzn_set_le", "set_le_reif", "fzn_set_le_reif" -> emitSetLex(c, strict = false)
+    "set_lt", "fzn_set_lt", "set_lt_reif", "fzn_set_lt_reif" -> emitSetLex(c, strict = true)
 
     "array_set_element", "fzn_array_set_element" -> emitSetSelection(c, variableArray = false)
-
     "array_var_set_element", "fzn_array_var_set_element" -> emitSetSelection(c, variableArray = true)
-
-    "set_ne", "fzn_set_ne" -> emitSetNe(c, reified = false)
-
-    "set_ne_reif", "fzn_set_ne_reif" -> emitSetNe(c, reified = true)
 
     "set_card", "fzn_set_card" -> emitSetCard(c)
 

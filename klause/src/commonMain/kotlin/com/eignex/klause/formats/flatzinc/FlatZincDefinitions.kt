@@ -92,7 +92,7 @@ private fun FlatZincCompiler.integerDefinition(c: FznConstraint, output: Int): D
 private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): DefinitionHint.Boolean? {
     val position = if (c.name == "array_bool_and" || c.name == "array_bool_or") 1 else c.args.lastIndex
     if (position < 0 || definitionBoolId(c.args[position]) != output) return null
-    val comparison = c.name.takeIf { it.startsWith("int_") && it.endsWith("_reif") }?.let(::intComparison)
+    val comparison = c.name.takeIf { it.startsWith("int_") && it.endsWith("_reif") }?.let(::comparisonOperator)
     if (comparison != null) {
         val coefficients: LongArray
         val inputs: Array<Operand>

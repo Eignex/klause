@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-// bool_{eq,le,lt}_reif.
-internal enum class BoolCmpOp { EQ, LE, LT }
+internal enum class BoolCmpOp { EQ, NE, LE, LT }
 
 // (strictly_)(in|de)creasing_{int,bool}.
 internal enum class MonotoneOp(val ascending: Boolean, val strict: Boolean) {

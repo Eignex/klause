@@ -8,30 +8,25 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.util.numeric.MeasuredReal
 import com.eignex.klause.util.toDoubleExactOrNull
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 import kotlin.math.*
 
-internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint, reified: Boolean, strict: Boolean = false) {
-    expectArity(c, if (reified) 4 else 3)
+internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint) {
+    val target = reificationTarget(c, 3)
     val variables = evalFloatVarArray(c.args[1])
     val coefficients = evalFloatConstArray(c.args[0])
     if (coefficients.size != variables.size) {
         failHere("float linear coefficient and variable arrays have different lengths")
     }
-    val op = when (c.name.removeSuffix("_reif")) {
-        "float_lin_eq" -> LinearOp.EQ
-        "float_lin_ne" -> LinearOp.NE
-        else -> LinearOp.LE
-    }
+    val (op, shift) = comparisonOf(c)
     postExactFloatLinear(
         coefficients,
         IntArray(variables.size) { variables[it].varId },
         op,
         evalFloatConst(c.args[2]),
-        strict,
-        if (reified) resolveBoolLit(c.args[3]) else null,
+        strict = shift != 0,
+        reifier = target?.let(::resolveBoolLit),
     )
 }
 
@@ -86,38 +81,25 @@ internal fun FlatZincCompiler.coordinate(ref: FloatRef): FloatCoordinate = when 
     is FloatRef.Const -> constFloat(ref.value)
 }
 
-internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint, op: LinearOp, strict: Boolean, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint) {
+    val target = reificationTarget(c, 2)
     val a = resolveFloatVarOrConst(c.args[0])
     val b = resolveFloatVarOrConst(c.args[1])
-    if (a is FloatRef.Const && b is FloatRef.Const) {
-        // Adding zero drops the sign that orders -0.0 below 0.0.
-        val holds = op.holds((a.value + 0.0).compareTo(b.value + 0.0), strict)
-        return postKnownResult(holds, if (reified) resolveBoolLit(c.args[2]) else null)
+    val (op, shift) = comparisonOf(c)
+    val strict = shift != 0
+    val r = target?.let(::resolveBoolLit)
+    // Move constants to the bound and normalize signed zero as in a sum starting at zero.
+    when {
+        a is FloatRef.Var && b is FloatRef.Var -> postExactFloatLinear(
+            doubleArrayOf(1.0, -1.0), intArrayOf(a.bk.varId, b.bk.varId), op, 0.0, strict, r,
+        )
+        a is FloatRef.Var && b is FloatRef.Const ->
+            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(a.bk.varId), op, b.value + 0.0, strict, r)
+        a is FloatRef.Const && b is FloatRef.Var ->
+            postExactFloatLinear(doubleArrayOf(-1.0), intArrayOf(b.bk.varId), op, 0.0 - a.value, strict, r)
+        a is FloatRef.Const && b is FloatRef.Const ->
+            postKnownResult(op.holds((a.value + 0.0).compareTo(b.value + 0.0), strict), r)
     }
-
-    // `a OP b` ⟺ `(a − b) OP 0`: real coefficients on the var operands, constants moved to the bound.
-    val rv = IntArrayList()
-    val rc = ArrayList<Double>()
-    var bound = 0.0
-    for ((ref, sign) in listOf(a to 1.0, b to -1.0)) {
-        when (ref) {
-            is FloatRef.Var -> {
-                rv.add(ref.bk.varId)
-                rc.add(sign)
-            }
-
-            is FloatRef.Const -> bound -= sign * ref.value
-        }
-    }
-    postExactFloatLinear(
-        rc.toDoubleArray(),
-        rv.toIntArray(),
-        op,
-        bound,
-        strict,
-        if (reified) resolveBoolLit(c.args[2]) else null,
-    )
 }
 
 // c = a / b posted as b * c = a, scaling product slack by min(1, |b|) under positive tolerance so tiny
