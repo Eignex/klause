@@ -167,18 +167,26 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.SIGNING_PASSWORD }}
-        run: ./gradlew :klause:publishToMavenCentral -Ptargets.full -PciVersion="$RELEASE_VERSION"
+        run: ./gradlew publishLibrariesToMavenCentral -Ptargets.full -PciVersion="$RELEASE_VERSION"
       - name: Publish to Sonatype Snapshots
         if: env.IS_SNAPSHOT == 'true' && env.DRY_RUN != 'true'
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.CENTRAL_PORTAL_USER }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
-        run: ./gradlew :klause:publishAllPublicationsToSonatypeSnapshotsRepository -Ptargets.full -PciVersion="$RELEASE_VERSION"
+        run: ./gradlew publishLibrariesToSonatypeSnapshots -Ptargets.full -PciVersion="$RELEASE_VERSION"
       - name: Verify one snapshot pin for every publication
         if: env.IS_SNAPSHOT == 'true' && env.DRY_RUN != 'true'
         run: |
-          pin=$(java .github/scripts/VerifySnapshot.java "$RELEASE_VERSION" klause/build/publications)
-          echo "Published ${GITHUB_REPOSITORY#*/} pin: \`$pin\`" >> "$GITHUB_STEP_SUMMARY"
+          verified=0
+          for pubs in */build/publications; do
+            [[ -d "$pubs" ]] || continue
+            compgen -G "$pubs/*/pom-default.xml" > /dev/null || continue
+            mod=${pubs%%/build/publications}
+            pin=$(java .github/scripts/VerifySnapshot.java "$RELEASE_VERSION" "$pubs")
+            echo "Published ${mod} pin: \`$pin\`" >> "$GITHUB_STEP_SUMMARY"
+            verified=$((verified + 1))
+          done
+          ((verified > 0)) || { echo "::error::no published modules found under */build/publications" >&2; exit 1; }
       - name: Build CLI release assets
         if: env.IS_SNAPSHOT == 'false'
         run: ./gradlew :klause-cli:releaseAssets -Ptargets.full -PciVersion="$RELEASE_VERSION"

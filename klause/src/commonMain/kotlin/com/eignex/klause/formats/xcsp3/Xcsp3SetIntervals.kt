@@ -4,6 +4,14 @@ import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.mergeIntervals
 
+internal fun parseSetCondition(operand: String): List<IntRange> = when {
+    operand.startsWith("{") && operand.endsWith("}") ->
+        normalizeSetIntervals(parseSetIntervals(operand.substring(1, operand.lastIndex)))
+
+    ".." in operand -> listOf(parseSetInterval(operand))
+    else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
+}
+
 internal fun parseSetIntervals(body: String): List<IntRange> =
     body.split(',').mapNotNull { raw ->
         val token = raw.trim()

@@ -15,7 +15,7 @@ class SmtTermSessionBooleanLeafTest {
     @Test
     fun `checking already equal Boolean nodes should stop mid scan and allow a retry`() {
         val cc = CongruenceClosureComponent()
-        val domain = SmtTermSession.BoolDomainComponent(cc)
+        val domain = BoolDomainComponent(cc)
         val truth = cc.addConstant()
         domain.configure(truth, cc.addConstant())
         val count = 256

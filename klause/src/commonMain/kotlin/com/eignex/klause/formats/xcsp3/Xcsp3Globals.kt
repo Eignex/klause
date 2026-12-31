@@ -243,13 +243,7 @@ private fun Compiler.Builder.postElementMembershipSetCondition(
     negated: Boolean,
     condText: String,
 ) {
-    val intervals = when {
-        operand.startsWith("{") && operand.endsWith("}") ->
-            normalizeSetIntervals(parseSetIntervals(operand.substring(1, operand.lastIndex)))
-
-        ".." in operand -> listOf(parseSetInterval(operand))
-        else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
-    }
+    val intervals = parseSetCondition(operand)
     if (constArr != null) {
         val holds = constArr.any { c -> intervals.any { c in it.first.toLong()..it.last.toLong() } != negated }
         if (!holds) postFalse()
@@ -270,16 +264,8 @@ private fun Compiler.Builder.postVarSetMembership(
         postCondition(intArrayOf(1), intArrayOf(unique[0]), condText, allowDefined = false)
         return
     }
-    fun memberLiterals(x: Int): List<Int> = intervals.map { interval ->
-        val lo = interval.first.toLong()
-        val hi = interval.last.toLong()
-        if (lo == hi) {
-            reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, lo)
-        } else {
-            val lower = reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.GE, lo)
-            val upper = reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.LE, hi)
-            tseitinAnd(listOf(lower, upper))
-        }
+    fun memberLiterals(x: Int): List<Int> = intervalLiterals(intervals) { op, bound ->
+        reifyLinear(longArrayOf(1L), intArrayOf(x), op, bound)
     }
     if (!negated) {
         val allMembers = IntArrayList()

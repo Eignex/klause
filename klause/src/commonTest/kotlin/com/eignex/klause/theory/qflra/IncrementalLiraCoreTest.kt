@@ -290,8 +290,8 @@ class IncrementalLiraCoreTest {
                 BigFraction.ofLong(4),
             )
             val floatPoint = doubleArrayOf(0.5, 2.0, 3.0, 4.0)
-            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
-            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+            assertTrue(core.points.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Push two levels and assert multiple bounds before rechecking.
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -320,8 +320,8 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertTrue(core.verifyPointAgainstAllActive(point))
-            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
-            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+            assertTrue(core.points.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Violate the point at level 3 via a newly appended slack row (y + z <= 6, whereas 3 + 4 = 7).
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
@@ -341,8 +341,8 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertFalse(core.verifyPointAgainstAllActive(point))
-            assertFalse(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
-            assertFalse(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+            assertFalse(core.points.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertFalse(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Backtrack to level 2 and assert a sibling bound that the point satisfies.
             session.popTo(2)
@@ -364,8 +364,8 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertTrue(core.verifyPointAgainstAllActive(point))
-            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
-            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+            assertTrue(core.points.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Push level 4 and violate with a strict inequality on the same slack row (y + z > 7).
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(4, true))))
@@ -385,8 +385,8 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertFalse(core.verifyPointAgainstAllActive(point))
-            assertFalse(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
-            assertFalse(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+            assertFalse(core.points.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertFalse(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Backtrack to level 1 and assert a different slack row; point must be accepted again.
             session.popTo(1)
@@ -408,8 +408,8 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertTrue(core.verifyPointAgainstAllActive(point))
-            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
-            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+            assertTrue(core.points.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
         }
     }
 }
