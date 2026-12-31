@@ -7,12 +7,11 @@ import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
-import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.SolverRequest
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -387,28 +386,10 @@ private class NodeRetryProbeEngineFactory : LpEngineFactory by ProductionLpEngin
         injectAllUnrefutedInfeasible = false
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
-        val delegate = RevisedSimplex(
-            model = model,
-            cancellation = cancellation,
-            refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
-            feasibilityTolerance = feasibilityTolerance,
-        )
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver {
+        val delegate = request.production()
         return object : PersistentLpSolver by delegate {
-            private var rowCount = model.m
+            private var rowCount = request.model.m
             private var injectedTermination: LpFloatTermination? = null
 
             override val lastTermination: LpFloatTermination?

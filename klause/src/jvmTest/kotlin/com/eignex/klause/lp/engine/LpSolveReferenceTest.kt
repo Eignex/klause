@@ -26,7 +26,7 @@ class LpSolveReferenceTest {
 
     @Test
     fun `gated resolves should agree with the exact reference on the enforced rows`() {
-        newPersistentLpSolver(infeasible).use { solver ->
+        SolverRequest(infeasible).production().use { solver ->
             assertEquals(LpVerdict.INFEASIBLE, certifyLpResult(infeasible, solver, solver.solve()).verdict)
 
             val released = assertNotNull(solver.resolveGated(booleanArrayOf(false)))
@@ -69,7 +69,7 @@ class LpSolveReferenceTest {
                 rowRevision = 1L,
             )
 
-            val result = newPersistentLpSolver(open.authorityWorkingModel()).use { solver ->
+            val result = SolverRequest(open.authorityWorkingModel()).production().use { solver ->
                 assertTrue(solver.adopt(state))
                 certifyLpResult(assertNotNull(state.toWorkingModel()), solver, solver.resolveBounds())
             }
@@ -86,7 +86,7 @@ class LpSolveReferenceTest {
     private fun certified(
         model: LpModel,
         pivotLimit: Int = 0,
-    ): CertifiedLpResult = newPersistentLpSolver(model, iterationLimit = pivotLimit).use { solver ->
+    ): CertifiedLpResult = SolverRequest(model, iterationLimit = pivotLimit).production().use { solver ->
         certifyLpResult(model, solver, solver.solve())
     }.also { assertAgrees(model, it) }
 

@@ -59,7 +59,6 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
-import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
@@ -1393,16 +1392,11 @@ internal class LpEngine(
             if (built != null && built.gatedRows.isNotEmpty() && built.model.n > 0) {
                 val enforced = BooleanArray(built.model.m)
                 val simplex = try {
-                    newPersistentLpSolver(
-                        built.model,
-                        params.cancellation,
-                        refactorUpdateLimit = boundingTuning.gatedUpdateLimit,
+                    solveContext.tunedEngineFactory.newPersistentSolver(solveContext.request(
+                        built.model, params.cancellation, pricingOptions,
                         workLimit = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: 0L,
-                        factory = solveContext.tunedEngineFactory,
-                        pricing = pricingOptions,
-                        feasibilityTolerance = solveContext.feasibilityTolerance,
-                        numericalDeductions = numericalDeductions,
-                    )
+                        refactorUpdateLimit = boundingTuning.gatedUpdateLimit,
+                    ))
                 } catch (failure: Throwable) {
                     gatedResolved = false
                     throw failure

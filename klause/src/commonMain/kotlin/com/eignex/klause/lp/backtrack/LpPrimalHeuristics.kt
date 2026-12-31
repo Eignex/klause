@@ -21,7 +21,6 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
-import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
@@ -647,10 +646,9 @@ private fun LpEngine.newRootPrimalSolver(
         baseLimit <= 0L -> maxWork
         else -> minOf(baseLimit, maxWork)
     }
-    return newTableauCutSolver(model, cancellation, workLimit = workLimit,
-        factory = solveContext.tunedEngineFactory, pricing = pricingOptions,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        numericalDeductions = solveContext.numericalDeductions)
+    return solveContext.tunedEngineFactory.newTableauSolver(
+        solveContext.request(model, cancellation, pricingOptions, workLimit),
+    )
 }
 
 // Checks, charges and reports the result `solve` ends with, then closes `owner`.

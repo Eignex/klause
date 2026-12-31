@@ -15,6 +15,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.generalEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample

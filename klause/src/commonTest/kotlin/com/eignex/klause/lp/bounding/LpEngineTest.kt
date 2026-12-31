@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem

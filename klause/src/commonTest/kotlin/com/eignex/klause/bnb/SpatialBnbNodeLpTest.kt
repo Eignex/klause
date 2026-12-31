@@ -9,12 +9,12 @@ import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.SolverRequest
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
@@ -435,28 +435,10 @@ private class UnrefutedInfeasibleWarmEngineFactory : LpEngineFactory by Producti
         armed = true
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
-        val delegate = RevisedSimplex(
-            model = model,
-            cancellation = cancellation,
-            refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
-            feasibilityTolerance = feasibilityTolerance,
-        )
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver {
+        val delegate = request.production()
         return object : PersistentLpSolver by delegate {
-            private var rowCount = model.m
+            private var rowCount = request.model.m
             private var injected = false
 
             override val lastTermination: LpFloatTermination?
@@ -494,24 +476,15 @@ private class UnrefutedInfeasibleWarmEngineFactory : LpEngineFactory by Producti
 }
 
 private class SingularRestartEngineFactory : LpEngineFactory by ProductionLpEngineFactory {
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver = RevisedSimplex(
-        model = model,
-        cancellation = cancellation,
-        refactorUpdateLimit = refactorUpdateLimit,
-        iterationLimit = iterationLimit,
-        workLimit = workLimit,
-        trackDegeneracy = trackDegeneracy,
-        pricing = pricing,
-        feasibilityTolerance = feasibilityTolerance,
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver = RevisedSimplex(
+        model = request.model,
+        cancellation = request.cancellation,
+        refactorUpdateLimit = request.refactorUpdateLimit,
+        iterationLimit = request.iterationLimit,
+        workLimit = request.workLimit,
+        trackDegeneracy = request.trackDegeneracy,
+        pricing = request.pricing,
+        feasibilityTolerance = request.feasibilityTolerance,
         basisSolverFactory = { matrix ->
             val delegate = KotlinBasisSolver(matrix)
             object : BasisSolver by delegate {
@@ -523,13 +496,13 @@ private class SingularRestartEngineFactory : LpEngineFactory by ProductionLpEngi
                 ): BasisUpdate = BasisUpdate.SINGULAR
 
                 override fun refactorize(basicIndex: IntArray): Boolean =
-                    if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
+                    if (basicIndex.any { it < request.model.n }) false else delegate.refactorize(basicIndex)
 
                 override fun refactorizeRepairing(
                     basicIndex: IntArray,
                     control: BasisRepairControl,
                 ): BasisRepair? =
-                    if (basicIndex.any { it < model.n }) null else {
+                    if (basicIndex.any { it < request.model.n }) null else {
                         delegate.refactorizeRepairing(basicIndex, control)
                     }
             }

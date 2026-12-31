@@ -13,16 +13,24 @@ data class LpPricingOptions @JvmOverloads constructor(
     val numericalMode: Boolean = false,
 )
 
-// Each `workLimit` bounds one solve in `LpWork` operations; 0 leaves it unbounded.
+// The work limit applies to one solve. Only persistent owners specify a refactor limit.
+@InternalKlauseApi
+data class SolverRequest(
+    val model: LpModel,
+    val cancellation: ExecutionControl = ExecutionControl.Never,
+    val workLimit: Long = 0L,
+    val pricing: LpPricingOptions = LpPricingOptions(),
+    val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    val iterationLimit: Int = 0,
+    val trackDegeneracy: Boolean = false,
+    val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
+)
+
 @InternalKlauseApi
 interface LpEngineFactory {
-    fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): LpSolver
+    fun newGeneralSolver(request: SolverRequest): LpSolver
+    fun newTableauSolver(request: SolverRequest): TableauCutSolver
+    fun newPersistentSolver(request: SolverRequest): PersistentLpSolver
 
     fun newComponentSolver(
         model: LpModel,
@@ -33,27 +41,6 @@ interface LpEngineFactory {
         feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
         queryAllowance: LpFloatAllowance? = null,
     ): RetainedComponentLpSolverCapability
-
-    fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): TableauCutSolver
-
-    fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): PersistentLpSolver
 }
 
 @InternalKlauseApi
@@ -84,15 +71,10 @@ private class ScalingLpEngineFactory(
 ) : LpEngineFactory,
     LpScalarForkFactory,
     LpScalarAdoptionFactory {
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): LpSolver = newTableauSolver(
-        model, cancellation, iterationLimit = 0, workLimit, trackDegeneracy = false, pricing, feasibilityTolerance,
-    )
+    override fun newGeneralSolver(request: SolverRequest): LpSolver = newTableauSolver(request)
+
+    override fun newTableauSolver(request: SolverRequest): TableauCutSolver =
+        simplex(request, tuning.defaultRefactorUpdateLimit)
 
     override fun newComponentSolver(
         model: LpModel,
@@ -107,40 +89,21 @@ private class ScalingLpEngineFactory(
             it.queryAllowance = queryAllowance
         }
 
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): TableauCutSolver = newPersistentSolver(
-        model, cancellation, tuning.defaultRefactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-        feasibilityTolerance,
-    )
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver =
+        simplex(request, request.refactorUpdateLimit)
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): RevisedSimplex {
-        val effectiveNumerical = numericalMode || pricing.numericalMode
+    private fun simplex(request: SolverRequest, refactorUpdateLimit: Int): RevisedSimplex {
+        val effectiveNumerical = numericalMode || request.pricing.numericalMode
         return RevisedSimplex(
-            model,
-            cancellation,
+            request.model,
+            request.cancellation,
             refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
+            iterationLimit = request.iterationLimit,
+            workLimit = request.workLimit,
+            trackDegeneracy = request.trackDegeneracy,
+            pricing = request.pricing,
             scalingOptions = scalingOptions.copy(numericalMode = effectiveNumerical),
-            feasibilityTolerance = feasibilityTolerance,
+            feasibilityTolerance = request.feasibilityTolerance,
             tuning = tuning,
             numericalMode = effectiveNumerical,
         )
@@ -175,11 +138,20 @@ open class LpFloatSolveContext(
     open val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     val tunedEngineFactory: LpEngineFactory
-        get() = if (tuning == LpEngineTuning.DEFAULT && !numericalDeductions) {
-            engineFactory
-        } else {
-            engineFactory.withTuning(tuning, numericalDeductions)
-        }
+        get() = engineFactory.withTuning(tuning, numericalDeductions)
+
+    fun request(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        pricing: LpPricingOptions,
+        workLimit: Long = 0L,
+        iterationLimit: Int = 0,
+        trackDegeneracy: Boolean = false,
+        refactorUpdateLimit: Int = tuning.defaultRefactorUpdateLimit,
+    ): SolverRequest = SolverRequest(
+        model, cancellation, workLimit, pricing.forDeductions(numericalDeductions), feasibilityTolerance,
+        iterationLimit, trackDegeneracy, refactorUpdateLimit,
+    )
 
     @InternalKlauseApi
     companion object {

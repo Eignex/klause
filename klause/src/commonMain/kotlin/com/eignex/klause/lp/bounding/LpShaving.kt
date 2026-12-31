@@ -10,7 +10,6 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.integerFarkasRay
-import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -337,13 +336,8 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
     if (token()) return false
     val model = builtOrNull { relaxer.buildPreBake(RootDomains(problem), token) }?.model ?: return false
     if (model.n == 0 || token()) return false
-    val simplex = newTableauCutSolver(
-        model,
-        token,
-        factory = solveContext.tunedEngineFactory,
-        pricing = pricingOptions,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        numericalDeductions = numericalDeductions,
+    val simplex = solveContext.tunedEngineFactory.newTableauSolver(
+        solveContext.request(model, token, pricingOptions),
     )
     return simplex.use {
         // Exact deductions need a dual-unbounded ray that survives Farkas checking.

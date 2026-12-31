@@ -22,7 +22,6 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.PersistentLpSolver
@@ -323,15 +322,7 @@ class LpLifecycleTest {
             context(factory),
         )
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
-        engine.nodeSimplex = factory.newPersistentSolver(
-            model,
-            ExecutionControl.Never,
-            50,
-            0,
-            0L,
-            false,
-            LpPricingOptions(),
-        )
+        engine.nodeSimplex = factory.newPersistentSolver(SolverRequest(model, refactorUpdateLimit = 50))
         engine.gatedResidual(PropagationSession(problem))
 
         assertFailsWith<IllegalStateException> { engine.close() }

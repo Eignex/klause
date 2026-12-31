@@ -29,7 +29,7 @@ internal class RecordingLpEngineFactory(delegate: LpEngineFactory = ProductionLp
             kind,
             iterationLimit = request.iterationLimit,
             workLimit = request.workLimit,
-            refactorUpdateLimit = request.refactorUpdateLimit,
+            refactorUpdateLimit = if (kind == EngineConstruction.PERSISTENT) request.refactorUpdateLimit else 0,
             trackDegeneracy = request.trackDegeneracy,
             tieSeed = request.pricing.tieSeed,
         )

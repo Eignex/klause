@@ -35,8 +35,6 @@ import com.eignex.klause.lp.engine.exactBound
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
-import com.eignex.klause.lp.engine.newPersistentLpSolver
-import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.nodeDeductions
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.numericalRefutationRay
@@ -76,16 +74,8 @@ internal fun LpEngine.dualSimplex(
     iterationLimit: Int = 0,
 ): TableauCutSolver {
     requireOpen()
-    return newTableauCutSolver(
-        model,
-        cancellation,
-        iterationLimit = iterationLimit,
-        workLimit = workLimit,
-        trackDegeneracy = true,
-        pricing = pricingOptions,
-        factory = solveContext.tunedEngineFactory,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        numericalDeductions = numericalDeductions,
+    return solveContext.tunedEngineFactory.newTableauSolver(
+        solveContext.request(model, cancellation, pricingOptions, workLimit, iterationLimit, trackDegeneracy = true),
     )
 }
 
@@ -118,18 +108,10 @@ internal fun LpEngine.solveNode(
     if (queryAdmission?.invoke(false) == false) return null
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
     if (scopedAllowance() == 0L) return null
-    val fresh = newPersistentLpSolver(
-        model,
-        cancellation,
-        refactorUpdateLimit = solveContext.tuning.defaultRefactorUpdateLimit,
-        iterationLimit = 0,
-        workLimit = nodeQueryWorkBudget() ?: nodeWorkBudget(),
-        trackDegeneracy = true,
-        pricing = pricingOptions,
-        factory = solveContext.tunedEngineFactory,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        numericalDeductions = numericalDeductions,
-    )
+    val fresh = solveContext.tunedEngineFactory.newPersistentSolver(solveContext.request(
+        model, cancellation, pricingOptions, nodeQueryWorkBudget() ?: nodeWorkBudget(),
+        trackDegeneracy = true, refactorUpdateLimit = solveContext.tuning.defaultRefactorUpdateLimit,
+    ))
     val displaced = nodeSimplex
     try {
         displaced?.close()

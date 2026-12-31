@@ -31,7 +31,7 @@ class ComponentLpSolverTest {
     }
 
     private fun openChild(model: LpModel, token: ExecutionControl, work: Long): PersistentLpSolver =
-        newPersistentLpSolver(model, cancellation = token, workLimit = work)
+        SolverRequest(model, token, work).production()
 
     @Test
     fun `a stopped component construction should retire its existing children`() {
@@ -163,7 +163,7 @@ class ComponentLpSolverTest {
                 exactColumn(0L)), false))
 
             assertTrue(owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
-                newPersistentLpSolver(model, cancellation = token, workLimit = work, factory = factory)
+                factory.newPersistentSolver(SolverRequest(model, token, work))
             })
             val raw = assertNotNull(owner.solve())
             val result = certifyLpResult(assertNotNull(next.state.ownerWorkingModel()), owner, raw)
@@ -209,7 +209,7 @@ class ComponentLpSolverTest {
             var stagedClosed = false
 
             val accepted = owner.appendLocalRows(next.state, ExecutionControl { cancelled }, 0L) { model, token, work ->
-                val child = newPersistentLpSolver(model, cancellation = token, workLimit = work)
+                val child = SolverRequest(model, token, work).production()
                 object : PersistentLpSolver by child {
                     override fun prepareBasis(basis: Basis, token: ExecutionControl): Basis? =
                         child.prepareBasis(basis, token).also { cancelled = true }
@@ -240,7 +240,7 @@ class ComponentLpSolverTest {
 
             val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 3L) { model, token, work ->
                 constructed++
-                newPersistentLpSolver(model, cancellation = token, workLimit = work)
+                SolverRequest(model, token, work).production()
             }
             val charged = owner.lastMetrics.workOps
             val raw = assertNotNull(owner.solve())
@@ -269,7 +269,7 @@ class ComponentLpSolverTest {
 
             val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 100_000L) { model, token, work ->
                 constructed++
-                val child = newPersistentLpSolver(model, cancellation = token, workLimit = work)
+                val child = SolverRequest(model, token, work).production()
                 var prepared = false
                 object : PersistentLpSolver by child {
                     override val lastMetrics: LpSolveMetrics
@@ -640,7 +640,7 @@ class ComponentLpSolverTest {
                 com.eignex.klause.util.ExecutionControl.Never,
                 { part, token ->
                     if (index++ == 0) {
-                        ProductionLpEngineFactory.newGeneralSolver(part, token, 0L, LpPricingOptions())
+                        ProductionLpEngineFactory.newGeneralSolver(SolverRequest(part, token))
                     } else {
                         object : LpSolver {
                             override val infeasibleRay: DoubleArray? = null

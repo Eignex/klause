@@ -15,15 +15,16 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
@@ -491,27 +492,10 @@ internal class TrackingLpFactory(
     var closed = 0
     lateinit var lastCancellation: ExecutionControl
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver {
         created++
-        lastCancellation = cancellation
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
+        lastCancellation = request.cancellation
+        val delegate = request.copy(feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE).production()
         return object : PersistentLpSolver by delegate {
             override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = resolve(delegate, allowance)
 

@@ -15,8 +15,8 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScalingView
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.integerFarkasRay
-import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.restrictTo
 import com.eignex.klause.lp.engine.sourceFarkasValid
 import com.eignex.klause.lp.engine.withTuning
@@ -93,9 +93,7 @@ internal fun presolveComponentProof(
             val solveWork = token.proofWorkRemaining() - scaling
             if (token() || solveWork <= 0L) return false
             attempts++
-            val ray = newTableauCutSolver(
-                part.model, token, workLimit = solveWork, pricing = pricing, factory = factory,
-            ).use { solver ->
+            val ray = factory.newTableauSolver(SolverRequest(part.model, token, solveWork, pricing)).use { solver ->
                 try {
                     solver.solve()
                     solver.infeasibleRay

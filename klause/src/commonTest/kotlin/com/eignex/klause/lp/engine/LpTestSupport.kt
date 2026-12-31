@@ -104,41 +104,12 @@ internal fun LpModel.authorityWorkingModel(): LpModel = assertNotNull(authorityS
 internal fun LpExactState.componentOwner(factory: LpEngineFactory = ProductionLpEngineFactory): ComponentLpSolver =
     assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(ownerWorkingModel()), factory = factory))
 
-// The arguments one consumer passed when it asked for a persistent solver.
-internal class PersistentSolverRequest(
-    val model: LpModel,
-    val cancellation: ExecutionControl,
-    val refactorUpdateLimit: Int,
-    val iterationLimit: Int,
-    val workLimit: Long,
-    val trackDegeneracy: Boolean,
-    val pricing: LpPricingOptions,
-    val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-) {
-    fun production(): PersistentLpSolver = ProductionLpEngineFactory.newPersistentSolver(
-        model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-        feasibilityTolerance,
-    )
-}
+internal fun SolverRequest.production(): PersistentLpSolver = ProductionLpEngineFactory.newPersistentSolver(this)
 
 // The production engines, with [create] answering every request for a persistent solver.
-internal fun persistentEngineFactory(create: (PersistentSolverRequest) -> PersistentLpSolver): LpEngineFactory =
+internal fun persistentEngineFactory(create: (SolverRequest) -> PersistentLpSolver): LpEngineFactory =
     object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-            feasibilityTolerance: Double,
-        ): PersistentLpSolver = create(
-            PersistentSolverRequest(
-                model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                feasibilityTolerance,
-            ),
-        )
+        override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver = create(request)
     }
 
 // Persistent solvers that refuse to adopt a state while `rejects` holds.
@@ -149,16 +120,6 @@ internal fun rejectingEngineFactory(rejects: () -> Boolean): LpEngineFactory = p
             !rejects() && delegate.adopt(state, token)
     }
 }
-
-// What one request for a solver asks for. A limit that the kind of solver does not take keeps its default.
-internal class SolverRequest(
-    val cancellation: ExecutionControl,
-    val workLimit: Long,
-    val pricing: LpPricingOptions,
-    val iterationLimit: Int = 0,
-    val refactorUpdateLimit: Int = 0,
-    val trackDegeneracy: Boolean = false,
-)
 
 // The engines of `others`, with one hook around the creation of each kind of solver. No solver exists before a hook
 // calls `create`.
@@ -178,15 +139,8 @@ internal open class DecoratedLpEngineFactory(private val others: LpEngineFactory
         create: () -> PersistentLpSolver,
     ): PersistentLpSolver = create()
 
-    final override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): LpSolver = generalSolver(SolverRequest(cancellation, workLimit, pricing)) {
-        others.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
-    }
+    final override fun newGeneralSolver(request: SolverRequest): LpSolver =
+        generalSolver(request) { others.newGeneralSolver(request) }
 
     final override fun newComponentSolver(
         model: LpModel,
@@ -202,39 +156,11 @@ internal open class DecoratedLpEngineFactory(private val others: LpEngineFactory
         )
     }
 
-    final override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): TableauCutSolver = tableauSolver(
-        SolverRequest(cancellation, workLimit, pricing, iterationLimit, trackDegeneracy = trackDegeneracy),
-    ) {
-        others.newTableauSolver(
-            model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-        )
-    }
+    final override fun newTableauSolver(request: SolverRequest): TableauCutSolver =
+        tableauSolver(request) { others.newTableauSolver(request) }
 
-    final override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver = persistentSolver(
-        SolverRequest(cancellation, workLimit, pricing, iterationLimit, refactorUpdateLimit, trackDegeneracy),
-    ) {
-        others.newPersistentSolver(
-            model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-            feasibilityTolerance,
-        )
-    }
+    final override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver =
+        persistentSolver(request) { others.newPersistentSolver(request) }
 }
 
 // The production engines, with `wrap` around every tableau solver they create. It receives the production solver
@@ -252,15 +178,8 @@ internal fun generalEngineFactory(
     create: (ExecutionControl, () -> LpSolver) -> LpSolver,
 ): LpEngineFactory =
     object : LpEngineFactory by others {
-        override fun newGeneralSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            workLimit: Long,
-            pricing: LpPricingOptions,
-            feasibilityTolerance: Double,
-        ): LpSolver = create(cancellation) {
-            ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
-        }
+        override fun newGeneralSolver(request: SolverRequest): LpSolver =
+            create(request.cancellation) { ProductionLpEngineFactory.newGeneralSolver(request) }
     }
 
 internal fun hookedBasisSolvers(

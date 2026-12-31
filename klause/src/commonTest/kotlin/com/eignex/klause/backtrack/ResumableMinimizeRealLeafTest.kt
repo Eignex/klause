@@ -19,8 +19,9 @@ import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -295,15 +296,11 @@ class ResumableMinimizeRealLeafTest {
             val fixture = UnresolvedRealLeafFixture(false)
             val leafCapped = persistentEngineFactory { request ->
                 val leaf = request.workLimit == 0L && request.iterationLimit == 0
-                ProductionLpEngineFactory.newPersistentSolver(
-                    request.model,
-                    request.cancellation,
-                    request.refactorUpdateLimit,
-                    if (leaf) 1 else request.iterationLimit,
-                    if (leaf) 1L else request.workLimit,
-                    request.trackDegeneracy,
-                    request.pricing,
-                )
+                request.copy(
+                    iterationLimit = if (leaf) 1 else request.iterationLimit,
+                    workLimit = if (leaf) 1L else request.workLimit,
+                    feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE,
+                ).production()
             }
             val policy = LpCertificationPolicy { certifier, success ->
                 success && (acceptBound || certifier != LpCertifier.INTEGER)
