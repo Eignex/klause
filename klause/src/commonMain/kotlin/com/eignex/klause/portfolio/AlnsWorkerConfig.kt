@@ -269,9 +269,10 @@ internal data class AlnsWorkerConfig(
                 origin = origin,
                 tally = tally,
                 meter = meter,
+                conditioned = true,
                 unitsOnly = true,
                 maxSessionImports = ALNS_REPAIR_MAX_IMPORT_CLAUSES,
-            ).conditioned()
+            )
         }
         return BacktrackParams(
             randomSeed = seed,

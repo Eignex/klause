@@ -65,7 +65,7 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             val problem = Problem(8, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool()
-            val exchange = PoolClauseExchange(pool).conditioned()
+            val exchange = PoolClauseExchange(pool, conditioned = true)
             val session = PropagationSession(problem, nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 1, permanent = true)
@@ -74,6 +74,16 @@ class SharedClausePoolTest {
 
             assertEquals(listOf(listOf(0, 2)), pool.drainSince(0).clauses.map { it.boolLits.toList() })
         }
+    }
+
+    @Test
+    fun `conditioned exchanges should withhold global nogoods`() {
+        val pool = SharedClausePool()
+        val exchange = PoolClauseExchange(pool, conditioned = true)
+
+        exchange.publishGlobal(sharedPoolTestClause(0, 1))
+
+        assertTrue(pool.drainSince(0).clauses.isEmpty())
     }
 
     @Test
@@ -422,8 +432,7 @@ class SharedClausePoolTest {
             val exchange = PoolClauseExchange(
                 pool,
                 origin = 1,
-                skipPermanent = true,
-                shareGlobalNogoods = false,
+                conditioned = true,
                 maxExportBoolVars = 4,
             )
             val session = PropagationSession(problem, nativeSat = native)
@@ -448,7 +457,7 @@ class SharedClausePoolTest {
             listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
         )
         val pool = SharedClausePool()
-        val exchange = PoolClauseExchange(pool, origin = 1, shareGlobalNogoods = true, maxExportBoolVars = 2)
+        val exchange = PoolClauseExchange(pool, origin = 1, maxExportBoolVars = 2)
         val session = PropagationSession(problem, nativeSat = false)
         val atom = session.boundGeLit(0, 3, true)
         val allowed = intArrayOf(Lit.make(1, false), atom)

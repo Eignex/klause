@@ -147,7 +147,7 @@ class SharedClausePoolPbRowTest {
         for (native in listOf(false, true)) {
             val problem = Problem(5, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(4, true), Lit.make(4, false)))))
             val pool = SharedClausePool(booleanOnly = true)
-            val exchange = PoolClauseExchange(pool).conditioned()
+            val exchange = PoolClauseExchange(pool, conditioned = true)
             val session = PropagationSession(problem, nativeSat = native, pbLearning = true)
             assertIs<PropagationResult.Implied>(
                 session.addLearnedPb(

@@ -4,7 +4,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.ClauseExchange
-import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.stats.SharingChannel
@@ -409,13 +408,8 @@ internal class PoolClauseExchange(
     private val pool: SharedClausePool,
     private val origin: Int = SharedClausePool.NO_ORIGIN,
     private val tally: ContributionTally? = null,
-    private val maxLbd: Int = pool.shareMaxLbd,
-    private val maxLen: Int = pool.shareMaxLen,
-    // Permanent clauses (incumbent objective bound, blocking nogoods) learned under assumptions or an
-    // incumbent hold only under those pins, so sharing them globally is unsound.
-    private val skipPermanent: Boolean = false,
-    // An arm learning under pins derives Farkas nogoods that are not globally valid.
-    private val shareGlobalNogoods: Boolean = true,
+    // Under local pins, permanent clauses and Farkas nogoods may be invalid for other workers.
+    private val conditioned: Boolean = false,
     private val meter: SharingMeter? = null,
     // Augmented searches append private Boolean variables above the shared model; only original-model
     // Boolean variables (< maxExportBoolVars) may leave the worker.
@@ -429,23 +423,6 @@ internal class PoolClauseExchange(
     private var sessionIdentity: Any? = null
     private var exportAdmissionCursor = 0L
     private var sessionImports = 0
-
-    internal fun conditioned(): ClauseExchange {
-        val exchange = PoolClauseExchange(
-            pool,
-            origin,
-            tally,
-            maxLbd,
-            maxLen,
-            skipPermanent = true,
-            shareGlobalNogoods = false,
-            meter = meter,
-            maxExportBoolVars = maxExportBoolVars,
-            unitsOnly = unitsOnly,
-            maxSessionImports = maxSessionImports,
-        )
-        return object : ClauseExchange by exchange, ConditionedClauseExchange {}
-    }
 
     private fun retainSession(session: PropagationSession) {
         if (sessionIdentity == null) {
@@ -564,7 +541,7 @@ internal class PoolClauseExchange(
 
     // Bypasses the LBD/length filter.
     override fun publishGlobal(clause: SharedClause) {
-        if (!shareGlobalNogoods || !withinExportBoolVars(clause)) return
+        if (conditioned || !withinExportBoolVars(clause)) return
         meter.metered(SharingChannel.Clauses) {
             if (seen.add(clause.key)) {
                 val published = pool.publish(listOf(clause), origin, isGlobal = true)
@@ -617,9 +594,9 @@ internal class PoolClauseExchange(
 
     private fun exportCandidates(session: PropagationSession, minAdmissionKey: Long): List<SharedClause>? {
         val exported = session.exportGlueClausesBounded(
-            maxLbd,
-            maxLen,
-            skipPermanent,
+            pool.shareMaxLbd,
+            pool.shareMaxLen,
+            skipPermanent = conditioned,
             alreadyShared = exportLookup(),
             minAdmissionKey = minAdmissionKey,
             cancelled = { session.cancelRequested },
