@@ -2,14 +2,11 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SOURCE_LP_ADMISSION_WORK
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
-import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.util.ExecutionControl
@@ -28,17 +25,12 @@ class NumericalLinearLpTest {
         exactRow(15L, 1 to 2L, 2 to 3L, 3 to 1L),
     )
 
-    // Solves `packingRows` under a policy whose own floating allowance ends after one iteration.
-    private fun barelyFundedLp(budget: SourceLpBudget) = NumericalLinearLp(
+    private fun packingLp(budget: SourceLpBudget) = NumericalLinearLp(
         List(4) {
             ExactLpColumn(ExactLpBounds(zero, ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(10L)))), integral = false)
         },
         listOf(-3L, -2L, -4L, -5L).map { BigFraction.ofLong(it) },
         budget,
-        SparseSourceLpPolicy(
-            floating = LpFloatAllowance(work = 1L, iterations = 1),
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
-        ),
     )
 
     @Test
@@ -163,23 +155,20 @@ class NumericalLinearLpTest {
     }
 
     @Test
-    fun `resumable advance should fund float allowance across slices beyond policy floating defaults`() {
+    fun `packing relaxation reaches its optimum across work slices`() {
         val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
-        val sliceWork = 2L * SOURCE_LP_ADMISSION_WORK + 5_000L
+        val slice = 2L * SOURCE_LP_ADMISSION_WORK + 500L
+        val bounds = emptyList<LpBoundAssertion>()
 
-        val result = barelyFundedLp(SourceLpBudget(maxOperations = 8, funding = funding)).use { lp ->
-            var last: NumericalLinearLpResult = NumericalLinearLpResult.Paused
-            var attempts = 0
-            while (last == NumericalLinearLpResult.Paused && attempts < 20) {
-                attempts++
-                last = funding.withinWorkAllowance(sliceWork) {
-                    lp.advance(packingRows, emptyList(), ExecutionControl.Never, sliceWork, false)
-                }
+        packingLp(SourceLpBudget(maxOperations = 1, funding = funding)).use { lp ->
+            val initial = funding.withinWorkAllowance(slice) {
+                lp.advance(packingRows, bounds, ExecutionControl.Never, slice, largerPreparationOfferPossible = true)
             }
-            last
-        }
+            assertEquals(NumericalLinearLpResult.Paused, initial)
 
-        assertIs<NumericalLinearLpResult.Optimal>(result)
+            val resumed = lp.advance(packingRows, bounds, ExecutionControl.Never, 100_000L, false)
+            assertEquals(-32.0, assertIs<NumericalLinearLpResult.Optimal>(resumed).bound, 1e-6)
+        }
     }
 
     private fun exactRow(rhs: Long, vararg coefficients: Pair<Int, Long>, strict: Boolean = false) =

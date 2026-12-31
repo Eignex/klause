@@ -32,13 +32,11 @@ class SourceLpPointTest {
 
     @Test
     fun `unsafe sparse dimensions should decline before allocating column metadata`() {
-        val budget = SourceLpBudget()
+        val budget = SourceLpBudget(solveContext = { error("unsafe dimensions reached the solver") })
 
         val point = sourceLpPoint(emptyList(), Int.MAX_VALUE, budget, ExecutionControl.Never)
 
         assertNull(point)
-        assertTrue(budget.measuredPreparationWork > 0L)
-        assertEquals(0L, budget.measuredFloatWork)
     }
 
     @Test
@@ -91,7 +89,6 @@ class SourceLpPointTest {
         val point = assertNotNull(sourceLpPoint(rows, 1, budget, ExecutionControl.Never))
 
         assertTrue(point.satisfiesSourceRows(rows))
-        assertTrue(budget.measuredPreparationWork > 0L)
     }
 
     @Test
@@ -99,13 +96,13 @@ class SourceLpPointTest {
         var spent = 0L
         val stop = ExecutionControl(Cancellation { spent > 0L }, WorkMeter { spent += it })
         val rows = listOf(exactColumnLower(0, BigFraction.ONE))
-        val budget = SourceLpBudget()
+        var reported = 0L
+        val budget = SourceLpBudget(onWork = { reported += it.preparationWork })
 
         val point = sourceLpPoint(rows, 1, budget, stop)
 
         assertNull(point)
         assertTrue(spent > 0L)
-        assertEquals(spent, budget.measuredPreparationWork)
-        assertEquals(0L, budget.measuredFloatWork)
+        assertEquals(spent, reported)
     }
 }

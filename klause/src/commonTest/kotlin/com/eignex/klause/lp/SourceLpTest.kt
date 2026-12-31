@@ -20,6 +20,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.TestTimeSource
 
 class SourceLpTest {
     @Test
@@ -64,17 +65,14 @@ class SourceLpTest {
     }
 
     @Test
-    fun `operation token should use the caller deadline unless an active cap ends sooner`() {
+    fun `source operations use the caller deadline`() {
         val rows = listOf(exactColumnUpper(0, BigFraction.ONE))
-        val control = ExecutionControl.after(1.hours)
-        val caller = assertNotNull(control.deadline())
-        val cases = listOf(SourceLpBudget() to true, SourceLpBudget(maxActiveNanos = 1_000_000_000L) to false)
-        for ((budget, callerBinds) in cases) {
-            val stated = assertNotNull(budget.run(rows, 1, control) { it.deadline() })
+        val deadline = TestTimeSource().markNow() + 1.hours
+        val control = ExecutionControl.until(deadline)
 
-            assertEquals(callerBinds, stated == caller)
-            assertTrue(stated <= caller)
-        }
+        val stated = SourceLpBudget().run(rows, 1, control) { it.deadline() }
+
+        assertEquals(deadline, stated)
     }
 
     @Test
@@ -100,17 +98,19 @@ class SourceLpTest {
         for (cancel in listOf(false, true)) {
             var cancelled = false
             val rows = listOf(exactColumnUpper(0, BigFraction.ONE), exactColumnLower(0, BigFraction.ONE))
-            val budget = SourceLpBudget(maxOperations = if (cancel) 4 else 1, onWork = { cancelled = cancel })
+            val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
+            val budget = SourceLpBudget(maxOperations = if (cancel) 4 else 1, funding = funding, onWork = {
+                cancelled = cancel
+            })
             val token = ExecutionControl { cancelled }
             val subset = assertNotNull(sourceEqualityRows(rows, 1, budget, token))
-            val spent = budget.reservedWork
-            val allocated = budget.reservedAllocation
+            val spent = funding.spent
+            val allocated = funding.allocated
 
             assertIs<ExactDoubleBoundedSplit.Unknown>(sourceDoubleBoundedSplit(subset, 1, budget, token))
 
-            assertEquals(1, budget.operations)
-            assertEquals(spent, budget.reservedWork)
-            assertEquals(allocated, budget.reservedAllocation)
+            assertEquals(spent, funding.spent)
+            assertEquals(allocated, funding.allocated)
             assertTrue(spent > 0L)
         }
     }

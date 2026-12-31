@@ -6,7 +6,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpSparseAdmission
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
-import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.bnb.toBnbProbeResult
 import com.eignex.klause.lp.cut.ModelCutSeparator
@@ -89,10 +88,6 @@ internal class NumericalLinearLp(
     private val columns: List<ExactLpColumn>,
     private val costs: List<BigFraction>,
     private val budget: SourceLpBudget,
-    private val policy: SparseSourceLpPolicy = SparseSourceLpPolicy(
-        quantum = budget.lpTuning.sourceLpWorkQuantum,
-        rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
-    ),
 ) : AutoCloseable {
     private var region: Region? = null
     private var pendingQuery: Query? = null
@@ -186,7 +181,7 @@ internal class NumericalLinearLp(
     ): NumericalLinearLpResult {
         if (maxCuts <= 0 || cancellation()) return initial
         val retained = region?.takeIf { it.rows === rows } ?: return initial
-        return budget.resumeSparse(retained.admission, cancellation) { _, active ->
+        return budget.resumeSparse(retained.admission, cancellation) { active ->
             currentStop = active
             val owner = retained.solver
             if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse initial
@@ -230,7 +225,7 @@ internal class NumericalLinearLp(
         rows: List<LpScopedRow>,
         warmBasis: Basis?,
         cancellation: ExecutionControl,
-    ): RootCutStep<NumericalLinearLpResult>? = budget.resumeSparse(retained.admission, cancellation) { _, active ->
+    ): RootCutStep<NumericalLinearLpResult>? = budget.resumeSparse(retained.admission, cancellation) { active ->
         currentStop = active
         val owner = retained.solver
         val appended = owner.append(emptyList(), rows, scoped = false, token = active)
@@ -250,9 +245,9 @@ internal class NumericalLinearLp(
         warmBasis: Basis?,
         active: ExecutionControl,
     ): NumericalLinearLpResult? {
-        val available = budget.funding?.availableWork ?: policy.floating?.work
+        val available = budget.funding?.availableWork
         if (available != null && available <= 0L) return null
-        val allowance = if (budget.funding != null) policy.funded(checkNotNull(available)) else policy.floating
+        val allowance = available?.let { LpFloatAllowance(it, 0) }
         val solved = owner.solveFrom(warmBasis?.adaptedTo(owner.state.model), active, allowance)
         budget.observe(floatWork = owner.lastMetrics.workOps)
         return when (owner.lastFloatTermination) {
@@ -260,6 +255,11 @@ internal class NumericalLinearLp(
             LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second.finiteOptimum()?.toOptimal(owner.lastMetrics.pivots)
             else -> null
         }
+    }
+
+    private fun sideWork(): Long? {
+        val funding = budget.funding ?: return 0L
+        return funding.availableWork.takeIf { it > 0L }
     }
 
     private fun observePreparation(owner: LpScopedSolver, before: LpScopedMetrics, floatWork: Long = 0L) {
@@ -350,7 +350,7 @@ internal class NumericalLinearLp(
     ): T? {
         if (cancellation()) return null
         val retained = region?.takeIf { it.rows === rows } ?: return null
-        return budget.resumeSparse(retained.admission, cancellation) { _, active ->
+        return budget.resumeSparse(retained.admission, cancellation) { active ->
             currentStop = active
             val owner = retained.solver
             if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse null
@@ -363,16 +363,6 @@ internal class NumericalLinearLp(
             }
             var replacedObjective = false
             val dive = LpDiveScope(owner, parentBasis, liveFactors = true)
-            fun sideWork(): Long? {
-                val available = budget.funding?.availableWork
-                if (available != null && available <= 0L) return null
-                val defaultWork = policy.floating?.work ?: 0L
-                return if (available != null && defaultWork > 0L) {
-                    minOf(available, defaultWork)
-                } else {
-                    available ?: defaultWork
-                }
-            }
             val scope = object : NumericalPrimalLpScope {
                 override val scopeDepth: Int get() = owner.state.depth
                 override fun takeWitnessId(): Long = nextCutRowId++
@@ -388,7 +378,7 @@ internal class NumericalLinearLp(
                         val depth = owner.state.depth
                         bounds.map { it.copy(depth = depth) }
                     },
-                    workLimit = { sideWork() },
+                    workLimit = ::sideWork,
                     settle = {
                         budget.observe(floatWork = owner.lastMetrics.workOps)
                         val term = owner.lastFloatTermination
@@ -468,7 +458,7 @@ internal class NumericalLinearLp(
         if (iterationLimit <= 0 || cancellation()) return null
         val retained = region?.takeIf { it.rows === rows } ?: return null
         var liveFactors = retained.solver.hasRetainedFactors
-        return budget.resumeSparse(retained.admission, cancellation) { _, active ->
+        return budget.resumeSparse(retained.admission, cancellation) { active ->
             currentStop = active
             retained.solver.probeColumn(
                 column,
@@ -481,10 +471,7 @@ internal class NumericalLinearLp(
                     liveFactors = false
                     warm
                 },
-                workAllowance = {
-                    val available = budget.funding?.availableWork
-                    if (available != null && available <= 0L) null else available ?: policy.floating?.work ?: 0L
-                },
+                workAllowance = ::sideWork,
                 onSolved = { metrics ->
                     budget.observe(floatWork = metrics.workOps)
                     liveFactors = retained.solver.lastFloatKeptFactors
@@ -517,9 +504,7 @@ internal class NumericalLinearLp(
             retained = requireNotNull(region)
         } else if (pendingQuery?.bounds !== bounds || quantum == null) {
             // Reserve a query even when the matrix and factors survive the branch.
-            val reservation = budget.admitSparse(retained.admission.prepared, cancellation)
-                ?: return NumericalLinearLpResult.Stopped(null)
-            reservation.close()
+            if (!budget.reserveQuery(cancellation)) return NumericalLinearLpResult.Stopped(null)
             reuses++
         }
         val query = pendingQuery?.takeIf { it.bounds === bounds } ?: Query(bounds)
@@ -551,18 +536,18 @@ internal class NumericalLinearLp(
         callerPreparationDeclined = false
         preparationNeedsWork = false
         val receipt = budget.admitSparse(cancellation) { active ->
-            val work = minOf(policy.preparation.work, budget.funding?.availableWork ?: Long.MAX_VALUE)
-            val restricted = policy.copy(preparation = policy.preparation.copy(work = work))
-            SparseSourceLp.prepare(rows, columns, costs, BigFraction.ZERO, restricted, active, pointMargin = margin,
-                funding = budget.funding).also { result ->
-                callerPreparationDeclined = result.decline == SparseSourceLpDecline.CALLER_ALLOCATION ||
-                    (result.decline == SparseSourceLpDecline.WORK && work < policy.preparation.work)
-                preparationNeedsWork = result.decline == SparseSourceLpDecline.WORK && work < policy.preparation.work
+            val work = budget.funding?.availableWork ?: Long.MAX_VALUE
+            val allocation = budget.funding?.remainingAllocation ?: Long.MAX_VALUE
+            SparseSourceLp.prepare(
+                rows, columns, costs, BigFraction.ZERO, active, SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
+                pointMargin = margin, workLimit = work, allocationLimit = allocation,
+            ).also { result ->
+                preparationNeedsWork = result.decline == SparseSourceLpDecline.WORK && work < Long.MAX_VALUE
+                callerPreparationDeclined = preparationNeedsWork ||
+                    (result.decline == SparseSourceLpDecline.ALLOCATION && allocation < Long.MAX_VALUE)
             }
         } ?: return null
         preparations++
-        val defaultAllowance = budget.funding?.totalRemainingWork?.takeIf { it > 0L }?.let(policy::funded)
-            ?: policy.floating
         return Region(
             rows,
             receipt,
@@ -570,8 +555,8 @@ internal class NumericalLinearLp(
                 LpExactState(receipt.prepared.model),
                 stop,
                 context = budget.context,
-                iterationLimit = defaultAllowance?.iterations ?: 0,
-                workLimit = defaultAllowance?.work ?: 0L,
+                iterationLimit = 0,
+                workLimit = budget.funding?.totalRemainingWork ?: 0L,
             ),
             receipt.prepared.model.m,
         )
@@ -664,7 +649,7 @@ internal class NumericalLinearLp(
                 NumericalLinearLpResult.Paused
             } else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
         }
-        return budget.resumeSparse(region.admission, cancellation) { _, active ->
+        return budget.resumeSparse(region.admission, cancellation) { active ->
             currentStop = active
             val owner = region.solver
             val preparation = owner.metrics
@@ -699,18 +684,16 @@ internal class NumericalLinearLp(
                 }
                 query.boundsInstalled = true
                 val prepared = owner.metrics.preparationWork - preparation.preparationWork
-                val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating?.work
-                if (available != null && available == 0L) {
+                val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L)
+                if (available == 0L) {
                     return@resumeSparse if (canPause && !active()) NumericalLinearLpResult.Paused
                     else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
                 }
-                val allowance = if (funding == null) {
-                    policy.floating
-                } else if (quantum == null) {
-                    policy.funded(checkNotNull(available))
-                } else {
-                    query.allowance ?: policy.funded(
-                        (funding.totalRemainingWork - prepared).coerceAtLeast(checkNotNull(available)),
+                val allowance = when {
+                    available == null -> null
+                    quantum == null -> LpFloatAllowance(available, 0)
+                    else -> query.allowance ?: LpFloatAllowance(
+                        (funding.totalRemainingWork - prepared).coerceAtLeast(available), 0,
                     ).also { query.allowance = it }
                 }
                 val effectiveWarm = if (quantum == null) warm?.adaptedTo(owner.state.model) else null
@@ -725,10 +708,9 @@ internal class NumericalLinearLp(
                 var pivots = owner.lastMetrics.pivots
                 if (quantum == null && effectiveWarm != null && shouldRetryCold(owner, active)) {
                     val rem = funding?.availableWork?.minus(prepared + floatWork)?.coerceAtLeast(0L)
-                        ?: policy.floating?.work
                     if (rem == null || rem > 0L) {
                         owner.discardRetainedBasis()
-                        val retryAllowance = if (funding == null) policy.floating else policy.funded(checkNotNull(rem))
+                        val retryAllowance = rem?.let { LpFloatAllowance(it, 0) }
                         solved = owner.solveFloat(warm = null, token = active, allowance = retryAllowance)
                         floatWork += owner.lastMetrics.workOps
                         pivots += owner.lastMetrics.pivots
