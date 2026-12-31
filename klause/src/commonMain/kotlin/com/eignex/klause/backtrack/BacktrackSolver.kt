@@ -1,15 +1,11 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.count.AnytimeCounter
 import com.eignex.klause.count.ApproxCountConfig
-import com.eignex.klause.count.ApproxMC
 import com.eignex.klause.count.Count
+import com.eignex.klause.count.Counting
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.accurateSamples
-import com.eignex.klause.count.scopedApproximateCount
-import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.Optimizer
@@ -129,21 +125,19 @@ class BacktrackSolver internal constructor(
     /** Optimise against [objective] under the hard constraints. */
     fun minimize(objective: Objective): MinimizeResult = minimize(objective, BacktrackParams())
 
-    override fun approximateCount(config: ApproxCountConfig): Count =
-        if (problem.sourceLayout == null) ApproxMC.run(problem, config, relaxation)
-        else problem.scopedApproximateCount(Assumptions.None, config, relaxation)
+    internal val counting: Counting get() = Counting(problem, relaxation)
 
-    override fun exactCount(config: ExactCountConfig): Sequence<Count> =
-        if (problem.sourceLayout == null) AnytimeCounter.run(problem, config, relaxation)
-        else problem.scopedExactCount(Assumptions.None, config, relaxation)
+    override fun approximateCount(config: ApproxCountConfig): Count = counting.approximate(config)
+
+    override fun exactCount(config: ExactCountConfig): Sequence<Count> = counting.exact(config)
 
     override fun samples(config: SamplingConfig, params: BacktrackParams): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)
-        SampleQuality.ACCURATE -> problem.accurateSamples(
-            params.assumptions,
-            config.withEffectiveCancellation(params.cancellation),
-            relaxation ?: params.relaxation?.runtimeHandle()?.provider,
-        )
+        SampleQuality.ACCURATE -> {
+            val sampling = config.withEffectiveCancellation(params.cancellation)
+            val provider = relaxation ?: params.relaxation?.runtimeHandle()?.provider
+            Counting(problem, provider).accurateSamples(params.assumptions, sampling)
+        }
     }
 
     /**
