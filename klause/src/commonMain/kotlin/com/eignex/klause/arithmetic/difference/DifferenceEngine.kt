@@ -244,7 +244,7 @@ internal class DifferenceEngine private constructor(
     fun matchesDisequalityBound(s: Int, t: Int, index: Int): Boolean =
         lane.matchesDisequalityBound(s, t, index)
 
-    @Suppress("LongParameterList", "ReturnCount")
+    @Suppress("LongParameterList")
     fun advanceConsistentSccDisequalities(
         scc: Int,
         sccEnd: Int,
@@ -256,26 +256,9 @@ internal class DifferenceEngine private constructor(
         stop: ExecutionControl,
     ): Long {
         if (!sccValid || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
-        if (sccStart[scc] < 0) {
-            val budget = stop.unmeteredSteps()
-            if (budget <= 0) return packSccCursor(nodePos, diseq)
-            val start = if (diseq >= 0) {
-                diseq
-            } else {
-                val head = activeDiseqBySourceHead[scc]
-                if (head < 0) {
-                    stop.consumeUnmeteredSteps(1)
-                    return packSccCursor(sccEnd, -1)
-                }
-                head
-            }
-            val next = lane.advanceConsistentDisequalityChain(
-                scc, scc, start, hasStrictEdge, sccId, activeDiseqBySourceNext, diseqTarget, stop,
-            )
-            return if (next < 0) packSccCursor(sccEnd, -1) else packSccCursor(nodePos, next)
-        }
+        val nodes = if (sccStart[scc] < 0) null else sccNodes
         return lane.advanceConsistentSccDisequalities(
-            scc, sccEnd, nodePos, diseq, hasStrictEdge, sccId, sccNodes,
+            scc, sccEnd, nodePos, diseq, hasStrictEdge, sccId, nodes,
             activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
         )
     }
