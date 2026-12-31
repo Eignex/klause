@@ -8,8 +8,6 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.RETAINED_REASON_TERMS
-import com.eignex.klause.propagation.ReasonScratch
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
@@ -41,25 +39,17 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         payload: IntArray,
         atTrail: Int,
         atLevel: Int,
-    ): IntArray {
-        // Establishing a historical atom can trigger a nested explanation.
-        val scratch = state.divModReasonScratch ?: ReasonScratch()
-        state.divModReasonScratch = null
-        val out = scratch.literals
-        val seen = scratch.resetSeen(maxOf(relation.intVars.size, out.size))
-        out.clear()
-        for (v in relation.intVars) {
+    ): IntArray = state.withReasonBuffer { out ->
+        val vars = relation.intVars
+        for (i in vars.indices) {
+            val v = vars[i]
+            // Each coordinate emits distinct bounds and holes. Aliased operands still pay for their visits.
+            val first = vars.indexOf(v) == i
             state.checkFiniteWork()
             val d = state.domainAt(v, atTrail)
             val root = state.rootDomains[v]
-            if (d.min > root.min) {
-                val lit = Lit.make(state.atomVarGe(v, d.min), false)
-                if (seen.add(lit)) out.add(lit)
-            }
-            if (d.max < root.max) {
-                val lit = Lit.make(state.atomVarLe(v, d.max), false)
-                if (seen.add(lit)) out.add(lit)
-            }
+            if (first && d.min > root.min) out.add(Lit.make(state.atomVarGe(v, d.min), false))
+            if (first && d.max < root.max) out.add(Lit.make(state.atomVarLe(v, d.max), false))
             if (d.holeCount > 0L) {
                 val lo = kotlin.math.max(d.min, root.min)
                 val hi = kotlin.math.min(d.max, root.max)
@@ -68,27 +58,25 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
                         var value = root.ceilingOrNull(lo)
                         while (value != null && value <= hi) {
                             state.checkFiniteWork()
-                            if (!state.inDomainAt(v, value, atTrail, d)) {
+                            if (first && !state.inDomainAt(v, value, atTrail, d)) {
                                 val lit = state.exclusionLiteral(v, value, atTrail, d)
-                                if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
+                                if (lit != Lit.NONE) out.add(lit)
                             }
                             value = if (value == hi) null else root.higher(value)
                         }
                     } else {
                         d.forEachHoleInRange(lo, hi) { value ->
                             state.checkFiniteWork()
-                            if (!state.inDomainAt(v, value, atTrail, d)) {
+                            if (first && !state.inDomainAt(v, value, atTrail, d)) {
                                 val lit = state.exclusionLiteral(v, value, atTrail, d)
-                                if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
+                                if (lit != Lit.NONE) out.add(lit)
                             }
                         }
                     }
                 }
             }
         }
-        val reason = out.toIntArray()
-        if (reason.size <= RETAINED_REASON_TERMS) state.divModReasonScratch = scratch
-        return reason
+        out.toIntArray()
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
