@@ -6,6 +6,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.IntBitSlice
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.SliceTree
 import com.eignex.klause.lowering.allBits
@@ -634,7 +635,7 @@ class SmtTermSession internal constructor(
         if (rootUnsat) return
         val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
         if (diff.terms.isEmpty()) {
-            if (!constantHolds(lhs.sort, diff.constant, op, strict)) rootUnsat = true
+            if (!op.holds(constantSign(lhs.sort, diff.constant), strict)) rootUnsat = true
             return
         }
         stateRow(diff, op, strict)
@@ -642,22 +643,18 @@ class SmtTermSession internal constructor(
 
     internal val relaxesReals: Boolean get() = realTolerance?.isExact == false
 
-    // Whether `constant op 0` holds, with the slack and the strict margin that a row over reals has.
-    private fun constantHolds(
-        sort: SmtTermSort,
-        constant: BigFraction,
-        op: LinearOp,
-        strict: Boolean = false,
-    ): Boolean {
-        if (sort != SmtTermSort.Real || !relaxesReals) return op.holds(constant.signum(), strict)
-        val slack = checkNotNull(realTolerance).absolute.fraction()
-        val margin = realTolerance.strictMargin()
-        return when (op) {
-            LinearOp.EQ -> constant.abs() <= slack
-            LinearOp.NE -> constant.abs() >= margin
-            LinearOp.LE -> constant <= if (strict) margin.negated() else slack
-            LinearOp.GE -> constant >= if (strict) margin else slack.negated()
+    // The sign of what is left of a relation whose terms cancel. Under a tolerance a relation between reals and its
+    // negation can both hold this close to zero, or neither, so no truth value stands for the relation.
+    private fun constantSign(sort: SmtTermSort, constant: BigFraction): Int {
+        if (sort == SmtTermSort.Real && relaxesReals && constant != BigFraction.ZERO) {
+            val tolerance = checkNotNull(realTolerance)
+            val size = constant.abs()
+            val slack = maxOf(tolerance.absolute.fraction(), tolerance.relative.fraction() * size)
+            if (size <= slack + tolerance.strictMargin()) {
+                throw PolynomialSourceRepresentationDeclined("a constant between reals is within the tolerance")
+            }
         }
+        return constant.signum()
     }
 
     // Whether both terms are numbers, or in a recording session values of a free sort, which are columns there.
@@ -867,7 +864,7 @@ class SmtTermSession internal constructor(
                 first >= 0 && second >= 0 && first != second
             } else {
                 val difference = requireNotNull(termAffine[left.id]) - requireNotNull(termAffine[right.id])
-                difference.terms.isEmpty() && constantHolds(left.sort, difference.constant, LinearOp.NE)
+                difference.terms.isEmpty() && difference.constant != BigFraction.ZERO
             }
         }
     }
@@ -1088,9 +1085,7 @@ class SmtTermSession internal constructor(
         if (recorder != null && recordedDatatypes.nodeOrNull(lhs) != null) return recordedEquality(lhs, rhs)
         if (recorder != null && haveLinearForms(lhs, rhs)) {
             val difference = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
-            if (difference.terms.isEmpty()) {
-                return boolConst(constantHolds(lhs.sort, difference.constant, LinearOp.EQ))
-            }
+            if (difference.terms.isEmpty()) return boolConst(constantSign(lhs.sort, difference.constant) == 0)
             return boolTerm(recordedAtom(recorder, difference, LinearOp.EQ))
         }
         val lit = when (lhs.sort) {
@@ -2088,7 +2083,7 @@ class SmtTermSession internal constructor(
         }
         val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
         if (diff.terms.isEmpty()) {
-            return boolConst(constantHolds(lhs.sort, diff.constant, LinearOp.LE, strict))
+            return boolConst(LinearOp.LE.holds(constantSign(lhs.sort, diff.constant), strict))
         }
         if (recorder != null) return boolTerm(recordedAtom(recorder, diff, LinearOp.LE, strict))
         val lit = allocateBoolLit()
