@@ -251,21 +251,35 @@ class LocalSearchProblem private constructor(
             val boolSeen = paused(IntArray(problem.numBoolVars))
             val intSeen = paused(IntArray(problem.numIntVars))
             val realSeen = paused(IntArray(problem.numRealVars))
-            for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
-                for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
-                    if (!cancellation.visitOccurrence()) return null
-                    if (!include(fid, true)) continue
-                    val factor = problem.factors[fid]
-                    if (!visitBooleans(problem, fid, boolSeen, cancellation) { boolCounts[it]++ }) {
-                        return null
-                    }
-                    if (!visitVariables(factor.intVars, intSeen, fid, cancellation) { intCounts[it]++ }) return null
-                    if (realSeen.isNotEmpty() && !visitVariables(factor.variables.reals, realSeen, fid, cancellation) {
-                            realCounts[it]++
-                        }) return null
-                }
-                yield(null)
+
+            fun IntArray.record(v: Int, fid: Int, rows: Array<IntArray>?) {
+                val index = this[v]++
+                if (rows != null) rows[v][index] = fid
             }
+
+            suspend fun SequenceScope<T?>.scan(rows: LocalSearchOccurrences?): Boolean {
+                for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
+                    for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
+                        if (!cancellation.visitOccurrence()) return false
+                        if (!include(fid, rows == null)) continue
+                        val factor = problem.factors[fid]
+                        if (!visitBooleans(problem, fid, boolSeen, cancellation) {
+                                boolCounts.record(it, fid, rows?.bools)
+                            }) return false
+                        if (!visitVariables(factor.intVars, intSeen, fid, cancellation) {
+                                intCounts.record(it, fid, rows?.ints)
+                            }) return false
+                        if (realSeen.isEmpty()) continue
+                        if (!visitVariables(factor.variables.reals, realSeen, fid, cancellation) {
+                                realCounts.record(it, fid, rows?.reals)
+                            }) return false
+                    }
+                    yield(null)
+                }
+                return true
+            }
+
+            if (!scan(null)) return null
             val bools = allocateOccurrences(boolCounts, cancellation) ?: return null
             val ints = allocateOccurrences(intCounts, cancellation) ?: return null
             val reals = allocateOccurrences(realCounts, cancellation) ?: return null
@@ -277,24 +291,8 @@ class LocalSearchProblem private constructor(
                     yield(null)
                 }
             }
-            for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
-                for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
-                    if (!cancellation.visitOccurrence()) return null
-                    if (!include(fid, false)) continue
-                    val factor = problem.factors[fid]
-                    if (!visitBooleans(problem, fid, boolSeen, cancellation) {
-                            bools[it][boolCounts[it]++] = fid
-                        }) return null
-                    if (!visitVariables(factor.intVars, intSeen, fid, cancellation) {
-                            ints[it][intCounts[it]++] = fid
-                        }) return null
-                    if (realSeen.isNotEmpty() && !visitVariables(factor.variables.reals, realSeen, fid, cancellation) {
-                            reals[it][realCounts[it]++] = fid
-                        }) return null
-                }
-                yield(null)
-            }
-            return LocalSearchOccurrences(bools, ints, reals)
+            val rows = LocalSearchOccurrences(bools, ints, reals)
+            return if (scan(rows)) rows else null
         }
 
         private fun ExecutionControl.visitOccurrence(units: Int = 1): Boolean {
