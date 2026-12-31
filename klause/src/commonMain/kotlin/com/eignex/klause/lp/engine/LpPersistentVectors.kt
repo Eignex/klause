@@ -94,6 +94,24 @@ private fun updateLeaves(
     return copied ?: children
 }
 
+// Reserve and copy only when the batch changes a value. Primitive arrays stay unboxed in each caller.
+private inline fun <T> updatedLeaf(
+    leaf: T,
+    from: Int,
+    to: Int,
+    matches: (Int) -> Boolean,
+    copy: () -> T,
+    write: (T, Int) -> Unit,
+): T {
+    for (pos in from until to) {
+        if (matches(pos)) continue
+        val updated = copy()
+        for (i in from until to) write(updated, i)
+        return updated
+    }
+    return leaf
+}
+
 // Visits every leaf with the position of its first entry until `action` returns false.
 @Suppress("UNCHECKED_CAST")
 private fun forEachLeaf(node: Any, shift: Int, base: Int, action: (leaf: Any, base: Int) -> Boolean): Boolean {
@@ -143,7 +161,14 @@ internal class LpDoubleVector private constructor(
         if (indices.size == 1) return with(indices[0], values[0], onReserve)
         requireAscending(indices, size)
         val updated = updateLeaves(root, rootShift, 0, indices, 0, indices.size, onReserve) { node, from, to ->
-            updatedLeaf(node as DoubleArray, indices, values, from, to, onReserve)
+            val leaf = node as DoubleArray
+            updatedLeaf(leaf, from, to,
+                matches = { leaf[indices[it] and CHUNK_MASK].toRawBits() == values[it].toRawBits() },
+                copy = {
+                    onReserve(leaf.size, 0)
+                    leaf.copyOf()
+                },
+            ) { copy, pos -> copy[indices[pos] and CHUNK_MASK] = values[pos] }
         }
         return if (updated === root) this else LpDoubleVector(size, rootShift, updated)
     }
@@ -186,29 +211,6 @@ internal class LpDoubleVector private constructor(
             true
         }
         return out
-    }
-
-    private fun updatedLeaf(
-        leaf: DoubleArray,
-        indices: IntArray,
-        values: DoubleArray,
-        from: Int,
-        to: Int,
-        onReserve: (leafValues: Int, spineRefs: Int) -> Unit,
-    ): DoubleArray {
-        var changed = false
-        for (pos in from until to) {
-            val slot = indices[pos] and CHUNK_MASK
-            if (leaf[slot].toRawBits() != values[pos].toRawBits()) {
-                changed = true
-                break
-            }
-        }
-        if (!changed) return leaf
-        onReserve(leaf.size, 0)
-        val copied = leaf.copyOf()
-        for (pos in from until to) copied[indices[pos] and CHUNK_MASK] = values[pos]
-        return copied
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -311,8 +313,7 @@ internal class LpBitVector private constructor(
     operator fun get(index: Int): Boolean {
         if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
         val wordIndex = index ushr WORD_SHIFT
-        val word = (leafAt(root, rootShift, wordIndex) as LongArray)[wordIndex and CHUNK_MASK]
-        return ((word ushr (index and WORD_MASK)) and 1L) != 0L
+        return (leafAt(root, rootShift, wordIndex) as LongArray).bitAt(index)
     }
 
     fun with(
@@ -321,9 +322,9 @@ internal class LpBitVector private constructor(
         onReserve: (leafWords: Int, spineRefs: Int) -> Unit = { _, _ -> },
     ): LpBitVector {
         require(index in 0 until size)
-        if (get(index) == value) return this
         val wordIndex = index ushr WORD_SHIFT
         val leaf = leafAt(root, rootShift, wordIndex) as LongArray
+        if (leaf.bitAt(index) == value) return this
         onReserve(leaf.size, 0)
         val copied = leaf.copyOf()
         val slot = wordIndex and CHUNK_MASK
@@ -341,10 +342,21 @@ internal class LpBitVector private constructor(
         if (indices.isEmpty()) return this
         if (indices.size == 1) return with(indices[0], values[0], onReserve)
         requireAscending(indices, size)
-        val updated =
-            updateLeaves(root, rootShift, WORD_SHIFT, indices, 0, indices.size, onReserve) { node, from, to ->
-                updatedLeaf(node as LongArray, indices, values, from, to, onReserve)
+        val updated = updateLeaves(root, rootShift, WORD_SHIFT, indices, 0, indices.size, onReserve) { node, from, to ->
+            val leaf = node as LongArray
+            updatedLeaf(leaf, from, to,
+                matches = { leaf.bitAt(indices[it]) == values[it] },
+                copy = {
+                    onReserve(leaf.size, 0)
+                    leaf.copyOf()
+                },
+            ) { copy, pos ->
+                val index = indices[pos]
+                val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
+                val mask = 1L shl (index and WORD_MASK)
+                copy[slot] = if (values[pos]) copy[slot] or mask else copy[slot] and mask.inv()
             }
+        }
         return if (updated === root) this else LpBitVector(size, rootShift, updated)
     }
 
@@ -374,34 +386,9 @@ internal class LpBitVector private constructor(
         return out
     }
 
-    private fun updatedLeaf(
-        leaf: LongArray,
-        indices: IntArray,
-        values: BooleanArray,
-        from: Int,
-        to: Int,
-        onReserve: (leafWords: Int, spineRefs: Int) -> Unit,
-    ): LongArray {
-        var changed = false
-        for (pos in from until to) {
-            val index = indices[pos]
-            val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
-            val current = ((leaf[slot] ushr (index and WORD_MASK)) and 1L) != 0L
-            if (current != values[pos]) {
-                changed = true
-                break
-            }
-        }
-        if (!changed) return leaf
-        onReserve(leaf.size, 0)
-        val copied = leaf.copyOf()
-        for (pos in from until to) {
-            val index = indices[pos]
-            val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
-            val mask = 1L shl (index and WORD_MASK)
-            copied[slot] = if (values[pos]) copied[slot] or mask else copied[slot] and mask.inv()
-        }
-        return copied
+    private fun LongArray.bitAt(index: Int): Boolean {
+        val word = this[(index ushr WORD_SHIFT) and CHUNK_MASK]
+        return ((word ushr (index and WORD_MASK)) and 1L) != 0L
     }
 
     companion object {
