@@ -6,7 +6,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
@@ -36,7 +35,6 @@ class CoreGuidedSearchSharingTest {
             BacktrackParams(randomSeed = 0L, improvedSolutionSink = { sample, value ->
                 published += sample.numBoolVars to value
             }),
-            LpSolveContext.Production,
             stratify = true,
         )
 
@@ -92,7 +90,7 @@ class CoreGuidedSearchSharingTest {
                     }
                 }
                 val params = inputOrderParams().copy(nativeSat = native, clauseExchange = exchange)
-                val search = CoreGuidedSearch(base, objective, params, LpSolveContext.Production, stratify = false)
+                val search = CoreGuidedSearch(base, objective, params, stratify = false)
 
                 val optimal = assertIs<MinimizeResult.Optimal>(
                     search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
@@ -129,9 +127,9 @@ class CoreGuidedSearchSharingTest {
             }
             val baseParams = inputOrderParams().copy(nativeSat = native)
             val withImport = CoreGuidedSearch(
-                base, objective, baseParams.copy(clauseExchange = exchange), LpSolveContext.Production,
+                base, objective, baseParams.copy(clauseExchange = exchange),
             )
-            val control = CoreGuidedSearch(base, objective, baseParams, LpSolveContext.Production)
+            val control = CoreGuidedSearch(base, objective, baseParams)
 
             val sharedResult = assertIs<MinimizeResult.Optimal>(
                 withImport.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
@@ -187,7 +185,7 @@ class CoreGuidedSearchSharingTest {
             }
         }
         val params = inputOrderParams().copy(clauseExchange = exchange)
-        val search = CoreGuidedSearch(base, objective, params, LpSolveContext.Production)
+        val search = CoreGuidedSearch(base, objective, params)
 
         val optimal = assertIs<MinimizeResult.Optimal>(
             search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },

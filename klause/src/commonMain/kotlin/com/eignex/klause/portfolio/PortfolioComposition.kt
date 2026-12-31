@@ -7,6 +7,9 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.lpConfig
+import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
@@ -399,7 +402,7 @@ internal object PortfolioComposition {
             val rootParams = if (params.lpConfig == null) {
                 params
             } else {
-                params.copy(lpPlan = params.lpPlan.copy(rootCutHarvest = false))
+                params.withLp(lpPlan = params.lpPlan.copy(rootCutHarvest = false))
             }
             val defaults = if (boundedRoot) {
                 rootParams.boundedRootMaintenance(

@@ -14,7 +14,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -108,13 +110,14 @@ class ResumableMinimizeRealLeafTest {
             realUpper = doubleArrayOf(1.0),
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false),
+        val params = BacktrackParams(
+            randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false)),
             toleranceCheck = { true })
         for (numerical in listOf(false, true)) {
             val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
                 numericalDeductions = numerical)
 
-            val result = BacktrackSolver(problem, context).minimize(objective, params)
+            val result = BacktrackSolver.withLp(problem, context).minimize(objective, params)
 
             if (numerical) assertIs<MinimizeResult.Infeasible>(result) else assertIs<MinimizeResult.Unknown>(result)
         }
@@ -264,7 +267,7 @@ class ResumableMinimizeRealLeafTest {
         val params = BacktrackParams(
             randomSeed = 0L,
             valueSelector = IndomainMin,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false)),
         )
         val offered = ArrayList<Sample>()
         var terminal: MinimizeResult? = null
@@ -272,7 +275,7 @@ class ResumableMinimizeRealLeafTest {
         var previousWork = 0.0
         var slices = 0
 
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
+        BacktrackSolver.withLp(problem).resumable(objective, params).use { search ->
             while (terminal == null && slices++ < 512) {
                 terminal = search.runSlice(ExecutionControl.Never, 60_000L, 1L) { offered += it.sample }
                 val work = search.stats.lp.standaloneWorkOps.sum
@@ -310,7 +313,7 @@ class ResumableMinimizeRealLeafTest {
                 success && (acceptBound || certifier != LpCertifier.INTEGER)
             }
 
-            val result = BacktrackSolver(fixture.problem, LpSolveContext(leafCapped, policy))
+            val result = BacktrackSolver.withLp(fixture.problem, LpSolveContext(leafCapped, policy))
                 .resumable(LinearObjective(), fixture.params)
                 .use { assertNotNull(it.runSlice(ExecutionControl.Never, 1000L, 256L) {}) }
 
@@ -328,9 +331,11 @@ class ResumableMinimizeRealLeafTest {
             realUpper = doubleArrayOf(10.0),
         ).bake()
         val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false))
+        val params = BacktrackParams(
+            randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false)),
+        )
 
-        BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
+        BacktrackSolver.withLp(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
             .resumable(LinearObjective(realCoefficients = doubleArrayOf(1.0)), params)
             .use { it.runSlice(run, 1000L, 256L) {} }
 
@@ -346,9 +351,11 @@ class ResumableMinimizeRealLeafTest {
             IntDomain(0L, 9L), IntDomain(0L, 9L),
         ).bake()
         val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true))
+        val params = BacktrackParams(
+            randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
+        )
 
-        BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
+        BacktrackSolver.withLp(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
             .resumable(LinearObjective(intCoefficients = longArrayOf(1L, 1L)), params)
             .use { it.runSlice(run, 1000L, 256L) {} }
 
@@ -360,7 +367,7 @@ class ResumableMinimizeRealLeafTest {
     fun `a shared cutoff should retain exhaustive coverage without a local incumbent`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0L, 3L)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val result = BacktrackSolver(problem).minimize(
+        val result = BacktrackSolver.withLp(problem).minimize(
             objective,
             BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 0.0 }),
         )
@@ -481,7 +488,7 @@ class ResumableMinimizeRealLeafTest {
                     randomSeed = 0L,
                     objectiveBoundSupplier = if (shared) ({ Double.POSITIVE_INFINITY }) else null,
                 )
-                val result = BacktrackSolver(problem).minimize(objective, params)
+                val result = BacktrackSolver.withLp(problem).minimize(objective, params)
                 when {
                     shared && feasible -> assertEquals(
                         TerminationReason.SearchExhausted,
@@ -543,7 +550,9 @@ class ResumableMinimizeRealLeafTest {
                 },
             )
 
-            BacktrackSolver(problem).resumable(LinearObjective(boolWeights = longArrayOf(1L)), params).use { search ->
+            BacktrackSolver.withLp(problem).resumable(
+                LinearObjective(boolWeights = longArrayOf(1L)), params,
+            ).use { search ->
                 val result = assertIs<MinimizeResult.Unknown>(search.runSlice(ExecutionControl.Never, 1000L, 256L) {})
 
                 assertEquals(reason, result.reason)
@@ -601,7 +610,7 @@ class ResumableMinimizeRealLeafTest {
     )
 
     private fun minimizeTolerant(source: Problem, objective: LinearObjective): MinimizeResult =
-        BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true)).minimize(objective,
+        BacktrackSolver.withLp(source.bake(), LpSolveContext.finite(numerical = true)).minimize(objective,
             BacktrackParams(randomSeed = 0L, toleranceCheck = tolerantAcceptance(source)))
 
     @Test

@@ -180,7 +180,10 @@ class LpBoundingReducedCostFixingTest {
         val problem = weighted()
         val result = BacktrackSolver(problem.bake()).minimize(
             obj,
-            BacktrackParams(randomSeed = 1L, objectiveBoundSupplier = { 6.0 }, lpPlan = LpPlan(bounding = true)),
+            BacktrackParams(
+                randomSeed = 1L, objectiveBoundSupplier = { 6.0 },
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
+            ),
         )
         assertEquals(5.0, result.objectiveValue)
         assertTrue(result.stats.lp.fixed.sum > 0.0)

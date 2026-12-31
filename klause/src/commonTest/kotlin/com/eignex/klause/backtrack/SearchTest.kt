@@ -203,7 +203,7 @@ class SearchTest {
     fun `random optimization should split a linked positive extent toward its lower end`() {
         val attempts = ArrayList<SearchDecision>()
         val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(
-            variableSelector = InputOrder, lpConfig = null,
+            variableSelector = InputOrder, relaxation = null,
             maxDecisions = 4, branchObserver = object : SearchBranchAttemptObserver {
                 override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                     attempts.add(decision)

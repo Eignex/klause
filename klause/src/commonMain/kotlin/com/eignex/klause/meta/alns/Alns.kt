@@ -1,6 +1,7 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSlicedSearch
@@ -16,7 +17,6 @@ import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -91,7 +91,7 @@ internal class Alns(
     // to LocalSearchParams.pooledIncumbents.
     val pooledIncumbents: IncumbentExchange<Sample, Double>? = null,
     private val literalSweep: DefinitionalSweep? = null,
-    private val connectedRepairLp: LpConfig? = null,
+    private val connectedRepairRelaxation: BacktrackRelaxationConfig? = null,
     private val weighted: WeightedAlns? = null,
     private val scored: ScoredAlns? = null,
 ) : ResumableOptimizer<LocalSearchParams>, ResumableSolver<LocalSearchParams> {
@@ -273,11 +273,11 @@ internal class Alns(
         val bestObj: Double get() = bestScore.value
         private var repairSearch: RepairSearch? = null
         private var connectedWorkRemainder = 0L
-        private val connected = connectedRepairLp?.let { lp ->
+        private val connected = connectedRepairRelaxation?.let { relaxation ->
             val solver = backtrack as? BacktrackSolver ?: return@let null
             val params = backtrackParams ?: return@let null
             val linear = objective as? LinearObjective ?: return@let null
-            ConnectedDiffnRepair(solver, linear, params, lp)
+            ConnectedDiffnRepair(solver, linear, params, relaxation)
         }
         private var repairOpened = false
         private var closed = false

@@ -5,6 +5,7 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -50,7 +51,7 @@ class PreparingMinimizeTest {
             Array(2048) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1) },
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan())
+        val params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan()))
         val solver = BacktrackSolver(problem)
         val whole = solver.resumable(objective, params).use {
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})

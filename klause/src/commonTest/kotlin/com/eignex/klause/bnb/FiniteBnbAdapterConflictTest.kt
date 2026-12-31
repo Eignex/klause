@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -67,7 +68,7 @@ class FiniteBnbAdapterConflictTest {
             val pool = SharedClausePool()
             val params = BacktrackParams(
                 randomSeed = 0L,
-                lpConfig = lpConfig,
+                relaxation = LpBacktrackConfig(lpConfig = lpConfig),
                 clauseExchange = PoolClauseExchange(pool, origin = 0),
                 toleranceCheck = if (numerical) checkReal else null,
             )
@@ -135,7 +136,7 @@ class FiniteBnbAdapterConflictTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
         )
         FiniteBnbSearch(
@@ -210,7 +211,7 @@ class FiniteBnbAdapterConflictTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
         )
         FiniteBnbSearch(
@@ -260,7 +261,7 @@ class FiniteBnbAdapterConflictTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             assumptions = Assumptions(ints = mapOf(0 to 1L)),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
             toleranceCheck = { s ->
@@ -318,7 +319,7 @@ class FiniteBnbAdapterConflictTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
             toleranceCheck = { s ->
                 val y = s.reals[0]
@@ -386,7 +387,7 @@ class FiniteBnbAdapterConflictTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
             toleranceCheck = { s ->
                 val y = s.reals[0]

@@ -64,8 +64,13 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `fractional root cuts should expose construction and containing solve work`() {
-        val result = BacktrackSolver(triangle(3).bake()).minimize(sumObjective,
-            BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, cuts = true)))
+        val result = BacktrackSolver(triangle(3).bake()).minimize(
+            sumObjective,
+            BacktrackParams(
+                randomSeed = 1L,
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, cuts = true)),
+            ),
+        )
 
         assertIs<MinimizeResult.Optimal>(result)
         assertEquals(5.0, result.objectiveValue)
@@ -257,7 +262,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val off = BacktrackSolver(problem.bake()).minimize(obj, BacktrackParams(randomSeed = 1L))
         val on = BacktrackSolver(problem.bake()).minimize(
             obj,
-            BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true)),
+            BacktrackParams(randomSeed = 1L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true))),
         )
         assertTrue(off is MinimizeResult.Optimal)
         assertTrue(on is MinimizeResult.Optimal)
@@ -423,7 +428,9 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = Long.MAX_VALUE)
         val plan = LpAutoConfig.resolve(problem.withSettings(config.problemSettings()), LpConfig.AGGRESSIVE)
         assertTrue(plan.bounding)
-        val starved = BacktrackParams(lpPlan = plan.copy(rootMaxWork = 1L), randomSeed = 7L)
+        val starved = BacktrackParams(
+            relaxation = LpBacktrackConfig(lpPlan = plan.copy(rootMaxWork = 1L)), randomSeed = 7L,
+        )
 
         val result = BacktrackSolver(problem.bake()).minimize(obj, starved)
 
@@ -451,8 +458,10 @@ class LpBoundingTest : RuntimeInitializedTest() {
             assertTrue(it.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true))
         }
 
-        val result = BacktrackSolver(problem.bake(), context)
-            .minimize(objective, BacktrackParams(randomSeed = 7L, lpPlan = LpPlan(bounding = true)))
+        val result = BacktrackSolver.withLp(problem.bake(), context)
+            .minimize(objective, BacktrackParams(
+                randomSeed = 7L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
+            ))
 
         assertIs<MinimizeResult.Infeasible>(result)
         assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)

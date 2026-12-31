@@ -17,6 +17,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
@@ -63,7 +64,7 @@ class PreparedFiniteRealOperationsTest(private val relation: String, private val
             realUpper = DoubleArray(reals) { 1.0 })
         val plan = source.prepareExecutionPlan(preferFinite = true)
         for (engine in FiniteEngine.entries) assertTrue(plan.capabilities.admission(engine, operation).runnable)
-        val solver = BacktrackSolver(source.bake())
+        val solver = BacktrackSolver.withLp(source.bake())
         val expected = when (relation) {
             "empty-membership" -> 0L
             "product" -> 2L

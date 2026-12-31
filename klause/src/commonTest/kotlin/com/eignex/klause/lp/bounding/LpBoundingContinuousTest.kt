@@ -258,7 +258,7 @@ class LpBoundingContinuousTest {
                 objective,
                 BacktrackParams(
                     randomSeed = 1L,
-                    lpPlan = LpPlan(bounding = true),
+                    relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
                     objectiveLowerBoundSink = { published.add(it) },
                 ),
             )

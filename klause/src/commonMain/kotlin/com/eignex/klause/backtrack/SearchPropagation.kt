@@ -1,7 +1,5 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationProblem
@@ -64,8 +62,4 @@ private fun BacktrackParams.learnsPbRows(problem: BakedProblem): Boolean = pbLea
 
 // Additional native scheduling bounds can disrupt LP branch guidance.
 private fun BacktrackParams.usesCumulativeUnarySubsets(problem: BakedProblem): Boolean =
-    problem.numRealVars == 0 &&
-        lpPlan.copy(branching = true, rootCutHarvest = true).hasDefaultNumericalSettings() &&
-        lpConfig.let { config ->
-            config == null || (config.emphasis == LpEmphasis.OFF && config.overrides.values.none { it })
-        }
+    problem.numRealVars == 0 && relaxation?.permitsCumulativeUnarySubsets != false

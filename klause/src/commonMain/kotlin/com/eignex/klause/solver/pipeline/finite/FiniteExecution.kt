@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bounding.lpConfig
+import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded

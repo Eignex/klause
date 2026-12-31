@@ -177,7 +177,7 @@ internal class ResumableMinimize(
     private val scopedSearch = rebindable && deferredInstallation
     private var installationWorkAllowance: (() -> Long)? = null
     private var scopedLpWorkEnd = Long.MAX_VALUE
-    private val relaxationProvider = solver.relaxation
+    private val relaxationProvider = solver.relaxation ?: params.relaxation?.runtimeHandle()?.provider
     private val lpWork: Long
         get() = (relaxation?.totalSolveWork() ?: 0L) +
             (relaxationProvider?.standaloneWork(sink) ?: 0L) + realLeaf.work

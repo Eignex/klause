@@ -201,10 +201,10 @@ class LpEngineContextTest {
             val factory = RecordingLpEngineFactory()
             val params = BacktrackParams(
                 randomSeed = 0L,
-                lpPlan = LpPlan(bounding = true, rootCutHarvest = false),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, rootCutHarvest = false)),
                 objectiveBoundSupplier = { cutoff },
             )
-            val solver = BacktrackSolver(problem.bake(), LpSolveContext(factory, decline))
+            val solver = BacktrackSolver.withLp(problem.bake(), LpSolveContext(factory, decline))
 
             solver.resumable(LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)), params).use { search ->
                 while (factory.floatAllowances.isEmpty() && !search.isDone) {
@@ -221,7 +221,7 @@ class LpEngineContextTest {
         val problem = boundedLpEngineProblem()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
         val params = LpParams(
-            lpPlan = LpPlan(bounding = true),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
             randomSeed = 31L,
         )
         val rejectingFactory = RecordingLpEngineFactory()
@@ -257,7 +257,7 @@ class LpEngineContextTest {
             problem,
             objective,
             LpParams(
-                lpPlan = LpPlan(bounding = true),
+                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
                 randomSeed = 41L,
             ),
             SolveStatsSink(backend = "rejecting"),

@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -107,7 +108,7 @@ class ResumableMinimizeNodeSliceTest {
 
     private fun knapsackLp(n: Int = 20, rows: Int = 3) = BacktrackSolver(knapsack(n, rows).bake()).resumable(
         LinearObjective(intCoefficients = LongArray(n) { -((it * 11 % 19) + 5).toLong() }),
-        BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.AGGRESSIVE),
+        BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = LpConfig.AGGRESSIVE)),
     )
 
     @Test
@@ -180,7 +181,7 @@ class ResumableMinimizeNodeSliceTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(-2L, 2L))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = LpConfig.AUTO,
+            relaxation = LpBacktrackConfig(lpConfig = LpConfig.AUTO),
             assumptions = Assumptions.None.withInt(0, 1L),
         )
         for (pauseAt in listOf(240, 241)) {

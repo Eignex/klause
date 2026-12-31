@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -46,7 +47,7 @@ internal fun solveFiniteBlock(
                 projections.problem.semantics.relaxesFeasibility,
                 tuning = tuning.lp.engine,
             )
-            return BacktrackSolver(
+            return BacktrackSolver.withLp(
                 projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack,
                 lpTuning = tuning.lp,
             ).solve(params).openResult()

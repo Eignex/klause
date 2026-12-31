@@ -18,7 +18,6 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.portfolio.Portfolio
@@ -207,7 +206,7 @@ class ResultSemanticsTest {
         val semantics = SourceSemantics(SourceFormat.WCNF).resolve()
         val model = Problem(1, 0, emptyArray(), emptyArray(), semantics = semantics).bake()
         val callbacks = mutableListOf<MinimizeResult.WithSample>()
-        val search = CoreGuidedSolver(model, LpSolveContext.Production)
+        val search = CoreGuidedSolver(model)
             .resumable(LinearObjective(longArrayOf(1)), BacktrackParams(randomSeed = 0L))
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L, callbacks::add) }

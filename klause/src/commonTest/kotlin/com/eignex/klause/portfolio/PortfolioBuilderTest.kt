@@ -20,6 +20,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.VariableSelection
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -67,7 +68,9 @@ class PortfolioBuilderTest {
         val recipe = BacktrackRecipe("guided") { _, onEvent ->
             BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
                 phaseSaving = true,
-                lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
+                relaxation = LpBacktrackConfig(
+                    lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
+                ),
                 onEvent = onEvent)
         }
         val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.COP, engine = EngineMix.BACKTRACK,

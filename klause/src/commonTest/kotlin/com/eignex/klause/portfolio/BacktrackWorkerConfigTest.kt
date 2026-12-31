@@ -14,8 +14,10 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
@@ -49,8 +51,12 @@ class BacktrackWorkerConfigTest {
             ModelIdentity.of(Any(), objective) to false, ModelIdentity.of(problem, Any()) to false)) {
             var reads = 0
             val recipe = BacktrackRecipe("guided") { _, _ ->
-                BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
-                    lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false))
+                BacktrackParams(
+                    randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
+                    relaxation = LpBacktrackConfig(
+                        lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
+                    ),
+                )
             }
             val worker = BacktrackWorkerConfig(recipe).materializeAlone(problem, objective,
                 SharedPools(null, null, identity = identity,
@@ -68,7 +74,9 @@ class BacktrackWorkerConfigTest {
     @Test
     fun `preparation policy should leave a non LP recipe unchanged`() {
         for (mode in LpSourcePreparation.entries) {
-            val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(sourcePreparation = mode))
+            val params = BacktrackParams(
+                randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(sourcePreparation = mode)),
+            )
             val recipe = BacktrackRecipe("plain") { _, _ -> params }
 
             val actual = recipe.capLp(LpConfig.parse("aggressive,preparation=disabled")).build(0L, null)
@@ -313,8 +321,8 @@ class BacktrackWorkerConfigTest {
             bnbTrees = SharedBnbTrees(),
         )
         val noCuts = LpConfig(overrides = mapOf(com.eignex.klause.lp.bounding.LpTechnique.CUTS to false))
-        val recipeA = BacktrackCatalog.byLabel("lp-default").editing { it.copy(lpConfig = noCuts) }
-        val recipeB = BacktrackCatalog.byLabel("lp-aggressive").editing { it.copy(lpConfig = noCuts) }
+        val recipeA = BacktrackCatalog.byLabel("lp-default").editing { it.withLp(lpConfig = noCuts) }
+        val recipeB = BacktrackCatalog.byLabel("lp-aggressive").editing { it.withLp(lpConfig = noCuts) }
         val workerA = BacktrackWorkerConfig(recipeA).materializeAlone(problem, objective, pools)
         val workerB = BacktrackWorkerConfig(recipeB).materializeAlone(problem, objective, pools)
         val portfolio = Portfolio.thompson(workers = listOf(workerA, workerB), lanes = 2).apply {

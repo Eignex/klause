@@ -13,7 +13,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -171,7 +173,9 @@ class BacktrackSessionTest {
         ).bake()
         val lpParams = BacktrackParams(
             randomSeed = 0L,
-            lpPlan = LpPlan(bounding = true, warmStart = true, learn = true, cuts = true, rootCutHarvest = true),
+            relaxation = LpBacktrackConfig(
+                lpPlan = LpPlan(bounding = true, warmStart = true, learn = true, cuts = true, rootCutHarvest = true),
+            ),
         )
 
         BacktrackSolver(intProblem).session().use { session ->
@@ -211,7 +215,7 @@ class BacktrackSessionTest {
             realUpper = doubleArrayOf(5.0),
         ).bake()
 
-        BacktrackSolver(realProblem).session().use { session ->
+        BacktrackSolver.withLp(realProblem).session().use { session ->
             session.push(Assumptions(ints = mapOf(0 to 2L)))
             assertIs<SolveResult.Unsat>(session.solve(BacktrackParams(randomSeed = 0L)))
             session.pop()
@@ -354,7 +358,7 @@ class BacktrackSessionTest {
         ).bake()
         val lpParams = BacktrackParams(
             randomSeed = 0L,
-            lpPlan = LpPlan(bounding = true, warmStart = true, learn = true),
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, warmStart = true, learn = true)),
         )
 
         BacktrackSolver(problem).session().use { session ->

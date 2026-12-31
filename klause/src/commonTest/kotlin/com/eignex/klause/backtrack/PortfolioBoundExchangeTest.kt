@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -63,7 +64,7 @@ class PortfolioBoundExchangeTest {
             var sharedFloor = Double.NEGATIVE_INFINITY
             val params = BacktrackParams(
                 randomSeed = 0L,
-                lpConfig = LpConfig.OFF,
+                relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF),
                 objectiveLowerBoundSink = { bound -> if (bound > sharedFloor) sharedFloor = bound },
                 objectiveLowerBoundSupplier = { sharedFloor },
             )
@@ -150,7 +151,7 @@ class PortfolioBoundExchangeTest {
             var sharedFloor = Double.NEGATIVE_INFINITY
             val params = BacktrackParams(
                 randomSeed = 0L,
-                lpConfig = LpConfig.OFF,
+                relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF),
                 objectiveLowerBoundSink = { bound -> if (bound > sharedFloor) sharedFloor = bound },
                 objectiveLowerBoundSupplier = { sharedFloor },
             )
@@ -194,7 +195,7 @@ class PortfolioBoundExchangeTest {
             val objective = LinearObjective(intCoefficients = longArrayOf(case.coeff), constant = case.constant)
             val params = BacktrackParams(
                 randomSeed = 0L,
-                lpConfig = LpConfig.OFF,
+                relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF),
                 objectiveLowerBoundSupplier = { case.suppliedFloor },
             )
 

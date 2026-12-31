@@ -18,6 +18,7 @@ import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.util.ArmCatalog
 
@@ -77,7 +78,7 @@ object BacktrackCatalog {
 
     private fun activity() = free { copy(variableSelector = ActivityBasedSearch(), valueSelector = Impact()) }
 
-    private fun lpArm(emphasis: LpEmphasis) = conflictDriven { copy(lpConfig = LpConfig(emphasis)) }
+    private fun lpArm(emphasis: LpEmphasis) = conflictDriven { withLp(lpConfig = LpConfig(emphasis)) }
 
     private fun objectiveGuided() = conflictDriven { copy(objectiveGuidedValues = true) }
 

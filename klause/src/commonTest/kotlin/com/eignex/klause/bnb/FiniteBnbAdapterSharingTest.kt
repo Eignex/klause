@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -48,8 +49,10 @@ class FiniteBnbAdapterSharingTest {
         val producerConfig = LpConfig(LpEmphasis.AGGRESSIVE)
         val producerParams = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = producerConfig,
-            cutExchange = PoolCutExchange(cutPool, origin = 0, tally = tally),
+            relaxation = LpBacktrackConfig(
+                lpConfig = producerConfig,
+                cutExchange = PoolCutExchange(cutPool, origin = 0, tally = tally),
+            ),
         )
         FiniteBnbSearch(
             problem = problem,
@@ -72,8 +75,10 @@ class FiniteBnbAdapterSharingTest {
         val consumerConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val consumerParams = BacktrackParams(
             randomSeed = 1L,
-            lpConfig = consumerConfig,
-            cutExchange = PoolCutExchange(cutPool, origin = 1, tally = tally),
+            relaxation = LpBacktrackConfig(
+                lpConfig = consumerConfig,
+                cutExchange = PoolCutExchange(cutPool, origin = 1, tally = tally),
+            ),
         )
         FiniteBnbSearch(
             problem = problem,
@@ -114,8 +119,10 @@ class FiniteBnbAdapterSharingTest {
 
         val consumerParams = BacktrackParams(
             randomSeed = 1L,
-            lpConfig = config,
-            cutExchange = PoolCutExchange(cutPool, origin = 1, tally = tally),
+            relaxation = LpBacktrackConfig(
+                lpConfig = config,
+                cutExchange = PoolCutExchange(cutPool, origin = 1, tally = tally),
+            ),
         )
         FiniteBnbSearch(
             problem = problem,
@@ -133,8 +140,10 @@ class FiniteBnbAdapterSharingTest {
             // Now a peer exports additional global cuts to the shared pool.
             val producerParams = BacktrackParams(
                 randomSeed = 0L,
-                lpConfig = config,
-                cutExchange = PoolCutExchange(cutPool, origin = 0, tally = tally),
+                relaxation = LpBacktrackConfig(
+                    lpConfig = config,
+                    cutExchange = PoolCutExchange(cutPool, origin = 0, tally = tally),
+                ),
             )
             FiniteBnbSearch(
                 problem = problem,
@@ -172,9 +181,11 @@ class FiniteBnbAdapterSharingTest {
         val config = LpConfig(LpEmphasis.AGGRESSIVE)
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = config,
             assumptions = Assumptions(ints = mapOf(0 to 0L)),
-            cutExchange = PoolCutExchange(cutPool, origin = 0),
+            relaxation = LpBacktrackConfig(
+                lpConfig = config,
+                cutExchange = PoolCutExchange(cutPool, origin = 0),
+            ),
         )
         FiniteBnbSearch(
             problem = problem,
@@ -195,7 +206,7 @@ class FiniteBnbAdapterSharingTest {
         val unconditioned = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = config),
+            params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = config)),
             lpConfig = config,
             solveContext = LpSolveContext.finite(true),
             sink = SolveStatsSink(backend = "bnb"),
@@ -234,7 +245,7 @@ class FiniteBnbAdapterSharingTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             globalVarBoundSink = { v, lo, hi -> varBounds.publish(v, lo, hi, origin = 0) },
             globalVarLowerSupplier = varBounds::lowerOf,
             globalVarUpperSupplier = varBounds::upperOf,
@@ -283,7 +294,7 @@ class FiniteBnbAdapterSharingTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             globalVarBoundSink = { v, lo, hi -> varBounds.publish(v, lo, hi, origin = 0) },
             globalVarLowerSupplier = varBounds::lowerOf,
             globalVarUpperSupplier = varBounds::upperOf,
@@ -327,7 +338,7 @@ class FiniteBnbAdapterSharingTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0, tally = tally),
         )
         FiniteBnbSearch(
@@ -369,7 +380,7 @@ class FiniteBnbAdapterSharingTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
         )
         FiniteBnbSearch(
@@ -404,7 +415,7 @@ class FiniteBnbAdapterSharingTest {
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
-            lpConfig = lpConfig,
+            relaxation = LpBacktrackConfig(lpConfig = lpConfig),
             clauseExchange = PoolClauseExchange(pool, origin = 0),
         )
         FiniteBnbSearch(
@@ -441,7 +452,7 @@ class FiniteBnbAdapterSharingTest {
         val workerA = FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 1L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 1L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
@@ -451,7 +462,7 @@ class FiniteBnbAdapterSharingTest {
         val workerB = FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 2L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 2L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },

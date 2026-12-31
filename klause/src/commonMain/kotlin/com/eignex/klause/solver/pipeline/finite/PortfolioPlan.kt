@@ -6,6 +6,8 @@ import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -147,8 +149,7 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
             solveBudgetMillis = solveBudgetMillis,
             propagationCancelFloor = if (solveBudgetMillis != null) 0 else base.propagationCancelFloor,
             onEvent = request.onEvent,
-            lpConfig = request.lpConfig,
-        ),
+        ).withLp(lpConfig = request.lpConfig),
         engineParams,
         allowSelectors = annotation == null,
         tuning = request.executionOptions.tuning.backtrack,
@@ -159,7 +160,7 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
     // and applied after the overrides for the same reason — the annotation outranks a `--param`.
     val annotated = annotation != null
     return FixedBacktrackPlan(
-        if (annotated) params.copy(lpPlan = params.lpPlan.copy(branching = false)) else params,
+        if (annotated) params.withLp(lpPlan = params.lpPlan.copy(branching = false)) else params,
         dryRun,
     )
 }

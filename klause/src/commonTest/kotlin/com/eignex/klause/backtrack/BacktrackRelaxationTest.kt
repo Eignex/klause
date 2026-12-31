@@ -5,7 +5,6 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -26,7 +25,7 @@ class BacktrackRelaxationTest {
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 3L))
-        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        val solver = BacktrackSolver(problem.bake())
         val result = assertIs<MinimizeResult.Optimal>(solver.minimize(objective))
         assertEquals(8.0, result.objective)
         assertEquals(4L, result.sample.intValue(0))
@@ -52,7 +51,7 @@ class BacktrackRelaxationTest {
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
-        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        val solver = BacktrackSolver(problem.bake())
         val result = assertIs<MinimizeResult.Optimal>(solver.minimize(objective))
         assertEquals(6.0, result.objective)
     }
@@ -70,7 +69,7 @@ class BacktrackRelaxationTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        val solver = BacktrackSolver(problem.bake())
         assertIs<SolveResult.Unknown>(solver.solve())
     }
 
@@ -88,7 +87,7 @@ class BacktrackRelaxationTest {
             realUpper = doubleArrayOf(2.0),
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        val solver = BacktrackSolver(problem.bake())
         assertIs<MinimizeResult.Unknown>(solver.minimize(objective))
     }
 }

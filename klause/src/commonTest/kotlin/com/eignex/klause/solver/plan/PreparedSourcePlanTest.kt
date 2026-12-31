@@ -22,6 +22,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.ScoringProjectionProvider
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
@@ -174,7 +175,7 @@ class PreparedSourcePlanTest {
         )
 
         val route = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
-        val result = BacktrackSolver(route.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withLp(route.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         val assignment = assertIs<com.eignex.klause.result.SolveResult.Sat>(result).assignment
         assertEquals(1L, assignment.intValue(0))

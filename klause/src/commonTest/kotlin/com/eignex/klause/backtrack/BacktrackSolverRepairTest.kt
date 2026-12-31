@@ -15,7 +15,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -49,11 +51,12 @@ class BacktrackSolverRepairTest {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 1L))
         val pins = Assumptions.None.withInt(0, 2L)
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true))
+        val params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)))
         val offers = mutableListOf<Long>()
         val context = LpSolveContext(onQuery = { offers.add(it.workLimit) })
 
-        BacktrackSolver(problem, context).openRepair(objective, params, deferredPreparation = true).use { repair ->
+        BacktrackSolver.withLp(problem, context).openRepair(objective, params, deferredPreparation = true)
+            .use { repair ->
             assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
             assertTrue(repair.beginExact(pins, 100L, BigFraction.ofLong(8L), ExecutionControl.Never))
             val step = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 32L)

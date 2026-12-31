@@ -8,7 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
@@ -116,7 +115,7 @@ class CoreRefinementTest {
         val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = mapOf(0 to 1L)),
             objectiveLowerBoundSink = { floors += it })
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 2, 100)), params,
-            LpSolveContext.Production, stratify = false)
+            stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -130,7 +129,7 @@ class CoreRefinementTest {
         val floors = mutableListOf<Double>()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
             BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }),
-            LpSolveContext.Production, stratify = false)
+            stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -146,7 +145,7 @@ class CoreRefinementTest {
         val floors = mutableListOf<Double>()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 7, 7)),
             BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }),
-            LpSolveContext.Production, stratify = false)
+            stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -162,7 +161,7 @@ class CoreRefinementTest {
         val floors = mutableListOf<Double>()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
             BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }),
-            LpSolveContext.Production, stratify = false)
+            stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -182,7 +181,7 @@ class CoreRefinementTest {
             BacktrackParams(
                 randomSeed = 0L,
                 assumptions = Assumptions(bools = mapOf(0 to false)),
-            ), LpSolveContext.Production,
+            ),
             coreRefinement = CoreRefinementMode.REASONS)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
@@ -215,7 +214,7 @@ class CoreRefinementTest {
         val objective = LinearObjective(weights)
         val publishedBounds = mutableListOf<Double>()
         val params = BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { publishedBounds += it })
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
+        val search = CoreGuidedSearch(problem, objective, params, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -259,7 +258,7 @@ class CoreRefinementTest {
         val objective = LinearObjective(weights)
         val publishedBounds = mutableListOf<Double>()
         val params = BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { publishedBounds += it })
-        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
+        val search = CoreGuidedSearch(problem, objective, params, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 

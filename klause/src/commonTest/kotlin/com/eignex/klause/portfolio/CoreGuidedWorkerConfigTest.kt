@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.SharedClause
@@ -118,7 +119,7 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(LongArray(5) { 1 })
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(
             numericalLp = true,
-            btEdit = { it.copy(nativeSat = false, lpPlan = LpPlan(bounding = true)) },
+            btEdit = { it.copy(nativeSat = false).withLp(lpPlan = LpPlan(bounding = true)) },
         )
         val facts = ProblemFacts.of(problem, problemProfileOf(problem, true), LpConfig.AGGRESSIVE, objective)
         val config = PortfolioComposition.compose(scenario, facts).filterIsInstance<CoreGuidedWorkerConfig>().single()

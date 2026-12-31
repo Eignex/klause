@@ -21,7 +21,9 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpExactState
@@ -134,7 +136,7 @@ class RealLeafOptimizationTest {
         for (sign in listOf(1.0, -1.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, sign, -sign))
 
-            val result = BacktrackSolver(oppositeMagnitudes.bake())
+            val result = BacktrackSolver.withLp(oppositeMagnitudes.bake())
                 .minimize(objective, BacktrackParams(randomSeed = 0L))
 
             assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective, "sign $sign")
@@ -146,7 +148,7 @@ class RealLeafOptimizationTest {
         for (sign in listOf(1.0, -1.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, sign))
 
-            val result = BacktrackSolver(membership(0.0, 0.5, 1.0).bake())
+            val result = BacktrackSolver.withLp(membership(0.0, 0.5, 1.0).bake())
                 .minimize(objective, BacktrackParams(randomSeed = 0L))
 
             val optimum = assertIs<MinimizeResult.Optimal>(result)
@@ -164,7 +166,7 @@ class RealLeafOptimizationTest {
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
 
-        val result = BacktrackSolver(source.bake()).minimize(objective, BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withLp(source.bake()).minimize(objective, BacktrackParams(randomSeed = 0L))
 
         assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
@@ -181,7 +183,9 @@ class RealLeafOptimizationTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
         val results = listOf(IndomainMin, IndomainMax).associateWith { selector ->
-            BacktrackSolver(source).minimize(objective, BacktrackParams(randomSeed = 0L, valueSelector = selector))
+            BacktrackSolver.withLp(source).minimize(
+                objective, BacktrackParams(randomSeed = 0L, valueSelector = selector),
+            )
         }
 
         assertEquals(listOf(0.0, 0.0), results.values.map { assertIs<MinimizeResult.Optimal>(it).objective })
@@ -208,8 +212,12 @@ class RealLeafOptimizationTest {
         val acceptance = FiniteSourceAcceptance(accepts, true)
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = selector,
             toleranceCheck = acceptance,
-            lpPlan = LpPlan(bounding = true, branching = false, probe = false, rootCutHarvest = false))
-        return BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true)).minimize(objective, params)
+            relaxation = LpBacktrackConfig(
+                lpPlan = LpPlan(bounding = true, branching = false, probe = false, rootCutHarvest = false),
+            ),
+        )
+        return BacktrackSolver.withLp(source.bake(), LpSolveContext.finite(numerical = true))
+            .minimize(objective, params)
     }
 
     @Test
@@ -223,7 +231,7 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `minimization should refute a leaf whose relaxation holds but no member does`() {
-        val result = BacktrackSolver(membership(0.0, 1.0).bake())
+        val result = BacktrackSolver.withLp(membership(0.0, 1.0).bake())
             .minimize(LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)), BacktrackParams(randomSeed = 0L))
 
         assertIs<MinimizeResult.Infeasible>(result)
@@ -457,12 +465,13 @@ class RealLeafOptimizationTest {
     fun `minimization should resume a paused leaf optimization across work slices`() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
         val params = BacktrackParams(randomSeed = 0L,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false))
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false)),
+        )
         var terminal: MinimizeResult? = null
         var paused = false
         var slices = 0
 
-        ResumableMinimize(BacktrackSolver(oppositeMagnitudes.bake()), objective, params).use { search ->
+        ResumableMinimize(BacktrackSolver.withLp(oppositeMagnitudes.bake()), objective, params).use { search ->
             while (terminal == null && slices++ < 512) {
                 terminal = search.runSlice(ExecutionControl.Never, 60_000L, 1L) {}
                 paused = paused || search.leafOptimizationPending
@@ -478,10 +487,10 @@ class RealLeafOptimizationTest {
         val problem = membership(0.0, 1.0).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
         val counted = PollStop()
-        BacktrackSolver(problem).minimize(objective, BacktrackParams(randomSeed = 0L, cancellation = counted))
+        BacktrackSolver.withLp(problem).minimize(objective, BacktrackParams(randomSeed = 0L, cancellation = counted))
 
         val results = listOf(counted.polls / 4, counted.polls / 2, counted.polls * 3 / 4).map { firing ->
-            BacktrackSolver(problem).minimize(objective, BacktrackParams(
+            BacktrackSolver.withLp(problem).minimize(objective, BacktrackParams(
                 randomSeed = 0L,
                 cancellation = PollStop(firing),
             ))

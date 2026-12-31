@@ -57,10 +57,15 @@ class LpEngineRootTest {
         val sink = SolveStatsSink("automatic-numerical-reuse")
         var offeredWork = 1L
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(32) { 1L }),
-            BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true,
-                probe = false, cuts = false, rootCutHarvest = false), lpConfig = null,
+            BacktrackParams(
+                randomSeed = 0L,
+                relaxation = LpBacktrackConfig(
+                    lpPlan = LpPlan(bounding = true, probe = false, cuts = false, rootCutHarvest = false),
+                    lpConfig = null,
+                ),
                 nodeBudget = NodeBudget(10_000L),
-                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours)).lpParams(),
+                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours),
+            ).lpParams(),
             sink, LpSolveContext(factory),
             nodeWorkAllowance = { offeredWork }).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))

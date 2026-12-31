@@ -6,6 +6,7 @@ import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolRef
@@ -140,9 +141,9 @@ class CompilerOptLoweringTest {
             com.eignex.klause.factor.arithmetic.Linear(intArrayOf(), doubleArrayOf(),
                 intArrayOf(compiled.realVarIdByName.getValue("f")), doubleArrayOf(1.0),
                 com.eignex.klause.ir.LinearOp.EQ, 0.5))
-        assertTrue(BacktrackSolver(restricted(unpinned).bake())
+        assertTrue(BacktrackSolver.withLp(restricted(unpinned).bake())
             .solve(BacktrackParams(randomSeed = 0L)) is SolveResult.Sat)
-        assertTrue(BacktrackSolver(restricted(pinned).bake())
+        assertTrue(BacktrackSolver.withLp(restricted(pinned).bake())
             .solve(BacktrackParams(randomSeed = 0L)) is SolveResult.Unsat)
     }
 

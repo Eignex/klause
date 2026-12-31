@@ -30,6 +30,7 @@ import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.localsearch.UnscoredCandidateCheck
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.NoPropagator
@@ -427,7 +428,7 @@ class PreparedFactorProjectionsTest {
         val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val providers = FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null })
 
-        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withLp(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
         val point = assertIs<SolveResult.Sat>(result).assignment
 
         assertTrue(point.exactReals!!.single() >= BigFraction.ONE)

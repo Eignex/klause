@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CORE_CONTINUATION_INITIAL_MILLIS
@@ -96,9 +97,17 @@ internal data class CoreGuidedWorkerConfig(
             workerLabel,
             site.armId,
             CoreGuidedSolver(
-                problem, LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine), maximumWork,
-                maximumMillis, coreRefinement, continueProductive, nativeWatchProjection = matched?.nativeProjection,
-                backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                problem,
+                LpBacktrackRelaxationProvider(
+                    LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
+                    lpTuning,
+                ),
+                maximumWork,
+                maximumMillis,
+                coreRefinement,
+                continueProductive,
+                nativeWatchProjection = matched?.nativeProjection,
+                backtrackTuning = backtrackTuning,
             ).session(),
             params,
             sourceObjective,

@@ -1,6 +1,7 @@
 package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.PreparingSatisfaction
@@ -16,9 +17,6 @@ import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
@@ -81,7 +79,7 @@ internal class CoreGuidedSearch(
     private val base: BakedProblem,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
-    private val lpSolveContext: LpSolveContext,
+    private val relaxation: BacktrackRelaxationProvider? = null,
     private val stratify: Boolean = true,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
@@ -91,7 +89,6 @@ internal class CoreGuidedSearch(
     retainQueryLearning: Boolean = true,
     private val nativeWatchProjection: PropagationProblem? = null,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : ResumableSearch,
     ReseedGuard,
     SlicePreparation {
@@ -151,12 +148,12 @@ internal class CoreGuidedSearch(
         CORE_QUERY_LEARNING_MAX_CLAUSES,
     )
     private val queryLearning = if (retainQueryLearning && base.numIntVars == 0 &&
-        !base.hasSymmetryBreaking && params.componentFactory == null && params.lpConfig == null &&
-        params.lpPlan.hasDefaultNumericalSettings() && params.integerRowLearning != true &&
+        !base.hasSymmetryBreaking && params.componentFactory == null && params.relaxation?.isActive != true &&
+        params.integerRowLearning != true &&
         retainedClauseLimit > 0
     ) CoreQueryLearning(retainedClauseLimit) else null
     private val canRebindSat = params.nativeSat != false && params.componentFactory == null &&
-        params.lpConfig == null && params.assumptions.deductions.isEmpty &&
+        params.relaxation?.isActive != true && params.assumptions.deductions.isEmpty &&
         params.maxDecisions == Long.MAX_VALUE && params.maxInstructions == null
     private var factors = ArrayList<Factor>().apply {
         addAll(base.factors)
@@ -196,9 +193,9 @@ internal class CoreGuidedSearch(
     private val queryStop = cancelledWhen({ outerToken.deadline() }, { outerToken.workScheduled() }) {
         outerToken() || allowanceExhausted
     }
-    private val coreProjection = if (params.componentFactory == null && params.lpConfig == null &&
-        params.lpPlan.hasDefaultNumericalSettings()
-    ) ExecutionControl { preparationToken() } else null
+    private val coreProjection = if (params.componentFactory == null && params.relaxation?.isActive != true) {
+        ExecutionControl { preparationToken() }
+    } else null
 
     // The delegate meters slice work; reading outer work constructs a live query-statistics snapshot.
     private var querySegment: ExecutionControl = ExecutionControl.Never
@@ -1016,12 +1013,13 @@ internal class CoreGuidedSearch(
                 propagationCancelFloor = 0,
                 maxDecisions = (params.decisionLimit - completedStats.search.nodes.sum.toLong()).coerceAtLeast(0L),
                 clauseExchange = queryClauseExchange,
-                cutExchange = null,
+                relaxation = params.relaxation?.withoutExternalState(),
                 objectiveBoundSupplier = null,
                 sharedIncumbents = null,
             )
-            val solver = BacktrackSolver(baked, lpSolveContext, nativeWatchProjection,
-                tuning = backtrackTuning, lpTuning = lpTuning)
+            val solver = BacktrackSolver(
+                baked, nativeWatchProjection, tuning = backtrackTuning, relaxation = relaxation,
+            )
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
                 { session: PropagationSession, refuted: Boolean ->

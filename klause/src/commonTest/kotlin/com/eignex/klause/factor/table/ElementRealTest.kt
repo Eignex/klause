@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
@@ -26,7 +27,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
 
-        val result = BacktrackSolver(source.bake()).minimize(
+        val result = BacktrackSolver.withLp(source.bake()).minimize(
             LinearObjective(realCoefficients = doubleArrayOf(-1.0)),
             BacktrackParams(randomSeed = 0),
         )
@@ -43,7 +44,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(4.0),
         )
 
-        val result = BacktrackSolver(source.bake()).minimize(
+        val result = BacktrackSolver.withLp(source.bake()).minimize(
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
             BacktrackParams(randomSeed = 0),
         )
@@ -60,7 +61,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(3.0),
         )
 
-        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0))
 
         assertEquals(2.5, assertIs<SolveResult.Sat>(result).assignment.reals[0])
     }
@@ -75,7 +76,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(3.0),
         )
 
-        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -89,7 +90,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(2.0),
         )
 
-        val result = BacktrackSolver(source.bake()).solve(
+        val result = BacktrackSolver.withLp(source.bake()).solve(
             BacktrackParams(
                 randomSeed = 0,
                 valueSelector = IndomainMin,
@@ -108,7 +109,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(2.0, 3.0),
         )
 
-        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0))
 
         assertEquals(3.0, assertIs<SolveResult.Sat>(result).assignment.reals[1])
     }

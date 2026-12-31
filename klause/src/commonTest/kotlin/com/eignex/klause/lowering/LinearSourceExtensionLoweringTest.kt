@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.sourceVariable
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -61,7 +62,7 @@ class LinearSourceExtensionLoweringTest {
             lower[1] = -1.0
             upper[1] = -1.0
             val pinned = model.withRealBounds(lower, upper)
-            val solver = BacktrackSolver(pinned.bake(), LpSolveContext.finite(numerical = true))
+            val solver = BacktrackSolver.withLp(pinned.bake(), LpSolveContext.finite(numerical = true))
             val params = BacktrackParams(
                 randomSeed = 0L, maxDecisions = 100L, toleranceCheck = tolerantAcceptance(pinned),
             )

@@ -13,12 +13,6 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SolverParams
-import com.eignex.klause.lp.bounding.LpAutoConfig
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpParams
-import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.ConditionedClauseExchange
@@ -256,13 +250,10 @@ data class BacktrackParams(
      */
     val sharingTimer: ((channel: SharingChannel, nanos: Long) -> Unit)? = null,
     /**
-     * Emphasis-driven LP-relaxation selector: an [LpEmphasis] cost ceiling plus per-technique overrides, resolved
-     * against the problem's structure by [LpAutoConfig.resolve]. Resolved flags are OR-ed onto [lpPlan], so an
-     * explicit flag is never turned off. `null` (default) uses [lpPlan] verbatim.
+     * Optional relaxation and cut-exchange configuration (for example, LP bounding configured via `withLp`).
+     * `null` (default) runs backtracking without a relaxation module.
      */
-    val lpConfig: LpConfig? = null,
-    /** Per-technique LP-relaxation plan; the default is all off. */
-    val lpPlan: LpPlan = LpPlan(),
+    val relaxation: BacktrackRelaxationConfig? = null,
     /**
      * Tolerance semantics for continuous leaves: a float LP optimum is accepted without exact certification if
      * this check accepts the completed sample, and an incumbent without exact reals is admitted when it passes
@@ -301,11 +292,6 @@ data class BacktrackParams(
      * (default) means no sharing.
      */
     val clauseExchange: ClauseExchange? = null,
-    /**
-     * Globally valid LP cut exchange invoked at each restart boundary; see [CutExchange]. Like [clauseExchange] it
-     * requires every participant to be built from the same problem. `null` (default) means no cut sharing.
-     */
-    val cutExchange: CutExchange? = null,
     /**
      * Whether to route an eligible pure-Boolean problem through the native-SAT lane
      * (two-watched-literal propagation). `null` (default) selects it exactly when the propagation projection is
@@ -385,26 +371,14 @@ data class BacktrackParams(
 
     override fun withLifetimeCancellation(cancellation: ExecutionControl): BacktrackParams =
         copy(cancellation = this.cancellation.withLifetime(cancellation))
-
-    /** The LP-bounding runtime's slice of these params (see [LpParams]) — what `LpEngine` consumes. */
-    fun lpParams(): LpParams {
-        val remaining = nodeBudget?.decisionsLeft()
-        val perNode = lpPlan.boundMaxOpsPerNode
-        val horizon = when {
-            remaining == null || perNode <= 0L -> null
-            remaining > Long.MAX_VALUE / perNode -> Long.MAX_VALUE
-            else -> remaining * perNode
-        }
-        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed)
-            .withComponentReuseWorkHorizon(horizon)
-    }
 }
 
 // No hook of the caller reaches the search except clauses the condition implies.
 internal fun BacktrackParams.exchangesOnlyConditionedClauses(): Boolean = componentFactory == null &&
     objectiveBoundSupplier == null && objectiveLowerBoundSupplier == null && sharedIncumbents == null &&
     globalVarLowerSupplier == null && globalVarUpperSupplier == null && toleranceCheck == null &&
-    cutExchange == null && (clauseExchange == null || clauseExchange is ConditionedClauseExchange) &&
+    relaxation?.exchangesExternalState != true &&
+    (clauseExchange == null || clauseExchange is ConditionedClauseExchange) &&
     improvedSolutionSink == null && pooledIncumbents == null
 
 internal fun BacktrackParams.requireClosableGap(problem: BakedProblem) {

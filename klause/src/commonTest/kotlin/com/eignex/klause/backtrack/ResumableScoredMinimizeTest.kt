@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
@@ -113,7 +114,7 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     fun `a score that reads a real variable should keep its best completion unproved`() {
         val objective = Objective { it.intValue(0) - it.reals[0] }
 
-        val result = BacktrackSolver(mixed).minimize(objective, inOrder)
+        val result = BacktrackSolver.withLp(mixed).minimize(objective, inOrder)
 
         val sample = assertIs<MinimizeResult.BestFound>(result).sample
         assertTrue(sample.reals[0] in 0.0..10.0 && sample.intValue(0) + sample.reals[0] <= 5.0 + 1e-9)
@@ -126,7 +127,7 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
             override fun evaluate(sample: Sample): Double = distanceFromTwo(sample)
         }
 
-        val result = BacktrackSolver(mixed).minimize(objective, inOrder)
+        val result = BacktrackSolver.withLp(mixed).minimize(objective, inOrder)
 
         assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
@@ -139,7 +140,7 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
             override fun admits(sample: Sample): Boolean = sample.intValue(0) != 2L
         }
 
-        val result = BacktrackSolver(mixed).minimize(objective, inOrder)
+        val result = BacktrackSolver.withLp(mixed).minimize(objective, inOrder)
 
         assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
     }
@@ -215,7 +216,7 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     fun `a linear objective should be proved over the real columns a score leaves open`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L), realCoefficients = doubleArrayOf(-1.0))
 
-        val result = BacktrackSolver(mixed).minimize(objective, inOrder)
+        val result = BacktrackSolver.withLp(mixed).minimize(objective, inOrder)
 
         assertEquals(-5.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }

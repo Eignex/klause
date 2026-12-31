@@ -7,7 +7,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -62,13 +64,15 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
                 }
             }
         } else null
-        val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMin, toleranceCheck = check,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false))
-        val baseline = assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(params))
+        val params = BacktrackParams(
+            randomSeed = 0L, valueSelector = IndomainMin, toleranceCheck = check,
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false)),
+        )
+        val baseline = assertIs<SolveResult.Sat>(BacktrackSolver.withLp(problem).solve(params))
         var result: SolveResult? = null
         var pausedNodes: Double? = null
 
-        BacktrackSolver(problem).resumableSolve(params).use { search ->
+        BacktrackSolver.withLp(problem).resumableSolve(params).use { search ->
             repeat(256) {
                 if (result == null) {
                     result = search.runSlice(ExecutionControl.Never, 60_000L, 1L)
@@ -139,7 +143,7 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
         @BeforeClass
         fun warmRuntime() {
             val fixture = UnresolvedRealLeafFixture(false)
-            BacktrackSolver(fixture.problem).solve(fixture.params)
+            BacktrackSolver.withLp(fixture.problem).solve(fixture.params)
         }
     }
 }

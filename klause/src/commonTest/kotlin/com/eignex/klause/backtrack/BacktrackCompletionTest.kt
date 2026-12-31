@@ -10,6 +10,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -55,7 +56,7 @@ class BacktrackCompletionTest {
 
     // Acceptance refuses floating points, so no leaf completes.
     private fun solve(source: Problem): SolveResult =
-        BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true))
+        BacktrackSolver.withLp(source.bake(), LpSolveContext.finite(numerical = true))
             .solve(BacktrackParams(
                 randomSeed = 0L,
                 toleranceCheck = tolerantAcceptance(source, exactPointsOnly = true),

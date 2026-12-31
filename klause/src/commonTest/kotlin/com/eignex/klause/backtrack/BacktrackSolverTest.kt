@@ -26,6 +26,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
@@ -503,7 +504,10 @@ class BacktrackSolverTest {
         for (reification in Linear.Reification.entries) {
             for (bounding in listOf(false, true)) {
                 val problem = pairWithinEight(reification)
-                val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
+                val params = BacktrackParams(
+                    randomSeed = 0L,
+                    relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = bounding)),
+                )
 
                 val result = BacktrackSolver(problem.bake()).minimize(objective, params)
 

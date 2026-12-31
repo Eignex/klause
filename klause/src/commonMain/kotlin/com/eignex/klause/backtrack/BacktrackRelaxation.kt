@@ -20,6 +20,36 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+/** Opaque runtime handle bound by a relaxation module to a [BacktrackRelaxationConfig]. */
+class BacktrackRelaxationHandle internal constructor(
+    internal val provider: BacktrackRelaxationProvider,
+)
+
+/**
+ * Optional relaxation configuration carried by [BacktrackParams]. Relaxation modules
+ * (such as LP bounding and cut exchange) implement this contract without adding dependencies
+ * to backtracking itself.
+ */
+interface BacktrackRelaxationConfig {
+    /** Whether this configuration enables any non-default numerical relaxation or cut settings. */
+    val isActive: Boolean
+
+    /** Whether this configuration exchanges external state such as global cuts across workers. */
+    val exchangesExternalState: Boolean
+
+    /** Whether native cumulative unary-subset propagation may run alongside this relaxation. */
+    val permitsCumulativeUnarySubsets: Boolean
+
+    /** Return an equivalent configuration with external state sharing disabled, or `null` if none remains. */
+    fun withoutExternalState(): BacktrackRelaxationConfig?
+
+    /** Short human-readable summary for [BacktrackSolver.describe]. */
+    fun describe(): String
+
+    /** Runtime relaxation provider bound to this configuration when the solver carries none of its own. */
+    fun runtimeHandle(): BacktrackRelaxationHandle
+}
+
 internal class RelaxationNogood(val literals: IntArray, val registered: Boolean)
 
 internal interface BacktrackSearchResource : AutoCloseable {
