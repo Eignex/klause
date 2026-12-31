@@ -2662,22 +2662,7 @@ internal class RevisedSimplex(
         val basis = captureBasis(captureEligible = basisCaptureEligible)
         optimalBasis = basis
         optimalPrimal = primal
-        val exactState = model.exactState
-        val reuseDuals = checkedDuals == null && !costPerturbation.active && dualValuesCached &&
-            exactState != null && cachedDualObjective === exactState.model.objective &&
-            cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
-            observations.pivots == 0 && observations.refactorizations == 0
-        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
-        if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
-            dualValuesCached = true
-            cachedDualObjective = exactState.model.objective
-            cachedDualScaleVersion = numerical.version
-            cachedDualCostExponent = numerical.costExponent
-        } else {
-            invalidateDualCache()
-        }
-        recordDegeneracy(scaledDuals)
-        val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
+        val y = sourceDuals(checkedDuals)
         val depth = model.exactState?.depth ?: 0
         if (!deferUnscaledSourceDiagnostics || (numerical.applied && depth == 0)) {
             recordSourceResiduals(beta, y)
@@ -2709,6 +2694,25 @@ internal class RevisedSimplex(
         optimal = optimal,
         exactState = model.exactState,
     )
+
+    private fun sourceDuals(checkedDuals: DoubleArray?): DoubleArray {
+        val exactState = model.exactState
+        val reuseDuals = checkedDuals == null && !costPerturbation.active && dualValuesCached &&
+            exactState != null && cachedDualObjective === exactState.model.objective &&
+            cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
+            observations.pivots == 0 && observations.refactorizations == 0
+        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
+        if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
+            dualValuesCached = true
+            cachedDualObjective = exactState.model.objective
+            cachedDualScaleVersion = numerical.version
+            cachedDualCostExponent = numerical.costExponent
+        } else {
+            invalidateDualCache()
+        }
+        recordDegeneracy(scaledDuals)
+        return DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
+    }
 
     private fun objectiveAt(beta: DoubleArray): Double {
         // The shifted model's constant includes the objective contribution from its origins.
@@ -2837,22 +2841,7 @@ internal class RevisedSimplex(
         solvedExactState = model.exactState
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
-        val exactState = model.exactState
-        val reuseDuals = checkedDuals == null && !costPerturbation.active && dualValuesCached &&
-            exactState != null && cachedDualObjective === exactState.model.objective &&
-            cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
-            observations.pivots == 0 && observations.refactorizations == 0
-        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
-        if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
-            dualValuesCached = true
-            cachedDualObjective = exactState.model.objective
-            cachedDualScaleVersion = numerical.version
-            cachedDualCostExponent = numerical.costExponent
-        } else {
-            invalidateDualCache()
-        }
-        recordDegeneracy(scaledDuals)
-        val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
+        val y = sourceDuals(checkedDuals)
         recordSourceResiduals(beta, y)
         val basis = captureBasis(captureEligible = basisCaptureEligible)
         return@profiled floatResult(basis, obj, y, primal, optimal = false)
