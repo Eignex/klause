@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -29,15 +30,18 @@ import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
 
-internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
+@InternalKlauseApi
+fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
 
 // A positive tolerance uses MiniZinc's float_lt_EPS margin independently of its feasibility slack.
-internal fun SourceTolerance?.strictMargin(): BigFraction =
+@InternalKlauseApi
+fun SourceTolerance?.strictMargin(): BigFraction =
     if (this == null || isExact) BigFraction.ZERO else STRICT_REAL_MARGIN
 
 // The strict margin in source units on row `factorId` of `rowScale`: `margin * 2^-p`, matching the
 // LP engine's equilibration so scaled coefficients keep a `1e-6` separation on the equilibrated row.
-internal fun strictRowMargin(
+@InternalKlauseApi
+fun strictRowMargin(
     margin: BigFraction,
     rowScale: ToleranceRowScale?,
     factorId: Int,
@@ -49,18 +53,21 @@ internal fun strictRowMargin(
 // Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as a
 // closed margin row `a·x <= b - margin * 2^-p`. Acceptance caps its slack at a tenth of that margin so the boundary
 // `a·x = b` stays refused.
-internal fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
+@InternalKlauseApi
+fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
     margin > BigFraction.ZERO && this is Linear && isUnconditional && isSingleComparison &&
         realConstants?.strict == true
 
 // The closed row a strict row states under a positive `margin`: `a·x <= b - margin`, or `a·x >= b + margin`.
-internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
+@InternalKlauseApi
+fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
     require(strict && (op == LinearOp.LE || op == LinearOp.GE)) { "only a strict inequality keeps a margin" }
     return ExactComparison(ordered, if (op == LinearOp.LE) bound - margin else bound + margin, op, false, hasReals)
 }
 
 // The closed source row a strict `Linear` states under a positive `margin`, over the same coordinates.
-internal fun Linear.marginRow(
+@InternalKlauseApi
+fun Linear.marginRow(
     margin: BigFraction,
     targetOp: LinearOp = this.op,
     targetReification: Linear.Reification = this.reification,
@@ -88,7 +95,8 @@ internal fun Linear.marginRow(
 
 // `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent
 // `rowExponent` reads the absolute tolerance on its scaled form; declarations and residual rows read exponent zero.
-internal fun capturedSourceSlack(
+@InternalKlauseApi
+fun capturedSourceSlack(
     policy: SourceTolerance?,
     bound: BigFraction,
     magnitude: BigFraction = BigFraction.ZERO,
@@ -102,7 +110,8 @@ internal fun capturedSourceSlack(
 // Whether two evaluations `value` and `optimum` of one point's objective agree within the gap of `policy`:
 // `abs(value - optimum) <= max(absolute, relative * scale)`, where `scale` is the sum of the point's absolute objective
 // term activities. A missing or zero policy requires equal values. The gap proves no bound of its own.
-internal fun withinOptimalityGap(
+@InternalKlauseApi
+fun withinOptimalityGap(
     policy: OptimalityTolerance?,
     value: BigFraction,
     optimum: BigFraction,
@@ -116,7 +125,8 @@ internal fun withinOptimalityGap(
 
 // The tolerance verdict of a projected source point: every real declaration and every relation over a real
 // coordinate holds within `policy`, and integer rows with a captured linear form read the same slack.
-internal fun verifyCapturedRealTolerance(
+@InternalKlauseApi
+fun verifyCapturedRealTolerance(
     source: Problem,
     sample: Sample,
     policy: SourceTolerance,
@@ -127,14 +137,16 @@ internal fun verifyCapturedRealTolerance(
     RealToleranceScope.of(source).verify(source, sample, policy, cancellation, integerRows, rowScaleOverride)
 
 // Whether some relation over real coordinates reads a positive feasibility slack.
-internal fun Problem.readsRealSlack(): Boolean {
+@InternalKlauseApi
+fun Problem.readsRealSlack(): Boolean {
     val policy = semantics.effective.feasibilityTolerance
     return policy != null && !policy.isExact && numRealVars > 0 && RealToleranceScope.of(this).readsSlack
 }
 
 // Whether acceptance reads a positive feasibility slack anywhere: in every row of a format that leaves its floats
 // untyped, and otherwise in a relation over real coordinates.
-internal fun Problem.readsToleranceSlack(): Boolean =
+@InternalKlauseApi
+fun Problem.readsToleranceSlack(): Boolean =
     if (semantics.effective.floats == null) semantics.relaxesFeasibility else readsRealSlack()
 
 // Acceptance of numerical real completions checks declarations even when no relation reads a real coordinate.
@@ -143,7 +155,8 @@ internal fun Problem.readsToleranceSlack(): Boolean =
 // coordinates that share a relation form a component, and a component that contains a relation without one holds
 // exactly, declarations included, so such a relation never decides how an unrelated component is judged. Factors
 // over integers and Booleans alone are left to the engine that enforces them.
-internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionControl): FiniteSourceAcceptance? {
+@InternalKlauseApi
+fun capturedRealAcceptance(source: Problem, cancellation: ExecutionControl): FiniteSourceAcceptance? {
     val policy = source.semantics.effective.feasibilityTolerance
     if (policy == null || policy.isExact || source.numRealVars == 0) return null
     val scope = RealToleranceScope.of(source)
@@ -173,7 +186,8 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 // `v` and `r - v * y = 0` holds within the slack, where choice guards name the selected member. A real
 // disequality holds exactly. A disjunction that states more than one equality, and any other relation, has no
 // tolerance reading, so its component holds exactly.
-internal class RealToleranceScope private constructor(
+@InternalKlauseApi
+class RealToleranceScope private constructor(
     private val relations: IntArray,
     private val integerRows: IntArray,
     private val exact: BooleanArray,
@@ -235,6 +249,7 @@ internal class RealToleranceScope private constructor(
         else Verification.Accepted(Candidate(sample, Unit))
     }
 
+    @InternalKlauseApi
     companion object {
         fun of(source: Problem): RealToleranceScope {
             val relations = IntArrayList()
@@ -268,7 +283,8 @@ internal class RealToleranceScope private constructor(
 
 // How `RealToleranceScope` reads a relation over real coordinates. A relation without a reading holds its component
 // exactly.
-internal enum class ToleranceReading {
+@InternalKlauseApi
+enum class ToleranceReading {
     // Active non-strict rows within the slack; strict rows, disequalities and false activators exactly.
     ROWS,
 
@@ -279,7 +295,8 @@ internal enum class ToleranceReading {
     EXACT,
 }
 
-internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
+@InternalKlauseApi
+fun Factor.toleranceReading(): ToleranceReading? = when (this) {
     is AllDifferent -> if (isAffine) ToleranceReading.EXACT else null
     is RealFiniteDomain -> ToleranceReading.COORDINATES
     is Abs -> if (isReal) ToleranceReading.COORDINATES else null
@@ -298,7 +315,9 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
 }
 
 // Whether this relation over real coordinates has a tolerance reading, as `RealToleranceScope` defines it.
-internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
+@InternalKlauseApi
+fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
 
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
-internal val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE
+@InternalKlauseApi
+val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE

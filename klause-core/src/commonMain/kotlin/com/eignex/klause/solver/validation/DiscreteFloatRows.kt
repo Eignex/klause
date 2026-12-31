@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
@@ -11,7 +12,8 @@ import com.eignex.util.collections.IntArrayList
 
 // The rows of `problem` with binary64 constants over integers and Booleans alone. They have no propagator, and an LP
 // states a strict one as its closure, so each point an engine completes is checked against them.
-internal class DiscreteFloatRows(private val problem: Problem) {
+@InternalKlauseApi
+class DiscreteFloatRows(private val problem: Problem) {
     private val factorIds = problem.factors.indices.filter { id ->
         val factor = problem.factors[id]
         factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()
@@ -56,7 +58,8 @@ internal class DiscreteFloatRows(private val problem: Problem) {
 }
 
 // The verdict of the binary64 rows over discrete columns on `candidate`, whose reals they leave open.
-internal fun DiscreteFloatRows.decide(candidate: Sample, cancellation: ExecutionControl): Completion {
+@InternalKlauseApi
+fun DiscreteFloatRows.decide(candidate: Sample, cancellation: ExecutionControl): Completion {
     var work = 0L
     val violated = violatedBy(candidate, cancellation.counting { work += it })
     return when {
