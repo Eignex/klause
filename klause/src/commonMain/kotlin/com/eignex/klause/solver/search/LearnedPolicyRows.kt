@@ -436,13 +436,7 @@ internal class LearnedClauseQueue {
     }
 
     inline fun compactRetired(charge: () -> Unit = {}, isRetired: (Int) -> Boolean) {
-        var kept = 0
-        for (i in head until ids.size) {
-            charge()
-            val item = ids[i]
-            if (!isRetired(item)) ids[kept++] = item
-        }
-        ids.truncateTo(kept)
+        ids.compactRetiredIds(from = head, charge = charge, isRetired = isRetired)
         head = 0
         sweep.reset()
     }
@@ -453,14 +447,7 @@ internal class LearnedClauseQueue {
         charge: () -> Unit = {},
         keepRemapped: (Int) -> Boolean = { true },
     ) {
-        var kept = 0
-        for (i in head until ids.size) {
-            charge()
-            val oldIndex = ids[i] - baseOffset
-            val next = remap[oldIndex]
-            if (next >= 0 && keepRemapped(next)) ids[kept++] = baseOffset + next
-        }
-        ids.truncateTo(kept)
+        ids.remapIds(remap, baseOffset, from = head, charge = charge, keepRemapped = keepRemapped)
         head = 0
         sweep.reset()
     }
@@ -536,9 +523,13 @@ internal class LearnedRecheckQueue {
     }
 }
 
-internal inline fun IntArrayList.compactRetiredIds(charge: () -> Unit = {}, isRetired: (Int) -> Boolean) {
+internal inline fun IntArrayList.compactRetiredIds(
+    from: Int = 0,
+    charge: () -> Unit = {},
+    isRetired: (Int) -> Boolean,
+) {
     var kept = 0
-    for (i in 0 until size) {
+    for (i in from until size) {
         charge()
         val id = this[i]
         if (!isRetired(id)) this[kept++] = id
@@ -549,11 +540,12 @@ internal inline fun IntArrayList.compactRetiredIds(charge: () -> Unit = {}, isRe
 internal inline fun IntArrayList.remapIds(
     remap: IntArray,
     baseOffset: Int = 0,
+    from: Int = 0,
     charge: () -> Unit = {},
     keepRemapped: (Int) -> Boolean = { true },
 ) {
     var kept = 0
-    for (i in 0 until size) {
+    for (i in from until size) {
         charge()
         val next = remap[this[i] - baseOffset]
         if (next >= 0 && keepRemapped(next)) this[kept++] = baseOffset + next

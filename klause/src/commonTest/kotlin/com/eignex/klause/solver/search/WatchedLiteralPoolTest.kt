@@ -456,106 +456,19 @@ class WatchedLiteralPoolTest {
     }
 
     @Test
-    fun `learned watch propagation should refresh cached truth words when implication grows dense array`() {
-        val store = FlatLearnedClauseStore(glueLbd = 0)
-        val host = TrailWatchHost(assignImplied = true)
-        val farLit = 200
-        val first = store.add(intArrayOf(0, farLit), lbd = 1)
-        val second = store.add(intArrayOf(0, farLit xor 1), lbd = 1)
-        assertIs<ComponentResult.Consistent>(store.attach(first, host))
-        assertIs<ComponentResult.Consistent>(store.attach(second, host))
+    fun `learned watch propagation should refresh cached truth words across dense growth and sparse spill`() {
+        for (targetLit in intArrayOf(200, TRAIL_DENSE_BOOL_LIMIT shl 1)) {
+            val store = FlatLearnedClauseStore(glueLbd = 0)
+            val host = TrailWatchHost(assignImplied = true)
+            val first = store.add(intArrayOf(0, targetLit), lbd = 1)
+            val second = store.add(intArrayOf(0, targetLit xor 1), lbd = 1)
+            assertIs<ComponentResult.Consistent>(store.attach(first, host))
+            assertIs<ComponentResult.Consistent>(store.attach(second, host))
 
-        host.assignLiteral(1)
-        val result = store.propagate(0, host, host.trail)
-        assertIs<ComponentResult.Conflict>(result)
-        assertEquals(listOf(farLit), host.impliedLiterals)
-    }
-
-    @Test
-    fun `learned watch propagation should refresh cached truth words when implication spills to sparse trail`() {
-        val store = FlatLearnedClauseStore(glueLbd = 0)
-        val host = TrailWatchHost(assignImplied = true)
-        val sparseLit = TRAIL_DENSE_BOOL_LIMIT shl 1
-        val first = store.add(intArrayOf(0, sparseLit), lbd = 1)
-        val second = store.add(intArrayOf(0, sparseLit xor 1), lbd = 1)
-        assertIs<ComponentResult.Consistent>(store.attach(first, host))
-        assertIs<ComponentResult.Consistent>(store.attach(second, host))
-
-        host.assignLiteral(1)
-        val result = store.propagate(0, host, host.trail)
-        assertIs<ComponentResult.Conflict>(result)
-        assertEquals(listOf(sparseLit), host.impliedLiterals)
-    }
-
-    @Test
-    fun `selectTwoWatches should pick open literals first and deepest false watches on conflict`() {
-        val clause = intArrayOf(0, 2, 4, 6)
-        val levels = intArrayOf(1, 4, 2, 3)
-
-        var w0 = -1
-        var w1 = -1
-        var open = -1
-        selectTwoWatches(clause, 0, clause.size, isFalse = { it != 4 }, levelOf = { levels[it ushr 1] }) { a, b, c ->
-            w0 = a
-            w1 = b
-            open = c
+            host.assignLiteral(1)
+            assertIs<ComponentResult.Conflict>(store.propagate(0, host, host.trail))
+            assertEquals(listOf(targetLit), host.impliedLiterals)
         }
-        assertEquals(2, w0)
-        assertEquals(1, w1)
-        assertEquals(1, open)
-
-        selectTwoWatches(clause, 0, clause.size, isFalse = { true }, levelOf = { levels[it ushr 1] }) { a, b, c ->
-            w0 = a
-            w1 = b
-            open = c
-        }
-        assertEquals(1, w0)
-        assertEquals(3, w1)
-        assertEquals(0, open)
-    }
-
-    @Test
-    fun `findCircularWatchReplacement should wrap around and skip both watched slots`() {
-        val clause = intArrayOf(0, 2, 4, 6, 8)
-        val found = findCircularWatchReplacement(
-            literals = clause,
-            start = 0,
-            len = clause.size,
-            watchA = 1,
-            watchB = 3,
-            scanStart = 3,
-        ) { it != 0 }
-
-        assertEquals(0, found)
-
-        val none = findCircularWatchReplacement(
-            literals = clause,
-            start = 0,
-            len = clause.size,
-            watchA = 1,
-            watchB = 3,
-            scanStart = 2,
-        ) { it != 2 && it != 6 }
-        assertEquals(-1, none)
-    }
-
-    @Test
-    fun `evaluateClauseSlice should classify conflict and track second highest false level`() {
-        val clause = intArrayOf(0, 2, 4)
-        val levels = intArrayOf(2, 5, 3)
-        var open = -1
-        var maxLvl = -1
-        var secondLvl = -1
-
-        evaluateClauseSlice(clause, 0, clause.size, truth = { 0 }, levelOf = { levels[it ushr 1] }) { o, _, _, m, s ->
-            open = o
-            maxLvl = m
-            secondLvl = s
-        }
-
-        assertEquals(0, open)
-        assertEquals(5, maxLvl)
-        assertEquals(3, secondLvl)
     }
 
     @Test

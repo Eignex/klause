@@ -812,7 +812,7 @@ internal class FlatLearnedClauseStore(
             falsified, watching,
             admit = { entry ->
                 work++
-                val live = !checkRetired || !isRetired(watchClause(entry))
+                val live = !checkRetired || !isRetired(watchPostingClause(entry))
                 if (live) visits++
                 live
             },
@@ -1258,7 +1258,7 @@ internal class FlatLearnedClauseStore(
         while (cursor > 0) {
             budget.fund(1L)
             val next = cursor - 1
-            if (list[next] == DEAD_WATCH || isRetired(watchClause(list[next]))) {
+            if (list[next] == DEAD_WATCH || isRetired(watchPostingClause(list[next]))) {
                 if (watchScan.list === list) watchScan.reset()
                 val last = list.size - 1
                 if (next != last) {
@@ -1335,12 +1335,12 @@ internal class FlatLearnedClauseStore(
 
     private fun updateWatchBlocker(literal: Int, pos: Int, blocker: Int, clauseId: Int) {
         val list = watchesOf(literal) ?: return
-        list[pos] = packWatch(blocker, clauseId, binary = false)
+        list[pos] = packWatchPosting(blocker, clauseId, binary = false)
     }
 
     private fun onWatchMoved(listLiteral: Int, entry: Long, from: Int, to: Int) {
         if (entry == DEAD_WATCH) return
-        val id = watchClause(entry)
+        val id = watchPostingClause(entry)
         val positions = watchPositions
         val first = 2 * id
         val p0 = positions[first]
