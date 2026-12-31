@@ -66,6 +66,11 @@ internal data class BnbTuning(
     // cap and reload the saved ancestor warm-start basis instead.
     val nodeLpCompactRetiredRows: Int = 32,
     val nodeLpLiveReuseMaxPopDepth: Int = 2,
+    // Maximum consecutive unwidened-refuted (slack-open) infeasible node LP solves kept on live factors before
+    // escalating to a cold retry and discarding retained factors: follows `roundingHeuristicCadence` (8) so
+    // short slack-open runs stay 100% warm-started (`QPLIB_3814`, `elf`), while sustained trapped plunges
+    // (`QPLIB_3385`) discard the basis and retry cold to recover optimal or slack-refuted outcomes.
+    val nodeLpUnwidenedInfeasibleStreakLimit: Int = 8,
     // Adaptive strong-branching probing caps: per-side simplex iteration limit matches average node solve cost
     // (probeSideNodeIterationFactor = 1 * avgNodeLpIterations, clamped to [probeMinIterationsPerSide,
     // BnbConfig.maxProbeIterationsPerSide]) so each probe side stays bounded by one typical node solve; probing
@@ -247,6 +252,9 @@ internal data class BnbTuning(
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
         require(nodeLpLiveReuseMaxPopDepth >= 0) { "nodeLpLiveReuseMaxPopDepth must be >= 0" }
+        require(nodeLpUnwidenedInfeasibleStreakLimit >= 0) {
+            "nodeLpUnwidenedInfeasibleStreakLimit must be >= 0"
+        }
         require(probeSideNodeIterationFactor >= 1) { "probeSideNodeIterationFactor must be >= 1" }
         require(probeMinIterationsPerSide >= 1) { "probeMinIterationsPerSide must be >= 1" }
         require(probeNodeBudgetDivisor >= 1) { "probeNodeBudgetDivisor must be >= 1" }

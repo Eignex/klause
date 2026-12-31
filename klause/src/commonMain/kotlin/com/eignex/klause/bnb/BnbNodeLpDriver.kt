@@ -26,12 +26,24 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.saturatedAdd
 
+internal enum class NodeInfeasibleCheck {
+    // The ray refutes the model even after any source tolerance slack, so the node can be pruned.
+    REFUTED,
+
+    // The ray refutes the unwidened LP (confirming the solve and basis are valid), but not after tolerance slack.
+    UNWIDENED_REFUTED,
+
+    // The ray does not refute even the unwidened LP, so a warm start may be numerically trapped and should retry.
+    UNREFUTED,
+}
+
 internal data class NodeLpSolveOutcome(
     val termination: LpFloatTermination?,
     val result: FloatLpResult?,
     val pivots: Int,
     val paused: Boolean = false,
-    val infeasibleRefuted: Boolean? = null,
+    val infeasibleCheck: NodeInfeasibleCheck? = null,
+    val basisDiscarded: Boolean = false,
 )
 
 internal interface BnbPrimalLpScope {
@@ -64,14 +76,19 @@ internal class BnbNodeLpDriver(
 ) : AutoCloseable {
     private val compactRetiredRows = tuning.nodeLpCompactRetiredRows
     private val liveReuseMaxPopDepth = tuning.nodeLpLiveReuseMaxPopDepth
+    private val unwidenedInfeasibleStreakLimit = tuning.nodeLpUnwidenedInfeasibleStreakLimit
     private val active = BnbPath()
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
     private var liveBasisReusable = false
+    private var lastSolveUsedLive = false
     private var lastSolveUsedWarm = false
     private var shallowBacktrackReusable = false
+    private var consecutiveUnwidenedRefuted = 0
     private var pendingFloatNode: BnbNode? = null
+    private var pendingFloatUsedLive = false
+    private var pendingFloatUsedWarm = false
     private val localRowOrigins = MutableLongObjectMap<Any>()
     private val scopedOriginDepths = IntArrayList()
     private val scopedOriginIds = LongArrayList()
@@ -102,7 +119,7 @@ internal class BnbNodeLpDriver(
         stop: ExecutionControl = ExecutionControl.Never,
     ): Boolean? {
         if (hasPendingFloat(target) && extraBounds.isEmpty() && extraRows.isEmpty()) return true
-        pendingFloatNode = null
+        clearPendingFloat()
         var popLevels = 0
         var lcaDepth = 0
         var lcaShared = 0
@@ -164,7 +181,7 @@ internal class BnbNodeLpDriver(
         localRows: List<BnbLocalRow>,
         stop: ExecutionControl,
     ): Boolean? {
-        if (boundChanges.isNotEmpty() || localRows.isNotEmpty()) pendingFloatNode = null
+        if (boundChanges.isNotEmpty() || localRows.isNotEmpty()) clearPendingFloat()
         if (boundChanges.isNotEmpty()) {
             when (solver.assertBounds(buildBoundAssertions(boundChanges), stop)) {
                 is LpBoundBatchResult.Declined -> return null
@@ -232,12 +249,13 @@ internal class BnbNodeLpDriver(
         pause: (() -> Boolean)? = null,
     ): Pair<LpFloatTermination?, FloatLpResult?> {
         val resuming = hasPendingFloat(node)
-        if (!resuming) pendingFloatNode = null
+        if (!resuming) clearPendingFloat()
         val reuseLive = !resuming && liveBasisReusable && (
             lastSolvedNode === node ||
                 (node.parent != null && lastSolvedNode === node.parent) ||
                 shallowBacktrackReusable
             )
+        lastSolveUsedLive = reuseLive
         lastSolveUsedWarm = reuseLive || (!resuming && warm != null)
         shallowBacktrackReusable = false
         val effectiveWarm = if (resuming || reuseLive) {
@@ -262,7 +280,7 @@ internal class BnbNodeLpDriver(
             pendingFloatNode = node
             return null to null
         }
-        pendingFloatNode = null
+        clearPendingFloat()
         val term = solver.lastFloatTermination
         val solvedClean = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
             term == LpFloatTermination.INFEASIBLE_CANDIDATE
@@ -272,9 +290,11 @@ internal class BnbNodeLpDriver(
         return term to attempt?.second
     }
 
-    // Solve the currently synced node LP, once more from a cold start when a warm start ends in numerical trouble
-    // or an unrefuted infeasibility candidate. Returns the last attempt with the pivots of both, or `paused = true`
-    // when preempted mid-LP with state kept.
+    // Solve the currently synced node LP. When live retained LU factors fail numerically or return a spurious
+    // `UNREFUTED` infeasibility candidate, refactorize a saved `warm` basis before falling back to a single cold
+    // start. When the ray refutes the unwidened LP (`UNWIDENED_REFUTED`) and is only kept open by source tolerance
+    // slack, keep the clean live basis without retrying cold. Returns the last attempt with the pivots of all
+    // attempts, or `paused = true` when preempted mid-LP with state kept.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     fun solveNodeFloat(
         node: BnbNode,
@@ -283,58 +303,119 @@ internal class BnbNodeLpDriver(
         stats: LpStatsSink,
         pause: (() -> Boolean)? = null,
         allowance: LpFloatAllowance? = null,
-        refutesInfeasible: ((ExecutionControl) -> Boolean)? = null,
+        checkInfeasible: ((ExecutionControl) -> NodeInfeasibleCheck)? = null,
     ): NodeLpSolveOutcome {
         var pivots = 0
-        var reusedWarm = false
+        var lastUsedLive = false
+        var lastUsedWarm = false
         fun attempt(basis: Basis?): Pair<LpFloatTermination?, FloatLpResult?> {
-            if (!hasPendingFloat(node)) stats.observeSolve()
+            val resuming = hasPendingFloat(node)
+            val resumedUsedLive = pendingFloatUsedLive
+            val resumedUsedWarm = pendingFloatUsedWarm
+            if (!resuming) stats.observeSolve()
             val solved = solveCurrentFloat(node, basis, stop, allowance = allowance, pause = pause)
             val metrics = solver.lastMetrics
             stats.observeEngineCost(LpRoute.NODE, metrics)
             pivots += metrics.pivots
-            reusedWarm = lastSolveUsedWarm || metrics.warmHits > 0 || basis != null
+            if (resuming) {
+                lastUsedLive = resumedUsedLive
+                lastUsedWarm = resumedUsedWarm || metrics.warmHits > 0
+            } else {
+                lastUsedLive = lastSolveUsedLive
+                lastUsedWarm = lastSolveUsedWarm || metrics.warmHits > 0 || basis != null
+            }
+            if (hasPendingFloat(node)) {
+                pendingFloatUsedLive = lastUsedLive
+                pendingFloatUsedWarm = lastUsedWarm
+            }
             return solved
         }
+
+        fun classifyInfeasible(term: LpFloatTermination?): NodeInfeasibleCheck? =
+            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE && checkInfeasible != null && !stop()) {
+                checkInfeasible(stop)
+            } else {
+                null
+            }
+
+        val unwidenedEscalated = consecutiveUnwidenedRefuted >= unwidenedInfeasibleStreakLimit
+
+        fun needsRetry(
+            term: LpFloatTermination?,
+            infeasibleCheck: NodeInfeasibleCheck?,
+            escalateUnwidened: Boolean,
+        ): Boolean =
+            (term == LpFloatTermination.INFEASIBLE_CANDIDATE && (
+                infeasibleCheck == NodeInfeasibleCheck.UNREFUTED ||
+                    (escalateUnwidened && infeasibleCheck == NodeInfeasibleCheck.UNWIDENED_REFUTED)
+                )) ||
+                when (term) {
+                    LpFloatTermination.OPTIMAL_CANDIDATE,
+                    LpFloatTermination.INFEASIBLE_CANDIDATE,
+                    LpFloatTermination.UNBOUNDED_CANDIDATE,
+                    LpFloatTermination.CANCELLED,
+                    LpFloatTermination.PIVOTS,
+                    LpFloatTermination.WORK,
+                    -> false
+                    else -> true
+                }
+
+        fun canRetry(): Boolean = !stop() && (pause == null || !pause())
+
         var solved = attempt(warm)
         if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
-        var infeasibleAccepted: Boolean? = null
-        if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE && refutesInfeasible != null && !stop()) {
-            val refuted = refutesInfeasible(stop)
-            infeasibleAccepted = refuted
-            if (!refuted) {
-                forgetLiveBasis()
-                solver.discardRetainedBasis()
-            }
-        }
-        val unrefutedInfeasible = solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE &&
-            infeasibleAccepted == false
-        val retryCold = reusedWarm && (unrefutedInfeasible || when (solved.first) {
-            LpFloatTermination.OPTIMAL_CANDIDATE,
-            LpFloatTermination.INFEASIBLE_CANDIDATE,
-            LpFloatTermination.UNBOUNDED_CANDIDATE,
-            LpFloatTermination.CANCELLED,
-            LpFloatTermination.PIVOTS,
-            LpFloatTermination.WORK,
-            -> false
-            else -> true
-        })
-        if (!stop() && (pause == null || !pause()) && retryCold) {
+        var infeasibleCheck = classifyInfeasible(solved.first)
+
+        if (lastUsedLive && warm != null && canRetry() &&
+            needsRetry(solved.first, infeasibleCheck, escalateUnwidened = false)
+        ) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
-            infeasibleAccepted = null
+            solved = attempt(warm)
+            if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+            infeasibleCheck = classifyInfeasible(solved.first)
+        }
+
+        if (lastUsedWarm && canRetry() &&
+            needsRetry(solved.first, infeasibleCheck, escalateUnwidened = unwidenedEscalated)
+        ) {
+            forgetLiveBasis()
+            solver.discardRetainedBasis()
             solved = attempt(null)
             if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
-            if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE && refutesInfeasible != null && !stop()) {
-                val refuted = refutesInfeasible(stop)
-                infeasibleAccepted = refuted
-                if (!refuted) {
+            infeasibleCheck = classifyInfeasible(solved.first)
+        }
+
+        var basisDiscarded = false
+        if (solved.first == LpFloatTermination.INFEASIBLE_CANDIDATE) {
+            when (infeasibleCheck) {
+                NodeInfeasibleCheck.REFUTED -> consecutiveUnwidenedRefuted = 0
+                NodeInfeasibleCheck.UNWIDENED_REFUTED -> if (unwidenedEscalated) {
                     forgetLiveBasis()
                     solver.discardRetainedBasis()
+                    basisDiscarded = true
+                } else {
+                    consecutiveUnwidenedRefuted++
                 }
+                NodeInfeasibleCheck.UNREFUTED -> {
+                    forgetLiveBasis()
+                    solver.discardRetainedBasis()
+                    basisDiscarded = true
+                }
+                null -> Unit
             }
+        } else if (solved.first == LpFloatTermination.OPTIMAL_CANDIDATE ||
+            solved.first == LpFloatTermination.UNBOUNDED_CANDIDATE
+        ) {
+            consecutiveUnwidenedRefuted = 0
         }
-        return NodeLpSolveOutcome(solved.first, solved.second, pivots, infeasibleRefuted = infeasibleAccepted)
+        return NodeLpSolveOutcome(
+            solved.first,
+            solved.second,
+            pivots,
+            infeasibleCheck = infeasibleCheck,
+            basisDiscarded = basisDiscarded,
+        )
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
@@ -352,7 +433,7 @@ internal class BnbNodeLpDriver(
         restartLimit: Int = 0,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
-        pendingFloatNode = null
+        clearPendingFloat()
         var liveFactors = liveBasisReusable
         return try {
             solver.probeColumn(
@@ -410,7 +491,7 @@ internal class BnbNodeLpDriver(
         if (solver.floatPaused || stop()) return null
         val savedDepth = solver.state.depth
         if (!solver.push(stop)) return null
-        pendingFloatNode = null
+        clearPendingFloat()
         val dive = LpDiveScope(solver, parentBasis, liveBasisReusable)
         val scope = object : BnbPrimalLpScope {
             override fun pushScope(stepStop: ExecutionControl): Int {
@@ -500,8 +581,9 @@ internal class BnbNodeLpDriver(
         if (solver.floatPaused || stop() || solver.state.depth != 0) {
             return NodeLpSolveOutcome(null, null, 0)
         }
-        pendingFloatNode = null
+        clearPendingFloat()
         forgetLiveBasis()
+        consecutiveUnwidenedRefuted = 0
         stats.observeSolve()
         val attempt = solver.solveFloat(warm = null, token = stop)
         val metrics = solver.lastMetrics
@@ -522,7 +604,8 @@ internal class BnbNodeLpDriver(
         }
         active.retainRoot()
         forgetLiveBasis()
-        pendingFloatNode = null
+        consecutiveUnwidenedRefuted = 0
+        clearPendingFloat()
         return true
     }
 
@@ -530,6 +613,12 @@ internal class BnbNodeLpDriver(
         lastSolvedNode = null
         liveBasisReusable = false
         shallowBacktrackReusable = false
+    }
+
+    private fun clearPendingFloat() {
+        pendingFloatNode = null
+        pendingFloatUsedLive = false
+        pendingFloatUsedWarm = false
     }
 
     // Charges one bounded step to `probeLpWork` and answers whether it left factors the next step can start from.
@@ -542,20 +631,23 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         active.clear()
         forgetLiveBasis()
-        pendingFloatNode = null
+        consecutiveUnwidenedRefuted = 0
+        clearPendingFloat()
     }
 
     // Invalidate live-plunge basis reuse without clearing the held path (e.g., after probing another objective).
     fun clearLastSolved() {
         forgetLiveBasis()
-        pendingFloatNode = null
+        consecutiveUnwidenedRefuted = 0
+        clearPendingFloat()
     }
 
     override fun close() {
         onCompacted = null
         active.clear()
         lastSolvedNode = null
-        pendingFloatNode = null
+        consecutiveUnwidenedRefuted = 0
+        clearPendingFloat()
         localRowOrigins.clear()
         scopedOriginDepths.clear()
         scopedOriginIds.clear()

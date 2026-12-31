@@ -526,7 +526,7 @@ internal class SpatialBnbAdapter(
         lastPauseCallback = shouldPause
         val outcome = driver.solveNodeFloat(
             node, warm, stop, sink.lp, shouldPause, allowance = allowance,
-            refutesInfeasible = ::floatRayRefutesWithinTolerance,
+            checkInfeasible = ::checkInfeasibleRay,
         )
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
         yieldedNodeLp = node.takeIf {
@@ -535,7 +535,13 @@ internal class SpatialBnbAdapter(
                 outcome.termination == LpFloatTermination.NUMERICAL)
         }
         return interpretNumericalLpResult(
-            node, outcome.termination, outcome.result, outcome.pivots, stop, outcome.infeasibleRefuted,
+            node,
+            outcome.termination,
+            outcome.result,
+            outcome.pivots,
+            stop,
+            outcome.infeasibleCheck,
+            outcome.basisDiscarded,
         )
     }
 
@@ -561,20 +567,31 @@ internal class SpatialBnbAdapter(
         floatRes: FloatLpResult?,
         iters: Int,
         stop: ExecutionControl,
-        infeasibleRefuted: Boolean? = null,
+        infeasibleCheck: NodeInfeasibleCheck? = null,
+        basisDiscarded: Boolean = false,
     ): BnbNodeLpResult {
         val workingModel = driver.solver.state.ownerWorkingModel()
         return when (term) {
             // Nonlinear envelopes over wide boxes mix magnitudes the simplex tolerances cannot resolve, so only a
             // checked ray that still contradicts the tolerance-relaxed rows closes the node; otherwise it keeps its
             // inherited bound, tests the node box midpoint, and splits.
-            LpFloatTermination.INFEASIBLE_CANDIDATE -> when {
-                infeasibleRefuted ?: floatRayRefutesWithinTolerance(stop) -> {
-                    sink.lp.observeInfeasiblePrune()
-                    BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
+            LpFloatTermination.INFEASIBLE_CANDIDATE -> {
+                val check = infeasibleCheck ?: checkInfeasibleRay(stop)
+                when {
+                    check == NodeInfeasibleCheck.REFUTED -> {
+                        sink.lp.observeInfeasiblePrune()
+                        BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
+                    }
+                    stop() -> cancelledNodeLp(iters)
+                    else -> fallbackNodeResult(
+                        node,
+                        null,
+                        iters,
+                        stop,
+                        boxMidpointPrimal(),
+                        retainWarmBasis = check == NodeInfeasibleCheck.UNWIDENED_REFUTED && !basisDiscarded,
+                    )
                 }
-                stop() -> cancelledNodeLp(iters)
-                else -> fallbackNodeResult(node, null, iters, stop, boxMidpointPrimal())
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = floatRes ?: return fallbackNodeResult(node, null, iters, stop)
@@ -1235,11 +1252,17 @@ internal class SpatialBnbAdapter(
         // containing solve budget so no deduction is dropped while solve work remains.
         val outcome = driver.solveNodeFloat(
             node, warm = null, stop = stop, stats = sink.lp, pause = pause, allowance = null,
-            refutesInfeasible = ::floatRayRefutesWithinTolerance,
+            checkInfeasible = ::checkInfeasibleRay,
         )
         if (outcome.paused) return BnbIncumbentCheck.Paused
         val solved = interpretNumericalLpResult(
-            node, outcome.termination, outcome.result, outcome.pivots, stop, outcome.infeasibleRefuted,
+            node,
+            outcome.termination,
+            outcome.result,
+            outcome.pivots,
+            stop,
+            outcome.infeasibleCheck,
+            outcome.basisDiscarded,
         )
         val optimum = solved as? BnbNodeLpResult.Optimal
         if (optimum?.isFallback == true) return unresolvedLeaf(node, optimum)
@@ -3431,6 +3454,19 @@ internal class SpatialBnbAdapter(
         return driver.solver.floatRayRefutes(stop, currentRowSlack())
     }
 
+    private fun checkInfeasibleRay(stop: ExecutionControl): NodeInfeasibleCheck {
+        if (!hasAnyToleranceSlack) {
+            return if (driver.solver.floatRayRefutes(stop)) {
+                NodeInfeasibleCheck.REFUTED
+            } else {
+                NodeInfeasibleCheck.UNREFUTED
+            }
+        }
+        if (driver.solver.floatRayRefutes(stop, currentRowSlack())) return NodeInfeasibleCheck.REFUTED
+        if (!stop() && driver.solver.floatRayRefutes(stop)) return NodeInfeasibleCheck.UNWIDENED_REFUTED
+        return NodeInfeasibleCheck.UNREFUTED
+    }
+
     private fun boxMidpointPrimal(): DoubleArray = DoubleArray(graph.numColumns) { col ->
         val box = nodeBoxes[col]
         when {
@@ -3443,12 +3479,14 @@ internal class SpatialBnbAdapter(
 
     // Without an LP bound the propagated ranges still bound the objective. A box far beyond the incumbent would
     // otherwise keep its parent's bound and be split ahead of the boxes that can improve on it.
+    @Suppress("LongParameterList")
     private fun fallbackNodeResult(
         node: BnbNode,
         floatRes: FloatLpResult?,
         iters: Int,
         stop: ExecutionControl,
         fallbackPrimal: DoubleArray? = null,
+        retainWarmBasis: Boolean = true,
     ): BnbNodeLpResult.Optimal {
         val stoppedBound = if (numericalMode && floatRes != null && floatRes.duals.isNotEmpty()) {
             computeNumericalDualBound(driver.solver.state.ownerWorkingModel(), floatRes, stop)
@@ -3460,7 +3498,16 @@ internal class SpatialBnbAdapter(
         } else {
             node.dualBound
         }
-        return node.fallbackNodeLp(iters, floatRes?.primal ?: fallbackPrimal, bound)
+        return BnbNodeLpResult.Optimal(
+            objective = bound,
+            certifiedBound = bound,
+            exactBound = node.exactDualBound,
+            primal = floatRes?.primal ?: fallbackPrimal ?: DoubleArray(0),
+            duals = DoubleArray(0),
+            basis = floatRes?.basis ?: if (retainWarmBasis) node.warmBasis else null,
+            iterations = iters,
+            isFallback = true,
+        )
     }
 
     private fun exactBoxToRealBox(box: ExactBox): RealBox = if (box.isEmpty) RealBox.EMPTY else RealBox(
