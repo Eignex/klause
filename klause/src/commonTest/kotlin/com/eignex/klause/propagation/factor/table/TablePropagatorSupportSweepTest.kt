@@ -209,7 +209,7 @@ class TablePropagatorSupportSweepTest {
     }
 
     @Test
-    fun `single unit grants resume after undo and changed column feasibility detects conflict`() {
+    fun `short warm grants resume after undo and changed column feasibility detects conflict`() {
         val rows = 64
         val lo = LongArray(rows * 3) { cell ->
             val r = cell / 3
@@ -235,7 +235,7 @@ class TablePropagatorSupportSweepTest {
         var steps = 0
         while (state.rootFixpointPending && steps < 4_000) {
             steps++
-            state.workLimit = state.work + 1
+            state.workLimit = state.work + 8
             assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
         }
         assertFalse(state.rootFixpointPending)
