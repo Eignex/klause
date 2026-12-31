@@ -9,18 +9,26 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ScoringCapability
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.CpRootBakeSupport
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.withPropagation
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UnscoredCandidateCheckTest {
@@ -91,5 +99,54 @@ class UnscoredCandidateCheckTest {
         val problem = boolProblem(2, GaussianXor(listOf(row)), equivalentPeer)
 
         assertFalse(UnscoredCandidateCheck(problem.bake()).required)
+    }
+
+    @Test
+    fun `standalone GaussianXor check should enforce assumptions and sample dimensions`() {
+        val row = Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), 1)
+        val problem = boolProblem(2, GaussianXor(listOf(row)))
+        val check = UnscoredCandidateCheck(problem)
+        val valid = Sample(booleanArrayOf(true, false), longArrayOf())
+
+        assertIs<Completion.Witness>(check.check(valid, Assumptions.None, ExecutionControl.Never))
+        assertIs<Completion.Refuted>(
+            check.check(valid, Assumptions(bools = mapOf(0 to false)), ExecutionControl.Never),
+        )
+        assertIs<Completion.Refuted>(
+            check.check(Sample(booleanArrayOf(true), longArrayOf()), Assumptions.None, ExecutionControl.Never),
+        )
+    }
+
+    @Test
+    fun `open model with propagation and scoring providers should decide custom propagator`() {
+        val problem = propagationOnlyProduct()
+        val providers = FactorProjectionProviders.Empty
+            .withPropagation(BuiltInPropagationProjectionProvider)
+            .withScoring(BuiltInScoringProjectionProvider)
+        val prepared = providers.prepare(problem)
+
+        assertEquals(ScoringCapability.INERT, prepared.capabilities(0).scoring)
+        val check = UnscoredCandidateCheck(problem, prepared)
+        assertIs<Completion.Refuted>(check.decide(2, 3, 5))
+        assertIs<Completion.Witness>(check.decide(2, 3, 6))
+    }
+
+    @Test
+    fun `baked problem without root baker should preserve root deductions under assumptions`() {
+        val root = PropagationResult.Implied(bools = mapOf(0 to true))
+        val baked = BakedProblem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = emptyArray(),
+            trustedRootDeductions = root,
+            rootBaker = null,
+        )
+        val model = LocalSearchModel.of(baked)
+
+        val merged = model.pinsUnder(Assumptions(bools = mapOf(1 to false)))
+        assertEquals(true, merged?.boolValueOrNull(0))
+        assertEquals(false, merged?.boolValueOrNull(1))
+        assertNull(model.pinsUnder(Assumptions(bools = mapOf(0 to false))))
     }
 }

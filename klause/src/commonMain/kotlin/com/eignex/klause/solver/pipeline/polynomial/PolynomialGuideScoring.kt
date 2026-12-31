@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.MoveSource
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
+import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.WorkMeter
 
@@ -42,6 +43,7 @@ private class GuideSource(private val source: MoveSource, private val meter: Wor
 internal fun Problem.meteredPolynomialGuide(meter: WorkMeter): LocalSearchModel {
     val scoring = ScoringProjectionProvider { factor ->
         val original = BuiltInScoringProjectionProvider.select(factor)
+            ?: if (factor is Propagator) BuiltInScoringProjectionProvider.propagationOnlyProjection else null
         // The walk reads linear invariants directly to maintain discrete-to-real bridges and solve equations.
         if (original == null || (factor !is Product && factor !is Power)) original else {
             ScoringProjection(original.capability, original.assignmentCheck, original.inertReason) { view, domains ->

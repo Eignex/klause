@@ -140,9 +140,23 @@ private fun BakedProblem.rootPins(assumptions: Assumptions, cancellation: Execut
         return if (root.isEmpty) Assumptions.None else root.toAssumptions()
     }
     if (cancellation()) return assumptions
-    val baker = rootBaker ?: return assumptions
-    return when (val r = baker.propagate(this, assumptions, cancellation)) {
+    val propagated = rootBaker?.propagate(this, assumptions, cancellation)
+    if (propagated != null) {
+        return when (propagated) {
+            is PropagationResult.Unsat -> null
+            is PropagationResult.Implied -> assumptions.mergedWith(propagated.toAssumptions())
+        }
+    }
+    if (root.isEmpty) return assumptions
+    val asImplied = PropagationResult.Implied(
+        assumptions.boolKeys,
+        assumptions.boolValues,
+        assumptions.intKeys,
+        assumptions.intValues,
+        assumptions.deductions,
+    )
+    return when (val merged = root.merge(asImplied)) {
         is PropagationResult.Unsat -> null
-        is PropagationResult.Implied -> assumptions.mergedWith(r.toAssumptions())
+        is PropagationResult.Implied -> merged.toAssumptions()
     }
 }

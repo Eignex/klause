@@ -19,7 +19,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
     private val roleTables: Map<ProjectionRoleKey<*>, ProjectionTable<Any?>> =
         providers.roles.mapValues { (_, binding) ->
             ProjectionTable.capture(problem.numFactors, compact = binding.isBuiltIn) {
-                binding.selectValue(problem.factors[it])
+                binding.selectValue(problem.factors[it], providers)
             }
         },
     private val keyedRoleTables: Map<ProjectionKeyedRoleKey<*, *>, Map<Any, ProjectionTable<Any?>>> =
@@ -218,7 +218,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
         providers = providers,
         roleTables = roleTables.mapValues { (key, table) ->
             val binding = checkNotNull(providers.roles[key])
-            table.keepingPrefix(kept, view.numFactors) { binding.selectValue(view.factors[it]) }
+            table.keepingPrefix(kept, view.numFactors) { binding.selectValue(view.factors[it], providers) }
         },
         keyedRoleTables = keyedRoleTables.mapValues { (key, tables) ->
             val binding = checkNotNull(providers.keyedRoles[key])
@@ -282,7 +282,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
                 problem = problem,
                 providers = providers,
                 roleTables = providers.roles.mapValues { (_, binding) ->
-                    ProjectionTable.uniform(count, compact = true, binding.selectValue(sample))
+                    ProjectionTable.uniform(count, compact = true, binding.selectValue(sample, providers))
                 },
                 keyedRoleTables = providers.keyedRoles.mapValues { (_, binding) ->
                     binding.keys.associateWith { subKey ->
