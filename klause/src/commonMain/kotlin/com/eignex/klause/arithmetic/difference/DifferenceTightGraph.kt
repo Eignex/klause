@@ -239,17 +239,11 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
             clearDirty(sccId, sccStart, dirtySccNodes, dirtySccRoots)
             if (total == 0) return true
             val index = tarjan.index
-            val onStack = tarjan.onStack
-            for (i in 0 until total) {
-                val node = coreNodes[i]
-                index[node] = -1
-                onStack[node] = false
-            }
+            for (i in 0 until total) index[coreNodes[i]] = -1
             tarjan.beginSparse(total)
         }
         val index = tarjan.index
         val lowlink = tarjan.lowlink
-        val onStack = tarjan.onStack
         val tarjanStack = tarjan.tarjanStack
         val callStack = tarjan.callStack
         val iterStack = tarjan.iterStack
@@ -303,7 +297,6 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
                     lowlink[entered] = nextIndex
                     nextIndex++
                     tarjanStack[stackTop++] = entered
-                    onStack[entered] = true
                     entered = -1
                 }
                 val v = callStack[depth]
@@ -332,7 +325,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
                         entered = w
                         break
                     }
-                    if (onStack[w] && wIdx < low) low = wIdx
+                    if (wIdx < low) low = wIdx
                 }
                 lowlink[v] = low
                 if (entered >= 0) {
@@ -340,7 +333,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
                 } else {
                     if (low == index[v]) {
                         val topMember = tarjanStack[--stackTop]
-                        onStack[topMember] = false
+                        index[topMember] = index.size
                         if (topMember == v) {
                             sccOrder[v] = nextScc
                         } else {
@@ -351,7 +344,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
                             dirtySccNodes.add(topMember)
                             while (true) {
                                 val member = tarjanStack[--stackTop]
-                                onStack[member] = false
+                                index[member] = index.size
                                 sccId[member] = v
                                 sccOrder[member] = nextScc
                                 sccNodes[memberCount++] = member
