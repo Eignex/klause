@@ -3460,7 +3460,9 @@ internal class SpatialBnbAdapter(
         } else {
             node.dualBound
         }
-        return node.fallbackNodeLp(iters, floatRes?.primal ?: fallbackPrimal, bound)
+        val base = node.fallbackNodeLp(iters, floatRes?.primal ?: fallbackPrimal, bound)
+        val inheritedBasis = floatRes?.basis ?: node.warmBasis
+        return if (inheritedBasis == null) base else base.copy(basis = inheritedBasis)
     }
 
     private fun exactBoxToRealBox(box: ExactBox): RealBox = if (box.isEmpty) RealBox.EMPTY else RealBox(

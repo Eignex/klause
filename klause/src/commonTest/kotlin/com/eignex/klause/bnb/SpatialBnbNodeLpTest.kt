@@ -398,7 +398,7 @@ class SpatialBnbNodeLpTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val factory = UnrefutedInfeasibleWarmEngineFactory()
+        val factory = NodeRetryProbeEngineFactory()
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         val child = BnbNode(
@@ -420,7 +420,7 @@ class SpatialBnbNodeLpTest {
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             assertFalse(rootRes.isFallback)
 
-            factory.armUnrefutedWarmInfeasible()
+            factory.armLiveUnrefutedInfeasible()
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
             val childRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(child, null, ExecutionControl.Never))
 
@@ -428,13 +428,194 @@ class SpatialBnbNodeLpTest {
             assertEquals(1.0, childRes.objective, 1e-5)
         }
     }
+
+    @Test
+    fun `live numerical failure retries saved warm basis before cold start`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 1.0, 3.0), real("y", 0.0, 10.0)),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val factory = NodeRetryProbeEngineFactory()
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val root = rootNode(id = 0L)
+        val context = LpSolveContext.Production.copy(
+            engineFactory = factory,
+            numericalDeductions = true,
+            feasibilityTolerance = simplexToleranceFor(config.feasibilityTolerance),
+        )
+        val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
+        assertNotNull(SpatialBnbAdapter.open(graph, config, checker, solveContext = context)).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            val rootBasis = assertNotNull(rootRes.basis)
+            val child = BnbNode(
+                id = 1L, parent = root, depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(2L))),
+                localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = rootBasis,
+                branchColumn = 0, branchUpper = true, branchFraction = 0.5,
+                parentLpObjective = 1.0, estimate = 1.0,
+            )
+
+            factory.resetCounts()
+            factory.armLiveNumericalFailure()
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
+            val childRes = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.solveNodeLp(child, child.warmBasis, ExecutionControl.Never),
+            )
+
+            assertFalse(childRes.isFallback)
+            assertEquals(1.0, childRes.objective, 1e-5)
+            assertEquals(1, factory.warmSolveCalls)
+            assertEquals(0, factory.coldSolveCalls)
+        }
+    }
+
+    @Test
+    fun `unrefuted infeasible fallback retains inherited warm basis for children`() {
+        val slack = BigFraction.ofLong(2L).reciprocal()
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 1.0, 3.0), real("y", 0.0, 10.0)),
+            linearRows = listOf(slackRow(column = 1, slack, upper = 3.75)),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val checker = accepting { (x, y) ->
+            y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5)
+        val root = rootNode(id = 0L)
+        openAdapter(graph, config, checker).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            val rootBasis = assertNotNull(rootRes.basis)
+            val child = BnbNode(
+                id = 1L, parent = root, depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(2L))),
+                localRows = emptyList(),
+                dualBound = rootRes.certifiedBound, exactDualBound = null, warmBasis = rootBasis,
+                branchColumn = 0, branchUpper = false, branchFraction = 0.5,
+                parentLpObjective = rootRes.objective, estimate = rootRes.objective,
+            )
+
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
+            val childRes = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.solveNodeLp(child, child.warmBasis, ExecutionControl.Never),
+            )
+
+            assertTrue(childRes.isFallback)
+            assertEquals(rootBasis, childRes.basis)
+        }
+    }
+
+    @Test
+    fun `cold confirmed unrefuted infeasible subtree reuses live factors without repeating cold retries`() {
+        val slack = BigFraction.ofLong(2L).reciprocal()
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 1.0, 3.0), real("y", 0.0, 10.0)),
+            linearRows = listOf(slackRow(column = 1, slack, upper = 3.75)),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val factory = NodeRetryProbeEngineFactory()
+        val checker = accepting { (x, y) ->
+            y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5)
+        val context = LpSolveContext.Production.copy(
+            engineFactory = factory,
+            numericalDeductions = true,
+            feasibilityTolerance = simplexToleranceFor(config.feasibilityTolerance),
+        )
+        val root = rootNode(id = 0L)
+        assertNotNull(SpatialBnbAdapter.open(graph, config, checker, solveContext = context)).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            val rootBasis = assertNotNull(rootRes.basis)
+            val child = BnbNode(
+                id = 1L, parent = root, depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(2L))),
+                localRows = emptyList(),
+                dualBound = rootRes.certifiedBound, exactDualBound = null, warmBasis = rootBasis,
+                branchColumn = 0, branchUpper = false, branchFraction = 0.5,
+                parentLpObjective = rootRes.objective, estimate = rootRes.objective,
+            )
+            val grandChild = BnbNode(
+                id = 2L, parent = child, depth = 2,
+                boundChanges = listOf(
+                    BnbBoundChange(0, upper = true, ExactLpNumber.of(BigFraction.of(5L, 2L))),
+                ),
+                localRows = emptyList(),
+                dualBound = rootRes.certifiedBound, exactDualBound = null, warmBasis = rootBasis,
+                branchColumn = 0, branchUpper = true, branchFraction = 0.5,
+                parentLpObjective = rootRes.objective, estimate = rootRes.objective,
+            )
+            val sibling = BnbNode(
+                id = 3L, parent = root, depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(2L))),
+                localRows = emptyList(),
+                dualBound = rootRes.certifiedBound, exactDualBound = null, warmBasis = null,
+                branchColumn = 0, branchUpper = true, branchFraction = 0.5,
+                parentLpObjective = rootRes.objective, estimate = rootRes.objective,
+            )
+
+            factory.resetCounts()
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
+            val childRes = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.solveNodeLp(child, child.warmBasis, ExecutionControl.Never),
+            )
+            assertTrue(childRes.isFallback)
+            assertEquals(1, factory.coldSolveCalls)
+
+            factory.resetCounts()
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(grandChild, ExecutionControl.Never))
+            val grandChildRes = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.solveNodeLp(grandChild, childRes.basis, ExecutionControl.Never),
+            )
+            assertTrue(grandChildRes.isFallback)
+            assertEquals(0, factory.coldSolveCalls)
+            assertEquals(0, factory.warmSolveCalls)
+            assertEquals(1, factory.liveReuseCalls)
+
+            // Backtracking above `child` clears the cold-unrefuted subtree marker so an unrefuted warm
+            // failure on `sibling` still retries cold and recovers its optimum.
+            factory.resetCounts()
+            factory.armLiveUnrefutedInfeasible()
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(sibling, ExecutionControl.Never))
+            val siblingRes = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.solveNodeLp(sibling, null, ExecutionControl.Never),
+            )
+            assertFalse(siblingRes.isFallback)
+            assertEquals(1.0, siblingRes.objective, 1e-5)
+            assertEquals(1, factory.coldSolveCalls)
+        }
+    }
 }
 
-private class UnrefutedInfeasibleWarmEngineFactory : LpEngineFactory by ProductionLpEngineFactory {
-    private var armed = false
+private class NodeRetryProbeEngineFactory : LpEngineFactory by ProductionLpEngineFactory {
+    private var injectLiveNumerical = false
+    private var injectLiveUnrefutedInfeasible = false
+    var liveReuseCalls: Int = 0
+        private set
+    var warmSolveCalls: Int = 0
+        private set
+    var coldSolveCalls: Int = 0
+        private set
 
-    fun armUnrefutedWarmInfeasible() {
-        armed = true
+    fun resetCounts() {
+        liveReuseCalls = 0
+        warmSolveCalls = 0
+        coldSolveCalls = 0
+    }
+
+    fun armLiveNumericalFailure() {
+        injectLiveNumerical = true
+    }
+
+    fun armLiveUnrefutedInfeasible() {
+        injectLiveUnrefutedInfeasible = true
     }
 
     override fun newPersistentSolver(
@@ -459,13 +640,17 @@ private class UnrefutedInfeasibleWarmEngineFactory : LpEngineFactory by Producti
         )
         return object : PersistentLpSolver by delegate {
             private var rowCount = model.m
-            private var injected = false
+            private var injectedTermination: LpFloatTermination? = null
 
             override val lastTermination: LpFloatTermination?
-                get() = if (injected) LpFloatTermination.INFEASIBLE_CANDIDATE else delegate.lastTermination
+                get() = injectedTermination ?: delegate.lastTermination
 
             override val infeasibleRay: DoubleArray?
-                get() = if (injected) DoubleArray(rowCount) else delegate.infeasibleRay
+                get() = if (injectedTermination == LpFloatTermination.INFEASIBLE_CANDIDATE) {
+                    DoubleArray(rowCount)
+                } else {
+                    delegate.infeasibleRay
+                }
 
             override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
                 rowCount = state.model.m
@@ -473,22 +658,36 @@ private class UnrefutedInfeasibleWarmEngineFactory : LpEngineFactory by Producti
             }
 
             override fun discardRetainedBasis() {
-                armed = false
-                injected = false
+                injectLiveNumerical = false
+                injectLiveUnrefutedInfeasible = false
+                injectedTermination = null
                 delegate.discardRetainedBasis()
             }
 
             override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                if (armed && delegate.hasRetainedFactors) {
-                    injected = true
-                    return null
+                val hadRetained = delegate.hasRetainedFactors
+                if (hadRetained) {
+                    liveReuseCalls++
+                    if (injectLiveNumerical) {
+                        injectLiveNumerical = false
+                        injectedTermination = LpFloatTermination.NUMERICAL
+                        return null
+                    }
+                    if (injectLiveUnrefutedInfeasible) {
+                        injectLiveUnrefutedInfeasible = false
+                        injectedTermination = LpFloatTermination.INFEASIBLE_CANDIDATE
+                        return null
+                    }
+                } else {
+                    coldSolveCalls++
                 }
-                injected = false
+                injectedTermination = null
                 return delegate.resolveBounds(allowance)
             }
 
             override fun solve(warm: Basis?): FloatLpResult? {
-                injected = false
+                if (warm != null) warmSolveCalls++ else coldSolveCalls++
+                injectedTermination = null
                 return delegate.solve(warm)
             }
         }
