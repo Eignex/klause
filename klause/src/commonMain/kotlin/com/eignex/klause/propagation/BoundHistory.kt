@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayList
@@ -81,10 +80,6 @@ internal class BoundHistory private constructor(
 
     fun holeCount(v: Int): Int = holeHistVal[v]?.size ?: 0
 
-    fun holeValueAt(v: Int, index: Int): Long = requireNotNull(holeHistVal[v])[index]
-
-    fun rootHoleCount(v: Int): Int = rootHoleHist[v]?.count ?: 0
-
     inline fun forEachHole(v: Int, action: (Long) -> Unit) {
         val holes = holeHistVal[v] ?: return
         for (i in 0 until holes.size) action(holes[i])
@@ -150,33 +145,6 @@ internal class BoundHistory private constructor(
         if (rootHoleHist[v]?.contains(k) == true) return 0
         val slot = holeHistIndex[v]?.getOrDefault(k, -1) ?: -1
         return if (slot >= 0) requireNotNull(holeHistPos[v])[slot] else survivorRestrictionFor(v, k)?.position ?: -1
-    }
-
-    fun hasHoleCarvedAfter(v: Int, lo: Long, hi: Long, atTrail: Int): Boolean {
-        val vals = holeHistVal[v]
-        val poss = holeHistPos[v]
-        if (vals != null && poss != null) {
-            for (i in 0 until vals.size) {
-                if (poss[i] > atTrail && vals[i] in lo..hi) return true
-            }
-        }
-        var history = latestSurvivorRestriction(v)
-        while (history != null) {
-            if (history.position > atTrail && history.before.overlapsRange(lo, hi)) return true
-            history = history.previous
-        }
-        return false
-    }
-
-    inline fun forEachHoleCarvedAtMost(v: Int, lo: Long, hi: Long, atTrail: Int, action: (Long) -> Unit) {
-        val vals = holeHistVal[v] ?: return
-        val poss = holeHistPos[v] ?: return
-        for (i in 0 until vals.size) {
-            if (poss[i] <= atTrail) {
-                val value = vals[i]
-                if (value in lo..hi) action(value)
-            }
-        }
     }
 
     // 0 when no search-time carve is on record: the hole predates the search and is a root fact.
@@ -325,8 +293,6 @@ internal class SurvivorRestrictionHistory(
 
 internal class RootHoleHistory {
     private val runs = LongArrayList()
-    var count: Int = 0
-        private set
 
     operator fun contains(value: Long): Boolean {
         val before = insertionPoint(value) - 1
@@ -337,7 +303,6 @@ internal class RootHoleHistory {
         val index = insertionPoint(value) * 2
         val before = index - 2
         if (before >= 0 && value <= runs[before + 1]) return
-        count++
         val joinsBefore = before >= 0 && runs[before + 1] != Long.MAX_VALUE && runs[before + 1] + 1L == value
         val joinsAfter = index < runs.size && value != Long.MAX_VALUE && value + 1L == runs[index]
         when {
