@@ -241,8 +241,7 @@ class PropagationState private constructor(
     internal val boundHistory = prepared?.boundHistory ?: BoundHistory(problem.numIntVars)
 
     // Built lazy reasons, keyed by their marker array (identity); see `reasonOf`.
-    // Diagnostic iteration must visit entries without scanning spare hash-table capacity.
-    internal val lazyReasonMemo = LinkedHashMap<IntArray, IntArray?>()
+    internal val lazyReasonMemo = HashMap<IntArray, IntArray>()
 
     // Index `lvl-1` holds a bool var id or `numBoolVars + intVar`.
     internal val levelToDecisionVar: IntArrayList =

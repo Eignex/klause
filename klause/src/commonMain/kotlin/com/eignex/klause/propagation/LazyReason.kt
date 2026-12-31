@@ -304,9 +304,7 @@ internal fun PropagationState.reasonOf(reason: IntArray?): IntArray? {
         cutoffReasonDeclined = true
         return null
     }
-    if (lazyReasonMemo.containsKey(marker)) {
-        return lazyReasonMemo[marker]
-    }
+    lazyReasonMemo[marker]?.let { return it }
     val built = try {
         finiteWork.begin()
         buildLazyReason(marker)
