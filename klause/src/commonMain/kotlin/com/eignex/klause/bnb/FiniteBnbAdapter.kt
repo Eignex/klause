@@ -1034,7 +1034,7 @@ internal class FiniteBnbAdapter(
                 val intCut = cut.integerCut
                 intCut == null || addToCutPool(intCut, relaxation, allowGlobalExport = cut.global && allowExport)
             },
-            stopBeforeRound = ::isIntegralRootOptimum,
+            stopBeforeRound = primal::isIntegralRootOptimum,
             resolveRootPausable = ::resolveRootNodePausable,
             resolveRootSync = { target, basis, sepStop -> resolveNode(target, basis, LpRoute.ROOT, sepStop) },
             onGlobalRowsAppended = ::publishAppendedRootCuts,
