@@ -43,7 +43,7 @@ class FiniteBnbAdapterTest {
         val config = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         var boundsRead = false
         val params = BacktrackParams(
-            lpConfig = config,
+            relaxation = LpBacktrackConfig(lpConfig = config),
             globalVarLowerSupplier = {
                 boundsRead = true
                 Long.MIN_VALUE

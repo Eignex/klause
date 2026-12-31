@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -41,7 +42,9 @@ class DiffnOrderScopeTest {
         val problem = Problem(0, 12, Array(12) { IntDomain(0, 5) }, disjoint).bake()
         val solver = BacktrackSolver(problem)
 
-        ConnectedDiffnRepair(solver, LinearObjective(), BacktrackParams(randomSeed = 0L), LpConfig.AUTO).use { repair ->
+        ConnectedDiffnRepair(
+            solver, LinearObjective(), BacktrackParams(randomSeed = 0L), LpBacktrackConfig(lpConfig = LpConfig.AUTO),
+        ).use { repair ->
             val charged = List(8) {
                 repair.advance(Assumptions.None, ExecutionControl.Never, 1L) {
                     error("disjoint factors do not acquire a repair center")
