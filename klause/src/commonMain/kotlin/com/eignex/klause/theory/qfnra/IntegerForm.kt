@@ -26,7 +26,7 @@ internal class IntegerForm(
         var content = BIG_ZERO
         for ((_, coeff) in terms) {
             arithmetic.step()
-            content = content.gcd(coeff.abs())
+            if (content != BIG_ONE) content = content.gcd(coeff.abs())
         }
         return content
     }
