@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
@@ -298,6 +299,49 @@ class SourceLiraComponentDifferenceTest {
             assertEquals(false, witness.bools[1])
             assertTrue(witness.reals.single() > BigFraction.ZERO)
         }
+    }
+
+    // The Boolean has one possible value at the root, and a row of that value contradicts the model.
+    @Test
+    fun `a deduced Boolean should enforce the rows of its remaining value`() {
+        val guard = Term.ofLit(Lit.make(0, true))
+        val one = BigFraction.ONE
+        val split = Problem(
+            numBoolVars = 1,
+            intBounds = openBounds(),
+            factors = arrayOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+                ExactSearchRow.of(intArrayOf(guard, Term.ofIntVar(0)), listOf(one, one.negated()), LinearOp.LE,
+                    BigFraction.ofLong(-8)),
+            ),
+        )
+        val weighted = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 1.0),
+            ExactSearchRow.of(intArrayOf(guard, Term.ofRealVar(0), Term.ofRealVar(1)),
+                listOf(one.negated(), BigFraction.ofLong(2), BigFraction.ofLong(3)), LinearOp.GE,
+                BigFraction.ofLong(5)),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
+        )
+        val shared = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 3.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(5.0, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
+        )
+        val models = mapOf("split" to split, "weighted" to weighted, "shared" to shared)
+
+        val unrefuted = models.filterValues { model ->
+            sourceComponent(model).use { component ->
+                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+                session.initialize()
+                session.solve(1) !is SearchResult.Exhausted
+            }
+        }
+
+        assertEquals(emptySet(), unrefuted.keys)
     }
 
     @Test
