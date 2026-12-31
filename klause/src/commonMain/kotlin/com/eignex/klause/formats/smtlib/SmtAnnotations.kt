@@ -3,6 +3,16 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
+internal inline fun SExpr.SList.forEachAttribute(visit: (String?, SExpr?) -> Unit) {
+    var index = 2
+    while (index < items.size) {
+        val key = (items[index++] as? SExpr.Atom)?.text
+        val value = items.getOrNull(index)?.takeUnless { it is SExpr.Atom && it.text.startsWith(':') }
+        if (value != null) index++
+        visit(key, value)
+    }
+}
+
 // Explicit traversal frames and counted live names keep deeply nested binders and
 // closedness checking within storage proportional to the active lexical scope.
 internal fun normalizeSmtSourceCommands(
@@ -66,17 +76,11 @@ internal fun normalizeSmtSourceCommands(
                     }
                     val combined = if (changed == null) node else SExpr.SList(changed)
                     val items = combined.items
-                    if ((items.firstOrNull() as? SExpr.Atom)?.text == "!") {
+                    if (combined.headText == "!") {
                         if (items.size < 3) smtUnsupported("annotated term requires at least one attribute")
                         val body = items[1]
-                        var index = 2
-                        while (index < items.size) {
-                            val keyword = (items[index++] as? SExpr.Atom)?.text
-                                ?.takeIf { it.startsWith(':') } ?: smtUnsupported("expected an annotation keyword")
-                            val value = items.getOrNull(index)?.takeUnless {
-                                it is SExpr.Atom && it.text.startsWith(':')
-                            }
-                            if (value != null) index++
+                        combined.forEachAttribute { keyword, value ->
+                            if (keyword?.startsWith(':') != true) smtUnsupported("expected an annotation keyword")
                             if (keyword == ":named") {
                                 val label = value as? SExpr.Atom ?: smtUnsupported(":named requires a symbol")
                                 if (!bound.isEmpty && freeSmtSymbols(body, scope, cancellation)
@@ -85,9 +89,8 @@ internal fun normalizeSmtSourceCommands(
                                 }
                                 val sort = scope.defineClosedConstant(label, body)
                                     ?: smtUnsupported(":named requires a fresh symbol and a closed well-sorted term")
-                                normalized += SExpr.SList(listOf(SExpr.Atom("define-fun"), label,
-                                    SExpr.SList(emptyList()),
-                                    smtSortSyntax(sort), body))
+                                normalized += smtForm("define-fun", label, SExpr.SList(emptyList()),
+                                    smtSortSyntax(sort), body)
                             }
                         }
                         values += body
@@ -243,26 +246,11 @@ private class AnnotationBindings(private val cancellation: ExecutionControl) {
     operator fun contains(name: String): Boolean = name in counts
 }
 
-private fun annotationSingleBindingName(expression: SExpr?): String? {
-    val bindings = (expression as? SExpr.SList)?.items ?: return null
-    if (bindings.size != 1) return null
-    val binding = bindings[0] as? SExpr.SList ?: return null
-    val name = binding.headText ?: return null
-    return smtSymbol(name)
-}
+private fun annotationSingleBindingName(expression: SExpr?): String? =
+    (expression as? SExpr.SList)?.items?.singleOrNull()?.headText?.let(::smtSymbol)
 
-private fun annotationBindingNames(expression: SExpr?): Set<String> {
-    val bindings = (expression as? SExpr.SList)?.items.orEmpty()
-    if (bindings.size == 1) {
-        val binding = bindings[0] as? SExpr.SList ?: return emptySet()
-        val name = binding.headText ?: return emptySet()
-        return setOf(smtSymbol(name))
-    }
-    return bindings.mapNotNull {
-        val name = it.headText
-        name?.let(::smtSymbol)
-    }.toSet()
-}
+private fun annotationBindingNames(expression: SExpr?): Set<String> =
+    (expression as? SExpr.SList)?.items.orEmpty().mapNotNull { it.headText?.let(::smtSymbol) }.toSet()
 
 internal fun freeSmtSymbols(
     root: SExpr,
@@ -297,11 +285,10 @@ internal fun freeSmtSymbols(
             is SExpr.SList -> {
                 val head = node.headText
                 if (head == "let" && node.items.size == 3) {
-                    val bindings = (node.items[1] as? SExpr.SList)?.items.orEmpty().mapNotNull { it as? SExpr.SList }
-                    val names = bindings.mapNotNull { it.headText?.let(::smtSymbol) }.toSet()
-                    work += AnnotationFrame(node.items[2], false, names)
+                    val bindings = (node.items[1] as? SExpr.SList)?.items.orEmpty()
+                    work += AnnotationFrame(node.items[2], false, annotationBindingNames(node.items[1]))
                     for (binding in bindings.asReversed()) {
-                        binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
+                        if (binding is SExpr.SList) binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
                     }
                 } else if (head == "match" && node.items.size == 3) {
                     val resolvedSorts = exprSorts ?: HashMap<SmtExpressionIdentity, SmtSort>().also { map ->
@@ -318,9 +305,7 @@ internal fun freeSmtSymbols(
                         }
                     }
                     work += annotationVisit(node.items[1])
-                } else if (head == "!") {
-                    node.items.getOrNull(1)?.let { work += annotationVisit(it) }
-                } else if (head == "as") {
+                } else if (head == "!" || head == "as") {
                     node.items.getOrNull(1)?.let { work += annotationVisit(it) }
                 } else if (head == "_") {
                     continue
@@ -334,7 +319,7 @@ internal fun freeSmtSymbols(
 private fun annotationVisit(node: SExpr): Any = if (node is SExpr.Atom) node else AnnotationFrame(node, false)
 
 internal fun smtPatternVariables(pattern: SExpr, constructors: Set<String>): Set<String> = when (pattern) {
-    is SExpr.Atom -> setOf(smtSymbol(pattern.text)).filterNot { it in constructors }.toSet()
+    is SExpr.Atom -> smtSymbol(pattern.text).let { if (it in constructors) emptySet() else setOf(it) }
     is SExpr.SList -> pattern.items.drop(1).mapNotNull {
         (it as? SExpr.Atom)?.text?.let(::smtSymbol)
     }.toSet()
