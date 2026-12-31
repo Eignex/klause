@@ -309,6 +309,21 @@ internal class NumericalSourceRays(
 
     private fun column(reference: Int): Int =
         if (Term.isReal(reference)) Term.realVar(reference) else reals + Term.intVar(reference)
+
+    companion object {
+        fun forObjective(
+            source: Problem,
+            objective: LinearObjective,
+            maximize: Boolean,
+            policy: SourceTolerance,
+            lpTuning: LpTuning = LpTuning.DEFAULT,
+            pinned: (Int) -> Boolean,
+        ): NumericalSourceRays? {
+            val minimized = if (maximize) objective.copy(constant = 0L).negatedOrNull() else objective
+            return minimized?.let { NumericalSourceRays(source, it, policy, lpTuning, pinned) }
+                ?.takeIf { it.mayDescend }
+        }
+    }
 }
 
 internal class ScaledNumericalRay(val reals: DoubleArray, val integers: LongArray) {

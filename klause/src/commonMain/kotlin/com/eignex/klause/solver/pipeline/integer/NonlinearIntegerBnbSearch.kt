@@ -38,7 +38,6 @@ import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.CONGRUENCE_INITIAL_QUANTUM
 import com.eignex.klause.theory.qfnia.CONGRUENCE_WORK_SHARE_DIVISOR
@@ -71,8 +70,6 @@ import com.eignex.klause.theory.qfnra.followedBy
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
-import com.eignex.kumulant.stat.summary.MaxResult
-import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
@@ -258,14 +255,7 @@ internal class NonlinearIntegerBnbSearch(
         if (lanes.isEmpty()) return searchStats
         val s = BnbStats()
         for (lane in lanes) s.addFrom(lane.engine.stats)
-        return SolveStats(
-            search = SearchStats(
-                nodes = SumResult(s.nodesProcessed.toDouble()),
-                fails = SumResult((s.prunedByInfeasibility + s.prunedByPropagation).toDouble()),
-                peakDepth = MaxResult(s.maxDepth.toDouble()),
-                learning = s.telemetry(rootCutRounds = 0L, rootCutsAdded = 0L),
-            ),
-        )
+        return SolveStats(search = s.toSearchStats())
     }
 
     private fun stopReason(): TerminationReason = when {

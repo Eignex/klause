@@ -9,10 +9,14 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.kumulant.stat.summary.MaxResult
+import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
+import kotlin.math.floor
 
 internal enum class BnbColumnKind {
     BOOLEAN,
@@ -269,6 +273,31 @@ internal fun Boolean?.lpRejection(stop: ExecutionControl): BnbPropagationOutcome
     )
 }
 
+// How a check that may refute a node ends it, or null when the node stays open.
+internal fun Boolean?.refutationOutcome(stop: ExecutionControl): BnbPropagationOutcome? = when (this) {
+    null -> BnbPropagationOutcome.Indeterminate(
+        if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
+    )
+    true -> BnbPropagationOutcome.Infeasible()
+    false -> null
+}
+
+// The node LP result of a rejected propagation or row edit.
+internal fun BnbPropagationOutcome.toRejectedLp(
+    exactCertified: Boolean = false,
+    iterations: Int = 0,
+): BnbNodeLpResult = if (this is BnbPropagationOutcome.Indeterminate) {
+    BnbNodeLpResult.Indeterminate(reason = reason, iterations = iterations)
+} else {
+    BnbNodeLpResult.Infeasible(exactCertified, iterations = iterations)
+}
+
+internal fun Double.isFractional(integralityTolerance: Double): Boolean {
+    if (!isFinite()) return false
+    val frac = this - floor(this)
+    return frac > integralityTolerance && frac < 1.0 - integralityTolerance
+}
+
 internal sealed interface BnbNodeLpResult {
     val iterations: Int
 
@@ -474,6 +503,24 @@ internal class BnbStats {
         "bnbNodesStolen" to nodesStolen,
         "bnbPeakOpenNodes" to peakOpenNodes,
     )
+
+    fun toSearchStats(
+        rootCutRounds: Long = 0L,
+        rootCutsAdded: Long = 0L,
+        base: SearchStats = SearchStats(),
+        includeBoundPrunesInFails: Boolean = false,
+        includeRestarts: Boolean = false,
+        extraLearning: Map<String, Long> = emptyMap(),
+    ): SearchStats {
+        val fails = prunedByInfeasibility + prunedByPropagation + if (includeBoundPrunesInFails) prunedByBound else 0L
+        return base.copy(
+            nodes = SumResult(nodesProcessed.toDouble()),
+            fails = SumResult(fails.toDouble()),
+            restarts = if (includeRestarts) SumResult(restarts.toDouble()) else base.restarts,
+            peakDepth = MaxResult(maxDepth.toDouble()),
+            learning = base.learning + telemetry(rootCutRounds, rootCutsAdded) + extraLearning,
+        )
+    }
 }
 
 internal data class BnbInRootRestartOutcome(

@@ -5,10 +5,12 @@ import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbDepthCadence
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.ReducedCostFixing
+import com.eignex.klause.bnb.withObjectiveOffset
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.IntDomain
@@ -98,7 +100,10 @@ internal class NumericalLinearSearch(
         feasibilityTolerance = budget.context.feasibilityTolerance,
         tuning = LpPrimalTuning.DEFAULT,
     )
-    private var heuristicAttempts = 0L
+    private val heuristicCadence = BnbDepthCadence(
+        bnbTuning.roundingHeuristicFullDepth,
+        bnbTuning.roundingHeuristicCadence,
+    )
     private val objective = source.context.scope.objective != null
     private var region: Region? = null
     private var lowestRetiredBound: BigFraction? = null
@@ -381,12 +386,7 @@ internal class NumericalLinearSearch(
     ): BnbProbeResult? {
         val ctx = result.exactEvidence as? NodeLpContext ?: return null
         val probe = lp.probeColumn(ctx.rows, column, floorValue, result.basis, iterationLimit, stop) ?: return null
-        val offsetDouble = ctx.offset.toDouble()
-        if (!offsetDouble.isFinite() || offsetDouble == 0.0) return probe
-        return BnbProbeResult(
-            down = probe.down.copy(objective = probe.down.objective?.plus(offsetDouble)),
-            up = probe.up.copy(objective = probe.up.objective?.plus(offsetDouble)),
-        )
+        return probe.withObjectiveOffset(ctx.offset.toDouble())
     }
 
     @Suppress("ReturnCount")
@@ -410,11 +410,7 @@ internal class NumericalLinearSearch(
         hole?.let { return BnbIncumbentCheck.NeedsBranching(it) }
         // If fractional integer columns exist, try float-only primal heuristics on cadence, then branch.
         if (fractional) {
-            val runHeuristics = !stop() && (
-                depth <= bnbTuning.roundingHeuristicFullDepth ||
-                    heuristicAttempts++ % bnbTuning.roundingHeuristicCadence == 0L
-                )
-            if (runHeuristics) {
+            if (!stop() && heuristicCadence.shouldRun(depth)) {
                 val found = heuristics.runNodeHeuristics(depth, condition, ctx, point, best, stop, ::offer)
                 if (found != null) return feasible(found, BnbIncumbentCheck.NeedsBranching(null))
             }
