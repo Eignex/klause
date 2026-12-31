@@ -19,6 +19,7 @@ import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.storage.PackedBits
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
@@ -202,7 +203,9 @@ internal class MddIncrementalState(
                 val hi = symsHi?.get(k) ?: lo
                 if (src in 0 until numI && testBit(fwd, i, src) && edgeMatches(d, lo, hi)) {
                     scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
-                    setBitRange(owner, survives, (lo - minSym).toInt(), (hi - minSym).toInt())
+                    PackedBits.fillRange(survives, (lo - minSym).toInt(), (hi - minSym).toInt() + 1) {
+                        owner.checkFiniteWork()
+                    }
                 }
                 k++
             }
@@ -330,7 +333,7 @@ internal class MddIncrementalState(
                     unsupported--
                 }
             } else {
-                setBitRange(owner, survives, first, last)
+                PackedBits.fillRange(survives, first, last + 1) { owner.checkFiniteWork() }
             }
             unsupported != 0L
         }
