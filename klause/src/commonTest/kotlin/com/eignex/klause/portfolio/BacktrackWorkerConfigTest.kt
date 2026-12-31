@@ -1,9 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
@@ -13,16 +10,10 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.IncumbentExchange
-import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
@@ -34,37 +25,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BacktrackWorkerConfigTest {
-    @Test
-    fun `a worker should read canonical guidance only for the same model and objective`() {
-        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
-        val exchange = IncumbentExchange.minimizing<Sample>().apply {
-            offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
-        }
-        for ((identity, shouldRead) in listOf(ModelIdentity.of(problem, objective) to true,
-            ModelIdentity.of(Any(), objective) to false, ModelIdentity.of(problem, Any()) to false)) {
-            var reads = 0
-            val recipe = BacktrackRecipe("guided") { _, _ ->
-                BacktrackParams(
-                    randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
-                    relaxation = LpBacktrackConfig(
-                        lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
-                    ),
-                )
-            }
-            val worker = BacktrackWorkerConfig(recipe).materializeAlone(problem, objective,
-                SharedPools(null, null, identity = identity,
-                    acceptedIncumbents = IncumbentSource {
-                        reads++
-                        exchange.current()
-                    }))
-
-            worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
-
-            assertEquals(shouldRead, reads > 0)
-        }
-    }
-
     private fun signalsOf(recipe: BacktrackRecipe, objective: LinearObjective?, pools: SharedPools): Set<Signal> {
         val problem = boolProblem(3, Cardinality(IntArray(3) { Lit.make(it, true) }, min = 1, max = 3)).bake()
         return BacktrackWorkerConfig(recipe).materializeAlone(problem, objective, pools).use { it.signals }

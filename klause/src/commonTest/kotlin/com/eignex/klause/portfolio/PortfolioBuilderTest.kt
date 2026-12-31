@@ -1,15 +1,10 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.intProblem
@@ -20,9 +15,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.VariableSelection
-import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -30,9 +23,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.IncumbentExchange
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
@@ -61,39 +51,6 @@ class PortfolioBuilderTest {
     private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
         PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false))
             .single()
-
-    @Test
-    fun `a native factory should guide its first descent from accepted canonical incumbents`() {
-        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
-        val canonical = IncumbentExchange.minimizing<Sample>().apply {
-            offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
-        }
-        var reads = 0
-        val recipe = BacktrackRecipe("guided") { _, onEvent ->
-            BacktrackParams(
-                randomSeed = 0L, variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
-                phaseSaving = true,
-                relaxation = LpBacktrackConfig(
-                    lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
-                ),
-                onEvent = onEvent,
-            )
-        }
-        val scenario = PortfolioScenario(1, 1, Kind.COP, EngineMix.BACKTRACK, btPool = listOf { recipe })
-        val factory = PortfolioBuilder.factories(
-            problem, scenario, objective, null, null, null, problemProfileOf(problem, true),
-            acceptedIncumbents = IncumbentSource {
-                reads++
-                canonical.current()
-            },
-        ).single()
-        val first = factory.materialize(0, 0L, null).use {
-            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).first()
-        }
-        assertTrue(reads > 0)
-        assertEquals(15.0, assertIs<MinimizeResult.WithSample>(first).objective)
-    }
 
     @Test
     fun `automatic and early core admission should preserve ordinary roster while toggling early trial`() {

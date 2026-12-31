@@ -7,7 +7,6 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
-import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -37,7 +36,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -74,7 +72,7 @@ internal fun FinitePipeline.portfolioExecutor(
     preparedPlan: PreparedSourcePlan,
     cancellation: ExecutionControl,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
-    numericalCompanions: FiniteNumericalOptions? = null,
+    numericalRepair: NumericalRepairOptions? = null,
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
@@ -91,17 +89,12 @@ internal fun FinitePipeline.portfolioExecutor(
         val cost = WeightedClauseObjective(source)
         PortfolioIncumbents.exact { sample -> cost.evaluateExact(sample, cancellation) }
     }
-    val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
-        FiniteCompanionControls(params = numericalCompanions?.params,
-            numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
-            tuning = tuning),
-        cancellation, onEvent)
+    val repairArm = numericalRepair?.let {
+        NumericalRepairArm.admit(problem, scenario, objective, it, cancellation, tuning, onEvent)
+    }
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
         profile, sourceHints,
-        acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
-            IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
-        },
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,
@@ -121,11 +114,10 @@ internal fun FinitePipeline.portfolioExecutor(
                 provesResults = worker.permitsSourceProofs,
             )
         }, descriptor = factory.descriptor) { slot ->
-            // The leading numerical probe does not renumber the finite workers' seed positions.
-            factory.materialize(slot.index - companionArms.finiteSeedOffset, slot.baseSeed, slot.nodeBudget)
+            factory.materialize(slot.index, slot.baseSeed, slot.nodeBudget)
         }
     }
-    val roster = companionArms.arrange(preparedPlan, finiteFactories)
+    val roster = finiteFactories + listOfNotNull(repairArm?.factory(preparedPlan, finiteFactories.size))
     // A continuous LP has one root and no branch for another copy of the same recipe to steal.
     val rootOnly = scenario.cores > 1 && profile.problemClass == ProblemClass.Continuous &&
         (scenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
@@ -163,9 +155,7 @@ internal fun FinitePipeline.portfolioExecutor(
         }).bindInvocation(binding, cancellation),
         objective,
         onFault,
-        optimizationIncumbents = weightedIncumbents ?: companionArms.incumbents,
-        preparationStages = companionArms.preparationStages,
-        objectiveBound = companionArms.objectiveBound,
+        optimizationIncumbents = weightedIncumbents ?: repairArm?.incumbents,
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
         val facts = ProblemFacts.of(
@@ -180,7 +170,6 @@ internal fun FinitePipeline.portfolioExecutor(
                     arms,
                     problem.continuousMajority,
                     problem.binaryIntegers,
-                    hasNumericalCompanion = workers.any { it.companionRole == CompanionRole.NumericalTraversal },
                 )
             }
         }
@@ -196,7 +185,7 @@ internal fun FinitePipeline.portfolioExecutor(
         } else {
             DoubleArray(0)
         }
-        val reservedPre = companionArms.reserve(workers, finitePre)
+        val reservedPre = repairArm?.reserve(workers, finitePre) ?: finitePre
         val probes = if (scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
             scenario.btPool == null && scenario.lsPool == null && profile.realColumns &&
             !facts.mixedIntegerLinear && !scenario.explicitArms
@@ -205,14 +194,12 @@ internal fun FinitePipeline.portfolioExecutor(
         } else {
             emptySet()
         }
-        val probeWeights = companionArms.probeWeights(workers) ?: intArrayOf()
         PortfolioInvocationPolicy(
             profile,
             shares = wholeRun,
             preIncumbentShares = reservedPre,
             reserveBeforeIncumbentOnly = false,
             probes = probes,
-            probeWeights = probeWeights,
         )
     }
 }
@@ -315,9 +302,8 @@ internal fun linearMipLpShares(
     arms: List<BacktrackArm?>,
     continuousMajority: Boolean = false,
     binaryIntegers: Boolean = false,
-    hasNumericalCompanion: Boolean = false,
 ): DoubleArray {
-    if (hasNumericalCompanion || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+    if (scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
         profile.problemClass == ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null
     ) {
         return DoubleArray(0)

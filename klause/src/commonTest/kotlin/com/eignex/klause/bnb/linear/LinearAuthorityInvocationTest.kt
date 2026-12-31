@@ -28,13 +28,9 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.withLinearAuthority
-import com.eignex.klause.result.LinearOptimizationResult
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.finite.finiteNumericalCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -206,22 +202,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         assertEquals(false, result.gapClosed)
         assertIs<SourceClaim.Optimal>(assertNotNull(result.terminal).claim)
         assertEquals(BigFraction.ONE, result.value)
-    }
-
-    @Test
-    fun `a numerical companion should apply the mapped gap in working objective units`() {
-        val source = minimizing(integer, "lower" to premise(-1L, integer to -2L))
-        val policy = OptimalityTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
-        val gap = OptimalityGap(policy, scale = BigFraction.ofLong(10), offset = BigFraction.ofLong(90))
-        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true, cuts = false,
-            external = { Sample(booleanArrayOf(), longArrayOf(1)) }, gap = gap, useSourceGap = false).runToEnd()
-        val authority = LinearOptimizationResult(source.scope, result.terminal,
-            result.bound, result.incumbent, result.value, result.reason, result.stats, gapClosed = result.gapClosed)
-
-        val completed = finiteNumericalCompletion(authority, source, ExecutionControl.Never, gap)
-
-        assertEquals(0.5, assertIs<MinimizeResult.Optimal>(completed).gapBound)
-        assertEquals(1.0, completed.objective)
     }
 
     @Test

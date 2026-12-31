@@ -1,10 +1,6 @@
 package com.eignex.klause.solver.neighborhood
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.check
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -12,11 +8,9 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
-import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.util.ExecutionControl
@@ -30,10 +24,8 @@ internal fun joinedColumns(
     integerUpper: Long,
     realLower: Double,
     realUpper: Double,
-    numBoolVars: Int = 0,
 ): Problem = realProblem(
     Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), op, 0.0),
-    numBoolVars = numBoolVars,
     intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(integerUpper), null, null),
     realLower = doubleArrayOf(realLower),
     realUpper = doubleArrayOf(realUpper),
@@ -41,16 +33,6 @@ internal fun joinedColumns(
 
 internal fun Problem.minimizedSource(objective: LinearObjective): SourceProofContext =
     assertNotNull(linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never))
-
-// Checks `condition` and repeats a paused check up to 64 times.
-internal fun JointLinearRepair.checkRepeatedly(
-    condition: NeighborhoodCondition,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): NeighborhoodResult {
-    var result = check(condition, cancellation)
-    repeat(64) { if (result == NeighborhoodResult.Paused) result = check(condition, cancellation) }
-    return result
-}
 
 internal val unrestricted = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
 
@@ -76,6 +58,3 @@ internal fun NeighborhoodAlns.minimizeToEnd(work: Long): MinimizeResult = use {
     while (!it.advance(ExecutionControl.Never, work)) Unit
     it.minimizeResult(TerminationReason.BudgetExhausted)
 }
-
-internal fun SourceProofContext.assertWitness(sample: Sample) =
-    assertEquals(SourceEvidenceCheck.Checked, check(SourceClaim.Witness(sample), SourceDerivation.SourceWitness))

@@ -594,35 +594,6 @@ public final class com/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path
 	public static fun values ()[Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
 }
 
-public final class com/eignex/klause/engine/SearchEvent$CompanionComparison : com/eignex/klause/engine/SearchEvent {
-	public fun <init> (JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()J
-	public final fun component10 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()Ljava/lang/String;
-	public final fun component6 ()Ljava/lang/String;
-	public final fun component7 ()Ljava/lang/String;
-	public final fun component8 ()Ljava/lang/String;
-	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/engine/SearchEvent$CompanionComparison;
-	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$CompanionComparison;JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$CompanionComparison;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCandidateObjective ()Ljava/lang/String;
-	public final fun getCompletedObjective ()Ljava/lang/String;
-	public final fun getCondition ()J
-	public final fun getCutoff ()Ljava/lang/String;
-	public final fun getDisposition ()Ljava/lang/String;
-	public final fun getPhase ()Ljava/lang/String;
-	public final fun getPoolObjective ()Ljava/lang/String;
-	public final fun getPoolVersion ()J
-	public final fun getRawObjective ()Ljava/lang/String;
-	public final fun getSeedVersion ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/engine/SearchEvent$Incumbent : com/eignex/klause/engine/SearchEvent {
 	public fun <init> (D)V
 	public final fun component1 ()D

@@ -1,10 +1,11 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.evidence.premise
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -12,33 +13,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 class JointRepairNeighborhoodTest {
-    @Test
-    fun `an integer indicator should connect its trigger with the guarded residual`() {
-        val trigger = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val x = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val source = SourceProofContext(SourceScope(SourceRevision("indicator", "exact")), setOf(trigger, x, real),
-            mapOf("guarded" to premise(1L, x to 1L, real to 1L, pins = mapOf(trigger to BigFraction.ZERO))))
-        val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 2, 1, ExecutionControl.Never))
-
-        val condition = repair.propose(List(3) { BigFraction.ZERO }, booleanArrayOf(), 2, 1,
-            BigFraction.ONE, null)
-
-        assertEquals(emptyMap(), condition.lower)
-        assertEquals(emptyMap(), condition.upper)
+    private fun neighborhood(integers: Int, vararg rows: Factor): JointRepairNeighborhood {
+        val model = realProblem(
+            *rows,
+            intBounds = IntBounds.fromModelBounds(LongArray(integers), LongArray(integers) { 1L }, null, null),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        return assertNotNull(JointRepairNeighborhood.prepare(model, ExecutionControl.Never))
     }
+
+    private fun joinedToReal(integer: Int): Factor =
+        Linear(intArrayOf(integer), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0)
 
     @Test
     fun `repair should free related integers through a real bridge and retain unrelated pins`() {
-        val x = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val y = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
-        val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val source = SourceProofContext(SourceScope(SourceRevision("bridge", "exact")), setOf(x, y, z, real),
-            mapOf("x-real" to premise(1L, x to 1L, real to 1L),
-                "real-y" to premise(1L, real to 1L, y to 1L)))
-        val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 1, ExecutionControl.Never))
-        repair.guide(mapOf(y to 0.5, x to 1.0, z to 2.0, real to 0.5))
+        val repair = neighborhood(3, joinedToReal(1), joinedToReal(2))
+        repair.guide(mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 2) to 0.5))
 
         val condition = repair.propose(List(4) { BigFraction.ZERO }, booleanArrayOf(), 2, 1,
             BigFraction.ONE, BigFraction.ONE)
@@ -50,10 +41,7 @@ class JointRepairNeighborhoodTest {
 
     @Test
     fun `initial rounding should pin all integer centers and leave continuous coordinates free`() {
-        val x = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val source = SourceProofContext(SourceScope(SourceRevision("rounding", "exact")), setOf(x, real), emptyMap())
-        val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 1, 1, ExecutionControl.Never))
+        val repair = neighborhood(1)
 
         val condition = repair.propose(listOf(BigFraction.ONE, BigFraction.ZERO), booleanArrayOf(true),
             1, 0, BigFraction.ONE, null)

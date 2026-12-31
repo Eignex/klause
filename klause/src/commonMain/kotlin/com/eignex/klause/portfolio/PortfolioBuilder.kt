@@ -17,10 +17,8 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -114,7 +112,6 @@ object PortfolioBuilder {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         profile: ProblemProfile,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
-        acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
@@ -180,7 +177,6 @@ object PortfolioBuilder {
             objective,
             clausePeers = clausePeers,
             localSearchTuning = localSearchTuning,
-            acceptedIncumbents = acceptedIncumbents,
             scorer = scorer,
         ) else null
         val identity = weighted?.identity ?: ModelIdentity.of(problem, scorer?.objective ?: objective)
@@ -319,7 +315,6 @@ object PortfolioBuilder {
         objective: LinearObjective?,
         clausePeers: Boolean,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-        acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         scorer: ObjectiveScorer? = null,
     ): SharedPools? {
         if (scenario.engine == EngineMix.LOCAL_SEARCH) return null
@@ -350,7 +345,6 @@ object PortfolioBuilder {
             ContributionTally(Mutex(concurrent)),
             nativeProjection = nativeProjection,
             identity = identity,
-            acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
             rootLpPoint = if (linear) SharedRootLpPoint() else null,
             buildLocalSearchProjection = {

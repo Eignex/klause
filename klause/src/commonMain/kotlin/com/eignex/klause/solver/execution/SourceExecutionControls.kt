@@ -25,7 +25,6 @@ import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
-import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.util.ExecutionControl
 
@@ -258,7 +257,7 @@ private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader, lpTun
 )
 
 private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
-    val hasCompanionLimits = invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair
+    val hasCompanionLimits = invocation.requestsNumericalJointRepair
 
     private val consumed = buildSet {
         add(ExecutionOptionScope.SOURCE_BOUNDARY)

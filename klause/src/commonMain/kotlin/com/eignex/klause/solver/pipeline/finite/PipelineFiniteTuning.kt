@@ -31,9 +31,3 @@ internal const val COMPONENT_MIN_DEADLINE_SLICE_MS: Long = 50L
 internal const val COMPANION_WORK_PER_MS: Long = 5L
 internal val COMPANION_DEFAULT_ACTIVE_LIMIT: Duration = 4_000.milliseconds
 internal val COMPANION_DEFAULT_SLICE_LIMIT: Duration = 250.milliseconds
-
-// Finite numerical traversal companion eligibility: models above column or factor caps decline construction; slice
-// millis caps one traversal turn before pausing.
-internal const val FINITE_NUMERICAL_COMPANION_SLICE_MS: Long = 1_000L
-internal const val FINITE_NUMERICAL_COMPANION_MAX_COLUMNS: Long = 4_096L
-internal const val FINITE_NUMERICAL_COMPANION_MAX_FACTORS: Int = 16_384

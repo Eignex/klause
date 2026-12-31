@@ -1390,46 +1390,6 @@ sealed interface com.eignex.klause.engine/SearchEvent { // com.eignex.klause.eng
         }
     }
 
-    final class CompanionComparison : com.eignex.klause.engine/SearchEvent { // com.eignex.klause.engine/SearchEvent.CompanionComparison|null[0]
-        constructor <init>(kotlin/Long, kotlin/String, kotlin/Long, kotlin/Long, kotlin/String?, kotlin/String?, kotlin/String?, kotlin/String?, kotlin/String?, kotlin/String) // com.eignex.klause.engine/SearchEvent.CompanionComparison.<init>|<init>(kotlin.Long;kotlin.String;kotlin.Long;kotlin.Long;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String){}[0]
-
-        final val candidateObjective // com.eignex.klause.engine/SearchEvent.CompanionComparison.candidateObjective|{}candidateObjective[0]
-            final fun <get-candidateObjective>(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.candidateObjective.<get-candidateObjective>|<get-candidateObjective>(){}[0]
-        final val completedObjective // com.eignex.klause.engine/SearchEvent.CompanionComparison.completedObjective|{}completedObjective[0]
-            final fun <get-completedObjective>(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.completedObjective.<get-completedObjective>|<get-completedObjective>(){}[0]
-        final val condition // com.eignex.klause.engine/SearchEvent.CompanionComparison.condition|{}condition[0]
-            final fun <get-condition>(): kotlin/Long // com.eignex.klause.engine/SearchEvent.CompanionComparison.condition.<get-condition>|<get-condition>(){}[0]
-        final val cutoff // com.eignex.klause.engine/SearchEvent.CompanionComparison.cutoff|{}cutoff[0]
-            final fun <get-cutoff>(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.cutoff.<get-cutoff>|<get-cutoff>(){}[0]
-        final val disposition // com.eignex.klause.engine/SearchEvent.CompanionComparison.disposition|{}disposition[0]
-            final fun <get-disposition>(): kotlin/String // com.eignex.klause.engine/SearchEvent.CompanionComparison.disposition.<get-disposition>|<get-disposition>(){}[0]
-        final val phase // com.eignex.klause.engine/SearchEvent.CompanionComparison.phase|{}phase[0]
-            final fun <get-phase>(): kotlin/String // com.eignex.klause.engine/SearchEvent.CompanionComparison.phase.<get-phase>|<get-phase>(){}[0]
-        final val poolObjective // com.eignex.klause.engine/SearchEvent.CompanionComparison.poolObjective|{}poolObjective[0]
-            final fun <get-poolObjective>(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.poolObjective.<get-poolObjective>|<get-poolObjective>(){}[0]
-        final val poolVersion // com.eignex.klause.engine/SearchEvent.CompanionComparison.poolVersion|{}poolVersion[0]
-            final fun <get-poolVersion>(): kotlin/Long // com.eignex.klause.engine/SearchEvent.CompanionComparison.poolVersion.<get-poolVersion>|<get-poolVersion>(){}[0]
-        final val rawObjective // com.eignex.klause.engine/SearchEvent.CompanionComparison.rawObjective|{}rawObjective[0]
-            final fun <get-rawObjective>(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.rawObjective.<get-rawObjective>|<get-rawObjective>(){}[0]
-        final val seedVersion // com.eignex.klause.engine/SearchEvent.CompanionComparison.seedVersion|{}seedVersion[0]
-            final fun <get-seedVersion>(): kotlin/Long // com.eignex.klause.engine/SearchEvent.CompanionComparison.seedVersion.<get-seedVersion>|<get-seedVersion>(){}[0]
-
-        final fun component1(): kotlin/Long // com.eignex.klause.engine/SearchEvent.CompanionComparison.component1|component1(){}[0]
-        final fun component10(): kotlin/String // com.eignex.klause.engine/SearchEvent.CompanionComparison.component10|component10(){}[0]
-        final fun component2(): kotlin/String // com.eignex.klause.engine/SearchEvent.CompanionComparison.component2|component2(){}[0]
-        final fun component3(): kotlin/Long // com.eignex.klause.engine/SearchEvent.CompanionComparison.component3|component3(){}[0]
-        final fun component4(): kotlin/Long // com.eignex.klause.engine/SearchEvent.CompanionComparison.component4|component4(){}[0]
-        final fun component5(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.component5|component5(){}[0]
-        final fun component6(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.component6|component6(){}[0]
-        final fun component7(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.component7|component7(){}[0]
-        final fun component8(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.component8|component8(){}[0]
-        final fun component9(): kotlin/String? // com.eignex.klause.engine/SearchEvent.CompanionComparison.component9|component9(){}[0]
-        final fun copy(kotlin/Long = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String = ...): com.eignex.klause.engine/SearchEvent.CompanionComparison // com.eignex.klause.engine/SearchEvent.CompanionComparison.copy|copy(kotlin.Long;kotlin.String;kotlin.Long;kotlin.Long;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.engine/SearchEvent.CompanionComparison.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.engine/SearchEvent.CompanionComparison.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.engine/SearchEvent.CompanionComparison.toString|toString(){}[0]
-    }
-
     final class Incumbent : com.eignex.klause.engine/SearchEvent { // com.eignex.klause.engine/SearchEvent.Incumbent|null[0]
         constructor <init>(kotlin/Double) // com.eignex.klause.engine/SearchEvent.Incumbent.<init>|<init>(kotlin.Double){}[0]
 

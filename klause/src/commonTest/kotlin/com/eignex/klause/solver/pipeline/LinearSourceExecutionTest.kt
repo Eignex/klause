@@ -36,7 +36,6 @@ import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
@@ -100,20 +99,7 @@ class LinearSourceExecutionTest {
     }
 
     @Test
-    fun `finite companions should retain finite source completion when numerical funding is disabled`() {
-        val source = halfCover(LinearSourceObjective(sourceTerms(0 to 1L)))
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-        assertIs<SourceProblemRoute.Finite>(invocation.route)
-
-        val result = invocation.solveUnpresolved(ExecutionOptions(ExecutionOption.sourceLpWorkLimit(0)))
-
-        assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
-        assertEquals(BigFraction.ZERO, result.linearSource?.incumbent?.objective)
-        assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
-    }
-
-    @Test
-    fun `finite companions should return the source optimum in either direction`() {
+    fun `a finite source should return its optimum in either direction`() {
         for (sense in ObjectiveSense.entries) {
             val source = halfCover(LinearSourceObjective(sourceTerms(0 to 1L, 1 to 1L), sense = sense))
             val invocation = prepareSource(
