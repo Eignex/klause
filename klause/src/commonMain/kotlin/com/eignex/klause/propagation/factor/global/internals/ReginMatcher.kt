@@ -221,11 +221,11 @@ internal class ReginCache(
         fixed.clear()
         if (rows?.holds(state, vars) == true) return fixed
         if (holdsPendingCuts(state, vars)) return fixed
-        val prior = inc?.takeIf { it.valid.value != 0 && (it.vars === vars || it.vars.contentEquals(vars)) }
+        val prior = existingIncremental(vars)
         for (i in vars.indices) {
             val current = state.intDomains[vars[i]]
-            if (!current.isFixed) continue
             val old = prior?.domRef?.get(i)?.value
+            if (current === old || !current.isFixed) continue
             if (old == null || !old.isFixed || old.min != current.min) fixed.add(i)
         }
         return fixed
