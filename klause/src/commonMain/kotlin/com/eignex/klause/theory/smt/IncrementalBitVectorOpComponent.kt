@@ -71,7 +71,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
-    private var entryHashTable = EMPTY_INT_ARRAY
+    private val entriesByHash = MutableIntObjectMap<LazyOpEntry>()
     private val constantsByWidth = MutableIntObjectMap<WordConstants>()
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
@@ -123,7 +123,7 @@ internal class IncrementalBitVectorOpComponent(
             lhs = lhsCopy,
             rhs = rhsCopy,
             condLit = condLit,
-            keyHash = keyHash,
+            nextWithHash = entriesByHash[keyHash],
             result = result,
             lhsProducer = if (lhsMatch >= 0) entries[lhsMatch ushr 1] else null,
             lhsProducerInverted = lhsMatch >= 0 && (lhsMatch and 1) != 0,
@@ -132,7 +132,7 @@ internal class IncrementalBitVectorOpComponent(
         )
         entries.add(entry)
         unblastedCount++
-        insertEntry(entryIndex, keyHash)
+        entriesByHash.put(keyHash, entry)
         producerIndex.record(entryIndex, result, entry.resultBaseVar)
         if (kind == LazyBvOpKind.MUL && lhsCopy.isNotEmpty()) {
             // Bit 0 of a product is simply `lhs[0] & rhs[0]`; emitting 3 clauses propagates parity immediately.
@@ -703,53 +703,14 @@ internal class IncrementalBitVectorOpComponent(
         rhs: IntArray,
         keyHash: Int,
     ): LazyOpEntry? {
-        val table = entryHashTable
-        if (table.isEmpty()) return null
-        val mask = table.size - 1
-        var slot = keyHash and mask
-        while (true) {
-            val stored = table[slot]
-            if (stored == 0) return null
-            val entry = entries[stored - 1]
-            if (entry.keyHash == keyHash && entry.kind == kind && entry.condLit == condLit &&
+        var entry = entriesByHash[keyHash]
+        while (entry != null) {
+            if (entry.kind == kind && entry.condLit == condLit &&
                 entry.lhs.contentEquals(lhs) && entry.rhs.contentEquals(rhs)
-            ) {
-                return entry
-            }
-            slot = (slot + 1) and mask
+            ) return entry
+            entry = entry.nextWithHash
         }
-    }
-
-    private fun insertEntry(entryIndex: Int, keyHash: Int) {
-        var table = entryHashTable
-        if (table.isEmpty()) {
-            table = IntArray(SmtTuning.LAZY_BV_KEY_TABLE_INITIAL_CAPACITY)
-            entryHashTable = table
-        } else if (entries.size.toLong() * 2L > table.size.toLong() && table.size < MAX_KEY_TABLE_CAPACITY) {
-            table = growEntryTable(table)
-        }
-        val mask = table.size - 1
-        var slot = keyHash and mask
-        while (table[slot] != 0) {
-            slot = (slot + 1) and mask
-        }
-        table[slot] = entryIndex + 1
-    }
-
-    private fun growEntryTable(oldTable: IntArray): IntArray {
-        val newCapacity = oldTable.size shl 1
-        val newTable = IntArray(newCapacity)
-        val mask = newCapacity - 1
-        for (stored in oldTable) {
-            if (stored == 0) continue
-            var slot = entries[stored - 1].keyHash and mask
-            while (newTable[slot] != 0) {
-                slot = (slot + 1) and mask
-            }
-            newTable[slot] = stored
-        }
-        entryHashTable = newTable
-        return newTable
+        return null
     }
 
     // Encodes a whole-word match as `(entryIndex shl 1) or invertedBit`, or -1 when unmatched.
@@ -1206,7 +1167,7 @@ internal class IncrementalBitVectorOpComponent(
         val lhs: IntArray,
         val rhs: IntArray,
         val condLit: Int,
-        val keyHash: Int,
+        val nextWithHash: LazyOpEntry?,
         val result: IntArray,
         val lhsProducer: LazyOpEntry?,
         val lhsProducerInverted: Boolean,
@@ -1233,7 +1194,6 @@ internal class IncrementalBitVectorOpComponent(
         internal val EMPTY_INT_ARRAY = IntArray(0)
         private const val WORD_SHIFT = 6
         private const val WORD_MASK = Long.SIZE_BITS - 1
-        private const val MAX_KEY_TABLE_CAPACITY = 1 shl 30
 
         fun shiftStageCount(width: Int): Int {
             var stages = 0

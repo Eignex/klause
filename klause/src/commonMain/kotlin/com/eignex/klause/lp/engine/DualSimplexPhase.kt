@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.productTail
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseSlices
 import kotlin.math.abs
@@ -63,9 +64,8 @@ internal class DualSimplexPhase(
     private var sparseVisitsBeforeIndex = 0
     private var residualHi = DoubleArray(0)
     private var residualLo = DoubleArray(0)
-    private var residualEpochs = IntArray(0)
+    private val residualRows = GenerationMarks(0)
     private var residualTouched = IntArray(0)
-    private var residualEpoch = 0
     var dualFeasibilityUncertain: Boolean = false
         private set
     var infeasibleRow: Int = -1
@@ -1096,14 +1096,14 @@ internal class DualSimplexPhase(
         spike: IndexedVector,
         spikePivot: Double,
     ): Double {
-        val epoch = beginResidualAccumulation()
+        beginResidualAccumulation()
         var touchedCount = 0
         if (column >= numerical.n) {
-            touchedCount = addResidualTerm(epoch, touchedCount, column - numerical.n, 1.0, 0.0)
+            touchedCount = addResidualTerm(touchedCount, column - numerical.n, 1.0, 0.0)
             if (touchedCount < 0) return Double.NaN
         } else {
             numerical.forEachInColumn(column) { i, coeff ->
-                touchedCount = addResidualTerm(epoch, touchedCount, i, coeff, 0.0)
+                touchedCount = addResidualTerm(touchedCount, i, coeff, 0.0)
                 if (touchedCount < 0) return Double.NaN
             }
         }
@@ -1111,14 +1111,14 @@ internal class DualSimplexPhase(
             val bCol = basicVar[k]
             kernel.chargeColumn(bCol)
             if (bCol >= numerical.n) {
-                touchedCount = addResidualTerm(epoch, touchedCount, bCol - numerical.n, -xk, 0.0)
+                touchedCount = addResidualTerm(touchedCount, bCol - numerical.n, -xk, 0.0)
                 if (touchedCount < 0) return Double.NaN
             } else {
                 numerical.forEachInColumn(bCol) { i, bij ->
                     val negBij = -bij
                     val pHi = negBij * xk
                     val pLo = productTail(negBij, xk, pHi)
-                    touchedCount = addResidualTerm(epoch, touchedCount, i, pHi, pLo)
+                    touchedCount = addResidualTerm(touchedCount, i, pHi, pLo)
                     if (touchedCount < 0) return Double.NaN
                 }
             }
@@ -1126,29 +1126,21 @@ internal class DualSimplexPhase(
         return applyResidualCorrection(pivotRow, touchedCount, spikePivot)
     }
 
-    private fun beginResidualAccumulation(): Int {
+    private fun beginResidualAccumulation() {
         val m = basicVar.size
         if (residualHi.size < m) {
             residualHi = DoubleArray(m)
             residualLo = DoubleArray(m)
-            residualEpochs = IntArray(m)
+            residualRows.ensureCapacity(m)
             residualTouched = IntArray(m)
-            residualEpoch = 0
         }
-        var epoch = residualEpoch + 1
-        if (epoch == Int.MAX_VALUE) {
-            residualEpochs.fill(0)
-            epoch = 1
-        }
-        residualEpoch = epoch
-        return epoch
+        residualRows.clear()
     }
 
     @Suppress("ReturnCount")
-    private fun addResidualTerm(epoch: Int, touchedCount: Int, row: Int, hi: Double, lo: Double): Int {
+    private fun addResidualTerm(touchedCount: Int, row: Int, hi: Double, lo: Double): Int {
         if (!hi.isFinite() || !lo.isFinite()) return -1
-        if (residualEpochs[row] != epoch) {
-            residualEpochs[row] = epoch
+        if (residualRows.add(row)) {
             residualTouched[touchedCount] = row
             residualHi[row] = hi
             residualLo[row] = lo

@@ -3,6 +3,7 @@ package com.eignex.klause.solution
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.hash.splitmix64
 
@@ -44,14 +45,14 @@ class NumberedBooleanScope(val layout: BooleanSourceLayout, assumptions: Assumpt
 
     // Increment just the low-order free coordinates reached by the consumer.
     fun enumerate(sample: Sample, cancellation: ExecutionControl): Sequence<Sample> = sequence {
-        val ones = ArrayDeque<Int>()
+        val ones = IntArrayDeque()
         while (!cancellation()) {
             yield(sample.inSourceOrder(layout, pinnedTrue + ones.toIntArray()))
             var id = 0
             while (id < layout.declared) {
                 if (cancellation()) return@sequence
                 if (isFree(id)) {
-                    if (ones.firstOrNull() != id) break
+                    if (ones.isEmpty() || ones[0] != id) break
                     ones.removeFirst()
                 }
                 id++

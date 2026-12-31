@@ -6,7 +6,12 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
 
@@ -108,7 +113,7 @@ internal object DiffnOrderScope {
             val anchors = ArrayList<Anchor>()
             val widest = arrayOfNulls<Box>(graph.size)
             for ((axis, orders) in graph.withIndex()) {
-                val sizeCost = HashMap<Int, Double>()
+                val sizeCost = MutableIntDoubleMap()
                 for (box in rectangles) {
                     yield(null)
                     val edge = box.side(axis)
@@ -119,14 +124,14 @@ internal object DiffnOrderScope {
                     val weight = if (edge.dimension < 0) 0.0
                     else abs(objective.intCoefficientValues.getOrElse(edge.dimension) { 0L }.toDouble())
                     val cost = width.toDouble() * (1.0 + weight)
-                    sizeCost[edge.origin] = maxOf(sizeCost[edge.origin] ?: 0.0, cost)
+                    sizeCost.put(edge.origin, maxOf(sizeCost.getOrDefault(edge.origin, 0.0), cost))
                 }
                 for ((incoming, arcs) in listOf(true to orders.previous, false to orders.next)) {
                     for ((origin, neighbors) in arcs) {
-                        var pressure = sizeCost[origin] ?: 0.0
+                        var pressure = sizeCost.getOrDefault(origin, 0.0)
                         for (neighbor in neighbors) {
                             yield(null)
-                            pressure += sizeCost[neighbor] ?: 0.0
+                            pressure += sizeCost.getOrDefault(neighbor, 0.0)
                         }
                         anchors.add(Anchor(axis, origin, incoming, pressure))
                     }
@@ -143,7 +148,7 @@ internal object DiffnOrderScope {
                 val orders = graph[anchor.axis]
                 val arcs = if (anchor.incoming) orders.previous else orders.next
                 val block = linkedSetOf(anchor.origin)
-                val pending = ArrayDeque<Int>().apply { add(anchor.origin) }
+                val pending = IntArrayDeque().apply { addLast(anchor.origin) }
                 while (pending.isNotEmpty()) {
                     for (neighbor in arcs[pending.removeFirst()].orEmpty()) {
                         yield(null)
@@ -154,13 +159,13 @@ internal object DiffnOrderScope {
                     releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
                 }
                 if (!proposed[anchor.axis].add(block)) continue
-                val released = HashSet<Int>()
-                val outside = HashSet<Int>()
-                val sharedOutside = HashSet<Int>()
+                val released = IntHashSet()
+                val outside = IntHashSet()
+                val sharedOutside = IntHashSet()
                 val boundary = ArrayList<Side>()
-                val exteriorOrigins = HashSet<Int>()
-                val orthogonalOrigins = HashSet<Int>()
-                val axisColumns = HashSet<Int>()
+                val exteriorOrigins = IntHashSet()
+                val orthogonalOrigins = IntHashSet()
+                val axisColumns = IntHashSet()
                 for (box in rectangles) {
                     yield(null)
                     if (box.side(anchor.axis).origin !in block) {
@@ -180,12 +185,14 @@ internal object DiffnOrderScope {
                     problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
                     boundary, sharedOutside, released,
                 )
-                val fixed = outside.filterNot { it in released }.ifEmpty {
+                val fixed = IntArrayList()
+                outside.forEach { if (it !in released) fixed.add(it) }
+                if (fixed.isEmpty()) {
                     // If the block covers the model, keep its orthogonal origins as the scope boundary.
-                    orthogonalOrigins.filterNot { it in axisColumns }
-                }.sorted()
+                    orthogonalOrigins.forEach { if (it !in axisColumns) fixed.add(it) }
+                }
                 if (fixed.isEmpty()) continue
-                val keys = fixed.toIntArray()
+                val keys = fixed.toSortedIntArray()
                 val values = LongArray(keys.size)
                 for ((i, variable) in keys.withIndex()) {
                     yield(null)
@@ -201,11 +208,11 @@ internal object DiffnOrderScope {
         problem: BakedProblem,
         center: Sample,
         orders: Orders,
-        inside: Set<Int>,
-        exteriorOrigins: Set<Int>,
+        inside: IntHashSet,
+        exteriorOrigins: IntHashSet,
         boundary: List<Side>,
-        sharedOutside: Set<Int>,
-        released: MutableSet<Int>,
+        sharedOutside: IntHashSet,
+        released: IntHashSet,
     ) {
         var strongest: Side? = null
         var slack = 0.0
@@ -245,7 +252,7 @@ internal object DiffnOrderScope {
         if (span.origin in block) return
         val length = span.length(center)
         val otherAxis = 1 - axis
-        val targets = HashSet<Int>()
+        val targets = IntHashSet()
         for (box in rectangles) {
             yield(null)
             val along = box.side(axis)
@@ -255,8 +262,8 @@ internal object DiffnOrderScope {
         }
 
         val first = largest.side(otherAxis).origin
-        val pending = ArrayDeque<Int>().apply { add(first) }
-        val seen = hashSetOf(first)
+        val pending = IntArrayDeque().apply { addLast(first) }
+        val seen = IntHashSet().apply { add(first) }
         val neighbors = listOf(orders.previous, orders.next)
         while (pending.isNotEmpty()) {
             val node = pending.removeFirst()

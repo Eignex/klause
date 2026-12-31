@@ -2,6 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntHashSet
 
 internal fun reduceSmtPolymorphism(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     val source = input.original ?: return input
@@ -178,8 +180,8 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                 (it as? SExpr.SList)?.polynomialHead() in
                     setOf("declare-datatype", "declare-datatypes")
             }) return false
-        val seen = HashSet<Int>()
-        val work = ArrayDeque<Int>()
+        val seen = IntHashSet()
+        val work = IntArrayDeque()
         for ((head, root) in source.obligations) {
             if (head != "assert") return false
             work.addLast(root)

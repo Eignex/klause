@@ -26,6 +26,7 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 
 internal class NValuePropagator(
     val intVars: IntArray,
@@ -258,7 +259,7 @@ internal class NValuePropagator(
         // Every maximum matching is used, as the count's lower bound demands as many values as one covers; an
         // edge left in no maximum matching stays out because nothing reachable from it leads back, which only
         // the domains of what it reaches can change.
-        val bySource = HashMap<Int, IntArray?>()
+        val bySource = MutableIntObjectMap<IntArray?>()
         fun reasonFrom(node: Int): IntArray? = bySource.getOrPut(scc[node]) {
             if (state.currentLevel == 0) return@getOrPut null
             ReasonLiterals().apply {

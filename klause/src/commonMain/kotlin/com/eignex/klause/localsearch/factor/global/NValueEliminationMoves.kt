@@ -16,6 +16,7 @@ import com.eignex.klause.localsearch.buildRepairChain
 import com.eignex.klause.localsearch.jointParts
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 
@@ -98,17 +99,17 @@ internal class NValueEliminationMoves(
         completion?.let { completeMove(state, it, sink, distinct - 1, allowRepairChain) }
     }
 
-    private fun classRepresentatives(state: LocalSearchState): List<Int> {
+    private fun classRepresentatives(state: LocalSearchState): IntArray {
         val values = LongHashSet()
-        val representatives = ArrayList<Int>()
+        val representatives = IntArrayList()
         for (i in xs.indices) {
             val value = state.assignment.intValue(xs[i])
-            if (present(state, i) && value !in exceptValues && values.add(value)) representatives += xs[i]
+            if (present(state, i) && value !in exceptValues && values.add(value)) representatives.add(xs[i])
         }
-        return representatives
+        return representatives.toIntArray()
     }
 
-    private fun sampleTarget(state: LocalSearchState, from: Int, representatives: List<Int>): Long? {
+    private fun sampleTarget(state: LocalSearchState, from: Int, representatives: IntArray): Long? {
         val old = state.assignment.intValue(from)
         val domain = state.rootDomains[from]
         var target: Long? = null
@@ -161,7 +162,7 @@ internal class NValueEliminationMoves(
         state: LocalSearchState,
         old: Long,
         variable: Int,
-        representatives: List<Int>,
+        representatives: IntArray,
         sink: MoveSink,
     ): Long? {
         val elements = (elementsIndexedBy(state, variable) ?: return null).filter {
@@ -170,7 +171,7 @@ internal class NValueEliminationMoves(
         val candidates = if (representatives.size <= NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) {
             representatives
         } else {
-            List(NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) { representatives[state.rng.nextInt(representatives.size)] }
+            IntArray(NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) { representatives[state.rng.nextInt(representatives.size)] }
         }
         var target: Long? = null
         var eligible = 0

@@ -8,6 +8,7 @@ import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.outwardAddLower
 import com.eignex.klause.util.outwardAddUpper
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.collections.sortedKeys
@@ -133,8 +134,7 @@ internal object SpatialNumericalPresolve {
             if (r.quotientDivisorCol in isQuotientDivisor.indices) isQuotientDivisor[r.quotientDivisorCol] = true
             for (c in r.columns) rowsByCol[c].add(rIdx)
         }
-        val rowVisitStamp = IntArray(rows.size)
-        var visitToken = 0
+        val visitedRows = GenerationMarks(rows.size)
         val ops = ArrayList<SpatialOpNode>(graph.ops)
         val guardedRows = ArrayList<SpatialGuardedRow?>(graph.guardedRows)
         val guardedByCol = Array(n) { IntArrayList() }
@@ -142,8 +142,7 @@ internal object SpatialNumericalPresolve {
             val g = guardedRows[gIdx] ?: continue
             for (c in g.row.columns) guardedByCol[c].add(gIdx)
         }
-        val guardedVisitStamp = IntArray(guardedRows.size)
-        var guardedVisitToken = 0
+        val visitedGuards = GenerationMarks(guardedRows.size)
         var objCoeffs = graph.objective?.coefficients?.copyOf()
         var objExact = graph.objective?.exactCoefficients?.toMutableList()
         var objConst = graph.objective?.constant ?: 0.0
@@ -291,12 +290,11 @@ internal object SpatialNumericalPresolve {
             repConst: Double,
         ): List<Pair<Int, SpatialLinearRow>>? {
             val nextRows = ArrayList<Pair<Int, SpatialLinearRow>>()
-            val stamp = ++visitToken
+            visitedRows.clear()
             val incidentRows = rowsByCol[target]
             for (k in 0 until incidentRows.size) {
                 val i = incidentRows[k]
-                if (i == defining || rowVisitStamp[i] == stamp) continue
-                rowVisitStamp[i] = stamp
+                if (i == defining || !visitedRows.add(i)) continue
                 val r = rows[i] ?: continue
                 if (target !in r.columns) continue
                 nextRows.add(i to (substituteRow(r, target, repCols, repCoeffs, repConst) ?: return null))
@@ -376,12 +374,11 @@ internal object SpatialNumericalPresolve {
             val nextRows = substituteIncidentRows(rIdx, target, repCols, repCoeffs, 0.0) ?: continue
             val nextGuarded = ArrayList<Pair<Int, SpatialGuardedRow>>()
             var allOk = true
-            val gStamp = ++guardedVisitToken
+            visitedGuards.clear()
             val incidentGuarded = guardedByCol[target]
             for (k in 0 until incidentGuarded.size) {
                 val gIdx = incidentGuarded[k]
-                if (guardedVisitStamp[gIdx] == gStamp) continue
-                guardedVisitStamp[gIdx] = gStamp
+                if (!visitedGuards.add(gIdx)) continue
                 val g = guardedRows[gIdx] ?: continue
                 if (target !in g.row.columns) continue
                 val sub = substituteRow(g.row, target, repCols, repCoeffs, 0.0)

@@ -5,6 +5,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Retained preparation avoids buying the same occurrence index on each short slice.
 internal class Subsumption(
@@ -53,7 +54,7 @@ private class SubsumptionSlice(
     private val ids = IntArray(size)
     private val literals = arrayOfNulls<IntArray>(size)
     private val signatures = LongArray(size)
-    private val occurrences = HashMap<Int, IntArrayList>()
+    private val occurrences = MutableIntObjectMap<IntArrayList>()
     private var built = 0
     private var indexed = 0
     private var literalCount = 0

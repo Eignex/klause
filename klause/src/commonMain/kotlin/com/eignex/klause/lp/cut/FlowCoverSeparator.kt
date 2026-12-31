@@ -14,6 +14,7 @@ import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.exactLongOrNull
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
@@ -27,7 +28,7 @@ internal class FlowCoverSeparator : CutSeparator {
         val problem = ctx.problem
         val rel = ctx.relaxation
         val realColOf = buildRealColOf(problem.numRealVars, rel.colRealId, rel.colRealSign)
-        val vubByFlowCol = HashMap<Int, VariableUpperBound<Long>>()
+        val vubByFlowCol = MutableIntObjectMap<VariableUpperBound<Long>>()
 
         // 1. Collect variable upper bounds `a·y - u·x <= 0` (or complemented `a·y + u·x <= u`) over integer or
         // continuous flows `y >= 0` and binary integer/Boolean indicators `x ∈ {0, 1}`.
@@ -152,7 +153,7 @@ internal class FlowCoverSeparator : CutSeparator {
         intColOf: IntArray,
         boolColOf: IntArray,
         realColOf: IntArray,
-        vubByFlowCol: MutableMap<Int, VariableUpperBound<Long>>,
+        vubByFlowCol: MutableIntObjectMap<VariableUpperBound<Long>>,
     ) {
         val (terms, b) = extractTermsAndBound(f, flip, problem, intColOf, boolColOf, realColOf) ?: return
         if (terms.size != 2) return
@@ -165,7 +166,7 @@ internal class FlowCoverSeparator : CutSeparator {
         ind: LinearTerm,
         b: Long,
         problem: Problem,
-        vubByFlowCol: MutableMap<Int, VariableUpperBound<Long>>,
+        vubByFlowCol: MutableIntObjectMap<VariableUpperBound<Long>>,
     ) {
         if (!ind.isBinary || flow.coeff <= 0L) return
         // Either `a*y - u*x <= 0` (`ind.coeff < 0`, `b == 0`) or `a*y + u*x <= u` (`ind.coeff > 0`, `b == ind.coeff`).
@@ -214,7 +215,7 @@ internal class FlowCoverSeparator : CutSeparator {
         f: Linear,
         flip: Boolean,
         realColOf: IntArray,
-        vubByFlowCol: Map<Int, VariableUpperBound<Long>>,
+        vubByFlowCol: MutableIntObjectMap<VariableUpperBound<Long>>,
     ): Cut? = try {
         val problem = ctx.problem
         val rel = ctx.relaxation

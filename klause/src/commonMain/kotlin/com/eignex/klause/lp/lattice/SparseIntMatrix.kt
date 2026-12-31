@@ -2,6 +2,9 @@ package com.eignex.klause.lp.lattice
 
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -62,12 +65,12 @@ internal fun sparseIntRow(
 // `V` starts as the identity and is touched only by column operations, so column-major storage makes a swap a
 // pointer exchange, and an untouched column stays null until first access so only moved columns cost anything.
 internal class UnimodularTransform(val size: Int) {
-    private val columns = arrayOfNulls<MutableMap<Int, BigInt>>(size)
+    private val columns = arrayOfNulls<MutableIntObjectMap<BigInt>>(size)
     private val operations = ArrayList<UnimodularColumnOperation>()
 
-    private fun column(j: Int): MutableMap<Int, BigInt> = columns[j] ?: HashMap<Int, BigInt>(2)
+    private fun column(j: Int): MutableIntObjectMap<BigInt> = columns[j] ?: MutableIntObjectMap<BigInt>(2)
         .also {
-            it[j] = BIG_ONE
+            it.put(j, BIG_ONE)
             columns[j] = it
         }
 
@@ -84,7 +87,7 @@ internal class UnimodularTransform(val size: Int) {
 
     fun negate(j: Int) {
         val c = column(j)
-        for (row in c.keys.toList()) c[row] = -c.getValue(row)
+        for (row in c.keysToIntArray()) c.put(row, -c.getValue(row))
         operations.add(UnimodularColumnOperation.Negate(j))
     }
 
@@ -92,9 +95,9 @@ internal class UnimodularTransform(val size: Int) {
         if (target == source || factor.isZero()) return
         val src = column(source)
         val dst = column(target)
-        for ((row, v) in src) {
+        src.forEach { row, v ->
             val next = (dst[row] ?: BIG_ZERO) + factor * v
-            if (next.isZero()) dst.remove(row) else dst[row] = next
+            if (next.isZero()) dst.remove(row) else dst.put(row, next)
         }
         operations.add(UnimodularColumnOperation.AddMultiple(target, source, factor))
     }
@@ -119,7 +122,7 @@ internal class UnimodularTransform(val size: Int) {
     inline fun forEachEntry(action: (row: Int, col: Int, value: BigInt) -> Unit) {
         for (j in 0 until size) {
             val c = columnOrNull(j)
-            if (c == null) action(j, j, BIG_ONE) else for ((i, v) in c) action(i, j, v)
+            if (c == null) action(j, j, BIG_ONE) else c.forEach { i, v -> action(i, j, v) }
         }
     }
 
@@ -130,7 +133,7 @@ internal class UnimodularTransform(val size: Int) {
     }
 
     @PublishedApi
-    internal fun columnOrNull(j: Int): Map<Int, BigInt>? = columns[j]
+    internal fun columnOrNull(j: Int): MutableIntObjectMap<BigInt>? = columns[j]
 }
 
 private sealed interface UnimodularColumnOperation {
@@ -144,9 +147,9 @@ private sealed interface UnimodularColumnOperation {
 // Column and row views of the same entries: the Hermite reduction searches rows and acts by column operations, and
 // either alone would make the other a full scan per step.
 internal class SparseIntColumns(val rows: Int, val cols: Int, source: List<SparseIntRow>) {
-    private val columns = arrayOfNulls<MutableMap<Int, BigInt>>(cols)
+    private val columns = arrayOfNulls<MutableIntObjectMap<BigInt>>(cols)
 
-    val rowSupport = Array(rows) { HashSet<Int>() }
+    val rowSupport = Array(rows) { IntHashSet() }
 
     init {
         for (i in source.indices) {
@@ -154,13 +157,14 @@ internal class SparseIntColumns(val rows: Int, val cols: Int, source: List<Spars
             for (k in row.index.indices) {
                 val j = row.index[k]
                 if (j >= cols) continue
-                cell(j)[i] = row.value[k]
+                cell(j).put(i, row.value[k])
                 rowSupport[i].add(j)
             }
         }
     }
 
-    private fun cell(j: Int): MutableMap<Int, BigInt> = columns[j] ?: HashMap<Int, BigInt>().also { columns[j] = it }
+    private fun cell(j: Int): MutableIntObjectMap<BigInt> =
+        columns[j] ?: MutableIntObjectMap<BigInt>().also { columns[j] = it }
 
     operator fun get(i: Int, j: Int): BigInt = columns[j]?.get(i) ?: BIG_ZERO
 
@@ -168,16 +172,14 @@ internal class SparseIntColumns(val rows: Int, val cols: Int, source: List<Spars
         if (x == y) return
         val cx = columns[x]
         val cy = columns[y]
-        val kx = cx?.keys ?: emptySet()
-        val ky = cy?.keys ?: emptySet()
-        for (i in kx) {
-            if (i !in ky) {
+        cx?.forEach { i, _ ->
+            if (cy?.containsKey(i) != true) {
                 rowSupport[i].remove(x)
                 rowSupport[i].add(y)
             }
         }
-        for (i in ky) {
-            if (i !in kx) {
+        cy?.forEach { i, _ ->
+            if (cx?.containsKey(i) != true) {
                 rowSupport[i].remove(y)
                 rowSupport[i].add(x)
             }
@@ -188,28 +190,27 @@ internal class SparseIntColumns(val rows: Int, val cols: Int, source: List<Spars
 
     fun negate(j: Int) {
         val c = columns[j] ?: return
-        for (i in c.keys.toList()) c[i] = -c.getValue(i)
+        for (i in c.keysToIntArray()) c.put(i, -c.getValue(i))
     }
 
     fun addMultiple(target: Int, source: Int, factor: BigInt) {
         if (target == source || factor.isZero()) return
         val src = columns[source] ?: return
         val dst = cell(target)
-        for ((i, v) in src) {
+        src.forEach { i, v ->
             val next = (dst[i] ?: BIG_ZERO) + factor * v
             if (next.isZero()) {
                 dst.remove(i)
                 rowSupport[i].remove(target)
             } else {
-                dst[i] = next
+                dst.put(i, next)
                 rowSupport[i].add(target)
             }
         }
     }
 
     fun toRows(): List<SparseIntRow> = List(rows) { i ->
-        val cs = rowSupport[i].toIntArray()
-        cs.sort()
+        val cs = rowSupport[i].toSortedIntArray()
         SparseIntRow(cs, Array(cs.size) { this[i, cs[it]] })
     }
 }

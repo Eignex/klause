@@ -166,9 +166,9 @@ class MpsTest {
              G LO
              L HI
             COLUMNS
-             X COST 1 LO 1
-             X HI 1
-             Y COST 1
+             Aa COST 1 LO 1
+             Aa HI 1
+             BB COST 1
             RHS
              A LO 2 HI 3
              A COST 7
@@ -178,9 +178,9 @@ class MpsTest {
              R1 HI 1
              R2 HI 2 LO 4
             BOUNDS
-             UP B1 X 8
-             UP B2 X 1
-             BV B2 Y
+             UP B1 Aa 8
+             UP B2 Aa 1
+             BV B2 BB
             ENDATA
             """.trimIndent(),
         )
@@ -189,8 +189,8 @@ class MpsTest {
         assertEquals(-7.0, model.objective.constant)
         assertEquals(
             listOf(
-                MpsVar("X", integer = false, lower = 0.0, upper = 8.0),
-                MpsVar("Y", integer = false, lower = 0.0, upper = null),
+                MpsVar("Aa", integer = false, lower = 0.0, upper = 8.0),
+                MpsVar("BB", integer = false, lower = 0.0, upper = null),
             ),
             model.variables,
         )

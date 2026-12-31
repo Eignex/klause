@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 
 internal enum class CrashBasisDecline {
@@ -60,18 +61,18 @@ internal fun triangularCrashBasis(
     val eligible = BooleanArray(model.n)
     for (column in 0 until model.n) {
         if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-        val rows = ArrayList<Int>()
+        val rows = IntArrayList()
         val values = ArrayList<Double>()
         model.forEachInColumnD(column) { row, value ->
             if (value != 0.0) {
-                rows += row
+                rows.add(row)
                 values += value
             }
         }
         if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         supportRows[column] = rows.toIntArray()
         supportValues[column] = values.toDoubleArray()
-        eligible[column] = model.crashCostSignOrNull(column, numericalMode) == 0 && rows.isNotEmpty()
+        eligible[column] = model.crashCostSignOrNull(column, numericalMode) == 0 && !rows.isEmpty()
         if (eligible[column]) candidates++
     }
 

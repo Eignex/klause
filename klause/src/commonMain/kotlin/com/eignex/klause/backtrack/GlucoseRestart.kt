@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.solver.search.SearchRestartPolicy
+import com.eignex.util.collections.IntArrayDeque
 
 // LBD-adaptive restarts (Audemard and Simon, "Predicting Learnt Clauses Quality in Modern SAT Solvers",
 // IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf; trail blocking from "Refining Restarts
@@ -65,29 +66,20 @@ internal class GlucoseRestart(
 
 // The last `capacity` values pushed since the window was cleared.
 private class RecentWindow(private val capacity: Int) {
-    private val values = IntArray(capacity)
-    private var count = 0
-    private var head = 0
+    private val values = IntArrayDeque(capacity)
     private var sum = 0L
 
-    val isFull: Boolean get() = count == capacity
-    val mean: Double get() = sum.toDouble() / count
+    val isFull: Boolean get() = values.size == capacity
+    val mean: Double get() = sum.toDouble() / values.size
 
     fun push(value: Int) {
-        if (count < capacity) {
-            values[(head + count) % capacity] = value
-            sum += value
-            count++
-        } else {
-            sum += value - values[head]
-            values[head] = value
-            head = (head + 1) % capacity
-        }
+        if (isFull) sum -= values.removeFirst()
+        values.addLast(value)
+        sum += value
     }
 
     fun clear() {
-        count = 0
-        head = 0
+        values.clear()
         sum = 0L
     }
 }

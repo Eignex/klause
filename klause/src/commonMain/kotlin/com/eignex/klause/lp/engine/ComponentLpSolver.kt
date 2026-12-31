@@ -9,6 +9,8 @@ import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BigFraction
 
 // Blocks of columns coupled by shared rows solve as separate `LpModel`s and stitch into one full-model
@@ -763,7 +765,7 @@ internal class ComponentLpSolver(
     override fun exactBound(observer: LpCertificationObserver?, policy: LpCertificationPolicy): CertifiedLpBound? {
         val results = boundResults(policy) ?: return null
         var value = model.exactConstant()
-        val citedRows = HashSet<Int>()
+        val citedRows = IntHashSet()
         val citedSides = ArrayList<LpExactCitedSide>()
         for (index in parts.indices) {
             val part = parts[index]
@@ -792,7 +794,7 @@ internal class ComponentLpSolver(
         return CertifiedLpBound(
             model.sourceObjective(value),
             support = model.exactState?.let { state ->
-                LpExactSupport(state, citedRows.sorted().map { it to state.model.row(it) }, citedSides)
+                LpExactSupport(state, citedRows.toSortedIntArray().map { it to state.model.row(it) }, citedSides)
             },
         )
     }

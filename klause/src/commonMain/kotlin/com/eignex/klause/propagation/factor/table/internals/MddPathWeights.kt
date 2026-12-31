@@ -7,6 +7,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.arrays.binarySearchLong
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongHashSet
 
 internal class MddPathWeights private constructor(
     private val seq: IntArray,
@@ -136,7 +138,7 @@ internal class MddPathWeights private constructor(
             }
             val cells = states * 2 + seq.size * 2
             if (cells > MDD_PATH_WEIGHT_MAX_CELLS - state.mddPathWeightCells) return null
-            val variables = HashSet<Int>()
+            val variables = IntHashSet()
             for (v in seq) {
                 if (!visit() || !variables.add(v)) return null
             }
@@ -145,7 +147,7 @@ internal class MddPathWeights private constructor(
                 val pointers = index.fwdPtr[layer]
                 for (src in 0 until sizes[layer]) {
                     if (!visit()) return null
-                    val symbols = HashSet<Long>()
+                    val symbols = LongHashSet()
                     for (edge in head[src] until head[src + 1]) {
                         if (!visit()) return null
                         val p = pointers[edge]

@@ -6,18 +6,17 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.factor.CountedInvariant
 import com.eignex.klause.localsearch.factor.violationChange
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) : CountedInvariant() {
     // Repeated coordinates within one tuple must update that row only once.
-    private val rowsByVariable: Map<Int, IntArray> = run {
-        val rows = HashMap<Int, IntArrayList>()
+    private val rowsByVariable = MutableIntObjectMap<IntArrayList>().apply {
         for ((index, tuple) in tuples.withIndex()) {
             for (variable in tuple) {
-                val occurrences = rows.getOrPut(variable) { IntArrayList() }
-                if (occurrences.isEmpty() || occurrences[occurrences.size - 1] != index) occurrences.add(index)
+                val occurrences = getOrPut(variable) { IntArrayList(1) }
+                if (occurrences.isEmpty() || occurrences.last() != index) occurrences.add(index)
             }
         }
-        rows.mapValues { it.value.toIntArray() }
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -41,7 +40,7 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
             projected[key] = after
             delta += maxOf(0, after - 1) - maxOf(0, before - 1)
         }
-        for (row in rows) {
+        rows.forEach { row ->
             change(payload.keys[row].forProbe(state), -1)
             change(key(state, row, intVar, newValue), 1)
         }
@@ -53,7 +52,7 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         val rows = rowsByVariable[intVar] ?: return
         val payload = state.refPayload[factorId] as TupleState
         var excess = state.intPayload[factorId]
-        for (row in rows) {
+        rows.forEach { row ->
             val previous = payload.keys[row]
             val delta = adjust(payload.counts, previous, -1)
             // Only removing the last copy leaves excess unchanged and detaches the key from the map.

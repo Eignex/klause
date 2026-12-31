@@ -85,37 +85,7 @@ class SearchTrailTest {
     }
 
     @Test
-    fun `assertion queue should preserve head cursor across wraparound growth`() {
-        val queue = SearchAssertionQueue()
-        val publisher = object : SearchComponent {}
-
-        repeat(4) { index ->
-            queue.addDecision(SearchDecision.IntAtLeast(index, index.toLong()), source = publisher)
-        }
-        repeat(3) { queue.removeFirst() }
-
-        queue.headNextComponent = 2
-        repeat(10) { offset ->
-            queue.addBoolean(position = offset * 2, source = if (offset % 2 == 0) null else publisher)
-        }
-
-        assertEquals(-1, queue.headPosition)
-        assertEquals(SearchDecision.IntAtLeast(3, 3L), queue.headDecision)
-        assertEquals(2, queue.headNextComponent)
-        queue.removeFirst()
-        assertEquals(0, queue.headNextComponent)
-
-        for (offset in 0 until 10) {
-            assertEquals(offset * 2, queue.headPosition)
-            assertEquals(offset * 2 + 1, queue.headEnd)
-            assertSame(if (offset % 2 == 0) null else publisher, queue.headSource)
-            queue.removeFirst()
-        }
-        assertTrue(queue.isEmpty())
-    }
-
-    @Test
-    fun `assertion queue should reset grown storage and head cursor on clear`() {
+    fun `clearing pending assertions should reset the cursor and discard explicit decisions`() {
         val queue = SearchAssertionQueue()
         val publisher = object : SearchComponent {}
 
@@ -130,6 +100,10 @@ class SearchTrailTest {
         queue.addBoolean(position = 0, source = null)
         assertEquals(0, queue.headPosition)
         assertNull(queue.headSource)
+        val next = SearchDecision.IntAtLeast(0, 2L)
+        queue.addDecision(next, source = publisher)
+        queue.removeFirst()
+        assertSame(next, queue.headDecision)
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -159,7 +160,7 @@ internal class BasePbCatalog(
         }
 
         private class Builder(problem: Problem) {
-            private val seenStamp = IntArray(problem.numBoolVars)
+            private val seen = GenerationMarks(problem.numBoolVars)
             private val varSlot = IntArray(problem.numBoolVars)
             private val termVars = IntArrayList()
             private val termCoeffs = LongArrayList()
@@ -178,7 +179,7 @@ internal class BasePbCatalog(
             fun addFactor(fid: Int, source: PseudoBoolean): Int {
                 val words = checkNotNull(source.integerConstants)
                 val coefficients = words.coefficients
-                val constShift = collapseTerms(fid + 1, source.literals) { coefficients.at(it) }
+                val constShift = collapseTerms(source.literals) { coefficients.at(it) }
                 val nonZero = countNonZeroTerms()
                 val bound = words.bound
                 val op = source.op
@@ -206,7 +207,7 @@ internal class BasePbCatalog(
                     addRootInfeasible(fid)
                     return srcLits.size + 1
                 }
-                val constShift = collapseTerms(fid + 1, srcLits) { 1L }
+                val constShift = collapseTerms(srcLits) { 1L }
                 val nonZero = countNonZeroTerms()
                 if (nonZero == 0) {
                     if (constShift < source.min.toLong() || constShift > source.max.toLong()) {
@@ -226,7 +227,8 @@ internal class BasePbCatalog(
                 return srcLits.size + nonZero * 2 + 1
             }
 
-            private inline fun collapseTerms(stamp: Int, srcLits: IntArray, weightAt: (Int) -> Long): Long {
+            private inline fun collapseTerms(srcLits: IntArray, weightAt: (Int) -> Long): Long {
+                seen.clear()
                 termVars.clear()
                 termCoeffs.clear()
                 var constShift = 0L
@@ -241,8 +243,7 @@ internal class BasePbCatalog(
                         constShift += w
                         -w
                     }
-                    if (seenStamp[v] != stamp) {
-                        seenStamp[v] = stamp
+                    if (seen.add(v)) {
                         varSlot[v] = termVars.size
                         termVars.add(v)
                         termCoeffs.add(signed)

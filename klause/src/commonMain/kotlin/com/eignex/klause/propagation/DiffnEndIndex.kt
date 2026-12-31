@@ -4,6 +4,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.saturatedAdd
 
 // An unconditional proof of an inclusive end bound. A negative variable denotes a constant.
@@ -33,9 +35,9 @@ internal class DiffnEndIndex {
 
     private val origins = IntHashSet()
     private val dimensions = IntHashSet()
-    private val sums = HashMap<Long, Sum>()
-    private val offsets = HashMap<Int, MutableList<Offset>>()
-    private val floors = HashMap<Long, Floor>()
+    private val sums = MutableLongObjectMap<Sum>()
+    private val offsets = MutableIntObjectMap<MutableList<Offset>>()
+    private val floors = MutableLongObjectMap<Floor>()
 
     fun addRectangles(factor: Diffn) {
         for (origin in factor.xs) origins.add(origin)
@@ -95,7 +97,7 @@ internal class DiffnEndIndex {
         val exclusive = signedOffset(sign, bound) ?: return
         val key = key(a, b)
         val old = floors[key]
-        if (old == null || exclusive > old.exclusive) floors[key] = Floor(exclusive, factorId)
+        if (old == null || exclusive > old.exclusive) floors.put(key, Floor(exclusive, factorId))
     }
 
     private fun addOffset(variable: Int, basis: Int, sign: Long, bound: Long, factorId: Int) {

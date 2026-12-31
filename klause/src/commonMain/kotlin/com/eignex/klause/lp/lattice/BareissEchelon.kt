@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.lattice
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -58,27 +60,29 @@ internal fun bareissEchelon(
 
     // Rows bucketed by their leading column. A row's lead only ever moves right, so sweeping the columns
     // in order visits each bucket once and never has to scan the rows that do not reach the column.
-    val byLead = HashMap<Int, MutableList<Int>>()
+    val byLead = MutableIntObjectMap<IntArrayList>()
     var inconsistent = false
-    val dependent = ArrayList<Int>()
+    val dependent = IntArrayList()
     for (i in 0 until m) {
         if (w[i].isZero) {
             if (rhs != null && !rhs[i].isZero()) inconsistent = true else dependent.add(i)
         } else {
-            byLead.getOrPut(w[i].lead) { ArrayList() }.add(i)
+            byLead.getOrPut(w[i].lead) { IntArrayList(1) }.add(i)
         }
     }
 
-    val pivots = ArrayList<Int>()
+    val pivots = IntArrayList()
     val kept = ArrayList<SparseIntRow>()
     val keptRhs = ArrayList<BigInt>()
     for (c in 0 until cols) {
-        val bucket = byLead.remove(c) ?: continue
+        val bucket = byLead[c] ?: continue
+        byLead.remove(c)
         // A partial echelon cannot establish rank or which input rows can be dropped together.
         if (cancellation()) return BareissEchelon(emptyList(), IntArray(0))
         val p = sparsestRow(bucket, w)
         val pivotValue = w[p][c]
-        for (q in bucket) {
+        for (index in 0 until bucket.size) {
+            val q = bucket[index]
             if (q == p) continue
             if (cancellation()) return BareissEchelon(emptyList(), IntArray(0))
             val factor = w[q][c]
@@ -111,7 +115,7 @@ internal fun bareissEchelon(
             if (reduced.isZero) {
                 if (rhs != null && !rhs[q].isZero()) inconsistent = true else dependent.add(q)
             } else {
-                byLead.getOrPut(reduced.lead) { ArrayList() }.add(q)
+                byLead.getOrPut(reduced.lead) { IntArrayList(1) }.add(q)
             }
         }
         pivots.add(c)
@@ -130,9 +134,9 @@ private fun productFits(row: SparseIntRow, scale: BigInt, rhs: BigInt?, maxBits:
 }
 
 // Ties break by row order so the reduction is reproducible.
-private fun sparsestRow(bucket: List<Int>, w: List<SparseIntRow>): Int {
+private fun sparsestRow(bucket: IntArrayList, w: List<SparseIntRow>): Int {
     var best = bucket[0]
-    for (i in bucket) if (w[i].index.size < w[best].index.size) best = i
+    bucket.forEach { i -> if (w[i].index.size < w[best].index.size) best = i }
     return best
 }
 

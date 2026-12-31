@@ -24,6 +24,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 
 internal class GlobalCardinalityPropagator(
     val intVars: IntArray,
@@ -705,7 +706,7 @@ internal class GlobalCardinalityPropagator(
         }
         // A prune of x(i) = cover(k) holds because nothing the value's node reaches leads back to x(i); the cut
         // around what it reaches is shared by every value of its component.
-        val cutBySource = HashMap<Int, IntArray?>()
+        val cutBySource = MutableIntObjectMap<IntArray?>()
         fun cutFrom(node: Int): IntArray? {
             val component = coverResidual?.componentOf(node - firstValue) ?: requireNotNull(sccId)[node]
             return cutBySource.getOrPut(component) {

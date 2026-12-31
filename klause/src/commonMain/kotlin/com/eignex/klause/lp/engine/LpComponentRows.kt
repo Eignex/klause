@@ -122,13 +122,10 @@ internal class LpComponentRows(
             }
             added[first].add(model.m + index)
         }
-        val byRoot = LinkedHashMap<Int, IntArrayList>()
-        for (index in parts.indices) byRoot.getOrPut(partition.find(index)) { IntArrayList() }.add(index)
-        return byRoot.values.map { ancestors ->
+        return partition.groups().map { members ->
             val appended = IntArrayList()
-            ancestors.forEach { ancestor -> appended.addAll(added[ancestor]) }
+            for (ancestor in members) appended.addAll(added[ancestor])
             appended.sort()
-            val members = ancestors.toIntArray()
             Group(members, appended.toIntArray(),
                 members.sumOf { parts[it].cols.size }, members.sumOf { parts[it].rows.size } + appended.size)
         }

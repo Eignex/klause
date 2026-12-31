@@ -15,6 +15,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -63,13 +64,14 @@ object Mps {
 
     // Reusable whitespace/dollar-comment field scanner to avoid per-line string and list allocations.
     private class LineFields {
-        var starts = IntArray(8)
-        var ends = IntArray(8)
-        var count = 0
+        val starts = IntArrayList()
+        val ends = IntArrayList()
+        val count: Int get() = starts.size
         var firstNonWhitespace = -1
 
         fun scan(line: String): Int {
-            count = 0
+            starts.clear()
+            ends.clear()
             firstNonWhitespace = -1
             val n = line.length
             var i = 0
@@ -80,13 +82,8 @@ object Mps {
                 if (line[i] == '$') break
                 val start = i
                 while (i < n && !line[i].isWhitespace()) i++
-                if (count == starts.size) {
-                    starts = starts.copyOf(count * 2)
-                    ends = ends.copyOf(count * 2)
-                }
-                starts[count] = start
-                ends[count] = i
-                count++
+                starts.add(start)
+                ends.add(i)
             }
             return count
         }

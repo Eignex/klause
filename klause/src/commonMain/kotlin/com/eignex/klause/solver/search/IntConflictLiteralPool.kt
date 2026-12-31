@@ -1,8 +1,10 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IndexedMaxHeap
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.heapSort
 
 internal const val INT_CONFLICT_LIT_EQ: Int = 1
 internal const val INT_CONFLICT_LIT_PREFER_FIRST: Int = 2
@@ -109,24 +111,15 @@ internal class IntConflictLiteralPool(
 
     private var heap: IndexedMaxHeap = IndexedMaxHeap(capacity)
 
-    // Per-conflict deduplication stamp so equivalent bound atoms in one conflict bump once.
-    private var bumpStamp: IntArray = IntArray(capacity)
-    private var bumpEpoch: Int = 0
+    private var bumped = GenerationMarks(capacity)
 
-    fun beginConflict() {
-        bumpEpoch++
-        if (bumpEpoch == 0) {
-            bumpStamp.fill(0)
-            bumpEpoch = 1
-        }
-    }
+    fun beginConflict() = bumped.clear()
 
     fun bump(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean, amount: Double) {
         if (varId !in 0 until numIntVars) return
         val existing = findSlot(varId, isEq, threshold)
         if (existing >= 0) {
-            if (bumpStamp[existing] == bumpEpoch) return
-            bumpStamp[existing] = bumpEpoch
+            if (!bumped.add(existing)) return
             setPolarity(existing, preferFirst)
             heap.updateKey(existing, heap.keyOf(existing) + amount)
             if (!heap.contains(existing)) {
@@ -147,7 +140,7 @@ internal class IntConflictLiteralPool(
         val bucket = bucketOf(varId, isEq, threshold)
         nextInBucket[slot] = buckets[bucket]
         buckets[bucket] = slot
-        bumpStamp[slot] = bumpEpoch
+        bumped.add(slot)
         heap.insert(slot, amount)
     }
 
@@ -266,7 +259,7 @@ internal class IntConflictLiteralPool(
         flags = flags.copyOf(newCapacity)
         nextInVar = nextInVar.copyOf(newCapacity).also { it.fill(-1, capacity, newCapacity) }
         nextInBucket = IntArray(newCapacity) { -1 }
-        bumpStamp = bumpStamp.copyOf(newCapacity)
+        bumped.ensureCapacity(newCapacity)
         val newHeap = IndexedMaxHeap(newCapacity)
         for (slot in 0 until count) {
             val score = heap.keyOf(slot)
@@ -281,12 +274,17 @@ internal class IntConflictLiteralPool(
         val n = count
         val keep = maxOf(1, n / 2)
         val order = IntArray(n) { it }
-        sortSlotsDescendingByActivity(order)
+        // Keep the most active slots, preferring newer ones on ties.
+        heapSort(
+            n,
+            follows = { a, b -> isWorse(order[a], order[b]) },
+            swap = { a, b -> order[a] = order[b].also { order[b] = order[a] } },
+        )
 
         val newVarIds = IntArray(capacity)
         val newThresholds = LongArray(capacity)
         val newFlags = ByteArray(capacity)
-        val newStamp = IntArray(capacity)
+        val retainedBumps = GenerationMarks(capacity)
         val newHeap = IndexedMaxHeap(capacity)
         firstSlotByVar.fill(-1)
         nextInVar.fill(-1)
@@ -298,7 +296,7 @@ internal class IntConflictLiteralPool(
             newVarIds[i] = v
             newThresholds[i] = thresholds[old]
             newFlags[i] = flags[old]
-            newStamp[i] = bumpStamp[old]
+            if (old in bumped) retainedBumps.add(i)
             nextInVar[i] = firstSlotByVar[v]
             firstSlotByVar[v] = i
             newHeap.insert(i, heap.keyOf(old))
@@ -307,44 +305,10 @@ internal class IntConflictLiteralPool(
         varIds = newVarIds
         thresholds = newThresholds
         flags = newFlags
-        bumpStamp = newStamp
+        bumped = retainedBumps
         heap = newHeap
         count = keep
         rebuildHashTable()
-    }
-
-    // Deterministic O(n log n) in-place heapsort over primitive slot indices: orders highest activity first,
-    // breaking ties by higher (more recently inserted) slot index.
-    private fun sortSlotsDescendingByActivity(order: IntArray) {
-        val n = order.size
-        // Build a min-heap (worst slot at root) so extracting to the tail places best slots at the front.
-        for (start in (n ushr 1) - 1 downTo 0) {
-            siftDownMin(order, start, n)
-        }
-        var end = n - 1
-        while (end > 0) {
-            val tmp = order[0]
-            order[0] = order[end]
-            order[end] = tmp
-            siftDownMin(order, 0, end)
-            end--
-        }
-    }
-
-    private fun siftDownMin(order: IntArray, start: Int, size: Int) {
-        var root = start
-        while (true) {
-            val left = (root shl 1) + 1
-            if (left >= size) return
-            var worst = left
-            val right = left + 1
-            if (right < size && isWorse(order[right], order[left])) worst = right
-            if (!isWorse(order[worst], order[root])) return
-            val tmp = order[root]
-            order[root] = order[worst]
-            order[worst] = tmp
-            root = worst
-        }
     }
 
     private fun isWorse(a: Int, b: Int): Boolean {
