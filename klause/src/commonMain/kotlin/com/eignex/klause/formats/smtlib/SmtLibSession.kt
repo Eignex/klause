@@ -6,6 +6,7 @@ import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
+import com.eignex.util.graph.postOrder
 import kotlin.coroutines.cancellation.CancellationException
 
 /** A checked interpretation retained until the assertion context changes. */
@@ -910,25 +911,6 @@ internal fun smtSessionError(message: String): String = "(error ${smtSessionStri
 /** Render an S-expression without changing quoted symbols or string contents. */
 fun SExpr.smtText(): String = renderSmtText(shareDagIfNeeded(this))
 
-private fun renderSmtText(root: SExpr): String = buildString {
-    val work = ArrayDeque<Any>()
-    work.addLast(root)
-    while (work.isNotEmpty()) {
-        when (val item = work.removeLast()) {
-            is String -> append(item)
-            is SExpr.Atom -> append(item.text)
-            is SExpr.SList -> {
-                append('(')
-                work.addLast(")")
-                for (index in item.items.indices.reversed()) {
-                    work.addLast(item.items[index])
-                    if (index > 0) work.addLast(" ")
-                }
-            }
-        }
-    }
-}
-
 private val smtNonTermHeads = setOf(
     "declare-const", "declare-fun", "declare-sort", "declare-sort-parameter", "define-sort",
     "declare-datatype", "declare-datatypes", "set-logic", "set-info", "set-option",
@@ -965,184 +947,84 @@ private fun shareEachTerm(terms: SExpr.SList): SExpr.SList {
     return if (changed) SExpr.SList(updated) else terms
 }
 
-private fun isShareableTermList(node: SExpr.SList): Boolean {
-    if (node.items.isEmpty()) return false
-    val first = node.items[0]
-    if (first is SExpr.Atom && first.text in setOf("_", "as", "!", "let", "match", "forall", "exists")) {
-        return false
+// Only ordinary operands and unlabelled annotation bodies can share a binding with their siblings.
+// Binders and named terms keep their own scope. Their symbols still reserve names in the enclosing term.
+private fun SExpr.SList.opaqueToSharing(): Boolean = when (headText) {
+    "let", "match", "forall", "exists", "_", "as" -> true
+    "!" -> {
+        forEachAttribute { key, _ -> if (key == ":named") return true }
+        false
     }
-    return true
+    else -> false
 }
 
-private fun hasNamedAttribute(annotation: SExpr.SList): Boolean {
-    annotation.forEachAttribute { key, _ -> if (key == ":named") return true }
-    return false
-}
+private fun SExpr.SList.operandEnd(): Int = if (headText == "!") minOf(items.size, 2) else items.size
 
-// Preserves DAG sharing of repeated SExpr.SList references in binder-free term positions using bottom-up `let`
-// bindings so serialization stays linear in unique nodes instead of expanding shared subtrees exponentially.
+private fun SExpr.termOperands(): List<SExpr> =
+    if (this !is SExpr.SList || items.isEmpty() || opaqueToSharing()) emptyList() else items.subList(1, operandEnd())
+
 private fun shareTermDag(root: SExpr): SExpr {
     if (root !is SExpr.SList) return root
-    val counts = HashMap<SmtExpressionIdentity, Int>()
-    val usedSymbols = HashSet<String>()
-    var hasShared = false
-    var hasNamedAnnotation = false
-
-    // Count unique term-position occurrences; do not descend into shared subgraphs more than once.
-    val seenOpaque = HashSet<SmtExpressionIdentity>()
-    fun collectOpaqueSymbols(opaqueRoot: SExpr) {
-        val opaque = ArrayDeque<SExpr>()
-        opaque.addLast(opaqueRoot)
-        while (opaque.isNotEmpty()) {
-            when (val cur = opaque.removeLast()) {
-                is SExpr.Atom -> usedSymbols.add(smtSymbol(cur.text))
-                is SExpr.SList -> if (seenOpaque.add(SmtExpressionIdentity(cur))) {
-                    for (item in cur.items) opaque.addLast(item)
-                }
-            }
-        }
-    }
-
+    val seen = HashSet<SmtExpressionIdentity>()
+    val shared = HashSet<SmtExpressionIdentity>()
+    val opaque = ArrayDeque<SExpr>()
+    val used = HashSet<String>()
+    var named = false
     val stack = ArrayDeque<SExpr>()
     stack.addLast(root)
     while (stack.isNotEmpty()) {
         when (val node = stack.removeLast()) {
-            is SExpr.Atom -> usedSymbols.add(smtSymbol(node.text))
+            is SExpr.Atom -> used.add(smtSymbol(node.text))
             is SExpr.SList -> {
+                if (node.items.isEmpty()) continue
                 val id = SmtExpressionIdentity(node)
-                val prev = counts[id] ?: 0
-                counts[id] = prev + 1
-                if (prev >= 1) {
-                    if (isShareableTermList(node)) hasShared = true
+                if (!seen.add(id)) {
+                    if (node.headText != "!" && !node.opaqueToSharing()) shared.add(id)
                     continue
                 }
-                val head = node.headText
-                when {
-                    head in setOf("let", "match", "forall", "exists", "_", "as") ||
-                        (head == "!" && hasNamedAttribute(node)) -> {
-                        if (head == "!") hasNamedAnnotation = true
-                        // Collect symbols inside opaque forms to avoid fresh binder collisions,
-                        // without lifting shared subterms across local binders or `:named` closedness boundaries.
-                        collectOpaqueSymbols(node)
-                    }
-                    head == "!" -> if (node.items.size >= 2) {
-                        stack.addLast(node.items[1])
-                    }
-                    else -> {
-                        for (index in node.items.lastIndex downTo 1) {
-                            stack.addLast(node.items[index])
-                        }
-                        if (node.items.isNotEmpty()) {
-                            collectOpaqueSymbols(node.items[0])
-                        }
+                if (node.opaqueToSharing()) {
+                    if (node.headText == "!") named = true
+                    opaque.addLast(node)
+                    continue
+                }
+                if (node.headText != "!") {
+                    when (val head = node.items.first()) {
+                        is SExpr.Atom -> used.add(smtSymbol(head.text))
+                        is SExpr.SList -> opaque.addLast(head)
                     }
                 }
+                for (index in 1 until node.operandEnd()) stack.addLast(node.items[index])
             }
         }
     }
-    if (!hasShared && !hasNamedAnnotation) return root
-
-    // Collect shared nodes in bottom-up topological order.
-    val bindings = ArrayList<Pair<String, SExpr>>()
-    val assigned = HashMap<SmtExpressionIdentity, SExpr.Atom>()
-    val memo = HashMap<SmtExpressionIdentity, SExpr>()
-    var nextId = 0
-    fun freshName(): String {
-        while (true) {
-            val candidate = "klause_let_${nextId++}"
-            if (usedSymbols.add(candidate)) return candidate
+    if (shared.isEmpty() && !named) return root
+    seen.clear()
+    while (opaque.isNotEmpty()) {
+        when (val node = opaque.removeLast()) {
+            is SExpr.Atom -> used.add(smtSymbol(node.text))
+            is SExpr.SList -> if (seen.add(SmtExpressionIdentity(node))) opaque.addAll(node.items)
         }
     }
 
-    val rewriteStack = ArrayDeque<Pair<SExpr, Boolean>>()
-    val rewriteValues = ArrayDeque<SExpr>()
-    rewriteStack.addLast(root to false)
-    while (rewriteStack.isNotEmpty()) {
-        val (node, combine) = rewriteStack.removeLast()
-        if (node !is SExpr.SList) {
-            rewriteValues.addLast(node)
-            continue
-        }
-        val id = SmtExpressionIdentity(node)
-        if (!combine) {
-            assigned[id]?.let {
-                rewriteValues.addLast(it)
-                continue
-            }
-            memo[id]?.let {
-                rewriteValues.addLast(it)
-                continue
-            }
-            val head = node.headText
-            if (head in setOf("let", "match", "forall", "exists", "_", "as")) {
-                rewriteValues.addLast(node)
-                continue
-            }
-            if (head == "!" && node.items.size >= 2) {
-                if (hasNamedAttribute(node)) {
-                    // Share any DAG strictly inside the `:named` body so the named term remains closed.
-                    val inner = shareTermDag(node.items[1])
-                    val rebuilt = if (inner === node.items[1]) node else SExpr.SList(
-                        listOf(node.items[0], inner) + node.items.drop(2),
-                    )
-                    memo[id] = rebuilt
-                    rewriteValues.addLast(rebuilt)
-                } else {
-                    rewriteStack.addLast(node to true)
-                    rewriteStack.addLast(node.items[1] to false)
-                }
-                continue
-            }
-            rewriteStack.addLast(node to true)
-            for (index in node.items.lastIndex downTo 1) {
-                rewriteStack.addLast(node.items[index] to false)
-            }
-        } else {
-            val head = node.headText
-            val rebuilt = if (head == "!" && node.items.size >= 2) {
-                val body = rewriteValues.removeLast()
-                if (body === node.items[1]) node else SExpr.SList(
-                    listOf(node.items[0], body) + node.items.drop(2),
-                )
-            } else {
-                val childCount = node.items.size - 1
-                val children = ArrayList<SExpr>(node.items.size)
-                children.add(node.items[0])
-                val popped = ArrayList<SExpr>(childCount)
-                repeat(childCount) { popped.add(rewriteValues.removeLast()) }
-                var changed = false
-                for (index in childCount - 1 downTo 0) {
-                    val child = popped[index]
-                    if (child !== node.items[childCount - index]) changed = true
-                    children.add(child)
-                }
-                if (changed) SExpr.SList(children) else node
-            }
-            val shouldShare = node !== root &&
-                (counts[id] ?: 0) >= 2 &&
-                isShareableTermList(node)
-            if (shouldShare) {
-                val name = freshName()
-                val atom = SExpr.Atom(name)
-                bindings.add(name to rebuilt)
-                assigned[id] = atom
-                rewriteValues.addLast(atom)
-            } else {
-                memo[id] = rebuilt
-                rewriteValues.addLast(rebuilt)
-            }
+    val names = SmtFreshNames("klause_let_", used)
+    val bindings = ArrayList<Pair<SExpr.Atom, SExpr>>()
+    val rewritten = HashMap<SmtExpressionIdentity, SExpr>().postOrder<_, SExpr, _>(
+        root, ::SmtExpressionIdentity, {}, SExpr::termOperands,
+    ) { node, arguments ->
+        when {
+            node !is SExpr.SList -> node
+            node.headText == "!" && arguments.isEmpty() && node.items.size >= 2 ->
+                node.withOperands(listOf(shareTermDag(node.items[1])))
+            SmtExpressionIdentity(node) !in shared -> node.withOperands(arguments)
+            else -> names.atom().also { bindings.add(it to node.withOperands(arguments)) }
         }
     }
-    var result = rewriteValues.single()
-    for (index in bindings.lastIndex downTo 0) {
-        val (name, expr) = bindings[index]
-        result = SExpr.SList(
-            listOf(
-                SExpr.Atom("let"),
-                SExpr.SList(listOf(SExpr.SList(listOf(SExpr.Atom(name), expr)))),
-                result,
-            ),
-        )
-    }
-    return result
+    return bindings.foldRight(rewritten) { (name, value), body -> smtLet(name, value, body) }
+}
+
+private fun SExpr.SList.withOperands(arguments: List<SExpr>): SExpr.SList {
+    if (arguments.indices.all { items[it + 1] === arguments[it] }) return this
+    val updated = items.toMutableList()
+    for (index in arguments.indices) updated[index + 1] = arguments[index]
+    return SExpr.SList(updated)
 }

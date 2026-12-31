@@ -33,118 +33,88 @@ internal fun normalizeSmtSourceCommands(
         }
         val commandList = command as? SExpr.SList
         var commandExprSorts: Map<SmtExpressionIdentity, SmtSort>? = null
-        val work = ArrayDeque<Any>()
         val values = ArrayDeque<SExpr>()
-        val bound = AnnotationBindings(cancellation)
-        work += AnnotationFrame(command, false)
-        while (work.isNotEmpty()) {
-            cancellation.polynomialSourceCheckpoint(1)
-            val next = work.removeLast()
-            if (next is SExpr.Atom) {
-                values += next
-                continue
-            }
-            if (next is String) {
-                bound.leave(next)
-                continue
-            }
-            if (next is AnnotationExit) {
-                bound.leave(next.bindings)
-                continue
-            }
-            val frame = next as AnnotationFrame
-            if (!frame.combine) {
-                if (frame.singleBinding != null) {
-                    bound.enter(frame.singleBinding)
-                    work += frame.singleBinding
-                } else if (frame.bindings.isNotEmpty()) {
-                    bound.enter(frame.bindings)
-                    work += AnnotationExit(frame.bindings)
+        val bound = AnnotationWalk(cancellation)
+        bound.walk(command, { values += it }) { node, frame ->
+            val work = bound.work
+            if (frame.combine) {
+                var changed: MutableList<SExpr>? = null
+                for (index in node.items.indices.reversed()) {
+                    val child = values.removeLast()
+                    if (child !== node.items[index]) {
+                        if (changed == null) changed = node.items.toMutableList()
+                        changed[index] = child
+                    }
                 }
-            }
-            val node = frame.node
-            when (node) {
-                is SExpr.Atom -> values += node
-                is SExpr.SList -> if (frame.combine) {
-                    var changed: MutableList<SExpr>? = null
-                    for (index in node.items.indices.reversed()) {
-                        val child = values.removeLast()
-                        if (child !== node.items[index]) {
-                            if (changed == null) changed = node.items.toMutableList()
-                            changed[index] = child
-                        }
-                    }
-                    val combined = if (changed == null) node else SExpr.SList(changed)
-                    val items = combined.items
-                    if (combined.headText == "!") {
-                        if (items.size < 3) smtUnsupported("annotated term requires at least one attribute")
-                        val body = items[1]
-                        combined.forEachAttribute { keyword, value ->
-                            if (keyword?.startsWith(':') != true) smtUnsupported("expected an annotation keyword")
-                            if (keyword == ":named") {
-                                val label = value as? SExpr.Atom ?: smtUnsupported(":named requires a symbol")
-                                if (!bound.isEmpty && freeSmtSymbols(body, scope, cancellation)
-                                        .any { it in bound }) {
-                                    smtUnsupported(":named requires a closed term")
-                                }
-                                val sort = scope.defineClosedConstant(label, body)
-                                    ?: smtUnsupported(":named requires a fresh symbol and a closed well-sorted term")
-                                normalized += smtForm("define-fun", label, SExpr.SList(emptyList()),
-                                    smtSortSyntax(sort), body)
+                val combined = if (changed == null) node else SExpr.SList(changed)
+                val items = combined.items
+                if (combined.headText == "!") {
+                    if (items.size < 3) smtUnsupported("annotated term requires at least one attribute")
+                    val body = items[1]
+                    combined.forEachAttribute { keyword, value ->
+                        if (keyword?.startsWith(':') != true) smtUnsupported("expected an annotation keyword")
+                        if (keyword == ":named") {
+                            val label = value as? SExpr.Atom ?: smtUnsupported(":named requires a symbol")
+                            if (!bound.isEmpty && freeSmtSymbols(body, scope, cancellation)
+                                    .any { it in bound }) {
+                                smtUnsupported(":named requires a closed term")
                             }
+                            val sort = scope.defineClosedConstant(label, body)
+                                ?: smtUnsupported(":named requires a fresh symbol and a closed well-sorted term")
+                            normalized += smtConstant(label, smtSortSyntax(sort), body)
                         }
-                        values += body
-                    } else values += combined
-                } else {
-                    frame.combine = true
-                    work += frame
-                    val head = node.headText
-                    val bindingExpression = when (head) {
-                        "let" -> node.items.getOrNull(1)
-                        "define-fun", "define-fun-rec" -> node.items.getOrNull(2)
-                        else -> null
                     }
-                    val singleName = if (frame.pattern == null) annotationSingleBindingName(bindingExpression) else null
-                    val localNames = frame.pattern?.let {
-                        smtPatternVariables(it, frame.matchConstructors ?: scope.datatypes.operatorNames)
-                    } ?: if (singleName != null || bindingExpression == null) emptySet() else {
-                        annotationBindingNames(bindingExpression)
-                    }
-                    val childMatchConstructors = if (head == "match") {
-                        val exprSorts = commandExprSorts ?: if (commandList != null &&
-                            scope.datatypes.operatorNames.isNotEmpty()
-                        ) {
-                            annotationCommandExprSorts(commandList, scope).also { commandExprSorts = it }
-                        } else {
-                            emptyMap<SmtExpressionIdentity, SmtSort>().also { commandExprSorts = it }
-                        }
-                        node.items.getOrNull(1)?.let { exprSorts[SmtExpressionIdentity(it)] }
-                            ?.let(scope.datatypes::constructorNames) ?: scope.datatypes.operatorNames
+                    values += body
+                } else values += combined
+            } else {
+                frame.combine = true
+                work += frame
+                val head = node.headText
+                val bindingExpression = when (head) {
+                    "let" -> node.items.getOrNull(1)
+                    "define-fun", "define-fun-rec" -> node.items.getOrNull(2)
+                    else -> null
+                }
+                val singleName = if (frame.pattern == null) annotationSingleBindingName(bindingExpression) else null
+                val localNames = frame.pattern?.let {
+                    smtPatternVariables(it, frame.matchConstructors ?: scope.datatypes.operatorNames)
+                } ?: if (singleName != null || bindingExpression == null) emptySet() else {
+                    annotationBindingNames(bindingExpression)
+                }
+                val childMatchConstructors = if (head == "match") {
+                    val exprSorts = commandExprSorts ?: if (commandList != null &&
+                        scope.datatypes.operatorNames.isNotEmpty()
+                    ) {
+                        annotationCommandExprSorts(commandList, scope).also { commandExprSorts = it }
                     } else {
-                        null
+                        emptyMap<SmtExpressionIdentity, SmtSort>().also { commandExprSorts = it }
                     }
-                    for (index in node.items.indices.reversed()) {
-                        val bodyIndex = when {
-                            frame.pattern != null -> 1
-                            head == "let" -> 2
-                            else -> 4
-                        }
-                        val child = node.items[index]
-                        val pattern = if (frame.matchCases) (child as? SExpr.SList)?.items?.firstOrNull() else null
-                        val bindings = if (index == bodyIndex) localNames else emptySet()
-                        val singleBinding = if (index == bodyIndex) singleName else null
-                        work += if (child is SExpr.Atom && bindings.isEmpty() && singleBinding == null) child else {
-                            AnnotationFrame(child, false, bindings,
-                                matchCases = head == "match" && index == 2, pattern = pattern,
-                                matchConstructors = if (head == "match" && index == 2) {
-                                    childMatchConstructors
-                                } else if (frame.matchCases) {
-                                    frame.matchConstructors
-                                } else {
-                                    null
-                                },
-                                singleBinding = singleBinding)
-                        }
+                    node.items.getOrNull(1)?.let { exprSorts[SmtExpressionIdentity(it)] }
+                        ?.let(scope.datatypes::constructorNames) ?: scope.datatypes.operatorNames
+                } else {
+                    null
+                }
+                for (index in node.items.indices.reversed()) {
+                    val bodyIndex = when {
+                        frame.pattern != null -> 1
+                        head == "let" -> 2
+                        else -> 4
+                    }
+                    val child = node.items[index]
+                    val pattern = if (frame.matchCases) (child as? SExpr.SList)?.items?.firstOrNull() else null
+                    val bindings = if (index == bodyIndex) localNames else emptySet()
+                    val singleBinding = if (index == bodyIndex) singleName else null
+                    work += if (child is SExpr.Atom && bindings.isEmpty() && singleBinding == null) child else {
+                        AnnotationFrame(child, false, bindings,
+                            matchCases = head == "match" && index == 2, pattern = pattern,
+                            matchConstructors = if (head == "match" && index == 2) {
+                                childMatchConstructors
+                            } else if (frame.matchCases) {
+                                frame.matchConstructors
+                            } else {
+                                null
+                            },
+                            singleBinding = singleBinding)
                     }
                 }
             }
@@ -153,8 +123,7 @@ internal fun normalizeSmtSourceCommands(
         val list = stripped as? SExpr.SList
         if (list?.headText == "define-const") {
             if (list.items.size != 4) smtUnsupported("define-const expects 3 arguments")
-            accept(SExpr.SList(listOf(SExpr.Atom("define-fun"), list.items[1], SExpr.SList(emptyList()),
-                list.items[2], list.items[3])))
+            accept(smtConstant(list.items[1], list.items[2], list.items[3]))
         } else accept(stripped)
     }
     return normalized
@@ -220,30 +189,49 @@ private fun safeAnnotationTermSort(
 
 private class AnnotationExit(val bindings: Set<String>)
 
-private class AnnotationBindings(private val cancellation: ExecutionControl) {
+private class AnnotationWalk(private val cancellation: ExecutionControl) {
+    val work = ArrayDeque<Any>()
     private val counts = HashMap<String, Int>()
     val isEmpty: Boolean get() = counts.isEmpty()
+    operator fun contains(name: String): Boolean = name in counts
 
-    fun enter(names: Set<String>) {
-        for (name in names) enter(name)
+    inline fun walk(root: SExpr, atom: (SExpr.Atom) -> Unit, list: (SExpr.SList, AnnotationFrame) -> Unit) {
+        work += AnnotationFrame(root, false)
+        while (work.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1)
+            when (val next = work.removeLast()) {
+                is SExpr.Atom -> atom(next)
+                is String -> leave(next)
+                is AnnotationExit -> for (name in next.bindings) leave(name)
+                is AnnotationFrame -> {
+                    if (!next.combine) {
+                        if (next.singleBinding != null) {
+                            enter(next.singleBinding)
+                            work += next.singleBinding
+                        } else if (next.bindings.isNotEmpty()) {
+                            for (name in next.bindings) enter(name)
+                            work += AnnotationExit(next.bindings)
+                        }
+                    }
+                    when (val node = next.node) {
+                        is SExpr.Atom -> atom(node)
+                        is SExpr.SList -> list(node, next)
+                    }
+                }
+            }
+        }
     }
 
-    fun enter(name: String) {
+    private fun enter(name: String) {
         cancellation.polynomialSourceCheckpoint(1)
         counts[name] = (counts[name] ?: 0) + 1
     }
 
-    fun leave(names: Set<String>) {
-        for (name in names) leave(name)
-    }
-
-    fun leave(name: String) {
+    private fun leave(name: String) {
         cancellation.polynomialSourceCheckpoint(1)
         val count = counts.getValue(name)
         if (count == 1) counts.remove(name) else counts[name] = count - 1
     }
-
-    operator fun contains(name: String): Boolean = name in counts
 }
 
 private fun annotationSingleBindingName(expression: SExpr?): String? =
@@ -260,58 +248,36 @@ internal fun freeSmtSymbols(
     val symbols = HashSet<String>()
     val constructors = scope.datatypes.operatorNames
     var exprSorts: Map<SmtExpressionIdentity, SmtSort>? = null
-    val bound = AnnotationBindings(cancellation)
-    val work = ArrayDeque<Any>()
-    work += AnnotationFrame(root, false)
-    while (work.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        val next = work.removeLast()
-        if (next is AnnotationExit) {
-            bound.leave(next.bindings)
-            continue
-        }
-        val node = if (next is SExpr.Atom) next else {
-            val frame = next as AnnotationFrame
-            if (frame.bindings.isNotEmpty()) {
-                bound.enter(frame.bindings)
-                work += AnnotationExit(frame.bindings)
+    val bound = AnnotationWalk(cancellation)
+    bound.walk(root, { node ->
+        if (scope.literalSort(node.text) == null) smtSymbol(node.text).takeUnless { it in bound }?.let(symbols::add)
+    }) { node, _ ->
+        val work = bound.work
+        val head = node.headText
+        if (head == "let" && node.items.size == 3) {
+            val bindings = (node.items[1] as? SExpr.SList)?.items.orEmpty()
+            work += AnnotationFrame(node.items[2], false, annotationBindingNames(node.items[1]))
+            for (binding in bindings.asReversed()) {
+                if (binding is SExpr.SList) binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
             }
-            frame.node
-        }
-        when (node) {
-            is SExpr.Atom -> if (scope.literalSort(node.text) == null) {
-                smtSymbol(node.text).takeUnless { it in bound }?.let(symbols::add)
+        } else if (head == "match" && node.items.size == 3) {
+            val resolvedSorts = exprSorts ?: HashMap<SmtExpressionIdentity, SmtSort>().also { map ->
+                if (constructors.isNotEmpty()) safeAnnotationTermSort(scope, root, emptyMap(), map)
+                exprSorts = map
             }
-            is SExpr.SList -> {
-                val head = node.headText
-                if (head == "let" && node.items.size == 3) {
-                    val bindings = (node.items[1] as? SExpr.SList)?.items.orEmpty()
-                    work += AnnotationFrame(node.items[2], false, annotationBindingNames(node.items[1]))
-                    for (binding in bindings.asReversed()) {
-                        if (binding is SExpr.SList) binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
-                    }
-                } else if (head == "match" && node.items.size == 3) {
-                    val resolvedSorts = exprSorts ?: HashMap<SmtExpressionIdentity, SmtSort>().also { map ->
-                        if (constructors.isNotEmpty()) safeAnnotationTermSort(scope, root, emptyMap(), map)
-                        exprSorts = map
-                    }
-                    val matchConstructors = resolvedSorts[SmtExpressionIdentity(node.items[1])]
-                        ?.let(scope.datatypes::constructorNames) ?: constructors
-                    for (case in (node.items[2] as? SExpr.SList)?.items.orEmpty().asReversed()) {
-                        val pair = case as? SExpr.SList ?: continue
-                        if (pair.items.size == 2) {
-                            work += AnnotationFrame(pair.items[1], false,
-                                smtPatternVariables(pair.items[0], matchConstructors))
-                        }
-                    }
-                    work += annotationVisit(node.items[1])
-                } else if (head == "!" || head == "as") {
-                    node.items.getOrNull(1)?.let { work += annotationVisit(it) }
-                } else if (head == "_") {
-                    continue
-                } else node.items.asReversed().forEach { work += annotationVisit(it) }
+            val matchConstructors = resolvedSorts[SmtExpressionIdentity(node.items[1])]
+                ?.let(scope.datatypes::constructorNames) ?: constructors
+            for (case in (node.items[2] as? SExpr.SList)?.items.orEmpty().asReversed()) {
+                val pair = case as? SExpr.SList ?: continue
+                if (pair.items.size == 2) {
+                    work += AnnotationFrame(pair.items[1], false,
+                        smtPatternVariables(pair.items[0], matchConstructors))
+                }
             }
-        }
+            work += annotationVisit(node.items[1])
+        } else if (head == "!" || head == "as") {
+            node.items.getOrNull(1)?.let { work += annotationVisit(it) }
+        } else if (head != "_") node.items.asReversed().forEach { work += annotationVisit(it) }
     }
     return symbols
 }

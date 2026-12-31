@@ -182,3 +182,26 @@ internal fun isSmtLexicalLiteral(text: String): Boolean =
 // A nullary application is written as its bare identifier.
 internal fun smtApplication(identifier: SExpr, arguments: List<SExpr>): SExpr =
     if (arguments.isEmpty()) identifier else SExpr.SList(listOf(identifier) + arguments)
+
+internal fun smtLet(name: SExpr, value: SExpr, body: SExpr): SExpr.SList =
+    smtForm("let", SExpr.SList(listOf(SExpr.SList(listOf(name, value)))), body)
+
+internal fun smtConstant(name: SExpr, sort: SExpr, body: SExpr): SExpr.SList =
+    smtForm("define-fun", name, SExpr.SList(emptyList()), sort, body)
+
+internal class SmtFreshNames(
+    private val prefix: String,
+    private val used: MutableSet<String>,
+    private val reserved: (String) -> Boolean = { false },
+) {
+    private var index = 0
+
+    fun next(): String {
+        while (true) {
+            val name = prefix + index++
+            if (!reserved(name) && used.add(name)) return name
+        }
+    }
+
+    fun atom(): SExpr.Atom = SExpr.Atom(next())
+}

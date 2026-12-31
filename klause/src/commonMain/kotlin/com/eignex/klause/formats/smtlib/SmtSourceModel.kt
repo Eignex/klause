@@ -416,18 +416,23 @@ fun SmtSort.toSmtLib(): String = renderSmt(this)
 /** Render one reconstructed value using SMT-LIB syntax. */
 fun SmtValue.toSmtLib(): String = renderSmt(this)
 
+internal fun renderSmtText(root: SExpr): String = renderSmt(root)
+
+internal fun SmtSourceModel.sessionText(): String = SExprReader(toSmtLib()).readAll().single().smtText()
+
 private fun renderSmt(root: Any): String = buildString {
     val work = ArrayDeque<Any>()
-    fun application(name: String, arguments: List<Any>) {
-        if (arguments.isEmpty()) {
+    fun application(name: String?, arguments: List<Any>) {
+        if (name != null && arguments.isEmpty()) {
             append(name)
             return
         }
-        append('(').append(name)
+        append('(')
+        if (name != null) append(name)
         work.addLast(")")
-        for (argument in arguments.asReversed()) {
-            work.addLast(argument)
-            work.addLast(" ")
+        for (index in arguments.indices.reversed()) {
+            work.addLast(arguments[index])
+            if (index > 0 || name != null) work.addLast(" ")
         }
     }
 
@@ -435,6 +440,8 @@ private fun renderSmt(root: Any): String = buildString {
     while (work.isNotEmpty()) {
         when (val item = work.removeLast()) {
             is String -> append(item)
+            is SExpr.Atom -> append(item.text)
+            is SExpr.SList -> application(null, item.items)
             is SmtSort -> when (item) {
                 SmtSort.Bool -> append("Bool")
                 SmtSort.Int -> append("Int")
@@ -499,11 +506,10 @@ fun SmtSourceModel.toSmtLib(): String = buildString {
             SExprReader(value.toSmtLib()).readAll().forEachAtom({}) { usedNames += smtSymbol(it.text) }
         }
     }
-    var nextFormal = 0
-    fun formal() = generateSequence { ".klause.argument.${nextFormal++}" }.first(usedNames::add)
+    val names = SmtFreshNames(".klause.argument.", usedNames)
     append("(\n")
     for ((declaration, value) in values) {
-        val formals = declaration.parameters.map { formal() }
+        val formals = declaration.parameters.map { names.next() }
         append("  (define-fun ${declaration.name} (")
         declaration.parameters.forEachIndexed { index, sort ->
             if (index > 0) append(' ')

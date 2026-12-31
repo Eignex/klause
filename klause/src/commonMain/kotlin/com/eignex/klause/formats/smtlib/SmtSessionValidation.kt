@@ -156,21 +156,14 @@ internal fun smtWithDefinitions(term: SExpr, definitions: List<SExpr.SList>): SE
         smtLet(definition.items[1], definition.items[4], wrapped)
     }
 
-private fun smtLet(name: SExpr, value: SExpr, body: SExpr): SExpr.SList =
-    smtForm("let", SExpr.SList(listOf(SExpr.SList(listOf(name, value)))), body)
-
 private fun SmtLibScope.sessionNames(kind: String, expressions: List<SExpr>): () -> SExpr.Atom {
-    var used: MutableSet<String>? = null
-    var next = 0
+    var names: SmtFreshNames? = null
     return {
-        val names = used ?: HashSet<String>().also { set ->
-            expressions.forEachAtom({}) { set += smtSymbol(it.text) }
-            used = set
+        val fresh = names ?: run {
+            val used = HashSet<String>()
+            expressions.forEachAtom({}) { used += smtSymbol(it.text) }
+            SmtFreshNames("klause-session-$kind-", used, ::hasGlobal).also { names = it }
         }
-        var name: String
-        do {
-            name = "klause-session-$kind-${next++}"
-        } while (hasGlobal(name) || !names.add(name))
-        SExpr.Atom(name)
+        fresh.atom()
     }
 }

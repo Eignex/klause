@@ -65,8 +65,7 @@ internal fun solveSmtRecursiveCommands(
     val names = definitions.map { it.name }.toSet()
     val used = HashSet<String>()
     for (command in commands) forEachSymbol(command, cancellation) { used += it }
-    var freshIndex = 0
-    fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-${freshIndex++}" }.first(used::add))
+    val fresh = SmtFreshNames("klause-recursive-", used)
     fun script(forms: List<SExpr>): List<SExpr> = forms + smtForm("check-sat")
     fun replaceDefinitions(replacements: List<SExpr>): List<SExpr> {
         val forms = ArrayList<SExpr>()
@@ -120,7 +119,7 @@ internal fun solveSmtRecursiveCommands(
                     ?.let { smtForm("as", SExpr.Atom(it.name), sort) }
                     ?.takeIf { sourceScope.termSort(it) == type }
             }
-            literal ?: fresh().also {
+            literal ?: fresh.atom().also {
                 val declaration = smtForm("declare-const", it, sort)
                 necessary += declaration
                 sourceScope.command(declaration)
@@ -157,7 +156,7 @@ internal fun solveSmtRecursiveCommands(
                 var suitable = true
                 for (definition in definitions) {
                     val bindings = definition.parameters.associate { (name, sort) ->
-                        name to fresh().also {
+                        name to fresh.atom().also {
                             val declaration = smtForm("declare-const", it, sort)
                             proof += declaration
                             sourceScope.command(declaration)
@@ -231,7 +230,7 @@ internal fun solveSmtRecursiveCommands(
             val equalities = ArrayList<SExpr>()
             for (definition in definitions) {
                 val arguments = definition.parameters.map { (_, sort) ->
-                    fresh().also { validation += smtForm("declare-const", it, sort) }
+                    fresh.atom().also { validation += smtForm("declare-const", it, sort) }
                 }
                 equalities += smtForm("=", smtApplication(definition.rawName, arguments),
                     substitute(definition.body, definition.bind(arguments)))
@@ -335,14 +334,9 @@ private fun interpretingDefinitions(
         .map { smtSymbol((it.items[1] as SExpr.Atom).text) }.toSet()
     val needed = names.toMutableSet()
     val definitions = ArrayDeque<SExpr>()
-    for (command in source.asReversed()) {
+    for (definition in source.asReversed()) {
         cancellation.polynomialSourceCheckpoint(1)
-        val definition = when (command.headText) {
-            "define-fun" -> command
-            "define-const" -> SExpr.SList(listOf(SExpr.Atom("define-fun"), command.items[1],
-                SExpr.SList(emptyList()), command.items[2], command.items[3]))
-            else -> continue
-        }
+        if (definition.headText != "define-fun") continue
         if (smtSymbol((definition.items[1] as SExpr.Atom).text) !in needed) continue
         var polymorphic = false
         for (part in definition.items.subList(2, 4)) {
@@ -496,8 +490,7 @@ private fun substituteRecTerm(
     val symbols = HashSet<String>(constructors)
     (listOf(root) + replacements.values)
         .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { symbols += smtSymbol(it.text) }
-    var nextName = 0
-    fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-bound-${nextName++}" }.first(symbols::add))
+    val fresh = SmtFreshNames("klause-recursive-bound-", symbols)
     work += RecursiveSubstitutionFrame.Evaluate(root, replacements)
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
@@ -519,7 +512,7 @@ private fun substituteRecTerm(
                     work += RecursiveSubstitutionFrame.Combine(cases.size)
                     for (case in cases.asReversed()) {
                         val pattern = case.items[0]
-                        val renamed = smtPatternVariables(pattern, scrutineeConstructors).associateWith { fresh() }
+                        val renamed = smtPatternVariables(pattern, scrutineeConstructors).associateWith { fresh.atom() }
                         val newPattern = when (pattern) {
                             is SExpr.Atom -> renamed[smtSymbol(pattern.text)] ?: pattern
                             is SExpr.SList -> SExpr.SList(listOf(pattern.items[0]) + pattern.items.drop(1).map {
