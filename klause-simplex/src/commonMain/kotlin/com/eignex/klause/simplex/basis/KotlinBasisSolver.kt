@@ -571,9 +571,9 @@ class KotlinBasisSolver private constructor(
                 return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
             }
             val diff = abs(prod - target)
+            if (diff <= relative) continue // The scale is at least one, so neither maximum can grow.
             residual = max(residual, diff)
-            val scale = max(1.0, max(mag, abs(target)))
-            relative = max(relative, diff / scale)
+            relative = max(relative, diff / max(1.0, max(mag, abs(target))))
         }
         return BasisSolveQuality(residual, relative)
     }
