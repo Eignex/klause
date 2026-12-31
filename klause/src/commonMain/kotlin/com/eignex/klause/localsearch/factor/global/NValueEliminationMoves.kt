@@ -12,6 +12,7 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.OptionalPresence.isPresentInAssignment
 import com.eignex.klause.localsearch.buildRepairChain
 import com.eignex.klause.localsearch.jointParts
 import com.eignex.klause.solution.Assumptions
@@ -20,14 +21,11 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 
-internal class NValueEliminationMoves(
-    private val n: Int,
-    private val xs: IntArray,
-    private val mode: NValue.Mode,
-    private val presents: IntArray,
-    private val exceptValues: Set<Long>,
-    private val present: (LocalSearchState, Int) -> Boolean,
-) {
+internal class NValueEliminationMoves(private val factor: NValue, private val exceptValues: Set<Long>) {
+    private val n = factor.n
+    private val xs = factor.xs
+    private val presents = factor.presents
+
     fun propose(
         state: LocalSearchState,
         factorId: Int,
@@ -104,7 +102,8 @@ internal class NValueEliminationMoves(
         val representatives = IntArrayList()
         for (i in xs.indices) {
             val value = state.assignment.intValue(xs[i])
-            if (present(state, i) && value !in exceptValues && values.add(value)) representatives.add(xs[i])
+            if (!isPresentInAssignment(presents, i, state)) continue
+            if (value !in exceptValues && values.add(value)) representatives.add(xs[i])
         }
         return representatives.toIntArray()
     }
@@ -127,7 +126,7 @@ internal class NValueEliminationMoves(
     private fun countTarget(state: LocalSearchState, distinct: Int, sink: MoveSink): Long? {
         val current = state.assignment.intValue(n)
         val domain = state.rootDomains[n]
-        return when (mode) {
+        return when (factor.mode) {
             NValue.Mode.Eq -> distinct.toLong().takeIf { it in domain }
 
             NValue.Mode.AtLeast -> if (current <= distinct) current else domain.floorOrNull(distinct.toLong())
@@ -151,7 +150,8 @@ internal class NValueEliminationMoves(
         val parts = ArrayList<Move.IntSet>()
         for (i in xs.indices) {
             val variable = xs[i]
-            if (!present(state, i) || state.assignment.intValue(variable) != old || !seen.add(variable)) continue
+            if (!isPresentInAssignment(presents, i, state)) continue
+            if (state.assignment.intValue(variable) != old || !seen.add(variable)) continue
             if (parts.size >= NVALUE_ELIMINATION_MAX_COORDINATES || !sink.allowsInt(variable)) return null
             parts += Move.IntSet(variable, targetOf(variable) ?: return null)
         }
@@ -257,14 +257,10 @@ internal class NValueEliminationMoves(
         val values = LongHashSet()
         for (i in xs.indices) {
             val value = targets[xs[i]] ?: state.assignment.intValue(xs[i])
-            if (present(state, i) && value !in exceptValues) values.add(value)
+            if (isPresentInAssignment(presents, i, state) && value !in exceptValues) values.add(value)
         }
         if (values.size != expectedDistinct) return false
         val count = targets[n] ?: state.assignment.intValue(n)
-        return when (mode) {
-            NValue.Mode.Eq -> values.size.toLong() == count
-            NValue.Mode.AtLeast -> values.size.toLong() >= count
-            NValue.Mode.AtMost -> values.size.toLong() <= count
-        }
+        return factor.distance(values.size, count) == 0L
     }
 }
