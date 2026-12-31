@@ -19,10 +19,8 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solution.Sample
@@ -31,7 +29,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.solver.validation.LeafLinearEncoding
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
-import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
@@ -253,11 +250,6 @@ internal class SessionDomains(private val session: DomainView) : RelaxationDomai
     override fun boolValue(varId: Int): Boolean? = session.boolValue(varId)
 }
 
-private class SampleDomains(private val sample: Sample) : RelaxationDomains {
-    override fun intDomain(varId: Int): IntDomain = sample.intValue(varId).let { IntDomain(it, it) }
-    override fun boolValue(varId: Int): Boolean = sample.boolValue(varId)
-}
-
 internal class DirectLeafLinearEncoding(private val problem: Problem) : LeafLinearEncoding {
     override fun verify(point: Sample, cancellation: ExecutionControl): Boolean =
         !cancellation() && verifyRealCoordinates(problem, point, cancellation) is Verification.Accepted
@@ -288,48 +280,6 @@ private fun Linear.hasFiniteRealLinearForm(): Boolean {
     }
 }
 
-// Residual real-LP test at a full-assignment leaf: discrete rows already hold at the fixed values, so only
-// real rows bind. FEASIBLE and ATTAINED_OPTIMUM are exact completions; TOLERANCE_OPTIMUM is a float optimum
-// toleranceCheck accepted; UNBOUNDED adds a ray provesUnbounded checked, else the completion stays FEASIBLE, or a
-// numerical ray the factors recede along within tolerance, with float reals only;
-// INFEASIBLE is an exact conflict or a permitted numerical ray; INDETERMINATE degrades the leaf to unknown.
-internal fun leafRealFeasibility(
-    problem: Problem,
-    objective: LinearObjective?,
-    sample: Sample,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    sink: LpStatsSink? = null,
-    context: LpSolveContext = LpSolveContext.Production,
-    pricing: LpPricingOptions = LpPricingOptions(),
-    toleranceCheck: ((Sample) -> Boolean)? = null,
-    sourceEncoding: LeafLinearEncoding? = null,
-): LeafRealResult {
-    problem.emptyRealDomainLeaf()?.let { return it }
-    val encoded = sourceEncoding
-        ?: DirectLeafLinearEncoding(problem).takeIf { problem.hasDirectLinearLeafSupport() }
-        ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-    val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(SampleDomains(sample))
-    // A single leaf LP on a continuous-heavy model can outlast the budget, so the solve honors cancellation;
-    // a solve cut short returns INDETERMINATE, never an unsound verdict.
-    return relaxation.solveLeaf(
-        problem, objective, sample, encoded, cancellation, toleranceCheck, context, sink,
-        solve = { floatAccept ->
-            solveAndCertify(
-                relaxation.model,
-                cancellation = cancellation,
-                observer = sink?.certificationObserver(LpRoute.STANDALONE),
-                context = context,
-                pricing = pricing,
-                floatAccept = floatAccept,
-                floatOffset = relaxation.objectiveConstant.toDouble(),
-                claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
-                acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
-            )
-        },
-        polish = { retryRefusedFloatLeaf(relaxation, problem, sample, it, cancellation, context, pricing, sink) },
-    ).also { it.observeConsumption(sink) }
-}
-
 // Reads one leaf solve under the source acceptance. [polish] re-solves for a point the given acceptance takes.
 @Suppress("LongParameterList")
 internal inline fun LpRelaxation.solveLeaf(
@@ -342,8 +292,8 @@ internal inline fun LpRelaxation.solveLeaf(
     context: LpSolveContext,
     sink: LpStatsSink?,
     realPins: DoubleArray? = null,
-    solve: (((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
-    polish: (FloatLeafRetry) -> LeafRealResult?,
+    solve: LpRelaxation.(((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
+    polish: LpRelaxation.(FloatLeafRetry) -> LeafRealResult?,
 ): LeafRealResult {
     val accept = toleranceCheck.floatingOptimumAcceptance()
     val unscaled = toleranceCheck.unscaledOptimumAcceptance()

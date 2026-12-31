@@ -34,6 +34,7 @@ import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCursor
+import com.eignex.util.numbers.BigFraction
 
 // Completes a local-search candidate the way a backtrack leaf is completed: pin every Boolean and integer column
 // and solve the residual LP over the continuous columns. The candidate's own continuous values are only guesses.
@@ -96,19 +97,13 @@ internal class LeafRealCompletion(
         // The LP states a strict row as its closure and the exact search encodes only relations over the reals.
         val discrete = discreteRows.decide(candidate, cancellation)
         if (discrete !is Completion.Witness) return discrete
-        val completion = completeReals(candidate, cancellation, realPins)
-        return if (discrete.work == 0L) completion else completion.after(discrete.work)
-    }
-
-    private fun completeReals(
-        candidate: Sample,
-        cancellation: ExecutionControl,
-        realPins: DoubleArray?,
-    ): Completion {
-        val realObjective = objective != null && objective.realCoefficientValues.any { it != 0.0 }
-        if (realObjective) return optimizedCompletion(candidate, cancellation, realPins)
-        return absCompletion?.let { exactSearch(it, candidate, cancellation) }
-            ?: linearCompletion(candidate, cancellation, realPins)
+        val completion = when {
+            objective != null && objective.realCoefficientValues.any { it != 0.0 } ->
+                optimizedCompletion(candidate, cancellation, realPins)
+            absCompletion != null -> exactSearch(absCompletion, candidate, cancellation)
+            else -> linearCompletion(candidate, cancellation, realPins)
+        }
+        return completion.after(discrete.work)
     }
 
     // A candidate whose objective reads a real coordinate takes the LP optimum when the LP certifies one, as a
@@ -136,21 +131,20 @@ internal class LeafRealCompletion(
             is RealOptimizationResult.Unbounded -> result.reals
             is RealOptimizationResult.Undecided -> result.incumbent ?: return kept
         }
-        return candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-            .takeIf { verifyRealCoordinates(problem, it) is Verification.Accepted }
-            ?.let { Completion.Witness(it, work) } ?: kept
+        return checkedExactPoint(candidate, reals, work) ?: kept
     }
+
+    private fun checkedExactPoint(candidate: Sample, reals: List<BigFraction>, work: Long): Completion.Witness? =
+        candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
+            .takeIf { verifyRealCoordinates(problem, it) is Verification.Accepted }
+            ?.let { Completion.Witness(it, work) }
 
     private fun exactSearch(search: AbsRealCompletion, candidate: Sample, cancellation: ExecutionControl): Completion {
         val checked = search.complete(candidate, cancellation, solveContext = context)
         val work = lpWorkToMoves(checked.work.toDouble())
         return when (val result = checked.result) {
-            is AbsRealCompletion.Result.Witness -> {
-                val coordinates = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
-                val sample = candidate.copy(reals = coordinates, exactReals = result.reals)
-                if (verifyRealCoordinates(problem, sample) is Verification.Accepted) Completion.Witness(sample, work)
-                else Completion.Undecided(work)
-            }
+            is AbsRealCompletion.Result.Witness ->
+                checkedExactPoint(candidate, result.reals, work) ?: Completion.Undecided(work)
             AbsRealCompletion.Result.Refuted -> Completion.Refuted(realFactors, work)
             AbsRealCompletion.Result.Undecided -> Completion.Undecided(work)
         }
@@ -177,40 +171,33 @@ internal class LeafRealCompletion(
         return WorkCursor {
             val discrete = discreteRows.decide(candidate, cancellation)
             if (discrete !is Completion.Witness) return@WorkCursor discrete
-            val encoded = encoding.modelFor(candidate, cancellation)
-                ?: return@WorkCursor Completion.Undecided(lpWorkToMoves(0.0)).after(discrete.work)
-            val sink = LpStatsSink(LpRoute.STANDALONE)
-            val real = await(
-                leafSolver().openSolve(
-                    candidate,
-                    cancellation,
-                    acceptanceCheck(),
-                    sourceEncoding = TheoryLeafLinearEncoding(encoded),
-                    sink = sink,
-                    realPins = realPins,
-                ),
-            )
-            checkedCompletion(candidate, cancellation, real, sink).after(discrete.work)
+            withLinearLeaf(candidate, cancellation) { encoded, sink ->
+                await(leafSolver().openSolve(
+                    candidate, cancellation, acceptanceCheck(), encoded, sink, realPins,
+                ))
+            }.after(discrete.work)
         }
     }
 
     private fun linearCompletion(
         candidate: Sample,
         cancellation: ExecutionControl,
-        realPins: DoubleArray? = null,
+        realPins: DoubleArray?,
         observeLeaf: (LeafRealResult) -> Unit = {},
+    ): Completion = withLinearLeaf(candidate, cancellation) { encoded, sink ->
+        leafSolver().solve(
+            candidate, cancellation, acceptanceCheck(), sink = sink, sourceEncoding = encoded, realPins = realPins,
+        ).also(observeLeaf)
+    }
+
+    private inline fun withLinearLeaf(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        solve: (TheoryLeafLinearEncoding, LpStatsSink) -> LeafRealResult,
     ): Completion {
-        val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(lpWorkToMoves(0.0))
+        val model = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(lpWorkToMoves(0.0))
         val sink = LpStatsSink(LpRoute.STANDALONE)
-        val real = leafSolver().solve(
-            candidate,
-            cancellation,
-            toleranceCheck = acceptanceCheck(),
-            sink = sink,
-            sourceEncoding = TheoryLeafLinearEncoding(encoded),
-            realPins = realPins,
-        )
-        observeLeaf(real)
+        val real = solve(TheoryLeafLinearEncoding(model), sink)
         return checkedCompletion(candidate, cancellation, real, sink)
     }
 

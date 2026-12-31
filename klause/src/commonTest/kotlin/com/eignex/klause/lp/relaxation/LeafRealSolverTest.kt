@@ -11,7 +11,9 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.LpCertificationPolicy
+import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
@@ -26,8 +28,11 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.LeafLinearEncoding
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkStep
+import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.plus
@@ -38,6 +43,41 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+
+// Fresh assembly supplies an independent comparison for the retained layout and solver.
+internal fun leafRealFeasibility(
+    problem: Problem,
+    objective: LinearObjective?,
+    sample: Sample,
+    context: LpSolveContext = LpSolveContext.Production,
+    toleranceCheck: ((Sample) -> Boolean)? = null,
+    sourceEncoding: LeafLinearEncoding? = null,
+): LeafRealResult {
+    problem.emptyRealDomainLeaf()?.let { return it }
+    val encoded = sourceEncoding
+        ?: DirectLeafLinearEncoding(problem).takeIf { problem.hasDirectLinearLeafSupport() }
+        ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+    val domains = object : RelaxationDomains {
+        override fun intDomain(varId: Int): IntDomain = sample.intValue(varId).let { IntDomain(it, it) }
+        override fun boolValue(varId: Int): Boolean = sample.boolValue(varId)
+    }
+    val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(domains)
+    val pricing = LpPricingOptions()
+    return relaxation.solveLeaf(
+        problem, objective, sample, encoded, ExecutionControl.Never, toleranceCheck, context, sink = null,
+        solve = { accept ->
+            solveAndCertify(
+                model, context = context, pricing = pricing, floatAccept = accept,
+                floatOffset = objectiveConstant.toDouble(),
+                claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
+                acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
+            )
+        },
+        polish = { target ->
+            retryRefusedFloatLeaf(this, problem, sample, target, ExecutionControl.Never, context, pricing, null)
+        },
+    )
+}
 
 // Its real columns are fixed to zero and one, which the row of near equal 5000 bit coefficients refutes.
 private fun opposedWideRowProblem(): Problem {
@@ -64,15 +104,9 @@ class LeafRealSolverTest {
         )
 
         val fresh = leafRealFeasibility(problem, null, sample, context = context)
-        val retained = LeafRealSolver(problem, null).use {
-            it.solve(sample, refinementLimits = context.refinementLimits,
-                continuationLimits = context.continuationLimits)
-        }
-        val cursor = LeafRealSolver(problem, null).use { owner ->
-            owner.openSolve(sample, refinementLimits = context.refinementLimits,
-                continuationLimits = context.continuationLimits).use {
-                assertIs<WorkStep.Completed<LeafRealResult>>(it.advance()).value
-            }
+        val retained = LeafRealSolver(problem, null, context = context).use { it.solve(sample) }
+        val cursor = LeafRealSolver(problem, null, context = context).use { owner ->
+            owner.openSolve(sample).use { assertIs<WorkStep.Completed<LeafRealResult>>(it.advance()).value }
         }
 
         assertEquals(LpVerdict.INFEASIBLE, fresh.verdict)

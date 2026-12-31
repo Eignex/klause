@@ -5,7 +5,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.orFailureOf
-import com.eignex.klause.util.suppressSafely
 
 @Suppress("TooGenericExceptionCaught") // Retire every owner while preserving primary and cleanup failures.
 internal class LpSolveSession(
@@ -26,10 +25,8 @@ internal class LpSolveSession(
         cancellation: ExecutionControl = ExecutionControl.Never,
         workLimit: Long = 0L,
         observer: LpCertificationObserver? = null,
-        counterResults: LpCounterResults? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
         floatOffset: Double = 0.0,
-        refinementLimits: LpRefinementLimits? = null,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
@@ -48,63 +45,38 @@ internal class LpSolveSession(
             } finally {
                 observer?.observeSolve(current.lastMetrics, current is ComponentLpSolverCapability)
             }
-            certification.certify(model, current, result, cancellation, observer, counterResults,
-                refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+            certification.certify(model, current, result, cancellation, observer, counterResults = null,
+                floatAccept = floatAccept, floatOffset = floatOffset, claim = claim,
+                acceptFloatInfeasibility = acceptFloatInfeasibility, continuationLimits = continuationLimits,
                 workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
         }
     }
 
-    @Suppress("LongParameterList")
     fun openSolve(
         model: LpModel,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        workLimit: Long = 0L,
         observer: LpCertificationObserver? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
         floatOffset: Double = 0.0,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         counterResults: LpCounterResults? = null,
-        refinementLimits: LpRefinementLimits? = null,
-        continuationLimits: ExactContinuationLimits = context.continuationLimits,
         citeFloatInfeasibility: Boolean = true,
-    ): WorkCursor<CertifiedLpResult> {
-        check(!closed && activeSolve == null) { "LP solve session is closed or suspended" }
-        require(workLimit >= 0L)
-        requireNotNull(model.exactState) { "retained solves require immutable exact authority" }
-        return WorkCursor<CertifiedLpResult>(completed = { activeSolve = null }) {
-            releasingOnFailure {
-                val previous = solver
-                val current = prepare(model, cancellation, workLimit)
-                    ?: return@WorkCursor cancelledResult()
-                observeQuery(model, workLimit)
-                val stage = solveFloating(current, current === previous, cancellation, observer, workLimit)
-                val result = when (stage) {
-                    is FloatingStage.Completed -> stage.result
-                    FloatingStage.Cancelled -> return@WorkCursor cancelledResult()
-                }
-                if (cancellation()) {
-                    return@WorkCursor cancelledResult()
-                }
-                checkpoint(current.lastMetrics.workOps)
-                if (cancellation()) return@WorkCursor cancelledResult()
-                certification.certify(model, current, result, cancellation, observer, counterResults,
-                    floatAccept = floatAccept, floatOffset = floatOffset, claim = claim,
-                    acceptFloatInfeasibility = acceptFloatInfeasibility,
-                    refinementLimits = refinementLimits, continuationLimits = continuationLimits,
-                    workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
-            }
-        }.also { activeSolve = it }
+    ): WorkCursor<CertifiedLpResult> = openQuery(model, cancellation, observer, ::cancelledResult) { current, result ->
+        if (cancellation()) return@openQuery cancelledResult()
+        checkpoint(current.lastMetrics.workOps)
+        if (cancellation()) return@openQuery cancelledResult()
+        certification.certify(
+            model, current, result, cancellation, observer, counterResults,
+            floatAccept = floatAccept, floatOffset = floatOffset, claim = claim,
+            acceptFloatInfeasibility = acceptFloatInfeasibility, citeFloatInfeasibility = citeFloatInfeasibility,
+        )
     }
 
     private inline fun <T> releasingOnFailure(block: () -> T): T = try {
         block()
     } catch (primary: Throwable) {
-        try {
-            releaseSolvers()
-        } catch (cleanup: Throwable) {
-            primary.suppressSafely(cleanup)
-        }
+        primary.orFailureOf { releaseSolvers() }
         throw primary
     }
 
@@ -115,48 +87,50 @@ internal class LpSolveSession(
         observer: LpCertificationObserver?,
         floatAccept: (FloatLpResult) -> Boolean,
         floatOffset: Double,
-    ): WorkCursor<FloatLpResult?> {
+    ): WorkCursor<FloatLpResult?> = openQuery(model, cancellation, observer, { null }) { current, result ->
+        checkpoint(current.lastMetrics.workOps)
+        if (cancellation()) return@openQuery null
+        certification.acceptFloat(model, result, cancellation, observer, floatAccept, floatOffset)
+    }
+
+    private inline fun <T> openQuery(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        observer: LpCertificationObserver?,
+        crossinline cancelled: () -> T,
+        crossinline finish: suspend WorkCursor<T>.(RetainedLpSolver, FloatLpResult?) -> T,
+    ): WorkCursor<T> {
         check(!closed && activeSolve == null) { "LP solve session is closed or suspended" }
         requireNotNull(model.exactState) { "retained solves require immutable exact authority" }
-        return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
+        return WorkCursor<T>(completed = { activeSolve = null }) {
             releasingOnFailure {
                 val previous = solver
-                val current = prepare(model, cancellation, 0L) ?: return@WorkCursor null
+                val current = prepare(model, cancellation, 0L) ?: return@WorkCursor cancelled()
                 observeQuery(model, 0L)
-                val stage = solveFloating(current, current === previous, cancellation, observer, 0L)
-                val result = when (stage) {
-                    is FloatingStage.Completed -> stage.result
-                    FloatingStage.Cancelled -> return@WorkCursor null
+                val result = solveFloating(current, current === previous, cancellation, observer) {
+                    return@WorkCursor cancelled()
                 }
-                checkpoint(current.lastMetrics.workOps)
-                if (cancellation()) return@WorkCursor null
-                certification.acceptFloat(model, result, cancellation, observer, floatAccept, floatOffset)
+                finish(current, result)
             }
         }.also { activeSolve = it }
     }
 
-    private suspend fun WorkCursor<*>.solveFloating(
+    private suspend inline fun WorkCursor<*>.solveFloating(
         current: RetainedLpSolver,
         retained: Boolean,
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
-        workLimit: Long,
-    ): FloatingStage {
-        var reported = LpSolveMetrics()
-        fun report(finished: Boolean) {
-            val actual = current.lastMetrics
-            val emitted = if (finished) actual else actual.copy(warmHits = 0)
-            val delta = emitted - reported
-            reported = emitted
-            observer?.observeSolveProgress(delta, current is ComponentLpSolverCapability, finished)
-        }
+        onCancelled: () -> Nothing,
+    ): FloatLpResult? {
+        val progress = LpSolveProgress(current, observer)
+        val allowance = if (retained) LpFloatAllowance(0L, 0) else null
         var cancelled = false
         val result = try {
             if (current is ResumableLpSolver) {
-                current.openSolve(if (retained) LpFloatAllowance(workLimit, 0) else null).use { numerical ->
+                current.openSolve(allowance).use { numerical ->
                     var step = numerical.advance(shouldPause = { shouldPause(current.currentWork) })
                     while (step is WorkStep.Paused) {
-                        report(false)
+                        progress.report(false)
                         pauseAt(current.currentWork)
                         if (cancellation()) {
                             cancelled = true
@@ -167,23 +141,15 @@ internal class LpSolveSession(
                     if (cancelled) null else (step as WorkStep.Completed<FloatLpResult?>).value
                 }
             } else {
-                if (retained) current.resolveBounds(LpFloatAllowance(workLimit, 0)) else current.solve()
+                if (retained) current.resolveBounds(allowance) else current.solve()
             }
         } catch (primary: Throwable) {
-            try {
-                report(true)
-            } catch (cleanup: Throwable) {
-                primary.suppressSafely(cleanup)
-            }
+            primary.orFailureOf { progress.report(true) }
             throw primary
         }
-        report(true)
-        return if (cancelled) FloatingStage.Cancelled else FloatingStage.Completed(result)
-    }
-
-    private sealed interface FloatingStage {
-        class Completed(val result: FloatLpResult?) : FloatingStage
-        data object Cancelled : FloatingStage
+        progress.report(true)
+        if (cancelled) onCancelled()
+        return result
     }
 
     private fun observeQuery(model: LpModel, workLimit: Long) {
@@ -241,5 +207,17 @@ internal class LpSolveSession(
         if (closed) return
         closed = true
         releaseSolvers()
+    }
+}
+
+internal class LpSolveProgress(private val solver: LpSolver, private val observer: LpSolveObserver?) {
+    private var reported = LpSolveMetrics()
+
+    fun report(finished: Boolean) {
+        val actual = solver.lastMetrics
+        val emitted = if (finished) actual else actual.copy(warmHits = 0)
+        val delta = emitted - reported
+        reported = emitted
+        observer?.observeSolveProgress(delta, solver is ComponentLpSolverCapability, finished)
     }
 }
