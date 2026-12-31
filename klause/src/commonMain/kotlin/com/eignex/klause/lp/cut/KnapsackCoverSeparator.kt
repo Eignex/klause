@@ -14,6 +14,7 @@ import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -371,20 +372,19 @@ internal class KnapsackCoverSeparator : CutSeparator {
         val lambda = subExact(wsum, norm.b)
         if (lambda <= 0L || maxWeight <= 0L) return null
 
-        // Collect candidate divisors: `maxWeight` plus up to `maxCoverMirDivisors` distinct fractional cover weights.
-        val divisors = LongArrayList(ctx.tuning.maxCoverMirDivisors + 1)
+        // Try `maxWeight`, then all distinct cover weights ordered by fractionality (ties by weight), funding each
+        // divisor trial from `SeparationWork` rather than a fixed divisor cap.
+        val divisors = LongArrayList(coverCount)
+        val seenDivisors = LongHashSet(coverCount)
         divisors.add(maxWeight)
-        if (ctx.tuning.maxCoverMirDivisors > 0) {
-            val fracOrder = argsortBy(coverCount) { left, right ->
-                fractionality(cBarY[right]).compareTo(fractionality(cBarY[left]))
-            }
-            val fracTol = cutViolationTolerance(ctx.feasibilityTolerance)
-            for (idx in fracOrder) {
-                if (divisors.size >= ctx.tuning.maxCoverMirDivisors + 1) break
-                if (fractionality(cBarY[idx]) <= fracTol) break
-                val d = cWeights[idx]
-                if (!containsLong(divisors, d)) divisors.add(d)
-            }
+        seenDivisors.add(maxWeight)
+        val fracOrder = argsortBy(coverCount) { left, right ->
+            val cmp = fractionality(cBarY[right]).compareTo(fractionality(cBarY[left]))
+            if (cmp != 0) cmp else cWeights[right].compareTo(cWeights[left])
+        }
+        for (idx in fracOrder) {
+            val d = cWeights[idx]
+            if (seenDivisors.add(d)) divisors.add(d)
         }
 
         val tol = cutViolationTolerance(ctx.feasibilityTolerance)
@@ -766,11 +766,6 @@ private fun maxValueUnder(minWeight: LongArray, cap: Long): Long {
 private fun fractionality(value: Double): Double {
     val f = value - floor(value)
     return minOf(f, 1.0 - f)
-}
-
-private fun containsLong(list: LongArrayList, target: Long): Boolean {
-    for (i in 0 until list.size) if (list[i] == target) return true
-    return false
 }
 
 private fun gcdLong(a: Long, b: Long): Long {

@@ -306,6 +306,31 @@ class KnapsackCoverSeparatorTest {
     }
 
     @Test
+    fun `generalized cover MIR should search beyond five distinct divisors when work allows`() {
+        val weights = intArrayOf(17, 21, 14, 18, 39, 19)
+        val p = intProblem(
+            Array(6) { IntDomain(0, 10) },
+            Linear(weights, IntArray(6) { it }, LinearOp.LE, 1174),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = LongArray(6) { -1L })).build(session)
+        val raw = doubleArrayOf(9.51, 8.005, 8.9, 9.01, 9.46, 9.91)
+        val primal = DoubleArray(r.model.n)
+        for (i in raw.indices) primal[r.intColOf[i]] = raw[i]
+
+        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
+
+        assertTrue(cuts.isNotEmpty(), "expected violated generalized MIR cut from sixth distinct divisor")
+        val cut = cuts.first()
+        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
+        assertTrue(lpLhs > cut.rhs + 1e-6, "cut not violated at primal: $lpLhs <= ${cut.rhs}")
+        for (point in listOf(longArrayOf(10, 4, 10, 10, 10, 10), longArrayOf(8, 10, 10, 10, 8, 10))) {
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
+            assertTrue(lhs <= cut.rhs, "cut violated at feasible ${point.contentToString()}: $lhs > ${cut.rhs}")
+        }
+    }
+
+    @Test
     fun `row with open variable lacking required global bound should emit no cover cut`() {
         // 3*x0 + 3*x1 - y <= 0 where y has no stated upper bound cannot validly relax y <= u.
         val p = Problem(
