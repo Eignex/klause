@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.plan.ComponentIndices
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -70,9 +71,9 @@ internal class PreparedSearchRegistrations(
         this.registrations.forEach { it.requireSource(source) }
         val descriptors = this.registrations.map { it.descriptor }
         if (prepared == null) {
-            requireOwnership(descriptors, source.numFactors, "factor") { it.factorIndices }
+            requireOwnership(descriptors, source.numFactors, "factor") { it.ownedFactors }
             require(descriptors.all { descriptor ->
-                descriptor.participatingFactorIndices.all { it in source.factors.indices }
+                descriptor.participatingFactors.allInRange(source.numFactors)
             }) { "factor participation is outside the source model" }
         } else {
             require(prepared.model === source) { "prepared search belongs to a different source model" }
@@ -84,9 +85,9 @@ internal class PreparedSearchRegistrations(
                 "search registrations must match the prepared component owners"
             }
         }
-        requireOwnership(descriptors, source.numBoolVars, "Boolean") { it.booleanCoordinates }
-        requireOwnership(descriptors, source.numIntVars, "integer") { it.integerCoordinates }
-        requireOwnership(descriptors, source.numRealVars, "real") { it.realCoordinates }
+        requireOwnership(descriptors, source.numBoolVars, "Boolean") { it.ownedBooleans }
+        requireOwnership(descriptors, source.numIntVars, "integer") { it.ownedIntegers }
+        requireOwnership(descriptors, source.numRealVars, "real") { it.ownedReals }
         ownership = if (arithmetic.size > 1) descriptors.map {
             SearchCoordinateOwnership(it.integerCoordinates, it.realCoordinates)
         } else emptyList()
@@ -142,15 +143,54 @@ internal class PreparedSearchRegistrations(
         descriptors: List<ExecutionComponentDescriptor>,
         size: Int,
         kind: String,
-        indices: (ExecutionComponentDescriptor) -> List<Int>,
+        indices: (ExecutionComponentDescriptor) -> ComponentIndices,
     ) {
-        val owned = BooleanArray(size)
+        var nonEmptyCount = 0
+        var allContiguousInRange = true
         for (descriptor in descriptors) {
-            for (index in indices(descriptor)) {
-                require(index in owned.indices) { "$kind ownership is outside the source model" }
-                require(!owned[index]) { "a source $kind has multiple component owners" }
-                owned[index] = true
+            val owned = indices(descriptor)
+            if (owned.isEmpty()) continue
+            nonEmptyCount++
+            if (!owned.isContiguous || !owned.allInRange(size)) {
+                allContiguousInRange = false
             }
+        }
+        if (allContiguousInRange && nonEmptyCount <= 1) return
+        if (allContiguousInRange) {
+            requireDisjointContiguousOwnership(descriptors, nonEmptyCount, kind, indices)
+            return
+        }
+        val owned = if (size == 0) LongArray(0) else LongArray(((size - 1) ushr 6) + 1)
+        for (descriptor in descriptors) {
+            indices(descriptor).forEachValue { index ->
+                require(index in 0 until size) { "$kind ownership is outside the source model" }
+                val word = index ushr 6
+                val bit = 1L shl (index and 63)
+                require((owned[word] and bit) == 0L) { "a source $kind has multiple component owners" }
+                owned[word] = owned[word] or bit
+            }
+        }
+    }
+
+    private inline fun requireDisjointContiguousOwnership(
+        descriptors: List<ExecutionComponentDescriptor>,
+        nonEmptyCount: Int,
+        kind: String,
+        indices: (ExecutionComponentDescriptor) -> ComponentIndices,
+    ) {
+        val ranges = LongArray(nonEmptyCount)
+        var count = 0
+        for (descriptor in descriptors) {
+            val owned = indices(descriptor)
+            if (owned.isEmpty()) continue
+            ranges[count++] = (owned.rangeStart.toLong() shl 32) or (owned.rangeEndExclusive.toLong() and 0xFFFF_FFFFL)
+        }
+        ranges.sort()
+        var prevEnd = ranges[0].toInt()
+        for (index in 1 until count) {
+            val start = (ranges[index] ushr 32).toInt()
+            require(start >= prevEnd) { "a source $kind has multiple component owners" }
+            prevEnd = ranges[index].toInt()
         }
     }
 }
