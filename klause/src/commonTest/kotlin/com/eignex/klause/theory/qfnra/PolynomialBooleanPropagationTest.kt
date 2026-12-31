@@ -329,21 +329,20 @@ class PolynomialBooleanPropagationTest {
 
     @Test
     fun `negated strict disjunction matches direct strict disjunction on nonlinear regions`() {
-        val direct = unprobedSource(
-            "(assert (>= x2 0)) " +
-                "(assert (= (+ (* x0 x0) (* (- 2) x0) 2) x3)) " +
-                "(assert (or (< x3 0) (> x2 0)))",
-        )
-        val mirrored = unprobedSource(
-            "(assert (>= x2 0)) " +
-                "(assert (= (+ (* x0 x0) (* (- 2) x0) 2) x3)) " +
-                "(assert (or (not (<= (- x3) 0)) (not (<= x2 0))))",
-        )
+        val base = "(assert (>= x2 0)) (assert (= (+ (* x0 x0) (* (- 2) x0) 2) x3))"
+        val direct = unprobedSource("$base (assert (or (< x3 0) (> x2 0)))")
+        // (-x3 <= 0) is x3 >= 0, so (not (<= (- x3) 0)) is the same unsatisfiable (x3 < 0) branch.
+        val mirroredLe = unprobedSource("$base (assert (or (not (<= (- x3) 0)) (not (<= x2 0))))")
+        val mirroredGe = unprobedSource("$base (assert (or (not (>= x3 0)) (not (<= x2 0))))")
+
+        assertIs<QfNraResult.Unsatisfiable>(unprobedSource("$base (assert (not (<= (- x3) 0)))").solve())
         val directResult = assertIs<QfNraResult.Satisfiable>(direct.solve())
-        val mirroredResult = assertIs<QfNraResult.Satisfiable>(mirrored.solve())
-        assertEquals(directResult.stats.booleanTheoryRegions, mirroredResult.stats.booleanTheoryRegions)
-        assertEquals(directResult.stats.projectedPolynomials, mirroredResult.stats.projectedPolynomials)
-        assertEquals(1, mirroredResult.assignment.realValue(2).rational?.signum())
+        for (mirrored in listOf(mirroredLe, mirroredGe)) {
+            val mirroredResult = assertIs<QfNraResult.Satisfiable>(mirrored.solve())
+            assertEquals(directResult.stats.booleanTheoryRegions, mirroredResult.stats.booleanTheoryRegions)
+            assertEquals(directResult.stats.projectedPolynomials, mirroredResult.stats.projectedPolynomials)
+            assertEquals(1, mirroredResult.assignment.realValue(2).rational?.signum())
+        }
     }
 
     private fun pinnedBooleansWithConflictAndAtoms(pinnedBoolCount: Int, atomCount: Int): Pair<List<FormulaNode>, Int> {
