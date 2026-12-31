@@ -6,15 +6,20 @@ internal fun validateSmtSessionSource(commands: List<SExpr>, control: ExecutionC
     smtSessionScope(commands, control, retainTerms = false)
 }
 
+internal fun SExpr.isRecursiveDefinition(): Boolean {
+    val head = headText
+    return head == "define-fun-rec" || head == "define-funs-rec"
+}
+
 internal fun prepareSmtSessionCommand(
     scope: SmtLibScope,
     command: SExpr.SList,
     control: ExecutionControl,
 ): List<SExpr.SList> {
-    if (command.headText in setOf("define-fun-rec", "define-funs-rec")) {
+    if (command.isRecursiveDefinition()) {
         return prepareRecursiveCommand(scope, command, control)
     }
-    return normalizeSmtSourceCommands(listOf(command), scope, control).map { it as SExpr.SList }
+    return normalizeSmtSourceCommands(listOf(command), scope, control)
 }
 
 private fun prepareRecursiveCommand(
@@ -36,8 +41,8 @@ private fun prepareRecursiveCommand(
         fields.map { definition ->
             val wrapper = smtForm("define-fun", listOf(fresh()) + definition.drop(1))
             val normalized = normalizeSmtSourceCommands(listOf(wrapper), scope, control)
-            labels += normalized.dropLast(1).map { it as SExpr.SList }
-            (normalized.last() as SExpr.SList).items[4]
+            labels += normalized.dropLast(1)
+            normalized.last().items[4]
         }
     } finally {
         scope.rollback(mark)
@@ -160,8 +165,8 @@ internal fun prepareSmtSessionQueries(
         val wrapper = SExpr.SList(listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("let"),
             SExpr.SList(listOf(binding)), SExpr.Atom("true")))))
         val normalized = normalizeSmtSourceCommands(listOf(wrapper), scope, control)
-        definitions += normalized.dropLast(1).map { it as SExpr.SList }
-        val assertion = normalized.last() as SExpr.SList
+        definitions += normalized.dropLast(1)
+        val assertion = normalized.last()
         val let = assertion.items[1] as SExpr.SList
         val bindings = let.items[1] as SExpr.SList
         terms += (bindings.items[0] as SExpr.SList).items[1]

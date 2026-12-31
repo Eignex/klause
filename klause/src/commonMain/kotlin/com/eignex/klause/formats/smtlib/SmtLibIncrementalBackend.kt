@@ -2045,7 +2045,6 @@ internal class SmtLibIncrementalBackend(
             controls: SmtIncrementalQueryControls,
         ): IncrementalCheckOutcome? = SmtLibIncrementalBackend(cancellation, handoffLimits).use { backend ->
             val normalized = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation)
-                .map { it as SExpr.SList }
             if (!normalized.all(backend::onSourceCommand)) return null
             val asserted = normalized.filter { it.headText == "assert" }
             val context = normalized.filter { it.headText !in setOf("assert", "minimize", "maximize") }

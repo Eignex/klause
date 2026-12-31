@@ -32,7 +32,7 @@ internal fun solveSmtRecursiveCommands(
 ): SmtSessionResult {
     if (commands.none {
             cancellation.polynomialSourceCheckpoint(1)
-            it.headText in setOf("define-fun-rec", "define-funs-rec")
+            it.isRecursiveDefinition()
         }
     ) return solve(SmtSessionSnapshot(commands))
     val definitions = ArrayList<RecursiveDefinition>()
@@ -330,7 +330,7 @@ private fun interpretingDefinitions(
     names: Set<String>,
     cancellation: ExecutionControl,
 ): List<SExpr> {
-    val source = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation).map { it as SExpr.SList }
+    val source = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation)
     val sortParameters = source.filter { it.headText == "declare-sort-parameter" }
         .map { smtSymbol((it.items[1] as SExpr.Atom).text) }.toSet()
     val needed = names.toMutableSet()
