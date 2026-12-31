@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.VariablePins
@@ -24,7 +25,7 @@ sealed interface PropagationResult {
      * Newly forced facts beyond the input assumptions, as parallel arrays sorted by key. The primitive accessors
      * are the hot path; the [bools] / [ints] map views serve cold call sites.
      */
-    class Implied internal constructor(
+    class Implied @InternalKlauseApi constructor(
         boolKeys: IntArray,
         boolValues: BooleanArray,
         intKeys: IntArray,
@@ -62,7 +63,8 @@ sealed interface PropagationResult {
 
         /** Shared [PropagationResult] instances. */
         companion object {
-            internal fun build(
+            @InternalKlauseApi
+            fun build(
                 bools: MutableIntObjectMap<Boolean>,
                 ints: MutableIntLongMap,
                 mins: MutableIntLongMap,
@@ -112,14 +114,32 @@ sealed interface PropagationResult {
     // Primitive arrays: produced once per conflict on a hot path and only iterated or membership-tested. Array
     // fields compare by reference; no consumer compares a whole Unsat by value.
     @ConsistentCopyVisibility
-    data class Unsat internal constructor(
-        val conflictBools: IntArray = emptyIntArray(),
-        val conflictInts: IntArray = emptyIntArray(),
-        val conflictLevels: IntArray = emptyIntArray(),
-        val conflictFactors: IntArray = emptyIntArray(),
+    data class Unsat private constructor(
+        val conflictBools: IntArray,
+        val conflictInts: IntArray,
+        val conflictLevels: IntArray,
+        val conflictFactors: IntArray,
+    ) : PropagationResult {
         // Null at level 0, inside an assumption seed, or in a backend that does not run the analyzer.
-        internal val learnedClause: ConflictAnalyzer.AnalysisResult? = null,
-    ) : PropagationResult
+        @InternalKlauseApi
+        var learnedClausePayload: Any? = null
+            private set
+
+        @InternalKlauseApi
+        constructor(
+            conflictBools: IntArray = emptyIntArray(),
+            conflictInts: IntArray = emptyIntArray(),
+            conflictLevels: IntArray = emptyIntArray(),
+            conflictFactors: IntArray = emptyIntArray(),
+            learnedClause: Any? = null,
+        ) : this(conflictBools, conflictInts, conflictLevels, conflictFactors) {
+            this.learnedClausePayload = learnedClause
+        }
+
+        @InternalKlauseApi
+        fun withConflictLevels(conflictLevels: IntArray): Unsat =
+            Unsat(conflictBools, conflictInts, conflictLevels, conflictFactors, learnedClausePayload)
+    }
 }
 
 private class ImpliedMerger(

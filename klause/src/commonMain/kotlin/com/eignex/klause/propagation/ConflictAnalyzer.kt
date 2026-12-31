@@ -851,3 +851,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return lv
     }
 }
+
+internal val PropagationResult.Unsat.learnedClause: ConflictAnalyzer.AnalysisResult?
+    get() = learnedClausePayload as? ConflictAnalyzer.AnalysisResult

@@ -1,20 +1,30 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.TerminationReason
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.guarded
 import com.eignex.util.numbers.BigFraction
 
-internal data class BnbCutoffInfo(
+@InternalKlauseApi
+data class BnbCutoffInfo(
     val cutoff: Double,
     val exactCutoff: BigFraction?,
     val externalTighter: Boolean,
 )
 
-internal sealed interface BnbClaimResult {
+@InternalKlauseApi
+sealed interface BnbClaimResult {
+    @InternalKlauseApi
     data class Node(val node: BnbNode, val stolen: Boolean, val fromPlunge: Boolean = false) : BnbClaimResult
+
+    @InternalKlauseApi
     data object Wait : BnbClaimResult
+
+    @InternalKlauseApi
     data object Exhausted : BnbClaimResult
+
+    @InternalKlauseApi
     data class Terminated(val terminal: BnbTerminal) : BnbClaimResult
 }
 
@@ -25,7 +35,8 @@ internal sealed interface BnbClaimResult {
 // operations, active-worker dual bounds, incumbent/cutoff updates, shared global root bounds/cuts,
 // and terminal transitions synchronize cleanly under `lock`, while each worker keeps its LP driver,
 // LU factorization, and CP trail private.
-internal class BnbSharedTree(
+@InternalKlauseApi
+class BnbSharedTree(
     dfsTieBreak: Boolean = false,
     reliabilityThreshold: Int = 8,
     integralityTolerance: Double = 0.0,
@@ -38,7 +49,8 @@ internal class BnbSharedTree(
     ),
     private val onTerminal: (() -> Unit)? = null,
 ) {
-    internal class WorkerSlot(val id: Int) {
+    @InternalKlauseApi
+    class WorkerSlot(val id: Int) {
         var registered: Boolean = true
         var active: Boolean = false
         var activeDualBound: Double = Double.POSITIVE_INFINITY

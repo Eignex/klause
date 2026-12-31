@@ -303,8 +303,6 @@ private fun isAssumedHole(assumptions: Assumptions, variable: Int, value: Long):
     return false
 }
 
-internal class RootBakeOutcome(val result: PropagationResult, val complete: Boolean)
-
 // Propagates the model under presolve or parent-root deductions, keeping both seeded and implied facts.
 internal fun rootBake(
     problem: Problem,

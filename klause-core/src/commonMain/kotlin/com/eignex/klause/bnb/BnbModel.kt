@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SearchStats
@@ -10,14 +11,16 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 import kotlin.math.floor
 
-internal enum class BnbColumnKind {
+@InternalKlauseApi
+enum class BnbColumnKind {
     BOOLEAN,
     INTEGER,
     REAL,
 }
 
 // A single column bound tightening active on a node and its subtree (integer, Boolean, or real).
-internal data class BnbBoundChange(
+@InternalKlauseApi
+data class BnbBoundChange(
     val column: Int,
     val upper: Boolean,
     val bound: BigFraction,
@@ -29,19 +32,22 @@ internal data class BnbBoundChange(
 
 // A local linear row active on a node and its subtree (e.g. spatial estimator, aggregate split, or local cut).
 // When `permanent` is true (requires a globally valid underlying row), the row survives backtracking pops.
-internal class BnbLocalRow(
+@InternalKlauseApi
+class BnbLocalRow(
     val row: Any,
     val origin: Any? = null,
     val permanent: Boolean = false,
 )
 
-internal data class BnbProbeSide(
+@InternalKlauseApi
+data class BnbProbeSide(
     val objective: Double?,
     val infeasible: Boolean,
     val iterations: Int,
 )
 
-internal data class BnbProbeResult(
+@InternalKlauseApi
+data class BnbProbeResult(
     val down: BnbProbeSide,
     val up: BnbProbeSide,
 ) {
@@ -49,7 +55,8 @@ internal data class BnbProbeResult(
 }
 
 // Shifts both probe sides by a constant objective offset (e.g. a Boolean or fixed-variable term).
-internal fun BnbProbeResult.withObjectiveOffset(offset: Double): BnbProbeResult =
+@InternalKlauseApi
+fun BnbProbeResult.withObjectiveOffset(offset: Double): BnbProbeResult =
     if (!offset.isFinite() || offset == 0.0) {
         this
     } else {
@@ -59,14 +66,16 @@ internal fun BnbProbeResult.withObjectiveOffset(offset: Double): BnbProbeResult 
         )
     }
 
-internal enum class BnbBranchSource {
+@InternalKlauseApi
+enum class BnbBranchSource {
     PSEUDOCOST,
     PROBE,
     FALLBACK,
     ADAPTER,
 }
 
-internal data class BnbBranchChild(
+@InternalKlauseApi
+data class BnbBranchChild(
     val boundChanges: List<BnbBoundChange> = emptyList(),
     val localRows: List<BnbLocalRow> = emptyList(),
     val adapterState: Any? = null,
@@ -79,7 +88,8 @@ internal data class BnbBranchChild(
     val decision: SearchDecision? = null,
 )
 
-internal data class BnbBranch(
+@InternalKlauseApi
+data class BnbBranch(
     val children: List<BnbBranchChild>,
     val source: BnbBranchSource,
     val column: Int = -1,
@@ -89,7 +99,8 @@ internal data class BnbBranch(
 // split point outside Long, which only the adapter states can carry. Both children take `fraction` as the distance of
 // the branching value above the floor: `PseudocostStore.observe` derives the up distance itself.
 @Suppress("LongParameterList")
-internal fun integerBranchChildren(
+@InternalKlauseApi
+fun integerBranchChildren(
     column: Int,
     floorValue: Long?,
     fraction: Double,
@@ -116,7 +127,8 @@ internal fun integerBranchChildren(
 
 // One node in the branch-and-bound tree. Stores only incremental bound changes and local linear rows
 // relative to `parent`, plus `warmBasis` from the parent's optimal LP for warm-starting.
-internal class BnbNode(
+@InternalKlauseApi
+class BnbNode(
     val id: Long,
     val parent: BnbNode?,
     val depth: Int,
@@ -165,6 +177,7 @@ internal class BnbNode(
         return result
     }
 
+    @InternalKlauseApi
     companion object {
         // The node every path starts from. A search that has solved the root LP states what it found.
         fun root(
@@ -197,7 +210,8 @@ internal class BnbNode(
 // and `target` in bottom-up order (target at index 0), and returns the number of shared prefix nodes
 // in `currentPath`. Runs in O(distance to LCA) on canonical-depth trees without allocating.
 @Suppress("ReturnCount")
-internal fun computePathTransition(
+@InternalKlauseApi
+fun computePathTransition(
     currentPath: List<BnbNode>,
     target: BnbNode,
     pendingSteps: ArrayList<BnbNode>,
@@ -271,20 +285,28 @@ private fun walkUpToSharedPrefix(
     return 0
 }
 
-internal sealed interface BnbPropagationOutcome {
+@InternalKlauseApi
+sealed interface BnbPropagationOutcome {
+    @InternalKlauseApi
     data class Consistent(
         val boundChanges: List<BnbBoundChange> = emptyList(),
         val localRows: List<BnbLocalRow> = emptyList(),
         val dualBoundCap: Double = Double.POSITIVE_INFINITY,
     ) : BnbPropagationOutcome
 
+    @InternalKlauseApi
     data class Infeasible(val evidence: Any? = null) : BnbPropagationOutcome
+
+    @InternalKlauseApi
     data object Paused : BnbPropagationOutcome
+
+    @InternalKlauseApi
     data class Indeterminate(val reason: TerminationReason) : BnbPropagationOutcome
 }
 
 // How a node ends whose LP edit did not stand, or null when it did.
-internal fun Boolean?.lpRejection(stop: ExecutionControl): BnbPropagationOutcome? = when (this) {
+@InternalKlauseApi
+fun Boolean?.lpRejection(stop: ExecutionControl): BnbPropagationOutcome? = when (this) {
     true -> null
     false -> BnbPropagationOutcome.Infeasible()
     null -> BnbPropagationOutcome.Indeterminate(
@@ -293,7 +315,8 @@ internal fun Boolean?.lpRejection(stop: ExecutionControl): BnbPropagationOutcome
 }
 
 // How a check that may refute a node ends it, or null when the node stays open.
-internal fun Boolean?.refutationOutcome(stop: ExecutionControl): BnbPropagationOutcome? = when (this) {
+@InternalKlauseApi
+fun Boolean?.refutationOutcome(stop: ExecutionControl): BnbPropagationOutcome? = when (this) {
     null -> BnbPropagationOutcome.Indeterminate(
         if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
     )
@@ -302,7 +325,8 @@ internal fun Boolean?.refutationOutcome(stop: ExecutionControl): BnbPropagationO
 }
 
 // The node LP result of a rejected propagation or row edit.
-internal fun BnbPropagationOutcome.toRejectedLp(
+@InternalKlauseApi
+fun BnbPropagationOutcome.toRejectedLp(
     exactCertified: Boolean = false,
     iterations: Int = 0,
 ): BnbNodeLpResult = if (this is BnbPropagationOutcome.Indeterminate) {
@@ -311,15 +335,18 @@ internal fun BnbPropagationOutcome.toRejectedLp(
     BnbNodeLpResult.Infeasible(exactCertified, iterations = iterations)
 }
 
-internal fun Double.isFractional(integralityTolerance: Double): Boolean {
+@InternalKlauseApi
+fun Double.isFractional(integralityTolerance: Double): Boolean {
     if (!isFinite()) return false
     val frac = this - floor(this)
     return frac > integralityTolerance && frac < 1.0 - integralityTolerance
 }
 
-internal sealed interface BnbNodeLpResult {
+@InternalKlauseApi
+sealed interface BnbNodeLpResult {
     val iterations: Int
 
+    @InternalKlauseApi
     class Optimal(
         val objective: Double,
         val certifiedBound: Double,
@@ -332,18 +359,21 @@ internal sealed interface BnbNodeLpResult {
         val isFallback: Boolean = false,
     ) : BnbNodeLpResult
 
+    @InternalKlauseApi
     data class Infeasible(
         val exactCertified: Boolean,
         val evidence: Any? = null,
         override val iterations: Int = 0,
     ) : BnbNodeLpResult
 
+    @InternalKlauseApi
     class Unbounded(
         val primal: DoubleArray,
         val direction: DoubleArray,
         override val iterations: Int = 0,
     ) : BnbNodeLpResult
 
+    @InternalKlauseApi
     data class Indeterminate(
         val bound: Double? = null,
         val exactBound: BigFraction? = null,
@@ -353,13 +383,16 @@ internal sealed interface BnbNodeLpResult {
     ) : BnbNodeLpResult
 }
 
-internal fun cancelledNodeLp(iterations: Int, paused: Boolean = false) = BnbNodeLpResult.Indeterminate(
+@InternalKlauseApi
+fun cancelledNodeLp(iterations: Int, paused: Boolean = false) = BnbNodeLpResult.Indeterminate(
     paused = paused,
     reason = TerminationReason.Cancelled,
     iterations = iterations,
 )
 
-internal sealed interface BnbIncumbentCheck {
+@InternalKlauseApi
+sealed interface BnbIncumbentCheck {
+    @InternalKlauseApi
     data class Feasible(
         val objective: Double,
         val exactObjective: BigFraction?,
@@ -368,10 +401,13 @@ internal sealed interface BnbIncumbentCheck {
         val followUp: BnbIncumbentCheck? = null,
     ) : BnbIncumbentCheck
 
+    @InternalKlauseApi
     data object Infeasible : BnbIncumbentCheck
 
+    @InternalKlauseApi
     data class Unbounded(val witness: Any) : BnbIncumbentCheck
 
+    @InternalKlauseApi
     data class NeedsBranching(val branch: BnbBranch? = null) : BnbIncumbentCheck
 
     /**
@@ -379,23 +415,28 @@ internal sealed interface BnbIncumbentCheck {
      * verified witness or refuting the box. Deferring lets sibling nodes continue; if an incumbent
      * later closes [bound], global optimality can still be proved.
      */
+    @InternalKlauseApi
     data class UnresolvedLeaf(
         val bound: Double,
         val exactBound: BigFraction? = null,
         val reason: TerminationReason = TerminationReason.RepresentationDeclined,
     ) : BnbIncumbentCheck
 
+    @InternalKlauseApi
     data object Paused : BnbIncumbentCheck
 
+    @InternalKlauseApi
     data class Indeterminate(val reason: TerminationReason) : BnbIncumbentCheck
 }
 
-internal enum class BnbBranchingMode {
+@InternalKlauseApi
+enum class BnbBranchingMode {
     RELIABILITY_PSEUDOCOST,
     FIRST_FRACTIONAL,
 }
 
-internal data class BnbConfig(
+@InternalKlauseApi
+data class BnbConfig(
     val branchingMode: BnbBranchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST,
     // Strong-branching reliability and probing caps: fixed-node multi-seed MIP A/B across 39 MIPLIB/OR-Lib
     // instances showed 1000 + 0.25 * nonRootLpIterations with 4 reliability observations, 50 pivots/side,
@@ -423,7 +464,8 @@ internal data class BnbConfig(
     val tuning: BnbTuning = BnbTuning.DEFAULT,
 )
 
-internal class BnbStats {
+@InternalKlauseApi
+class BnbStats {
     var nodesProcessed: Long = 0L
     var nodeLpSolves: Long = 0L
     var nonRootLpSolves: Long = 0L
@@ -505,7 +547,9 @@ internal class BnbStats {
     }
 }
 
-internal sealed interface BnbTerminal {
+@InternalKlauseApi
+sealed interface BnbTerminal {
+    @InternalKlauseApi
     data class Optimal(
         val objective: Double,
         val exactObjective: BigFraction?,
@@ -515,8 +559,10 @@ internal sealed interface BnbTerminal {
         val gapClosed: Boolean = false,
     ) : BnbTerminal
 
+    @InternalKlauseApi
     data object Infeasible : BnbTerminal
 
+    @InternalKlauseApi
     data class ExhaustedByCutoff(
         val cutoff: Double,
         val dualBound: Double,
@@ -527,8 +573,10 @@ internal sealed interface BnbTerminal {
         val incumbentWitness: Any? = null,
     ) : BnbTerminal
 
+    @InternalKlauseApi
     data class Unbounded(val witness: Any) : BnbTerminal
 
+    @InternalKlauseApi
     data class Stopped(
         val reason: TerminationReason,
         val incumbentObjective: Double?,
@@ -540,7 +588,8 @@ internal sealed interface BnbTerminal {
 }
 
 // The objective bound that closed the tree, positive infinity when it held no point, or null when it is still open.
-internal val BnbTerminal.closedBound: Double?
+@InternalKlauseApi
+val BnbTerminal.closedBound: Double?
     get() = when (this) {
         is BnbTerminal.Optimal ->
             if (dualBound.isFinite() && (gapClosed || dualBound < objective)) dualBound else objective
@@ -549,7 +598,8 @@ internal val BnbTerminal.closedBound: Double?
         is BnbTerminal.Unbounded, is BnbTerminal.Stopped -> null
     }
 
-internal fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Double): Double {
+@InternalKlauseApi
+fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Double): Double {
     if (!raw.isFinite()) return raw
     if (!integralObjective) return raw
     val ceiled = ceil(raw - tol)
@@ -558,7 +608,8 @@ internal fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Do
 
 // Resolves exact incumbent/bound endpoints for optimality-gap checks across finite, spatial, and linear adapters.
 @Suppress("LongParameterList")
-internal inline fun closesExactGap(
+@InternalKlauseApi
+inline fun closesExactGap(
     incumbent: Double,
     exactIncumbent: BigFraction?,
     bound: Double,
@@ -572,7 +623,8 @@ internal inline fun closesExactGap(
     return check(inc, bnd)
 }
 
-internal interface BnbBranchColumns {
+@InternalKlauseApi
+interface BnbBranchColumns {
     val numColumns: Int
 
     fun columnKind(column: Int): BnbColumnKind
@@ -580,7 +632,8 @@ internal interface BnbBranchColumns {
     fun columnUpper(column: Int): Double
 }
 
-internal sealed interface BnbNodeAdapter {
+@InternalKlauseApi
+sealed interface BnbNodeAdapter {
     val integralObjective: Boolean
 
     // Synchronize domain and theory state to the active path.
@@ -637,7 +690,8 @@ internal sealed interface BnbNodeAdapter {
     fun attachPseudocosts(store: PseudocostStore) {}
 }
 
-internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
+@InternalKlauseApi
+interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
     val numericalMode: Boolean
 
     // Solve the node LP warm-started from `warm`.

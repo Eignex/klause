@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.util.collections.siftHeapDown
 import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.BigFraction
@@ -28,7 +29,8 @@ internal fun isBoundPruned(
 // Restarts never discard open nodes: a restart simply returns any active plunge candidate to the heap
 // and selects the global best-bound node. The persistent global dual bound is the minimum over all open
 // nodes (and any active node), updated monotonically and retained across restarts and incumbents.
-internal class BnbTree(private val dfsTieBreak: Boolean = false) {
+@InternalKlauseApi
+class BnbTree(private val dfsTieBreak: Boolean = false) {
     private var heap = arrayOfNulls<BnbNode>(64)
     private var count = 0
     private var exactNodesCount = 0

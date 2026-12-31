@@ -1,9 +1,10 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.configKey
-import com.eignex.klause.count.Counting
+import com.eignex.klause.count.CountingRunner
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -40,13 +41,16 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
 
     override fun solve(params: BacktrackParams): SolveResult = super.solve(params)
 
-    internal override val counting: Counting get() = solver.counting
+    @InternalKlauseApi
+    override val counting: CountingRunner get() = solver.counting
 
-    internal override val isRootUnsat: Boolean
+    @InternalKlauseApi
+    override val isRootUnsat: Boolean
         get() = solver.problem.baked is PropagationResult.Unsat || retained?.traversal?.isBaseRootUnsat == true
 
+    @InternalKlauseApi
     @Suppress("TooGenericExceptionCaught") // any search failure discards retained state so later calls start clean
-    internal override fun solveScoped(params: BacktrackParams): SolveResult {
+    override fun solveScoped(params: BacktrackParams): SolveResult {
         if (solver.problem.sourceLayout != null || params.componentFactory != null) return solver.solve(params)
         val config = RetainedSearchConfig.of(params)
         val existing = retained

@@ -122,6 +122,7 @@ class BakedProblemTest {
                 intDomains = arrayOf(IntDomain(0, 10)),
                 factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
                 seedDeductions = seed,
+                rootBaker = CpRootBakeSupport,
             )
 
             assertIs<PropagationResult.Unsat>(baked.baked)

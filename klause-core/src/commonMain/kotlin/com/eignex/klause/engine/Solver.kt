@@ -1,9 +1,9 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
-import com.eignex.klause.count.Counting
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
@@ -62,7 +62,7 @@ interface SolverParams {
  *    backends with a cheaper one-shot path may override.
  *  - [samples] — *with replacement*. Each yield is an independent draw; the same
  *    assignment may reappear. Dedup fields on [P] (where present) are ignored.
- *  - [enumerate] — *without replacement* for complete backends ([com.eignex.klause.backtrack.BacktrackSolver]):
+ *  - [enumerate] — *without replacement* for complete backends (`BacktrackSolver`):
  *    distinct satisfying assignments, with optional
  *    rolling-window post-filter via `params.minHammingDistance` / `params.recentWindow`.
  *    Stochastic backends (`LocalSearchSolver`) cannot enumerate; their `enumerate` is
@@ -115,7 +115,7 @@ interface Solver<P : SolverParams> {
      * leaves remain undecided.
      */
     fun approximateCount(config: ApproxCountConfig = ApproxCountConfig()): Count =
-        Counting(problem).approximate(config)
+        problem.openCounting().approximate(config)
 
     /**
      * Anytime exact (projected) model counting: a lazy stream of [Count]s whose interval tightens until
@@ -123,7 +123,7 @@ interface Solver<P : SolverParams> {
      * Models with continuous variables require a solver configured with continuous relaxation or completion.
      */
     fun exactCount(config: ExactCountConfig = ExactCountConfig()): Sequence<Count> =
-        Counting(problem).exact(config)
+        problem.openCounting().exact(config)
 
     /**
      * Best-effort count: the exact counter for up to [CountConfig.exactBudget] feasibility checks, otherwise
@@ -143,7 +143,7 @@ interface Solver<P : SolverParams> {
      */
     fun samples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)
-        SampleQuality.ACCURATE -> Counting(problem).accurateSamples(
+        SampleQuality.ACCURATE -> problem.openCounting().accurateSamples(
             params.assumptions,
             config.withEffectiveCancellation(params.cancellation),
         )
@@ -196,7 +196,8 @@ interface Optimizer<P : SolverParams> : Solver<P> {
         improvements(objective, params).asSearchStream()
 }
 
-internal fun SearchStream<Sample>.takeSample(problem: Problem): SampleResult {
+@InternalKlauseApi
+fun SearchStream<Sample>.takeSample(problem: Problem): SampleResult {
     val sample = use { it.firstOrNull() }
     val result = if (sample != null) SampleResult.Found(sample)
     else SampleResult.Unknown(TerminationReason.BudgetExhausted)

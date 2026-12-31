@@ -1,7 +1,7 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solver.objective.LinearObjective
@@ -11,7 +11,8 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.bindNumberedObjective
 import com.eignex.klause.util.ExecutionControl
 
-internal class NumberedOptimization(
+@InternalKlauseApi
+class NumberedOptimization(
     original: BakedProblem,
     objective: Objective,
     assumptions: Assumptions,
@@ -27,8 +28,6 @@ internal class NumberedOptimization(
     }
     val problem = when {
         bound.problem === original -> original.compactRoot
-        original.projectionProviders != null ->
-            bound.problem.bake(original.projectionProviders, cancellation).compactRoot
-        else -> bound.problem.bake(cancellation).compactRoot
+        else -> original.bakeSibling(bound.problem, cancellation).compactRoot
     }
 }

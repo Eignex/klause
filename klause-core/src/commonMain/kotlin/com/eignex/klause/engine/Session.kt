@@ -1,15 +1,15 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
-import com.eignex.klause.count.Counting
+import com.eignex.klause.count.CountingRunner
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SatisfyResult
@@ -217,7 +217,8 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         return owned
     }
 
-    internal open val isRootUnsat: Boolean get() = solver.problem.baked is PropagationResult.Unsat
+    @InternalKlauseApi
+    open val isRootUnsat: Boolean get() = solver.problem.rootDeductions is PropagationResult.Unsat
 
     override fun solve(params: P): SolveResult =
         solveScoped(applyStack(params)).withSourceSemantics(solver.problem.semantics)
@@ -309,26 +310,49 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
         own(openImprovementsScoped(objective, applyStack(params))) { it.withSourceSemantics(solver.problem.semantics) }
 
-    internal open fun solveScoped(params: P): SolveResult = solver.solve(params)
-    internal open val counting: Counting get() = Counting(solver.problem)
-    internal open fun resumableSolveScoped(params: P): ResumableSolve? =
+    @InternalKlauseApi
+    open fun solveScoped(params: P): SolveResult = solver.solve(params)
+
+    @InternalKlauseApi
+    open val counting: CountingRunner get() = solver.problem.openCounting()
+
+    @InternalKlauseApi
+    open fun resumableSolveScoped(params: P): ResumableSolve? =
         (solver as? ResumableSolver<P>)?.resumableSolve(params)
-    internal open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =
+
+    @InternalKlauseApi
+    open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =
         (solver as? ResumableOptimizer<P>)?.resumable(objective, params)
-    internal open fun samplesScoped(params: P): Sequence<Sample> = solver.samples(params)
-    internal open fun enumerateScoped(params: P): Sequence<Sample> = solver.enumerate(params)
-    internal open fun minimizeScoped(objective: Objective, params: P): MinimizeResult =
+
+    @InternalKlauseApi
+    open fun samplesScoped(params: P): Sequence<Sample> = solver.samples(params)
+
+    @InternalKlauseApi
+    open fun enumerateScoped(params: P): Sequence<Sample> = solver.enumerate(params)
+
+    @InternalKlauseApi
+    open fun minimizeScoped(objective: Objective, params: P): MinimizeResult =
         optimizer().minimize(objective, params)
-    internal open fun improvementsScoped(objective: Objective, params: P): Sequence<MinimizeResult> =
+
+    @InternalKlauseApi
+    open fun improvementsScoped(objective: Objective, params: P): Sequence<MinimizeResult> =
         optimizer().improvements(objective, params)
-    internal open fun openSamplesScoped(params: P): SearchStream<Sample> = solver.openSamples(params)
-    internal open fun openQualitySamplesScoped(config: SamplingConfig, params: P): SearchStream<Sample> =
+
+    @InternalKlauseApi
+    open fun openSamplesScoped(params: P): SearchStream<Sample> = solver.openSamples(params)
+
+    @InternalKlauseApi
+    open fun openQualitySamplesScoped(config: SamplingConfig, params: P): SearchStream<Sample> =
         when (config.quality) {
             SampleQuality.CHEAP -> openSamplesScoped(params)
             SampleQuality.ACCURATE -> qualitySamples(config, params).asSearchStream()
         }
-    internal open fun openEnumerateScoped(params: P): SearchStream<Sample> = solver.openEnumerate(params)
-    internal open fun openImprovementsScoped(objective: Objective, params: P): SearchStream<MinimizeResult> =
+
+    @InternalKlauseApi
+    open fun openEnumerateScoped(params: P): SearchStream<Sample> = solver.openEnumerate(params)
+
+    @InternalKlauseApi
+    open fun openImprovementsScoped(objective: Objective, params: P): SearchStream<MinimizeResult> =
         optimizer().openImprovements(objective, params)
 
     override fun close() {

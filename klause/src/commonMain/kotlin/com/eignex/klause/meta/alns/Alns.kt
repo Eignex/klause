@@ -6,7 +6,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
-import com.eignex.klause.count.Counting
+import com.eignex.klause.count.CountingRunner
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.engine.IncumbentBootstrapSearch
@@ -143,7 +143,7 @@ internal class Alns(
     override fun count(config: CountConfig): Count = inner.count(config)
 
     override fun session(): Session<LocalSearchParams> = object : StatelessSession<LocalSearchParams>(this) {
-        override val counting: Counting get() = (inner as? LocalSearchSolver)?.counting ?: super.counting
+        override val counting: CountingRunner get() = (inner as? LocalSearchSolver)?.counting ?: super.counting
     }
 
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck

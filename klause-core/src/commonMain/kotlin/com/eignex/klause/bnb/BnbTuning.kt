@@ -1,23 +1,29 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
+
 // Fixed non-heuristic branch-and-bound constants: scale-invariant initial pseudocost, growing polish buffer
 // capacities, and polish work-unit accounting.
 
 // Scale-invariant initial pseudocost per unit of fractionality before any branching has been observed; affects
 // only initial candidate ordering.
-internal const val DEFAULT_PSEUDOCOST: Double = 1.0
+@InternalKlauseApi
+const val DEFAULT_PSEUDOCOST: Double = 1.0
 
 // Initial Jacobian entry capacity for spatial point polish; doubles on growth.
-internal const val POLISH_INITIAL_ENTRIES: Int = 32
+@InternalKlauseApi
+const val POLISH_INITIAL_ENTRIES: Int = 32
 
 // Jacobian entries charged as one unit of work per conjugate-gradient iteration in spatial point polish.
-internal const val POLISH_ENTRIES_PER_CHARGE: Int = 16
+@InternalKlauseApi
+const val POLISH_ENTRIES_PER_CHARGE: Int = 16
 
 // Every heuristic tuning constant of the branch-and-bound engine, its spatial search, and its linear authority
 // traversal, gathered in one immutable struct carried on `BnbConfig` and `SpatialBnbConfig`. Binary64 facts and
 // tolerance-coupled or A/B-tied margins remain in `BnbMargins.kt`, `LpBnbMargins.kt`, `SpatialMargins.kt`,
 // and `BnbLinearMargins.kt`.
-internal data class BnbTuning(
+@InternalKlauseApi
+data class BnbTuning(
     // Tree-node local cut separation: runs a single bounded cut round at depths 1..nodeCutMaxDepth (every node
     // up to nodeCutFullDepth, then every nodeCutCadence-th eligible node), adding at most nodeCutMaxCuts scoped
     // rows per node. Zero nodeCutMaxDepth or nodeCutMaxCuts disables tree-node cuts and proceeds directly to
@@ -302,6 +308,7 @@ internal data class BnbTuning(
         }
     }
 
+    @InternalKlauseApi
     companion object {
         val DEFAULT: BnbTuning = BnbTuning()
     }

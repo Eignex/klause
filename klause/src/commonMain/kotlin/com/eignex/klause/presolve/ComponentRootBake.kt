@@ -57,9 +57,7 @@ internal object ComponentRootBake {
     fun supportsDefault(selection: PreparedFactorProjections?, problem: Problem): Boolean {
         val defaultSelection = selection == null ||
             (selection.providers.isBuiltInDefault && !selection.hasEncoderRequirements)
-        val defaultBaked = problem !is BakedProblem ||
-            problem.projectionProviders == null ||
-            problem.projectionProviders.isBuiltInDefault
+        val defaultBaked = problem !is BakedProblem || problem.projectionProviders?.isBuiltInDefault != false
         return defaultSelection && defaultBaked
     }
 

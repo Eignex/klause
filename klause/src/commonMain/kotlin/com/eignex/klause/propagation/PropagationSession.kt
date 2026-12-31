@@ -665,7 +665,7 @@ class PropagationSession private constructor(
         for (i in assumptions.boolKeys.indices) {
             for (result in preparePin(true, assumptions.boolKeys[i], if (assumptions.boolValues[i]) 1L else 0L)) {
                 if (result is PropagationResult.Unsat) {
-                    yield(result.copy(conflictLevels = IntArray(i + 1) { it + 1 }))
+                    yield(result.withConflictLevels(IntArray(i + 1) { it + 1 }))
                     return@sequence
                 }
                 yield(null)
@@ -674,7 +674,7 @@ class PropagationSession private constructor(
         for (i in assumptions.intKeys.indices) {
             for (result in preparePin(false, assumptions.intKeys[i], assumptions.intValues[i])) {
                 if (result is PropagationResult.Unsat) {
-                    yield(result.copy(conflictLevels = IntArray(assumptions.numBools + i + 1) { it + 1 }))
+                    yield(result.withConflictLevels(IntArray(assumptions.numBools + i + 1) { it + 1 }))
                     return@sequence
                 }
                 yield(null)
@@ -881,7 +881,7 @@ class PropagationSession private constructor(
                 return computeImplied()
             }
             val r = pushBool(bk[i], bv[i])
-            if (r is PropagationResult.Unsat) return r.copy(conflictLevels = IntArray(i + 1) { it + 1 })
+            if (r is PropagationResult.Unsat) return r.withConflictLevels(IntArray(i + 1) { it + 1 })
         }
         val ik = assumptions.intKeys
         val iv = assumptions.intValues
@@ -892,7 +892,7 @@ class PropagationSession private constructor(
             }
             val r = pushInt(ik[i], iv[i])
             if (r is PropagationResult.Unsat) {
-                return r.copy(conflictLevels = IntArray(bk.size + i + 1) { it + 1 })
+                return r.withConflictLevels(IntArray(bk.size + i + 1) { it + 1 })
             }
         }
         for (result in seedRestrictions(assumptions.deductions)) {

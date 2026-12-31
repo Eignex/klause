@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -18,7 +19,8 @@ import kotlin.math.min
 // (down = `x <= floor`, up = `x >= ceil`), with no visit expiry and no agreement test, persisting
 // across restarts, incumbents, and cut rounds. Every strong-branching probe counts as an observation.
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
-internal class PseudocostStore(
+@InternalKlauseApi
+class PseudocostStore(
     val reliabilityThreshold: Int = 4,
     private val integralityTolerance: Double = 0.0,
     private val lock: Mutex = Mutex(false),
@@ -81,7 +83,9 @@ internal class PseudocostStore(
         max(downGain, PSEUDOCOST_SCORE_FLOOR) * max(upGain, PSEUDOCOST_SCORE_FLOOR)
 }
 
-internal sealed interface BranchSelection {
+@InternalKlauseApi
+sealed interface BranchSelection {
+    @InternalKlauseApi
     data class Split(
         val column: Int,
         val floorValue: Long,
@@ -103,12 +107,14 @@ internal sealed interface BranchSelection {
     }
 
     // A strong-branching probe discovered both children infeasible (or one infeasible child tightened the node).
+    @InternalKlauseApi
     data class DomainTightening(
         val boundChanges: List<BnbBoundChange>,
         val nodeInfeasible: Boolean,
         val fallbackSplit: Split? = null,
     ) : BranchSelection
 
+    @InternalKlauseApi
     data object None : BranchSelection
 }
 
@@ -116,7 +122,8 @@ internal sealed interface BranchSelection {
 //
 // Works identically for exact and numerical (float) modes: probing delegates to `BnbLpAdapter.probeColumn`,
 // which runs warm-started float dual simplex under an iteration cap without exact certification.
-internal class ReliabilityBrancher(
+@InternalKlauseApi
+class ReliabilityBrancher(
     val store: PseudocostStore,
     private val config: BnbConfig,
 ) {

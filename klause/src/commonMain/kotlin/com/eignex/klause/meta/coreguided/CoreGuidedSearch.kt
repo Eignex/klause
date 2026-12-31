@@ -1025,8 +1025,7 @@ internal class CoreGuidedSearch(
             }
             val useNative = !resumableOpening && params.nativeSat != false && baked.isClausal()
             val rebind = useNative && canRebindSat
-            val persistentNative = rebind &&
-                (baked.projectionProviders == null || baked.projectionProviders.usesBuiltInPropagation)
+            val persistentNative = rebind && baked.projectionProviders?.usesBuiltInPropagation != false
             queryRebindable = rebind
             queryNeedsRebind = rebind
             queryStartNodes = 0.0

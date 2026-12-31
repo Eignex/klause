@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
 import com.eignex.klause.propagation.VarKind
+import com.eignex.klause.propagation.learnedClause
 import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
 import com.eignex.klause.result.UnsatCore

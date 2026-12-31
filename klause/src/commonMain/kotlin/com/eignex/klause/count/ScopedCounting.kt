@@ -43,25 +43,15 @@ internal fun BakedProblem.countingScopeOrNull(
     return if (cancellation()) null else scoped
 }
 
-internal fun SamplingConfig.withEffectiveCancellation(other: ExecutionControl): SamplingConfig {
-    val combined = when {
-        other === ExecutionControl.Never -> cancellation
-        cancellation === ExecutionControl.Never -> other
-        cancellation.accounting == null && other.accounting != null -> other.includingStop(cancellation)
-        else -> cancellation.includingStop(other)
-    }
-    return if (combined === cancellation) this else copy(cancellation = combined)
-}
-
 internal class Counting(
     private val problem: BakedProblem,
     private val relaxation: BacktrackRelaxationProvider? = null,
-) {
-    fun approximate(config: ApproxCountConfig): Count =
+) : CountingRunner {
+    override fun approximate(config: ApproxCountConfig): Count =
         if (problem.sourceLayout == null) ApproxMC.run(problem, config, relaxation)
         else approximate(config, Assumptions.None)
 
-    fun approximate(config: ApproxCountConfig, assumptions: Assumptions): Count {
+    override fun approximate(config: ApproxCountConfig, assumptions: Assumptions): Count {
         problem.sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
@@ -74,11 +64,11 @@ internal class Counting(
         else ApproxMC.run(scoped, config, relaxation)
     }
 
-    fun exact(config: ExactCountConfig): Sequence<Count> =
+    override fun exact(config: ExactCountConfig): Sequence<Count> =
         if (problem.sourceLayout == null) AnytimeCounter.run(problem, config, relaxation)
         else exact(config, Assumptions.None)
 
-    fun exact(config: ExactCountConfig, assumptions: Assumptions): Sequence<Count> =
+    override fun exact(config: ExactCountConfig, assumptions: Assumptions): Sequence<Count> =
         sequence {
             problem.sourceLayout?.let { layout ->
                 val scope = NumberedBooleanScope(layout, assumptions)
@@ -97,7 +87,7 @@ internal class Counting(
             }
         }
 
-    fun count(config: CountConfig, assumptions: Assumptions): Count {
+    override fun count(config: CountConfig, assumptions: Assumptions): Count {
         problem.sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
@@ -113,7 +103,7 @@ internal class Counting(
         }
     }
 
-    fun accurateSamples(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> = sequence {
+    override fun accurateSamples(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> = sequence {
         problem.sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
@@ -137,33 +127,6 @@ internal class Counting(
 
 private val zeroCount = Count(0L, 0L, 0L, exact = true, confidence = 1.0)
 private val undecidedApproxCount = Count(0L, 0L, Long.MAX_VALUE, exact = false, confidence = 0.0)
-
-internal fun combineCounts(
-    proven: Count,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    approximate: () -> Count,
-): Count {
-    if (proven.exact || cancellation()) return proven
-    val approx = approximate()
-    val provenPolicy = proven.semantics
-    val approximatePolicy = approx.semantics
-    if (provenPolicy != null && approximatePolicy != null) {
-        require(provenPolicy.declared == approximatePolicy.declared &&
-            provenPolicy.effective == approximatePolicy.effective
-        ) { "count bounds belong to different source interpretations" }
-    }
-    val semantics = provenPolicy?.takeIf { approximatePolicy != null }
-    val lower = maxOf(proven.lower, approx.lower)
-    val upper = maxOf(lower, minOf(proven.upper, approx.upper))
-    return Count(
-        estimate = approx.estimate.coerceIn(lower, upper),
-        lower = lower,
-        upper = upper,
-        exact = approx.exact,
-        confidence = approx.confidence,
-        semantics = semantics,
-    )
-}
 
 private class Projection(val columns: IntArray, val free: Int)
 

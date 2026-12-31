@@ -125,6 +125,7 @@ class RootPropagationTest {
             intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)),
             factors = emptyArray(),
             seedDeductions = captured,
+            rootBaker = CpRootBakeSupport,
         )
 
         val domain = rebuilt.rootIntDomain(0).values
@@ -199,6 +200,7 @@ class RootPropagationTest {
             intDomains = emptyArray(),
             factors = arrayOf(Clause(intArrayOf(lit(0, false)))),
             seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
+            rootBaker = CpRootBakeSupport,
         )
         val intConflict = BakedProblem(
             numBoolVars = 0,
@@ -206,6 +208,7 @@ class RootPropagationTest {
             intDomains = arrayOf(IntDomain(0, 10)),
             factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)),
             seedDeductions = PropagationResult.Implied(ints = mapOf(0 to 5)),
+            rootBaker = CpRootBakeSupport,
         )
 
         val boolUnsat = assertIs<PropagationResult.Unsat>(boolConflict.baked)
@@ -244,6 +247,7 @@ class RootPropagationTest {
             intDomains = emptyArray(),
             factors = arrayOf(Clause(intArrayOf(lit(0, false), lit(1, true)))),
             seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
+            rootBaker = CpRootBakeSupport,
         )
         val intJoint = BakedProblem(
             numBoolVars = 0,
@@ -251,6 +255,7 @@ class RootPropagationTest {
             intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
             factors = arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
             seedDeductions = PropagationResult.Implied.EMPTY.withMin(0, 4),
+            rootBaker = CpRootBakeSupport,
         )
 
         assertEquals(mapOf(0 to true, 1 to true), implied(boolJoint.baked).bools)

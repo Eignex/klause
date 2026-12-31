@@ -29,6 +29,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.learnedClause
 import com.eignex.klause.solver.search.PremiseList
 import com.eignex.klause.solver.search.PremiseSink
 import com.eignex.klause.stats.LpRoute

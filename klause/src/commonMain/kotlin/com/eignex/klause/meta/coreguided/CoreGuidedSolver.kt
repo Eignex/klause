@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.count.Counting
+import com.eignex.klause.count.CountingRunner
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.Session
@@ -31,7 +32,7 @@ internal class CoreGuidedSolver(
     Solver<BacktrackParams> by BacktrackSolver(problem, tuning = backtrackTuning, relaxation = relaxation),
     ResumableOptimizer<BacktrackParams> {
     override fun session(): Session<BacktrackParams> = object : StatelessSession<BacktrackParams>(this) {
-        override val counting: Counting get() = Counting(solver.problem, relaxation)
+        override val counting: CountingRunner get() = Counting(solver.problem, relaxation)
     }
 
     override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {

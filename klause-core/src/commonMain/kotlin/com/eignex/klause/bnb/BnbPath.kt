@@ -1,14 +1,16 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
+
 // Each mutable participant holds its own prefix. A paused LP edit can leave it one step behind
 // propagation, and a conflicting LP row remains scoped until the next pop.
-internal class BnbPath {
-    private val nodes = ArrayList<BnbNode>()
-    private val pending = ArrayList<BnbNode>()
+@InternalKlauseApi
+class BnbPath {
+    val nodes = ArrayList<BnbNode>()
+    val pending = ArrayList<BnbNode>()
 
     val held: List<BnbNode> get() = nodes
     var sharedNodes: Int = 0
-        private set
 
     inline fun move(
         target: BnbNode,
