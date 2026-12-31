@@ -5,7 +5,6 @@ import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -51,7 +50,6 @@ internal class CongruenceClosure {
     private val undoInsertedStart = IntArrayList()
     private val undoProofLink = IntArrayList()
     private val undoColumns = arrayOf(undoLevel, undoRepA, undoRepB, undoInsertedStart, undoProofLink)
-    private val trailInsertedSigKeys = LongArrayList()
     private val lateApps = ArrayList<LateApp>()
 
     var currentLevel: Int = 0
@@ -256,7 +254,7 @@ internal class CongruenceClosure {
         undoLevel.add(currentLevel)
         undoRepA.add(absorbed)
         undoRepB.add(survivor)
-        undoInsertedStart.add(trailInsertedSigKeys.size)
+        undoInsertedStart.add(useList[survivor].size)
         undoProofLink.add(proofLink)
     }
 
@@ -271,7 +269,6 @@ internal class CongruenceClosure {
             val app = uses[i]
             val newSig = packPair(rep[left[app]], rep[right[app]])
             val existing = signatureTable.putIfAbsent(newSig, app) {
-                trailInsertedSigKeys.add(newSig)
                 destination.add(app)
                 continue
             }
@@ -348,10 +345,8 @@ internal class CongruenceClosure {
         useList[rl].add(id)
         if (rr != rl) useList[rr].add(id)
         val sig = packPair(rl, rr)
-        val insertedStart = trailInsertedSigKeys.size
-        val existing = signatureTable.putIfAbsent(sig, id) {
-            if (level > 0) trailInsertedSigKeys.add(sig)
-        }
+        var insertedStart = useList[rl].size
+        val existing = signatureTable.putIfAbsent(sig, id) { insertedStart-- }
         if (rep[id] != rep[existing]) enqueueMerge(id, existing, CONGRUENCE_REASON)
         if (level > 0) {
             undoLevel.add(level)
@@ -362,34 +357,32 @@ internal class CongruenceClosure {
         }
     }
 
-    private fun undoAppIndex(index: Int) {
-        val insertedStart = undoInsertedStart[index]
-        if (trailInsertedSigKeys.size > insertedStart) {
-            signatureTable.remove(trailInsertedSigKeys[insertedStart])
-            trailInsertedSigKeys.truncateTo(insertedStart)
+    // Later merges have unwound, so each appended application's children have their insertion-time representatives.
+    private fun removeSignatures(uses: IntArrayList, start: Int) {
+        for (i in uses.size - 1 downTo start) {
+            val app = uses[i]
+            signatureTable.remove(packPair(rep[left[app]], rep[right[app]]))
         }
+    }
+
+    private fun undoAppIndex(index: Int) {
         val repR = undoRepB[index]
         if (repR >= 0) {
             val listR = useList[repR]
             listR.truncateTo(listR.size - 1)
         }
         val listL = useList[undoRepA[index]]
+        removeSignatures(listL, undoInsertedStart[index])
         listL.truncateTo(listL.size - 1)
     }
 
     private fun undoMerge(index: Int) {
         val insertedStart = undoInsertedStart[index]
-        // Later app indexes and merges have already unwound. Each inserted signature appended one
-        // use, and the absorbed class still holds exactly the members appended to the survivor.
-        val inserted = trailInsertedSigKeys.size - insertedStart
-        for (i in trailInsertedSigKeys.size - 1 downTo insertedStart) {
-            signatureTable.remove(trailInsertedSigKeys[i])
-        }
-        trailInsertedSigKeys.truncateTo(insertedStart)
         val repA = undoRepA[index]
         val repB = undoRepB[index]
         val usesB = useList[repB]
-        usesB.truncateTo(usesB.size - inserted)
+        removeSignatures(usesB, insertedStart)
+        usesB.truncateTo(insertedStart)
         if (undoProofLink[index] == USES_ONLY) return
         val membersB = classMembers[repB]
         val membersA = classMembers[repA]
