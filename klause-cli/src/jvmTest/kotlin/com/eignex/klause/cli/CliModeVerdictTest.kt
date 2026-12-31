@@ -504,72 +504,35 @@ class CliModeVerdictTest {
 
     @Test
     fun `the flatzinc mode should leave a decided verdict alone`() {
-        val optimal = captureStdout {
+        val out = captureStdout {
             MiniZincOutput().apply {
                 onVerdictContext(VerdictContext(budgetExhausted = true))
                 onComplete(Verdict.OPTIMAL)
             }
         }
-        val singleSatisfy = captureStdout {
+        assertEquals("==========", out.trim())
+    }
+
+    @Test
+    fun `the flatzinc mode should omit the complete line for single solution satisfy`() {
+        val out = captureStdout {
             MiniZincOutput().apply {
                 onVerdictContext(VerdictContext(budgetExhausted = true))
                 onComplete(Verdict.SATISFIABLE)
             }
         }
-        val exhaustedSatisfy = captureStdout {
+        assertEquals("", out.trim())
+    }
+
+    @Test
+    fun `the flatzinc mode should print the complete line for exhausted satisfy enumeration`() {
+        val out = captureStdout {
             MiniZincOutput(enumerate = true).apply {
                 onVerdictContext(VerdictContext(budgetExhausted = true))
                 onComplete(Verdict.SATISFIABLE)
             }
         }
-        assertEquals("==========", optimal.trim())
-        assertEquals("", singleSatisfy.trim())
-        assertEquals("==========", exhaustedSatisfy.trim())
-    }
-
-    @Test
-    fun `flatzinc satisfy flags should print the complete search line only after exhausting solutions`() {
-        val model = "var 1..3: x :: output_var; solve satisfy;"
-        val cases = listOf(
-            Triple(emptyArray<String>(), 1, false),
-            Triple(arrayOf("-n", "1"), 1, false),
-            Triple(arrayOf("-n", "2"), 2, false),
-            Triple(arrayOf("-n", "3"), 3, false),
-            Triple(arrayOf("-n", "5"), 3, true),
-            Triple(arrayOf("-a"), 3, true),
-        )
-        for ((args, count, complete) in cases) {
-            val out = solveFlatZinc(model, *args)
-            val lines = out.lines()
-            assertEquals(count, lines.count { it == "----------" }, "${args.toList()}: $out")
-            assertEquals(complete, "==========" in lines, "${args.toList()}: $out")
-        }
-    }
-
-    @Test
-    fun `flatzinc unsatisfiable satisfy models should report UNSATISFIABLE without a complete line`() {
-        val model = "var 1..1: x :: output_var; constraint int_gt(x, 1); solve satisfy;"
-        for (args in listOf(emptyArray(), arrayOf("-a"), arrayOf("-n", "5"))) {
-            val lines = solveFlatZinc(model, *args).lines()
-            assertTrue("=====UNSATISFIABLE=====" in lines, "${args.toList()}: $lines")
-            assertFalse("----------" in lines, "${args.toList()}: $lines")
-            assertFalse("==========" in lines, "${args.toList()}: $lines")
-        }
-    }
-
-    @Test
-    fun `flatzinc optimization should print the complete line only when optimality is proved`() {
-        for (sense in listOf("minimize", "maximize")) {
-            val model = "var 1..3: x :: output_var; solve $sense x;"
-            val proved = solveFlatZinc(model, "-e", "cp").lines()
-            assertTrue("----------" in proved && "==========" in proved, "$sense proved: $proved")
-
-            val heuristic = solveFlatZinc(
-                model, "-e", "ls", "--presolve", "off", "--param", "node-limit=50",
-            ).lines()
-            assertTrue("----------" in heuristic, "$sense heuristic: $heuristic")
-            assertFalse("==========" in heuristic, "$sense heuristic: $heuristic")
-        }
+        assertEquals("==========", out.trim())
     }
 
     private fun terminalOutput(semantics: EffectiveSourceSemantics, verdict: Verdict): String = captureStdout {

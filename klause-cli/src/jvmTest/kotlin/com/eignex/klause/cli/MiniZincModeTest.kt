@@ -239,4 +239,25 @@ class MiniZincModeTest(private val direction: String) {
         assertPrints(text, "% objective=$point", "% optimizationStatus=$status")
         assertFalse("==========" in text.lines(), text)
     }
+
+    @Test
+    fun `proved optimization should print the complete search line`() {
+        val out = solveFlatZinc("var 1..3: x :: output_var; solve $direction x;", "-e", "cp")
+        val lines = out.lines()
+
+        assertTrue("----------" in lines, out)
+        assertTrue("==========" in lines, out)
+    }
+
+    @Test
+    fun `incomplete optimization should omit the complete search line`() {
+        val out = solveFlatZinc(
+            "var 1..3: x :: output_var; solve $direction x;",
+            "-e", "ls", "--presolve", "off", "--param", "node-limit=50",
+        )
+        val lines = out.lines()
+
+        assertTrue("----------" in lines, out)
+        assertFalse("==========" in lines, out)
+    }
 }
