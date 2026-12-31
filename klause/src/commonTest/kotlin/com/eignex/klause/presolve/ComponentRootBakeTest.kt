@@ -307,7 +307,7 @@ class ComponentRootBakeTest {
     }
 
     @Test
-    fun `matrix materializeBaked matches full root baking across dirty components and refutation`() {
+    fun `matrix materializeBaked matches full root baking across dirty components`() {
         val cleanComponents = 6
         val baseVar = cleanComponents * 2
         val factors = buildList {
@@ -332,9 +332,19 @@ class ComponentRootBakeTest {
         assertTrue(baked.rootBakeComplete)
         assertEquals(full.rootIntDomain(baseVar), baked.rootIntDomain(baseVar))
         assertEquals(full.rootIntDomain(baseVar + 1), baked.rootIntDomain(baseVar + 1))
+    }
 
+    @Test
+    fun `matrix materializeBaked preserves terminal root refutation`() {
+        val base = intProblem(
+            Array(2) { IntDomain(0L, 4L) },
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.EQ, 4L),
+        ).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base, foldSingleVar = false))
         matrix.markInfeasible()
+
         val refuted = matrix.materializeBaked(base)
+
         assertIs<PropagationResult.Unsat>(refuted.baked)
         assertTrue(refuted.rootBakeComplete)
     }

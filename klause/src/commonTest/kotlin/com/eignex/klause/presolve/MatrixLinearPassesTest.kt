@@ -331,30 +331,36 @@ class MatrixLinearPassesTest {
     }
 
     @Test
-    fun `dependent equalities in numerical mode drop implied rows and refute inconsistent systems directly`() {
-        val semantics = mpsSemantics.resolve()
+    fun `dependent equalities in numerical mode drop implied rows directly`() {
         val redundant = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0),
             realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 5.0),
             realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 8.0),
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
-        ).withSourceSemantics(semantics)
-        val redMatrix = assertNotNull(PresolveMatrixCodec.load(redundant, foldSingleVar = false))
-        val redResult = DependentEqualities.dropImpliedOnMatrix(redMatrix, redMatrix.newCursor())
-        assertTrue(redResult.changed)
-        assertFalse(redResult.infeasible)
-        assertEquals(2, redMatrix.liveRowCount)
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(redundant, foldSingleVar = false))
 
+        val result = DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor())
+
+        assertTrue(result.changed)
+        assertFalse(result.infeasible)
+        assertEquals(2, matrix.liveRowCount)
+    }
+
+    @Test
+    fun `dependent equalities in numerical mode refute inconsistent systems directly`() {
         val infeasible = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0),
             realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 5.0),
             realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 9.0),
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
-        ).withSourceSemantics(semantics)
-        val infMatrix = assertNotNull(PresolveMatrixCodec.load(infeasible, foldSingleVar = false))
-        val infResult = DependentEqualities.dropImpliedOnMatrix(infMatrix, infMatrix.newCursor())
-        assertTrue(infResult.infeasible)
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(infeasible, foldSingleVar = false))
+
+        val result = DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor())
+
+        assertTrue(result.infeasible)
     }
 }
