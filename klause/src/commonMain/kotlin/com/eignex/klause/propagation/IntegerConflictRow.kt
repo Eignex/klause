@@ -38,22 +38,19 @@ internal fun boolRowVar(boolVar: Int): Int = boolVar.inv()
 
 internal fun rowBoolVar(variable: Int): Int = variable.inv()
 
-internal fun PropagationState.rowDomain(variable: Int, trail: Int? = null): IntDomain =
-    if (variable >= 0) {
-        if (trail == null) intDomains[variable] else domainAt(variable, trail)
-    } else {
-        val boolVar = rowBoolVar(variable)
-        when {
-            trail == null -> when (boolValues[boolVar]) {
-                true -> BOOL_ONE
-                false -> BOOL_ZERO
-                null -> BOOL_UNASSIGNED
-            }
-            boolAssignedAt(boolVar) && (booleanReasons.levelAt(boolVar) == 0 || boolPinnedAt(boolVar, trail)) ->
-                if (boolValueAt(boolVar)) BOOL_ONE else BOOL_ZERO
-            else -> BOOL_UNASSIGNED
-        }
+internal fun PropagationState.rowDomain(variable: Int): IntDomain =
+    if (variable >= 0) intDomains[variable] else when (boolValues[rowBoolVar(variable)]) {
+        true -> BOOL_ONE
+        false -> BOOL_ZERO
+        null -> BOOL_UNASSIGNED
     }
+
+private fun PropagationState.rowDomainAt(variable: Int, trail: Int): IntDomain {
+    if (variable >= 0) return domainAt(variable, trail)
+    val v = rowBoolVar(variable)
+    if (!boolAssignedAt(v) || (booleanReasons.levelAt(v) != 0 && !boolPinnedAt(v, trail))) return BOOL_UNASSIGNED
+    return if (boolValueAt(v)) BOOL_ONE else BOOL_ZERO
+}
 
 internal fun PropagationState.rowRootDomain(variable: Int): IntDomain =
     if (variable >= 0) rootDomains[variable] else BOOL_UNASSIGNED
@@ -163,7 +160,7 @@ internal class IntegerConflictRow private constructor(
         budget?.spend(bytes = variables.size.toLong() * 48)
         val domains = Array(variables.size) {
             visit(state, budget)
-            domain(state, variables[it], trail)
+            state.rowDomainAt(variables[it], trail)
         }
         narrowAssertion(state, trail, domains, budget)?.let { return it }
         val contributions = Array(variables.size) { BIG_ZERO }
@@ -825,7 +822,7 @@ internal class IntegerConflictRow private constructor(
             for (i in 0 until size) {
                 visit(state, budget)
                 if (i == excluded) continue
-                val domain = domain(state, variables[i], trail)
+                val domain = if (trail == null) state.rowDomain(variables[i]) else state.rowDomainAt(variables[i], trail)
                 val coefficient = coefficients[i]
                 val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
                 if (coefficient.fitsLong()) {
@@ -842,9 +839,6 @@ internal class IntegerConflictRow private constructor(
             if (sum.fitsLong()) budget?.spend(bytes = 48)
             return sum.toBigInt()
         }
-
-        private fun domain(state: PropagationState, variable: Int, trail: Int?): IntDomain =
-            state.rowDomain(variable, trail)
 
         private fun scalar(state: PropagationState, budget: ArithmeticLearningBudget?, left: BigInt, right: BigInt) {
             if (budget == null) state.checkIntegerScalarWork(left, right) else budget.scalar(left, right)
