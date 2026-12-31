@@ -42,7 +42,7 @@ class BacktrackWorkerConfigLpTreeTest {
     ): PortfolioWorker {
         val config = BacktrackWorkerConfig.byLabel("lp-default")
         val moded = if (numerical) {
-            config.withNumericalLp().withToleranceCheck(FiniteSourceAcceptance(accepts, true))
+            config.copy(numericalLp = true, toleranceCheck = FiniteSourceAcceptance(accepts, true))
         } else {
             config
         }
