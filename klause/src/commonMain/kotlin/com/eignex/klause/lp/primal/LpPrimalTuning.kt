@@ -50,9 +50,6 @@ internal data class LpPrimalTuning(
     val pumpMaxRestarts: Int = 4,
     val pumpMinFlip: Int = 3,
     val pumpPeriodicCadence: Long = 32L,
-    // Slices a root dive may end in before it is given up. An interrupted dive restarts from the root optimum, so one
-    // longer than every slice would otherwise hold the search at its root. Exceeding it loses a candidate point only.
-    val rootDiveMaxInterruptions: Int = 3,
 ) {
     init {
         TuningBounds.nonNegative(divingMaxSteps, "divingMaxSteps")
@@ -73,7 +70,6 @@ internal data class LpPrimalTuning(
         TuningBounds.nonNegative(pumpMaxRestarts, "pumpMaxRestarts")
         TuningBounds.positive(pumpMinFlip, "pumpMinFlip")
         TuningBounds.positive(pumpPeriodicCadence, "pumpPeriodicCadence")
-        TuningBounds.positive(rootDiveMaxInterruptions, "rootDiveMaxInterruptions")
     }
 
     companion object {

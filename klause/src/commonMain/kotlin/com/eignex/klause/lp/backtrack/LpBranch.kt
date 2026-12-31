@@ -18,10 +18,10 @@ internal fun LpEngine.lpBranchPick(
     if (problem.numBoolVars + problem.numIntVars > tuning.lpGuidanceMaxCandidates) return null
     noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
     var best: VarRef? = null
-    var bestScore = LP_BRANCH_MIN_SCORE
+    var bestScore = if (isLpTree) Double.NEGATIVE_INFINITY else LP_BRANCH_MIN_SCORE
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) != null) continue
-        val s = hints.branchScore(b, isBool = true)
+        val s = if (isLpTree) hints.lpTreeScore(b, isBool = true) else hints.branchScore(b, isBool = true)
         if (!s.isNaN() && s > bestScore) {
             bestScore = s
             best = VarRef.Bool(b)
@@ -29,7 +29,7 @@ internal fun LpEngine.lpBranchPick(
     }
     for (i in 0 until problem.numIntVars) {
         if (session.intDomain(i).isFixed) continue
-        val s = hints.branchScore(i, isBool = false)
+        val s = if (isLpTree) hints.lpTreeScore(i, isBool = false) else hints.branchScore(i, isBool = false)
         if (!s.isNaN() && s > bestScore) {
             bestScore = s
             best = VarRef.IntVar(i)

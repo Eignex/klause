@@ -27,6 +27,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
+import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.lp.engine.solvePartialConflict
 import com.eignex.klause.lp.engine.strongerThan
@@ -511,11 +512,12 @@ internal class LpPropagator(
             }
             val spent = (requested != null && requested <= 0L) || (standard != null && standard < 0L)
             val queryToken = if (spent) token or ExecutionControl { true } else token
-            val allowance = if (solved || offered != null) {
+            val initialWarm = if (!solved) warm?.adaptedTo(current.state.model) else null
+            val allowance = if (initialWarm == null && (solved || offered != null)) {
                 effort().let { LpFloatAllowance((offered ?: it.work).coerceAtLeast(0L), it.iterations) }
             } else null
-            // An explicit query allowance uses the scoped owner's retained basis and factors.
-            current.solveFloat(if (allowance != null) null else warm, queryToken, allowance).also { solved = true }
+            // An explicit allowance uses the scoped owner's retained basis; the first solve may warm-start.
+            current.solveFloat(initialWarm, queryToken, allowance).also { solved = true }
         }
 
     fun solve(

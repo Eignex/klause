@@ -308,6 +308,8 @@ internal class ResumableMinimize(
 
     private var done: MinimizeResult? = null
     private var pendingIncumbent: MinimizeResult.WithSample? = null
+    private var pendingNodeIncumbent: MinimizeResult.WithSample? = null
+    private var pendingTerminal: MinimizeResult? = null
 
     // A leaf whose reals descend without limit, as its completion and checked ray; it ends the run.
     private var unboundedLeaf: Pair<Sample, List<BigFraction>>? = null
@@ -725,6 +727,8 @@ internal class ResumableMinimize(
         lastOpenCutoff = null
         done = null
         pendingIncumbent = null
+        pendingNodeIncumbent = null
+        pendingTerminal = null
         unboundedLeaf = null
         sawIndeterminateLeaf = false
         realLeaf.forgetStops()
@@ -735,6 +739,7 @@ internal class ResumableMinimize(
         try {
             done?.let { return StepEvent.Terminal(it) }
             check(!closed) { "search is closed" }
+            pendingTerminal?.also { pendingTerminal = null }?.let { return terminal(it) }
             finite.rootOutcome?.let { return terminalAtRoot(it) }
             if (realLeaf.pending || run.learnedPropagationPending || traversal.restartImports.pending) {
                 return traversalEvent()
@@ -850,6 +855,9 @@ internal class ResumableMinimize(
         val e = run.next()
         if (run.hasUnresolvedModels) sawIndeterminateLeaf = true
         unboundedLeaf?.let { return terminal(terminalUnbounded(it)) }
+        val incEvent = pendingNodeIncumbent?.let { StepEvent.Incumbent(it.withSourceSemantics(problem.semantics)) }
+        pendingNodeIncumbent = null
+        fun finish(result: MinimizeResult) = incEvent?.also { pendingTerminal = result } ?: terminal(result)
         return when (e) {
             is SearchRunEvent.Satisfied -> {
                 val incumbent = checkNotNull(pendingIncumbent)
@@ -857,9 +865,9 @@ internal class ResumableMinimize(
                 StepEvent.Incumbent(incumbent.withSourceSemantics(problem.semantics))
             }
 
-            SearchRunEvent.Exhausted -> terminal(terminalExhausted(null))
+            SearchRunEvent.Exhausted -> finish(terminalExhausted(null))
 
-            SearchRunEvent.Paused -> StepEvent.Paused
+            SearchRunEvent.Paused -> incEvent ?: StepEvent.Paused
 
             is SearchRunEvent.Indeterminate -> when {
                 sawIndeterminateLeaf -> {
@@ -868,15 +876,15 @@ internal class ResumableMinimize(
                     if (incumbent != null)
                         StepEvent.Incumbent(incumbent.withSourceSemantics(problem.semantics))
                     else
-                        terminal(terminalExhausted(null))
+                        finish(terminalExhausted(null))
                 }
 
-                pausable && control.sliceCancelled() -> StepEvent.Paused
+                pausable && control.sliceCancelled() -> incEvent ?: StepEvent.Paused
 
                 // A component that could not decide its part ends the run incomplete, not out of budget.
-                e == SearchRunEvent.Indeterminate.Component -> terminal(terminalUndecided())
+                e == SearchRunEvent.Indeterminate.Component -> finish(terminalUndecided())
 
-                else -> terminal(terminalBudget())
+                else -> finish(terminalBudget())
             }
         }
     }
@@ -1413,6 +1421,7 @@ internal class ResumableMinimize(
 
     private inner class OptimizationNodePolicy : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+            if (pendingNodeIncumbent != null) return SearchNodeDisposition.Pause
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
             traversal.nodeStop(traversal.simplify(context, false))?.let { return it }
@@ -1449,6 +1458,9 @@ internal class ResumableMinimize(
                     gapCutoff = gapCutoff,
                     singleObjVarId = singleObj?.varId ?: -1,
                     singleObjAscending = singleObj?.ascending ?: true,
+                    onPrimalProposal = { p ->
+                        rootHost.acceptPrimalProposal(p, params.cancellation) {}?.also { pendingNodeIncumbent = it }
+                    },
                 ),
             ) ?: pruneLinearDomainBound(lpBound)
             if (result !is BacktrackPruneResult.Pruned) return SearchNodeDisposition.Expand

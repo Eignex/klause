@@ -876,7 +876,8 @@ internal class CpToLpRelaxation(
             if (region == null && !realResidual) {
                 for (row in globalRows) {
                     val columns = row.columns(::intColumn, ::boolColumn, ::realColumn)
-                    builder.addRealRow(columns, row.coefficients, Relation.LE, row.rhs)
+                    row.longCoefficients?.let { builder.addRow(columns, it, Relation.LE, row.longRhs) }
+                        ?: builder.addRealRow(columns, row.coefficients, Relation.LE, row.rhs)
                 }
             }
             attributeRows(-1)

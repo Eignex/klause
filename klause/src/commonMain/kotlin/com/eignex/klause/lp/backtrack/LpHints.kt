@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.backtrack.BacktrackTuning
+import com.eignex.klause.bnb.PseudocostStore
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
@@ -10,6 +11,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.min
@@ -19,7 +21,7 @@ import kotlin.math.roundToLong
 // Advisory only: it changes search order, never feasibility or the optimum.
 internal class LpHints(
     numIntVars: Int,
-    numBoolVars: Int,
+    private val numBoolVars: Int,
     observe: (String) -> Unit = {},
     charge: (Long) -> Unit = {},
     numericalCheckedHistory: Boolean = false,
@@ -31,10 +33,23 @@ internal class LpHints(
     private val checkedHistory = if (numericalCheckedHistory) {
         LpCheckedDirectionalHistory(observe, charge, committed, tuning)
     } else null
+    private val pseudocosts = PseudocostStore(integralityTolerance = integralityTolerance)
+    private var nodeDepth = 0
+    private var nodeObj = Double.NaN
+    private class Pending(val key: Int, val upper: Boolean, val frac: Double, val obj: Double, val depth: Int)
+    private val parents = MutableIntObjectMap<Triple<VarRef, Double, Double>>()
+    private var pending: Pending? = null
     private var freshRecord = false
 
-    fun beginNode(depth: Int, bound: Double) {
+    private fun varKey(id: Int, isBool: Boolean): Int = if (isBool) id else numBoolVars + id
+    private fun isFrac(frac: Double): Boolean = frac > integralityTolerance && frac < 1.0 - integralityTolerance
+    private fun latest(v: VarRef): Double = latestValue(v.varId, v is VarRef.Bool)
+
+    fun beginNode(depth: Int, bound: Double = Double.NaN) {
         checkedHistory?.beginNode(depth, bound)
+        nodeDepth = depth
+        nodeObj = Double.NaN
+        if (pending?.depth != depth) pending = null
         freshRecord = false
     }
 
@@ -47,13 +62,27 @@ internal class LpHints(
 
     fun orderCheckedHistory(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
+    ): List<SearchDecision> {
+        val hint = if (alternatives.size == 2) componentValues?.value(variable) ?: latest(variable) else Double.NaN
+        val fl = floor(hint)
+        val frac = hint - fl
+        val firstUp = if (hint.isFinite() && isFrac(frac)) branchSide(variable, alternatives[0], fl) else null
+        val key = varKey(variable.varId, variable is VarRef.Bool)
+        val preferred = if (firstUp != null && branchSide(variable, alternatives[1], fl) == !firstUp &&
+            (pseudocosts.estimatedUpGain(key, frac) < pseudocosts.estimatedDownGain(key, frac)) != firstUp
+        ) alternatives.asReversed() else alternatives
+        return checkedHistory?.order(engine, variable, value(variable), preferred) ?: preferred
+    }
 
     fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
         checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
+        nodeObj = objective + relaxation.objectiveConstant
+        pending?.takeIf { it.depth == nodeDepth && nodeObj.isFinite() }
+            ?.let { pseudocosts.observe(it.key, it.upper, nodeObj - it.obj, it.frac) }
+        pending = null
     }
 
     override fun recordInfeasible() {
@@ -65,15 +94,21 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef) {
-        checkedHistory?.branch(variable, value(variable))
+        val v = value(variable)
+        checkedHistory?.branch(variable, v)
+        if (nodeObj.isFinite() && v.isFinite()) parents.put(nodeDepth, Triple(variable, v, nodeObj))
     }
 
     fun commit(decision: SearchDecision, depth: Int) {
         checkedHistory?.commit(decision, depth)
+        pending = null
+        val (variable, x, obj) = parents[depth - 1] ?: return
+        val fl = floor(x)
+        val up = branchSide(variable, decision, fl) ?: return
+        if (isFrac(x - fl)) pending = Pending(varKey(variable.varId, variable is VarRef.Bool), !up, x - fl, obj, depth)
     }
 
-    private fun value(variable: VarRef): Double =
-        if (freshRecord) latestValue(variable.varId, variable is VarRef.Bool) else Double.NaN
+    private fun value(variable: VarRef): Double = if (freshRecord) latest(variable) else Double.NaN
 
     private val intVal by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numIntVars) { Double.NaN } }
     private val boolVal by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numBoolVars) { Double.NaN } }
@@ -98,6 +133,8 @@ internal class LpHints(
 
     fun resetHistory() {
         checkedHistory?.clear()
+        parents.clear()
+        pending = null
         freshRecord = false
     }
 
@@ -150,6 +187,13 @@ internal class LpHints(
         return min(frac, 1.0 - frac)
     }
 
+    fun lpTreeScore(id: Int, isBool: Boolean): Double {
+        val f = latestValue(id, isBool).let { it - floor(it) }
+        if (componentValues != null || !f.isFinite() || min(f, 1.0 - f) <= LP_BRANCH_MIN_SCORE) return Double.NaN
+        val key = varKey(id, isBool)
+        return pseudocosts.score(pseudocosts.estimatedDownGain(key, f), pseudocosts.estimatedUpGain(key, f))
+    }
+
     // A fractional integer LP value puts floor(lp) first: the int decision splits x ≤ head / x ≥ head + 1, and
     // the floor separates the LP point between the children. An integral value or a Boolean rounds toward the
     // LP. Lazy for integers, so a wide domain costs O(consumed).
@@ -158,8 +202,7 @@ internal class LpHints(
         if (hint.isNaN()) return values
         if (varRef is VarRef.IntVar) {
             val fl = floor(hint)
-            val fractional = hint - fl > integralityTolerance && hint - fl < 1.0 - integralityTolerance
-            val target = if (fractional) fl.toLong() else hint.roundToLong()
+            val target = if (isFrac(hint - fl)) fl.toLong() else hint.roundToLong()
             return sequence {
                 yield(target)
                 for (v in values) if (v != target) yield(v)
