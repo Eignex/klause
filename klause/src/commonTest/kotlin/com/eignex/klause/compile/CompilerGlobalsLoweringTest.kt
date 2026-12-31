@@ -39,23 +39,25 @@ class CompilerGlobalsLoweringTest {
         assertEquals(4L, sat.assignment.intValue(compiled.intVarIdByName.getValue("c")))
     }
 
-    @Test
-    fun `cost regular should respect widened symbol offsets without 32 bit wraparound`() {
-        for ((value, satisfiable) in listOf(-2147483647L to false, 2147483649L to true)) {
-            val compiled = object : VariableSchema() {
-                val x by intVar(min = value, max = value)
-                val c by intVar(min = 5, max = 5)
-                val r by constraint {
-                    costRegular(
-                        listOf(x), 2, 3, listOf(0, 0, 2, 0, 0, 2), listOf(0, 0, 5, 0, 0, 5), 1, listOf(2), c,
-                        Int.MAX_VALUE,
-                    )
-                }
-            }.compile()
-
-            val result = compiled.problem.solveBt()
-            if (satisfiable) assertIs<SolveResult.Sat>(result) else assertIs<SolveResult.Unsat>(result)
+    private fun solveWideOffsetCostRegular(value: Long): SolveResult = object : VariableSchema() {
+        val x by intVar(min = value, max = value)
+        val c by intVar(min = 5, max = 5)
+        val r by constraint {
+            costRegular(
+                listOf(x), 2, 3, listOf(0, 0, 2, 0, 0, 2), listOf(0, 0, 5, 0, 0, 5), 1, listOf(2), c,
+                Int.MAX_VALUE,
+            )
         }
+    }.compile().problem.solveBt()
+
+    @Test
+    fun `cost regular should reject a wrapped negative symbol for a large offset`() {
+        assertIs<SolveResult.Unsat>(solveWideOffsetCostRegular(-2147483647L))
+    }
+
+    @Test
+    fun `cost regular should accept the widened symbol above signed int range`() {
+        assertIs<SolveResult.Sat>(solveWideOffsetCostRegular(2147483649L))
     }
 
     @Test
@@ -79,24 +81,29 @@ class CompilerGlobalsLoweringTest {
     }
 
     @Test
-    fun `empty cost regular should reject nonzero cost or non accepting initial state`() {
-        val cases = listOf(
-            "nonzeroCost" to mapOf(
+    fun `empty cost regular should reject a nonzero cost when initial is accepting`() {
+        val compiled = SchemaDef<SchemaEntry>(
+            mapOf(
                 "c" to IntSpec(1, 1),
                 "r" to NamedConstraint(
                     CostRegularExpr(emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(1), IntRef("c")),
                 ),
             ),
-            "nonAccepting" to mapOf(
+        ).compile()
+        assertIs<SolveResult.Unsat>(compiled.problem.solveBt())
+    }
+
+    @Test
+    fun `empty cost regular should reject an empty sequence when initial is not accepting`() {
+        val compiled = SchemaDef<SchemaEntry>(
+            mapOf(
                 "c" to IntSpec(0, 0),
                 "r" to NamedConstraint(
                     CostRegularExpr(emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(2), IntRef("c")),
                 ),
             ),
-        )
-        for ((label, entries) in cases) {
-            assertIs<SolveResult.Unsat>(SchemaDef<SchemaEntry>(entries).compile().problem.solveBt(), label)
-        }
+        ).compile()
+        assertIs<SolveResult.Unsat>(compiled.problem.solveBt())
     }
 
     @Test

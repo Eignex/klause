@@ -588,32 +588,36 @@ class CompilerLiftTest {
     }
 
     @Test
-    fun `lifted open integer operations should admit source witnesses above Long maximum`() {
-        val x = IntRef("x")
-        val b = BoolRef("b")
-        val limit = IntRef("limit")
-        val terms = listOf(
-            x.max(0),
-            x.abs(),
-            x / 1,
-            element(IntLit(0), listOf(x, limit)),
-            ifThenElse(b, x, 0),
-        )
-        for (term in terms) {
-            val source = SchemaDef<SchemaEntry>(
-                mapOf(
-                    "x" to IntDomainSpec(lower = 0L),
-                    "limit" to IntDomainSpec(Long.MAX_VALUE, Long.MAX_VALUE),
-                    "b" to BoolSpec,
-                    "enabled" to NamedConstraint(b),
-                    "large" to NamedConstraint(x gt limit),
-                    "derived" to NamedConstraint(term gt limit),
-                ),
-            ).compile().problem
-            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
-            val witness = assertIs<OpenTheoryResult.Sat>(result, term.toString()).assignment
-            assertTrue(parseBigInt(witness.intValue(0)) > bigIntOf(Long.MAX_VALUE))
-        }
+    fun `the maximum should admit a source witness above Long maximum`() = assertAboveLong(IntRef("x").max(0))
+
+    @Test
+    fun `the absolute value should admit a source witness above Long maximum`() = assertAboveLong(IntRef("x").abs())
+
+    @Test
+    fun `the quotient should admit a source witness above Long maximum`() = assertAboveLong(IntRef("x") / 1)
+
+    @Test
+    fun `the element should admit a source witness above Long maximum`() =
+        assertAboveLong(element(IntLit(0), listOf(IntRef("x"), IntRef("limit"))))
+
+    @Test
+    fun `the conditional should admit a source witness above Long maximum`() =
+        assertAboveLong(ifThenElse(BoolRef("b"), IntRef("x"), 0))
+
+    private fun assertAboveLong(term: IntExpr) {
+        val source = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntDomainSpec(lower = 0L),
+                "limit" to IntDomainSpec(Long.MAX_VALUE, Long.MAX_VALUE),
+                "b" to BoolSpec,
+                "enabled" to NamedConstraint(BoolRef("b")),
+                "large" to NamedConstraint(IntRef("x") gt IntRef("limit")),
+                "derived" to NamedConstraint(term gt IntRef("limit")),
+            ),
+        ).compile().problem
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val witness = assertIs<OpenTheoryResult.Sat>(result, term.toString()).assignment
+        assertTrue(parseBigInt(witness.intValue(0)) > bigIntOf(Long.MAX_VALUE))
     }
 
     @Test
@@ -630,28 +634,51 @@ class CompilerLiftTest {
     }
 
     @Test
-    fun `lifted open integer expressions should propagate lower and upper open rays`() {
-        val x = IntRef("x")
-        val y = IntRef("y")
-        val cases: List<Triple<IntExpr, Boolean, Boolean>> = listOf(
-            Triple(x.min(y), true, false),
-            Triple(x.max(y), false, true),
-            Triple(x.abs(), false, true),
-            Triple(IntPower(x, 3), true, false),
-            Triple(IntPower(x, 2), false, true),
-            Triple(x * y, true, false),
-            Triple(x / -2, false, true),
-            Triple(x % y, true, false),
-            Triple(element(IntLit(0), listOf(x, y)), true, true),
-            Triple(element(IntLit(0), listOf(-x + 1)), false, true),
-        )
-        for ((term, lower, upper) in cases) {
-            val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
-            lowering.bindIntName("x", lowering.declareIntDomain(IntDomainSpec(upper = -1L)))
-            lowering.bindIntName("y", lowering.declareIntDomain(IntDomainSpec(lower = 1L)))
-            val id = assertIs<IntColumn>(lowering.lift(term)).id
-            val bounds = lowering.buildProblem().intBounds
-            assertEquals(lower to upper, bounds.isOpenLower(id) to bounds.isOpenUpper(id), term.toString())
-        }
+    fun `a minimum with one lower ray should stay open below`() =
+        assertOpenSides(IntRef("x").min(IntRef("y")), lower = true, upper = false)
+
+    @Test
+    fun `a maximum with one upper ray should stay open above`() =
+        assertOpenSides(IntRef("x").max(IntRef("y")), lower = false, upper = true)
+
+    @Test
+    fun `an absolute value should reflect the open negative ray`() =
+        assertOpenSides(IntRef("x").abs(), lower = false, upper = true)
+
+    @Test
+    fun `an odd power should preserve an open lower side`() =
+        assertOpenSides(IntPower(IntRef("x"), 3), lower = true, upper = false)
+
+    @Test
+    fun `an even power should reflect an open lower side`() =
+        assertOpenSides(IntPower(IntRef("x"), 2), lower = false, upper = true)
+
+    @Test
+    fun `opposite sign rays should have a product open below`() =
+        assertOpenSides(IntRef("x") * IntRef("y"), lower = true, upper = false)
+
+    @Test
+    fun `a negative divisor should reflect an open lower side`() =
+        assertOpenSides(IntRef("x") / -2, lower = false, upper = true)
+
+    @Test
+    fun `an unbounded divisor should allow the entire negative dividend as remainder`() =
+        assertOpenSides(IntRef("x") % IntRef("y"), lower = true, upper = false)
+
+    @Test
+    fun `selecting between opposite rays should leave both sides open`() =
+        assertOpenSides(element(IntLit(0), listOf(IntRef("x"), IntRef("y"))), lower = true, upper = true)
+
+    @Test
+    fun `a negative affine coefficient should reverse the selected open side`() =
+        assertOpenSides(element(IntLit(0), listOf(-IntRef("x") + 1)), lower = false, upper = true)
+
+    private fun assertOpenSides(term: IntExpr, lower: Boolean, upper: Boolean) {
+        val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
+        lowering.bindIntName("x", lowering.declareIntDomain(IntDomainSpec(upper = -1L)))
+        lowering.bindIntName("y", lowering.declareIntDomain(IntDomainSpec(lower = 1L)))
+        val id = assertIs<IntColumn>(lowering.lift(term)).id
+        val bounds = lowering.buildProblem().intBounds
+        assertEquals(lower to upper, bounds.isOpenLower(id) to bounds.isOpenUpper(id), term.toString())
     }
 }

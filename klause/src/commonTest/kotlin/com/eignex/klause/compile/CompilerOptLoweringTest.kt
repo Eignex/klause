@@ -60,18 +60,21 @@ class CompilerOptLoweringTest {
         )
     }
 
-    @Test
-    fun `an absent int should pin to zero or clamp zero into its domain`() {
-        for ((min, max, expected) in listOf(Triple(0, 5, 0L), Triple(2, 7, 2L))) {
-            val compiled = object : VariableSchema() {
-                val x by optIntVar(min = min, max = max)
-                init {
-                    constraint(Not(x.present.toExpr()))
-                }
-            }.compile()
-            assertEquals(expected, firstFeasible(compiled).ints[compiled.intVarIdByName.getValue("x")])
-        }
+    private fun assertAbsentIntPin(min: Int, max: Int, expected: Long) {
+        val compiled = object : VariableSchema() {
+            val x by optIntVar(min = min, max = max)
+            init {
+                constraint(Not(x.present.toExpr()))
+            }
+        }.compile()
+        assertEquals(expected, firstFeasible(compiled).ints[compiled.intVarIdByName.getValue("x")])
     }
+
+    @Test
+    fun `an absent int should pin to zero when zero is in its domain`() = assertAbsentIntPin(0, 5, 0L)
+
+    @Test
+    fun `an absent int should clamp zero into its domain`() = assertAbsentIntPin(2, 7, 2L)
 
     @Test
     fun `an absent bool should pin to false`() {
@@ -84,21 +87,24 @@ class CompilerOptLoweringTest {
         assertEquals(false, firstFeasible(compiled).bools[compiled.boolVarIdByName.getValue("b")])
     }
 
-    @Test
-    fun `an absent float should pin to canonical default or clamp into its domain`() {
-        for ((min, max, expected) in listOf(Triple(-1.0, 1.0, 0.0), Triple(2.0, 7.0, 2.0))) {
-            val s = object : VariableSchema() {
-                val f by optFloatVar(min = min, max = max)
-                init {
-                    constraint(Not(f.present.toExpr()))
-                }
+    private fun assertAbsentFloatPin(min: Double, max: Double, expected: Double) {
+        val s = object : VariableSchema() {
+            val f by optFloatVar(min = min, max = max)
+            init {
+                constraint(Not(f.present.toExpr()))
             }
-            val compiled = s.compile()
-            val sample = firstFeasible(compiled)
-            assertEquals(expected, compiled.decode(s.f.value, sample))
-            assertEquals(null, compiled.decode(s.f, sample))
         }
+        val compiled = s.compile()
+        val sample = firstFeasible(compiled)
+        assertEquals(expected, compiled.decode(s.f.value, sample))
+        assertEquals(null, compiled.decode(s.f, sample))
     }
+
+    @Test
+    fun `an absent float should pin to the canonical real default`() = assertAbsentFloatPin(-1.0, 1.0, 0.0)
+
+    @Test
+    fun `an absent float should clamp its default into the domain`() = assertAbsentFloatPin(2.0, 7.0, 2.0)
 
     @Test
     fun `a present float should decode to its real value`() {
