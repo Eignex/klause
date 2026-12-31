@@ -165,12 +165,12 @@ class ExactBasisVerifyOrderingTest {
             cache = ExactBasisCache { RationalBasisOrder(intArrayOf(0, 1), intArrayOf(0, 1)) },
         )
 
-        assertNotNull(hinted.conflict)
-        assertEquals(off.conflict?.multipliers, hinted.conflict.multipliers)
+        val hintedConflict = assertNotNull(hinted.conflict)
+        assertEquals(off.conflict?.multipliers, hintedConflict.multipliers)
         assertEquals(off.conflictSupport?.rows, hinted.conflictSupport?.rows)
         assertEquals(off.conflictSupport?.sides, hinted.conflictSupport?.sides)
         assertEquals(premises, hinted.conflictSupport?.rows?.last()?.second?.premises)
-        assertTrue(checkedLpConflict(model, hinted.conflict))
+        assertTrue(checkedLpConflict(model, hintedConflict))
     }
 
     @Test

@@ -291,11 +291,13 @@ class LpPropagatorTest {
 
             assertEquals(LpVerdict.INDETERMINATE, short.verdict)
             assertEquals(List(3) { BigFraction.ONE }, full.exactPrimal)
-            assertEquals(0, assertNotNull(full.continuation).builds)
+            val fullContinuation = assertNotNull(full.continuation)
+            assertEquals(0, fullContinuation.builds)
             val observed = stats.snapshot().continuation
-            val pivots = assertNotNull(short.continuation).pivots + full.continuation.pivots
+            val shortContinuation = assertNotNull(short.continuation)
+            val pivots = shortContinuation.pivots + fullContinuation.pivots
             assertEquals(pivots.toLong(), observed.pivots)
-            assertEquals(short.continuation.work + full.continuation.work, observed.work.values.sum())
+            assertEquals(shortContinuation.work + fullContinuation.work, observed.work.values.sum())
         }
     }
 

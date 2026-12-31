@@ -19,6 +19,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":klause-core"))
             api(project(":klause-simplex"))
+            api(project(":klause-simplex-exact"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {
