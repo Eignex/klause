@@ -223,8 +223,8 @@ class BnbCutRoundsTest {
             assertTrue(cutDriver.remainingInRootExtraRounds() > 0)
 
             val afterRestart = assertIs<BnbNodeLpResult.Optimal>(
-                cutDriver.separateExtraAtRestart(
-                    syntheticRoot = root, rootLp = afterInitial, maxExtraRounds = 2,
+                cutDriver.separateAtRestart(
+                    syntheticRoot = root, rootLp = afterInitial, resumeInitial = false, maxRounds = 2,
                     cutStop = ExecutionControl.Never, nextRowId = { nextId++ },
                     separateStructure = { round, _, _ ->
                         round.rows.add(scopedRow(id = nextId++, 0 to 1L, 2 to 1L, rhs = 1L))
@@ -241,8 +241,8 @@ class BnbCutRoundsTest {
             assertEquals(stepObj, afterRestart.objective, 1e-9)
 
             val afterCappedRestart = assertIs<BnbNodeLpResult.Optimal>(
-                cutDriver.separateExtraAtRestart(
-                    syntheticRoot = root, rootLp = afterRestart, maxExtraRounds = 2,
+                cutDriver.separateAtRestart(
+                    syntheticRoot = root, rootLp = afterRestart, resumeInitial = false, maxRounds = 2,
                     cutStop = ExecutionControl.Never, nextRowId = { nextId++ },
                     separateStructure = { round, _, _ ->
                         round.rows.add(scopedRow(id = nextId++, 0 to 1L, 3 to 1L, rhs = 1L))
@@ -278,10 +278,10 @@ class BnbCutRoundsTest {
                     hasObjective = true,
                 )
                 val result = assertIs<BnbNodeLpResult.Optimal>(
-                    cutDriver.separateExtraAtRestart(
+                    cutDriver.separateAtRestart(
                         syntheticRoot = rootNode(bound = initial.objective),
                         rootLp = initial,
-                        maxExtraRounds = 2,
+                        resumeInitial = false, maxRounds = 2,
                         cutStop = ExecutionControl.Never,
                         nextRowId = { nextId++ },
                         separateStructure = { round, _, _ ->

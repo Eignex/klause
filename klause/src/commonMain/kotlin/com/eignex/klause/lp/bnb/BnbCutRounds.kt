@@ -289,13 +289,7 @@ internal class BnbRootCutDriver(
                 }
             }
         }
-        if (pendingResolveObjective.isFinite()) {
-            val previous = pendingResolveObjective
-            pendingResolveObjective = Double.NaN
-            if (hasObjective) {
-                progress.observeObjective(previous, startPoint.objective, cutTuning)
-            }
-        }
+        observePendingObjective(startPoint)
         if (progress.completed || progress.rounds >= maxRounds) {
             finish()
             if (!sliceStop()) onExchangeCuts(sliceStop)
@@ -350,10 +344,18 @@ internal class BnbRootCutDriver(
         return result
     }
 
+    private fun observePendingObjective(point: BnbNodeLpResult.Optimal) {
+        val previous = pendingResolveObjective
+        if (!previous.isFinite()) return
+        pendingResolveObjective = Double.NaN
+        if (hasObjective) progress.observeObjective(previous, point.objective, cutTuning)
+    }
+
     @Suppress("LongParameterList")
-    fun resumeInitialAtRestart(
+    fun separateAtRestart(
         syntheticRoot: BnbNode,
         rootLp: BnbNodeLpResult.Optimal,
+        resumeInitial: Boolean,
         maxRounds: Int,
         cutStop: ExecutionControl,
         nextRowId: () -> Long,
@@ -364,25 +366,27 @@ internal class BnbRootCutDriver(
         resolveRootSync: (BnbNode, Basis?, ExecutionControl) -> BnbNodeLpResult,
         onGlobalRowsAppended: (List<LpScopedRow>) -> Unit,
     ): BnbNodeLpResult {
-        if (pendingResolveObjective.isFinite()) {
-            val previous = pendingResolveObjective
-            pendingResolveObjective = Double.NaN
-            if (hasObjective) {
-                progress.observeObjective(previous, rootLp.objective, cutTuning)
+        val restartProgress = if (resumeInitial) {
+            observePendingObjective(rootLp)
+            needsCutResolve = false
+            if (progress.completed || progress.rounds >= maxRounds) {
+                finish()
+                return rootLp
             }
+            progress
+        } else {
+            if (cutsAddedCount >= cutTuning.maxRootCuts) return rootLp
+            // Extra rounds share the root cut cap and must improve on the first round to earn another.
+            RootCutProgress(totalCuts = cutsAddedCount, stalledRounds = 1)
         }
-        needsCutResolve = false
-        if (progress.completed || progress.rounds >= maxRounds) {
-            finish()
-            return rootLp
-        }
-        val cutResult = runRounds(
+        val roundsBefore = roundsRun
+        val result = runRounds(
             node = syntheticRoot,
             initial = rootLp,
             maxRounds = maxRounds,
             cutStop = cutStop,
             globalStop = cutStop,
-            progress = progress,
+            progress = restartProgress,
             deferOnStop = false,
             nextRowId = nextRowId,
             separateStructure = separateStructure,
@@ -392,48 +396,11 @@ internal class BnbRootCutDriver(
             resolveRootSync = resolveRootSync,
             onGlobalRowsAppended = onGlobalRowsAppended,
         )
-        if (progress.completed || cutResult is BnbNodeLpResult.Infeasible) {
-            finish()
+        if (resumeInitial) {
+            if (progress.completed || result is BnbNodeLpResult.Infeasible) finish()
+        } else {
+            inRootCutRoundsUsed += roundsRun - roundsBefore
         }
-        return cutResult
-    }
-
-    @Suppress("LongParameterList")
-    fun separateExtraAtRestart(
-        syntheticRoot: BnbNode,
-        rootLp: BnbNodeLpResult.Optimal,
-        maxExtraRounds: Int,
-        cutStop: ExecutionControl,
-        nextRowId: () -> Long,
-        separateStructure: (RootCutRound, RootCutPoint<BnbNodeLpResult>, ExecutionControl) -> Unit,
-        admit: (ModelCut) -> Boolean,
-        stopBeforeRound: (RootCutPoint<BnbNodeLpResult>, ExecutionControl) -> Boolean,
-        resolveRootPausable: (BnbNode, Basis?, ExecutionControl, () -> Boolean) -> BnbNodeLpResult,
-        resolveRootSync: (BnbNode, Basis?, ExecutionControl) -> BnbNodeLpResult,
-        onGlobalRowsAppended: (List<LpScopedRow>) -> Unit,
-    ): BnbNodeLpResult {
-        if (cutsAddedCount >= cutTuning.maxRootCuts) return rootLp
-        val roundsBefore = roundsRun
-        // Share the cumulative permanent root-cut ceiling across initial and restart rounds, and start with
-        // `stalledRounds = 1` so a non-improving restart round exits immediately while an improving round
-        // resets the stall counter and earns a follow-up round.
-        val result = runRounds(
-            node = syntheticRoot,
-            initial = rootLp,
-            maxRounds = maxExtraRounds,
-            cutStop = cutStop,
-            globalStop = cutStop,
-            progress = RootCutProgress(totalCuts = cutsAddedCount, stalledRounds = 1),
-            deferOnStop = false,
-            nextRowId = nextRowId,
-            separateStructure = separateStructure,
-            admit = admit,
-            stopBeforeRound = stopBeforeRound,
-            resolveRootPausable = resolveRootPausable,
-            resolveRootSync = resolveRootSync,
-            onGlobalRowsAppended = onGlobalRowsAppended,
-        )
-        inRootCutRoundsUsed += (roundsRun - roundsBefore)
         return result
     }
 
