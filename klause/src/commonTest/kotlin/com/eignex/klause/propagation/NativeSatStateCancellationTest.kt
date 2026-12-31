@@ -295,7 +295,7 @@ class NativeSatStateCancellationTest {
         val clauses = buildList {
             for (i in 0 until prefixCount) {
                 when (i) {
-                    movedIndex -> add(Clause(intArrayOf(0, 2, 6)))
+                    movedIndex -> add(Clause(intArrayOf(0, 14, 6)))
                     unitIndex -> add(Clause(intArrayOf(0, 8, 2)))
                     prefixCount - 1 -> add(Clause(intArrayOf(0, 12)))
                     else -> add(Clause(intArrayOf(0, 4)))
