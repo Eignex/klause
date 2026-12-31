@@ -52,15 +52,17 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val rows = rowsByVariable[intVar] ?: return
         val payload = state.refPayload[factorId] as TupleState
-        for (row in rows) state.intPayload[factorId] += adjust(payload.counts, payload.keys[row], -1)
+        var excess = state.intPayload[factorId]
         for (row in rows) {
-            // A duplicate row can keep the old key in the count map after this row leaves.
             val previous = payload.keys[row]
-            val storage = if (previous in payload.counts) null else previous.values
+            val delta = adjust(payload.counts, previous, -1)
+            // Only removing the last copy leaves excess unchanged and detaches the key from the map.
+            val storage = if (delta == 0) previous.values else null
             val replacement = key(state, row, storage = storage)
             payload.keys[row] = replacement
-            state.intPayload[factorId] += adjust(payload.counts, replacement, 1)
+            excess += delta + adjust(payload.counts, replacement, 1)
         }
+        state.intPayload[factorId] = excess
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
