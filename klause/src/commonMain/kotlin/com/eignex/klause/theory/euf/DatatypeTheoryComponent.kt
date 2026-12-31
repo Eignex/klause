@@ -100,8 +100,7 @@ class DatatypeTheoryComponent(
     private val selectorApps = ArrayList<SelectorAppRecord>()
     private val selectorIntern = MutableLongIntMap()
 
-    private val trackedTerms = ArrayList<TrackedTerm>()
-    private val trackedTermIndex = MutableIntIntMap()
+    private val splitEligible = IntHashSet()
     private val splitTrackedTerms = IntArrayList()
 
     // Per-term array of allocated tester literals (length = constructor count, -1 if unallocated).
@@ -113,6 +112,7 @@ class DatatypeTheoryComponent(
     private val exhaustivenessEmitted = IntHashSet()
 
     // Incremental per-E-class and per-trail indices restored in strict LIFO order on cc retraction.
+    private val anchors = ClassAnchorTrail()
     private val repCtor = MutableIntIntMap()
     private val selectorsByRep = MutableIntObjectMap<IntArrayList>()
     private val testersByRep = MutableIntObjectMap<IntArrayList>()
@@ -227,14 +227,7 @@ class DatatypeTheoryComponent(
             val level = context?.decisionLevel ?: 0
             for (c in ctors.indices) {
                 val node = nullaryNodes[c]
-                if (node >= 0) {
-                    val ctorIdx = constructorApps.size
-                    val record = ConstructorAppRecord(node, sortId, c, IntArray(0))
-                    constructorApps.add(record)
-                    constructorAppByTerm.put(node, record)
-                    indexConstructorAtLevel(ctorIdx, level)
-                    if (level > 0) lateCtors.add(LateEntryIndex(ctorIdx, minSeenLevel = level))
-                }
+                if (node >= 0) recordConstructor(ConstructorAppRecord(node, sortId, c, IntArray(0)), level)
             }
         }
         recursiveCache.clear()
@@ -315,19 +308,7 @@ class DatatypeTheoryComponent(
      */
     fun registerTerm(term: Int, sortId: Int, userTerm: Boolean = true) {
         val spec = sorts[sortId] ?: return
-        val existingIdx = trackedTermIndex.getOrDefault(term, -1)
-        val shouldSplit = userTerm || !isRecursiveSort(spec.sortId)
-        if (existingIdx >= 0) {
-            val existing = trackedTerms[existingIdx]
-            if (shouldSplit && !existing.needsSplit) {
-                existing.needsSplit = true
-                splitTrackedTerms.add(term)
-            }
-            return
-        }
-        trackedTermIndex.put(term, trackedTerms.size)
-        trackedTerms.add(TrackedTerm(term = term, sortId = sortId, needsSplit = shouldSplit))
-        if (shouldSplit) splitTrackedTerms.add(term)
+        if ((userTerm || !isRecursiveSort(spec.sortId)) && splitEligible.add(term)) splitTrackedTerms.add(term)
     }
 
     private fun specWithConstructor(sortId: Int, ctorIndex: Int): DatatypeSortSpec {
@@ -349,14 +330,7 @@ class DatatypeTheoryComponent(
         val before = cc.termCount
         val term = cc.addApplication(spec.ctorSymbols[ctorIndex], args, sort = sortId)
         if (constructorAppByTerm[term] == null) {
-            val ctorIdx = constructorApps.size
-            val record = ConstructorAppRecord(term, sortId, ctorIndex, args.copyOf())
-            constructorApps.add(record)
-            nonNullaryCtorApps.add(ctorIdx)
-            constructorAppByTerm.put(term, record)
-            val level = context?.decisionLevel ?: 0
-            indexConstructorAtLevel(ctorIdx, level)
-            if (level > 0) lateCtors.add(LateEntryIndex(ctorIdx, minSeenLevel = level))
+            recordConstructor(ConstructorAppRecord(term, sortId, ctorIndex, args.copyOf()), context?.decisionLevel ?: 0)
         }
         if (term >= before) onNewTerm?.invoke(term, sortId)
         if (userTerm) {
@@ -490,15 +464,7 @@ class DatatypeTheoryComponent(
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
 
-        var madeProgress = false
-        if (hasPendingWork() || pendingConflict != null) {
-            when (val prop = propagate(context)) {
-                ComponentResult.Consistent -> madeProgress = true
-                is ComponentResult.Conflict -> return ComponentCheck.Infeasible(prop.explanation)
-                ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-            }
-            if (madeProgress) return ComponentCheck.Feasible
-        }
+        if (hasPendingWork() || pendingConflict != null) return propagate(context).toCheck()
 
         // Rule 3: On-demand acyclicity (occurs check) when recursive constructor graph may have changed.
         if (nonNullaryCtorApps.size > 0) {
@@ -654,9 +620,8 @@ class DatatypeTheoryComponent(
         return context.implyProven(literal, proof(), falsified = truth != null)
     }
 
-    private fun drainPendingCtorMerges(context: SearchContext): ComponentResult {
-        return pendingCtorMerges.drain(context) {
-            val idxA = pendingCtorMerges.atHead()
+    private fun drainPendingCtorMerges(context: SearchContext): ComponentResult =
+        pendingCtorMerges.drain(context) { idxA ->
             val idxB = pendingCtorMerges.atHead(1)
             val appA = constructorApps[idxA]
             val appB = constructorApps[idxB]
@@ -681,11 +646,9 @@ class DatatypeTheoryComponent(
                 if (res !is ComponentResult.Consistent) return res
             }
         }
-    }
 
-    private fun drainPendingTesterConflicts(context: SearchContext): ComponentResult {
-        return pendingTesterConflicts.drain(context) {
-            val termA = pendingTesterConflicts.atHead()
+    private fun drainPendingTesterConflicts(context: SearchContext): ComponentResult =
+        pendingTesterConflicts.drain(context) { termA ->
             val termB = pendingTesterConflicts.atHead(1)
             if (!cc.areEqual(termA, termB)) return@drain
             val ctorA = trueTesterOfTerm.getOrDefault(termA, -1)
@@ -699,11 +662,9 @@ class DatatypeTheoryComponent(
                 }
             }
         }
-    }
 
-    private fun drainPendingMutexTerms(context: SearchContext): ComponentResult {
-        return pendingMutexTerms.drain(context) {
-            val term = pendingMutexTerms.atHead()
+    private fun drainPendingMutexTerms(context: SearchContext): ComponentResult =
+        pendingMutexTerms.drain(context) { term ->
             val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
             val lits = termTesters[term]
             if (chosenCtor < 0 || lits == null || lits[chosenCtor] < 0) return@drain
@@ -729,77 +690,61 @@ class DatatypeTheoryComponent(
                 }
             }
         }
-    }
 
-    private fun drainPendingCtorTesterChecks(context: SearchContext): ComponentResult {
-        return pendingCtorTesterTerms.drain(context) {
-            val term = pendingCtorTesterTerms.atHead()
-            val rep = cc.representative(term)
-            val ctorIdx = repCtor.getOrDefault(rep, -1)
-            val lits = termTesters[term]
-            if (ctorIdx < 0 || lits == null) return@drain
-            val ctorApp = constructorApps[ctorIdx]
-            val c = ctorApp.ctorIndex
-            var cachedProof: IntArray? = null
-            val matchLit = lits[c]
-            if (matchLit >= 0 && context.litTruth(matchLit) != true) {
-                val proof = cc.explainEquality(term, ctorApp.term) ?: return ComponentResult.Indeterminate
-                cachedProof = proof
-                val res = implyTesterLiteral(context, matchLit, proof)
-                if (res !is ComponentResult.Consistent) return res
+    private fun drainPendingCtorTesterChecks(context: SearchContext): ComponentResult =
+        pendingCtorTesterTerms.drain(context) { term ->
+            val ctorIdx = repCtor.getOrDefault(cc.representative(term), -1)
+            if (ctorIdx < 0) return@drain
+            val app = constructorApps[ctorIdx]
+            val result = implyTesters(context, term, app.ctorIndex, fromConstructor = true) {
+                cc.explainEquality(term, app.term)
             }
-            for (j in lits.indices) {
-                if (j == c) continue
-                val otherLit = lits[j]
-                if (otherLit < 0 || context.litTruth(otherLit) == false) continue
-                val proof = cachedProof
-                    ?: cc.explainEquality(term, ctorApp.term)?.also { cachedProof = it }
-                    ?: return ComponentResult.Indeterminate
-                val res = implyTesterLiteral(context, otherLit xor 1, proof)
-                if (res !is ComponentResult.Consistent) return res
-            }
+            if (result !is ComponentResult.Consistent) return result
         }
-    }
 
-    private fun drainPendingTesterCongruence(context: SearchContext): ComponentResult {
-        return pendingCongruenceTerms.drain(context) {
-            val term = pendingCongruenceTerms.atHead()
-            val rep = cc.representative(term)
-            val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
+    private fun drainPendingTesterCongruence(context: SearchContext): ComponentResult =
+        pendingCongruenceTerms.drain(context) { term ->
+            val anchor = repTrueTesterTerm.getOrDefault(cc.representative(term), -1)
             if (anchor < 0 || anchor == term) return@drain
-            val anchorCtor = trueTesterOfTerm.getOrDefault(anchor, -1)
-            val anchorLit = if (anchorCtor >= 0) termTesters[anchor]?.get(anchorCtor) ?: -1 else -1
-            val lits = termTesters[term]
-            if (anchorLit < 0 || lits == null) return@drain
-            var cachedPremise: IntArray? = null
-            val targetLit = lits[anchorCtor]
-            if (targetLit >= 0) {
-                if (context.litTruth(targetLit) != true) {
-                    val proof = cc.explainEquality(anchor, term) ?: return ComponentResult.Indeterminate
-                    val premise = proof + (anchorLit xor 1)
-                    cachedPremise = premise
-                    val res = implyTesterLiteral(context, targetLit, premise)
-                    if (res !is ComponentResult.Consistent) return res
-                }
-            } else {
-                for (j in lits.indices) {
-                    if (j == anchorCtor) continue
-                    val otherLit = lits[j]
-                    if (otherLit < 0 || context.litTruth(otherLit) == false) continue
-                    val premise = cachedPremise ?: run {
-                        val proof = cc.explainEquality(anchor, term) ?: return ComponentResult.Indeterminate
-                        (proof + (anchorLit xor 1)).also { cachedPremise = it }
-                    }
-                    val res = implyTesterLiteral(context, otherLit xor 1, premise)
-                    if (res !is ComponentResult.Consistent) return res
-                }
+            val ctor = trueTesterOfTerm.getOrDefault(anchor, -1)
+            if (ctor < 0) return@drain
+            val lit = termTesters[anchor]?.get(ctor) ?: -1
+            if (lit < 0) return@drain
+            val result = implyTesters(context, term, ctor, fromConstructor = false) {
+                cc.explainEquality(anchor, term)?.let { it + (lit xor 1) }
             }
+            if (result !is ComponentResult.Consistent) return result
         }
+
+    // A concrete constructor excludes every other tester directly. A true tester on an equal term can
+    // leave those exclusions to the mutex queue when the matching tester exists.
+    private inline fun implyTesters(
+        context: SearchContext, term: Int, ctor: Int, fromConstructor: Boolean, explain: () -> IntArray?,
+    ): ComponentResult {
+        val lits = termTesters[term] ?: return ComponentResult.Consistent
+        var proof: IntArray? = null
+        val match = lits[ctor]
+        if (match >= 0) {
+            if (context.litTruth(match) != true) {
+                proof = explain() ?: return ComponentResult.Indeterminate
+                val result = implyTesterLiteral(context, match, proof)
+                if (result !is ComponentResult.Consistent) return result
+            }
+            if (!fromConstructor) return ComponentResult.Consistent
+        }
+        for (j in lits.indices) {
+            if (j == ctor) continue
+            val other = lits[j]
+            if (other < 0 || context.litTruth(other) == false) continue
+            if (proof == null) proof = explain() ?: return ComponentResult.Indeterminate
+            val result = implyTesterLiteral(context, other xor 1, proof)
+            if (result !is ComponentResult.Consistent) return result
+        }
+        return ComponentResult.Consistent
     }
 
-    private fun drainPendingSelectorChecks(context: SearchContext): ComponentResult {
-        return pendingSelectorIndices.drain(context) {
-            val selIdx = pendingSelectorIndices.atHead()
+    private fun drainPendingSelectorChecks(context: SearchContext): ComponentResult =
+        pendingSelectorIndices.drain(context) { selIdx ->
             val sel = selectorApps[selIdx]
             val ctorIdx = repCtor.getOrDefault(cc.representative(sel.arg), -1)
             if (ctorIdx < 0) return@drain
@@ -814,11 +759,9 @@ class DatatypeTheoryComponent(
             }
             if (res !is ComponentResult.Consistent) return res
         }
-    }
 
-    private fun drainPendingExhaustiveness(context: SearchContext): ComponentResult {
-        return pendingExhaustTerms.drain(context) {
-            val term = pendingExhaustTerms.atHead()
+    private fun drainPendingExhaustiveness(context: SearchContext): ComponentResult =
+        pendingExhaustTerms.drain(context) { term ->
             if (term in exhaustivenessEmitted) return@drain
             val spec = sorts[cc.sortOf(term)]
             val lits = termTesters[term]
@@ -846,7 +789,6 @@ class DatatypeTheoryComponent(
                 }
             }
         }
-    }
 
     private fun implyTesterLiteral(context: SearchContext, literal: Int, proof: IntArray): ComponentResult {
         val truth = context.litTruth(literal)
@@ -883,34 +825,42 @@ class DatatypeTheoryComponent(
                 trueTesterOfTerm.put(term, ctorIndex)
                 activeTrueTesterTerms.add(term)
                 if (level > 0) undoStack.add(Undo.TermTrueTester(level, term))
-                enqueueMutexTerm(term, level)
+                pendingMutexTerms.add(term, level)
                 val rep = cc.representative(term)
                 if (repCtor.getOrDefault(rep, -1) >= 0) {
-                    enqueueCtorTesterCheck(term, level)
+                    pendingCtorTesterTerms.add(term, level)
                 }
                 val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
                 if (anchor < 0) {
-                    repTrueTesterTerm.put(rep, term)
-                    if (level > 0) undoStack.add(Undo.Anchor(level, repTrueTesterTerm, rep))
+                    anchors.index(repTrueTesterTerm, rep, term, level)
                     val classTesters = testersByRep[rep]
                     if (classTesters != null && classTesters.size > 1) {
                         for (k in 0 until classTesters.size) {
                             val other = classTesters[k]
-                            if (other != term) enqueueTesterCongruence(other, level)
+                            if (other != term) pendingCongruenceTerms.add(other, level)
                         }
                     }
                 } else if (anchor != term) {
-                    enqueueTesterClassConflict(anchor, term, level)
+                    pendingTesterConflicts.add(anchor, term, level)
                 }
             } else if (literal == (watch.lit xor 1)) {
                 if (term in exhaustivenessEmitted) continue
                 val spec = sorts[cc.sortOf(term)] ?: continue
                 if (allocatedTesterCount.getOrDefault(term, 0) == spec.constructors.size) {
-                    enqueueExhaustivenessCheck(term, level)
+                    pendingExhaustTerms.add(term, level)
                 }
             }
         }
         return null
+    }
+
+    private fun recordConstructor(record: ConstructorAppRecord, level: Int) {
+        val index = constructorApps.size
+        constructorApps.add(record)
+        if (record.args.isNotEmpty()) nonNullaryCtorApps.add(index)
+        constructorAppByTerm.put(record.term, record)
+        indexConstructorAtLevel(index, level)
+        if (level > 0) lateCtors.add(LateEntryIndex(index, level))
     }
 
     private fun indexConstructorAtLevel(ctorIdx: Int, level: Int) {
@@ -919,16 +869,15 @@ class DatatypeTheoryComponent(
         val rep = cc.representative(app.term)
         val existingIdx = repCtor.getOrDefault(rep, -1)
         if (existingIdx < 0) {
-            repCtor.put(rep, ctorIdx)
-            if (level > 0) undoStack.add(Undo.Anchor(level, repCtor, rep))
+            anchors.index(repCtor, rep, ctorIdx, level)
             selectorsByRep[rep]?.let { sels ->
-                for (i in 0 until sels.size) enqueueSelectorCheck(sels[i], level)
+                for (i in 0 until sels.size) pendingSelectorIndices.add(sels[i], level)
             }
             testersByRep[rep]?.let { testers ->
-                for (i in 0 until testers.size) enqueueCtorTesterCheck(testers[i], level)
+                for (i in 0 until testers.size) pendingCtorTesterTerms.add(testers[i], level)
             }
         } else if (existingIdx != ctorIdx) {
-            enqueueCtorMerge(existingIdx, ctorIdx, level)
+            pendingCtorMerges.add(existingIdx, ctorIdx, level)
         }
         if (hasPendingWork()) context?.requestPropagation()
     }
@@ -938,7 +887,7 @@ class DatatypeTheoryComponent(
         val rep = cc.representative(sel.arg)
         addToClass(selectorsByRep, rep, selIdx, level)
         if (repCtor.getOrDefault(rep, -1) >= 0) {
-            enqueueSelectorCheck(selIdx, level)
+            pendingSelectorIndices.add(selIdx, level)
             context?.requestPropagation()
         }
     }
@@ -947,12 +896,10 @@ class DatatypeTheoryComponent(
         val rep = cc.representative(term)
         addToClass(testersByRep, rep, term, level)
         if (repCtor.getOrDefault(rep, -1) >= 0) {
-            enqueueCtorTesterCheck(term, level)
+            pendingCtorTesterTerms.add(term, level)
         }
         val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
-        if (anchor >= 0 && anchor != term) {
-            enqueueTesterCongruence(term, level)
-        }
+        if (anchor >= 0 && anchor != term) pendingCongruenceTerms.add(term, level)
         if (hasPendingWork()) context?.requestPropagation()
     }
 
@@ -971,31 +918,31 @@ class DatatypeTheoryComponent(
         val trueA = repTrueTesterTerm.getOrDefault(absorbedRep, -1)
         val trueB = repTrueTesterTerm.getOrDefault(survivingRep, -1)
 
-        if (ctorA >= 0 && ctorB >= 0) enqueueCtorMerge(ctorB, ctorA, level)
-        mergeAnchors(repCtor, absorbedRep, survivingRep, ctorA, ctorB, level)
+        if (ctorA >= 0 && ctorB >= 0) pendingCtorMerges.add(ctorB, ctorA, level)
+        anchors.merge(repCtor, absorbedRep, survivingRep, ctorA, ctorB, level)
 
         val oldSelectors = mergeClasses(selectorsByRep, absorbedRep, survivingRep, level) { selIdx ->
-            if (ctorB >= 0 && ctorA < 0) enqueueSelectorCheck(selIdx, level)
+            if (ctorB >= 0 && ctorA < 0) pendingSelectorIndices.add(selIdx, level)
         }
         if (ctorA >= 0 && ctorB < 0) {
-            for (i in 0 until oldSelectors) enqueueSelectorCheck(selectorsByRep[survivingRep]!![i], level)
+            for (i in 0 until oldSelectors) pendingSelectorIndices.add(selectorsByRep[survivingRep]!![i], level)
         }
 
         val oldTesters = mergeClasses(testersByRep, absorbedRep, survivingRep, level) { term ->
-            if (ctorB >= 0 && ctorA < 0) enqueueCtorTesterCheck(term, level)
-            if (trueB >= 0 && trueA < 0) enqueueTesterCongruence(term, level)
+            if (ctorB >= 0 && ctorA < 0) pendingCtorTesterTerms.add(term, level)
+            if (trueB >= 0 && trueA < 0) pendingCongruenceTerms.add(term, level)
         }
         if (ctorA >= 0 && ctorB < 0) {
-            for (i in 0 until oldTesters) enqueueCtorTesterCheck(testersByRep[survivingRep]!![i], level)
+            for (i in 0 until oldTesters) pendingCtorTesterTerms.add(testersByRep[survivingRep]!![i], level)
         }
         if (trueA >= 0) {
             if (trueB >= 0) {
-                enqueueTesterClassConflict(trueB, trueA, level)
+                pendingTesterConflicts.add(trueB, trueA, level)
             } else {
-                for (i in 0 until oldTesters) enqueueTesterCongruence(testersByRep[survivingRep]!![i], level)
+                for (i in 0 until oldTesters) pendingCongruenceTerms.add(testersByRep[survivingRep]!![i], level)
             }
         }
-        mergeAnchors(repTrueTesterTerm, absorbedRep, survivingRep, trueA, trueB, level)
+        anchors.merge(repTrueTesterTerm, absorbedRep, survivingRep, trueA, trueB, level)
 
         if (hasPendingWork()) context?.requestPropagation()
     }
@@ -1003,7 +950,7 @@ class DatatypeTheoryComponent(
     private fun addToClass(classes: MutableIntObjectMap<IntArrayList>, rep: Int, entry: Int, level: Int) {
         val list = classes[rep] ?: IntArrayList(2).also { classes.put(rep, it) }
         list.add(entry)
-        if (level > 0) undoStack.add(Undo.ClassEntry(level, classes, rep))
+        if (level > 0) undoStack.add(Undo.ClassSize(level, list, list.size - 1))
     }
 
     // Copies the entries of the absorbed class to the surviving one. Answers how many the surviving class had.
@@ -1023,47 +970,17 @@ class DatatypeTheoryComponent(
             target.add(moved[i])
             onMoved(moved[i])
         }
-        if (level > 0) undoStack.add(Undo.ClassMerge(level, classes, survivingRep, keptSize))
+        if (level > 0) undoStack.add(Undo.ClassSize(level, target, keptSize))
         return keptSize
-    }
-
-    // The surviving class takes over the anchor of the absorbed one when it has none itself.
-    private fun mergeAnchors(
-        anchors: MutableIntIntMap,
-        absorbedRep: Int,
-        survivingRep: Int,
-        moved: Int,
-        kept: Int,
-        level: Int,
-    ) {
-        if (moved < 0) return
-        anchors.remove(absorbedRep)
-        if (kept < 0) anchors.put(survivingRep, moved)
-        if (level > 0) undoStack.add(Undo.AnchorMerge(level, anchors, absorbedRep, survivingRep, moved, kept))
     }
 
     private fun onCcRetract(decisionLevel: Int) {
         pendingConflict = null
         dropPendingAbove(decisionLevel)
+        anchors.retract(decisionLevel)
         while (undoStack.isNotEmpty() && undoStack.last().level > decisionLevel) {
             when (val undo = undoStack.removeAt(undoStack.lastIndex)) {
-                is Undo.Anchor -> undo.anchors.remove(undo.rep)
-
-                is Undo.AnchorMerge -> {
-                    if (undo.kept < 0) {
-                        undo.anchors.remove(undo.survivingRep)
-                    } else {
-                        undo.anchors.put(undo.survivingRep, undo.kept)
-                    }
-                    undo.anchors.put(undo.absorbedRep, undo.moved)
-                }
-
-                is Undo.ClassEntry -> {
-                    val list = undo.classes[undo.rep]
-                    if (list != null && list.size > 0) list.truncateTo(list.size - 1)
-                }
-
-                is Undo.ClassMerge -> undo.classes[undo.survivingRep]?.truncateTo(undo.keptSize)
+                is Undo.ClassSize -> undo.entries.truncateTo(undo.size)
 
                 is Undo.TermTrueTester -> {
                     trueTesterOfTerm.remove(undo.term)
@@ -1269,10 +1186,10 @@ class DatatypeTheoryComponent(
         bucket.add(TesterWatch(term, ctorIndex, lit))
         val level = context?.decisionLevel ?: 0
         val rep = cc.representative(term)
-        if (repCtor.getOrDefault(rep, -1) >= 0) enqueueCtorTesterCheck(term, level)
+        if (repCtor.getOrDefault(rep, -1) >= 0) pendingCtorTesterTerms.add(term, level)
         val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
-        if (anchor >= 0 && anchor != term) enqueueTesterCongruence(term, level)
-        if (trueTesterOfTerm.getOrDefault(term, -1) >= 0) enqueueMutexTerm(term, level)
+        if (anchor >= 0 && anchor != term) pendingCongruenceTerms.add(term, level)
+        if (trueTesterOfTerm.getOrDefault(term, -1) >= 0) pendingMutexTerms.add(term, level)
         val ctx = context
         if (ctx != null) {
             val truth = ctx.litTruth(lit)
@@ -1299,22 +1216,6 @@ class DatatypeTheoryComponent(
             pendingSelectorIndices.isNotEmpty() ||
             pendingExhaustTerms.isNotEmpty()
 
-    private fun enqueueCtorMerge(ctorA: Int, ctorB: Int, level: Int) =
-        pendingCtorMerges.add(ctorA, ctorB, level)
-
-    private fun enqueueTesterClassConflict(termA: Int, termB: Int, level: Int) =
-        pendingTesterConflicts.add(termA, termB, level)
-
-    private fun enqueueMutexTerm(term: Int, level: Int) = pendingMutexTerms.add(term, level)
-
-    private fun enqueueCtorTesterCheck(term: Int, level: Int) = pendingCtorTesterTerms.add(term, level)
-
-    private fun enqueueTesterCongruence(term: Int, level: Int) = pendingCongruenceTerms.add(term, level)
-
-    private fun enqueueSelectorCheck(selIdx: Int, level: Int) = pendingSelectorIndices.add(selIdx, level)
-
-    private fun enqueueExhaustivenessCheck(term: Int, level: Int) = pendingExhaustTerms.add(term, level)
-
     private fun dropPendingAbove(decisionLevel: Int) {
         pendingCtorMerges.retractAbove(decisionLevel)
         pendingTesterConflicts.retractAbove(decisionLevel)
@@ -1325,57 +1226,6 @@ class DatatypeTheoryComponent(
         pendingExhaustTerms.retractAbove(decisionLevel)
     }
 
-    // Work items of [width] integers, each queued at the decision level that raised it.
-    private class IntLevelQueue(private val width: Int = 1) {
-        private val items = IntArrayList()
-        private val levels = IntArrayList()
-        private var head = 0
-
-        fun isNotEmpty(): Boolean = head < levels.size
-        fun atHead(part: Int = 0): Int = items[head * width + part]
-        fun advance() {
-            head++
-        }
-
-        fun add(item: Int, level: Int) {
-            items.add(item)
-            levels.add(level)
-        }
-
-        fun add(first: Int, second: Int, level: Int) {
-            items.add(first)
-            items.add(second)
-            levels.add(level)
-        }
-
-        // An item that [visit] leaves by returning from the caller stays at the head.
-        inline fun drain(context: SearchContext, visit: () -> Unit): ComponentResult {
-            while (isNotEmpty()) {
-                if (context.cancelledAfterStep()) return ComponentResult.Indeterminate
-                visit()
-                advance()
-            }
-            clear()
-            return ComponentResult.Consistent
-        }
-
-        fun clear() {
-            items.clear()
-            levels.clear()
-            head = 0
-        }
-
-        fun retractAbove(decisionLevel: Int) {
-            var end = levels.size
-            while (end > head && levels[end - 1] > decisionLevel) end--
-            if (end < levels.size) {
-                items.truncateTo(end * width)
-                levels.truncateTo(end)
-            }
-            if (levels.size == head) clear()
-        }
-    }
-
     private class ArraySelectEdge(val array: Int, val term: Int)
 
     private class DatatypeSortSpec(
@@ -1384,12 +1234,6 @@ class DatatypeTheoryComponent(
         val ctorSymbols: IntArray,
         val nullaryNodes: IntArray,
         val selectorSymbols: Array<IntArray>,
-    )
-
-    private class TrackedTerm(
-        val term: Int,
-        val sortId: Int,
-        var needsSplit: Boolean,
     )
 
     private class TesterWatch(
@@ -1406,29 +1250,7 @@ class DatatypeTheoryComponent(
     private sealed interface Undo {
         val level: Int
 
-        class Anchor(override val level: Int, val anchors: MutableIntIntMap, val rep: Int) : Undo
-        class AnchorMerge(
-            override val level: Int,
-            val anchors: MutableIntIntMap,
-            val absorbedRep: Int,
-            val survivingRep: Int,
-            val moved: Int,
-            val kept: Int,
-        ) : Undo
-
-        class ClassEntry(
-            override val level: Int,
-            val classes: MutableIntObjectMap<IntArrayList>,
-            val rep: Int,
-        ) : Undo
-
-        class ClassMerge(
-            override val level: Int,
-            val classes: MutableIntObjectMap<IntArrayList>,
-            val survivingRep: Int,
-            val keptSize: Int,
-        ) : Undo
-
+        class ClassSize(override val level: Int, val entries: IntArrayList, val size: Int) : Undo
         class TermTrueTester(override val level: Int, val term: Int) : Undo
         class CollapseCursor(override val level: Int, val previousCursor: Int) : Undo
         class SplitCursor(override val level: Int, val previousCursor: Int) : Undo

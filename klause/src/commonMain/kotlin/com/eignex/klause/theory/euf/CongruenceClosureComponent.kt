@@ -89,11 +89,9 @@ class CongruenceClosureComponent : SearchComponent {
     private val pendingPropA = IntArrayList()
     private val pendingPropB = IntArrayList()
     private var nextPropagation = 0
-    private val pendingBoolLits = IntArrayList()
-    private val pendingBoolLevels = IntArrayList()
-    private val pendingBoolNext = IntArrayList()
-    private val pendingBoolEnds = IntArrayList()
-    private var pendingBoolHead = 0
+    private val pendingBool = IntLevelQueue(width = 2)
+    // Only the first delivery can have visited part of its watch bucket.
+    private var nextBoolWatch = 0
     private var pendingConflict: SearchExplanation? = null
     private var rootDistinctConflict: SearchExplanation? = null
 
@@ -446,7 +444,7 @@ class CongruenceClosureComponent : SearchComponent {
         }
         lateDistinctConstants.retractLate(decisionLevel) { indexDistinctAtLevel(it.term, it.group, decisionLevel) }
         for (listener in retractListeners) listener(decisionLevel)
-        if (cc.hasPendingMerges() || pendingRecheckWatches.size > 0 || hasPendingBoolDeliveries()) {
+        if (cc.hasPendingMerges() || pendingRecheckWatches.size > 0 || pendingBool.isNotEmpty()) {
             context?.requestPropagation()
         }
     }
@@ -476,8 +474,8 @@ class CongruenceClosureComponent : SearchComponent {
             }
             pendingUnconditionalCount = 0
         }
-        while (hasPendingBoolDeliveries() || cc.hasPendingMerges() || pendingPropLits.size > 0) {
-            if (hasPendingBoolDeliveries()) {
+        while (pendingBool.isNotEmpty() || cc.hasPendingMerges() || pendingPropLits.size > 0) {
+            if (pendingBool.isNotEmpty()) {
                 val delivered = drainPendingBoolDeliveries(context)
                 if (delivered !is ComponentResult.Consistent) return delivered
             }
@@ -509,7 +507,7 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun isIdle(): Boolean = pendingConflict == null && !pendingInitRecheck &&
         pendingRecheckWatches.size == 0 && pendingUnconditionalCount == 0 &&
-        !hasPendingBoolDeliveries() && !cc.hasPendingMerges() && pendingPropLits.size == 0
+        pendingBool.isEmpty() && !cc.hasPendingMerges() && pendingPropLits.size == 0
 
     private fun takePendingConflict(): ComponentResult? {
         val conflict = pendingConflict ?: return null
@@ -828,62 +826,31 @@ class CongruenceClosureComponent : SearchComponent {
         pendingPropB.clear()
     }
 
-    private fun hasPendingBoolDeliveries(): Boolean = pendingBoolHead < pendingBoolLits.size
-
-    private fun clearPendingBoolDeliveries() {
-        pendingBoolHead = 0
-        pendingBoolLits.clear()
-        pendingBoolLevels.clear()
-        pendingBoolNext.clear()
-        pendingBoolEnds.clear()
-    }
-
     private fun advancePendingBoolHead() {
-        pendingBoolHead++
-        if (pendingBoolHead == pendingBoolLits.size) clearPendingBoolDeliveries()
+        nextBoolWatch = 0
+        pendingBool.advance()
     }
 
     private fun retractPendingBoolDeliveries(decisionLevel: Int) {
-        if (!hasPendingBoolDeliveries()) return
-        var end = pendingBoolLevels.size
-        while (end > pendingBoolHead && pendingBoolLevels[end - 1] > decisionLevel) end--
-        if (end <= pendingBoolHead) {
-            clearPendingBoolDeliveries()
-        } else if (end < pendingBoolLevels.size) {
-            pendingBoolLits.truncateTo(end)
-            pendingBoolLevels.truncateTo(end)
-            pendingBoolNext.truncateTo(end)
-            pendingBoolEnds.truncateTo(end)
-        }
-    }
-
-    private fun enqueueBoolDelivery(literal: Int, bucketSize: Int, level: Int) {
-        for (i in pendingBoolHead until pendingBoolLits.size) {
-            if (pendingBoolLits[i] == literal) return
-        }
-        pendingBoolLits.add(literal)
-        pendingBoolLevels.add(level)
-        pendingBoolNext.add(0)
-        pendingBoolEnds.add(bucketSize)
+        pendingBool.retractAbove(decisionLevel)
+        if (pendingBool.isEmpty()) nextBoolWatch = 0
     }
 
     private fun applyBoolLiteral(literal: Int, context: SearchContext): ComponentResult {
         val bucket = eqWatchesByBoolVar[literal ushr 1] ?: return ComponentResult.Consistent
-        enqueueBoolDelivery(literal, bucket.size, context.decisionLevel)
+        if (!pendingBool.containsFirst(literal)) pendingBool.add(literal, bucket.size, context.decisionLevel)
         return drainPendingBoolDeliveries(context)
     }
 
     private fun drainPendingBoolDeliveries(context: SearchContext): ComponentResult {
-        if (!hasPendingBoolDeliveries()) return ComponentResult.Consistent
+        if (pendingBool.isEmpty()) return ComponentResult.Consistent
         if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
-        while (pendingBoolHead < pendingBoolLits.size) {
-            val head = pendingBoolHead
-            val literal = pendingBoolLits[head]
-            val level = pendingBoolLevels[head]
+        while (pendingBool.isNotEmpty()) {
+            val literal = pendingBool.atHead()
+            val level = pendingBool.level
             val bucket = eqWatchesByBoolVar[literal ushr 1]
-            val end = if (bucket == null) 0 else minOf(pendingBoolEnds[head], bucket.size)
-            val start = pendingBoolNext[head]
-            if (bucket == null || start >= end) {
+            val end = if (bucket == null) 0 else minOf(pendingBool.atHead(1), bucket.size)
+            if (bucket == null || nextBoolWatch >= end) {
                 advancePendingBoolHead()
                 continue
             }
@@ -891,7 +858,6 @@ class CongruenceClosureComponent : SearchComponent {
             val result = drainBoolBucket(bucket, literal, level, end, context)
             if (result !is ComponentResult.Consistent) return result
         }
-        clearPendingBoolDeliveries()
         return ComponentResult.Consistent
     }
 
@@ -902,7 +868,7 @@ class CongruenceClosureComponent : SearchComponent {
         end: Int,
         context: SearchContext,
     ): ComponentResult {
-        var i = pendingBoolNext[pendingBoolHead]
+        var i = nextBoolWatch
         while (i < end) {
             val watchIndex = bucket[i++]
             val watch = eqWatches[watchIndex]
@@ -917,7 +883,7 @@ class CongruenceClosureComponent : SearchComponent {
                     return ComponentResult.Conflict(conflict)
                 }
             }
-            pendingBoolNext[pendingBoolHead] = i
+            nextBoolWatch = i
             if (i == end) advancePendingBoolHead()
             if (context.cancelledAfterStep()) return ComponentResult.Indeterminate
         }

@@ -16,7 +16,7 @@ internal class ClassTerms(
     private val owner: LiteralSplitComponent,
 ) {
     private val termOfRep = Array(kinds) { MutableIntIntMap() }
-    private val undoStack = ArrayList<Undo>()
+    private val anchors = ClassAnchorTrail()
     private val lateTerms = ArrayList<LateTerm>()
     private var following = false
 
@@ -43,8 +43,7 @@ internal class ClassTerms(
         val terms = termOfRep[kind]
         val existing = terms.getOrDefault(rep, -1)
         if (existing < 0) {
-            terms.put(rep, term)
-            if (level > 0) undoStack.add(Undo.Index(level, kind, rep))
+            anchors.index(terms, rep, term, level)
         } else if (existing != term) {
             pendingLinks.add(Link(existing, term, kind))
         }
@@ -58,30 +57,13 @@ internal class ClassTerms(
             if (moved < 0) continue
             val previous = terms.getOrDefault(survivingRep, -1)
             if (previous >= 0 && moved != previous) pendingLinks.add(Link(moved, previous, kind))
-            terms.remove(absorbedRep)
-            if (previous < 0) terms.put(survivingRep, moved)
-            undoStack.add(Undo.Merge(level, kind, absorbedRep, survivingRep, moved, previous))
+            anchors.merge(terms, absorbedRep, survivingRep, moved, previous, level)
         }
     }
 
     private fun retract(decisionLevel: Int) {
         pendingLinks.clear()
-        while (undoStack.isNotEmpty() && undoStack.last().level > decisionLevel) {
-            val undo = undoStack.removeAt(undoStack.lastIndex)
-            val terms = termOfRep[undo.kind]
-            when (undo) {
-                is Undo.Index -> terms.remove(undo.rep)
-
-                is Undo.Merge -> {
-                    if (undo.previous < 0) {
-                        terms.remove(undo.survivingRep)
-                    } else {
-                        terms.put(undo.survivingRep, undo.previous)
-                    }
-                    terms.put(undo.absorbedRep, undo.moved)
-                }
-            }
-        }
+        anchors.retract(decisionLevel)
         lateTerms.retractLate(decisionLevel) { index(it.term, it.kind, decisionLevel) }
     }
 
@@ -117,19 +99,38 @@ internal class ClassTerms(
     class Link(val termA: Int, val termB: Int, val kind: Int)
 
     private class LateTerm(val term: Int, val kind: Int, override var minSeenLevel: Int) : LateEntry
+}
 
-    private sealed interface Undo {
-        val level: Int
-        val kind: Int
+// A class keeps its own anchor when both sides have one. Only the absorbed entry and a newly occupied
+// destination need undoing. Each owner replays late registrations after restoring its maps.
+internal class ClassAnchorTrail {
+    private class Change(
+        val level: Int,
+        val terms: MutableIntIntMap,
+        val remove: Int,
+        val restore: Int = -1,
+        val value: Int = -1,
+    )
 
-        class Index(override val level: Int, override val kind: Int, val rep: Int) : Undo
-        class Merge(
-            override val level: Int,
-            override val kind: Int,
-            val absorbedRep: Int,
-            val survivingRep: Int,
-            val moved: Int,
-            val previous: Int,
-        ) : Undo
+    private val changes = ArrayList<Change>()
+
+    fun index(terms: MutableIntIntMap, rep: Int, term: Int, level: Int) {
+        terms.put(rep, term)
+        if (level > 0) changes.add(Change(level, terms, rep))
+    }
+
+    fun merge(terms: MutableIntIntMap, from: Int, to: Int, moved: Int, kept: Int, level: Int) {
+        if (moved < 0) return
+        terms.remove(from)
+        if (kept < 0) terms.put(to, moved)
+        if (level > 0) changes.add(Change(level, terms, if (kept < 0) to else -1, from, moved))
+    }
+
+    fun retract(level: Int) {
+        while (changes.isNotEmpty() && changes.last().level > level) {
+            val change = changes.removeAt(changes.lastIndex)
+            if (change.remove >= 0) change.terms.remove(change.remove)
+            if (change.restore >= 0) change.terms.put(change.restore, change.value)
+        }
     }
 }
