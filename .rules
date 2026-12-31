@@ -4,10 +4,12 @@ Kotlin Multiplatform constraint solver.
 
 ## Gradle modules and publishing
 
-- Do not expand the set of Maven Central published modules or artifacts because of
-  Maven Central publishing limits. Keep published library implementation within the
-  existing published modules.
-- Additional non-published Gradle modules are allowed, such as `klause-bench`.
+- Published library modules (`com.eignex:klause-*`) are listed in `publishedLibraryModules` in the
+  root `build.gradle.kts`, inherit shared KMP target, lint, ABI, and publishing conventions, and
+  publish together in one Maven Central bundle (`publishLibrariesToMavenCentral`).
+- Cross-module internal solver plumbing uses `@InternalKlauseApi`, which Klause subprojects opt
+  into automatically and which is excluded from public ABI dumps and public KDoc checks.
+- Additional non-published Gradle modules are allowed, such as `klause-bench` and CLI modules.
   Explicitly disable publication for them (`eignexPublish { publish.set(false) }`).
 
 ## Allowed languages
