@@ -2,7 +2,9 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
@@ -100,26 +102,22 @@ class FlatZincFloatConstraintsDivisionTest {
         )
         val divPolicy = requireNotNull(divProgram.semantics.effective.feasibilityTolerance)
         val divScope = RealToleranceScope.of(divProgram.problem)
-        val divX = divProgram.floatVarsByName.getValue("x").varId
-        val divT = divProgram.floatVarsByName.getValue("t").varId
-        fun divSample(x: Double, t: Double): Sample {
-            val reals = DoubleArray(divProgram.problem.numRealVars)
-            reals[divX] = x
-            reals[divT] = t
-            return Sample(BooleanArray(divProgram.problem.numBoolVars), LongArray(divProgram.problem.numIntVars), reals)
-        }
 
         val divCases = listOf(
-            Triple(-9e-7, 0.889, false),
+            Triple(-9.1e-7, 0.9, false),
             Triple(1e-6, 1.0 + 2e-7, false),
-            Triple(-9e-7, 1.0, true),
+            Triple(-9.1e-7, 1.0, true),
             Triple(1e-6, 1.0 + 5e-8, true),
             Triple(2.0, 1.0 + 4e-8, true),
             Triple(2.0, 1.0 + 8e-8, false),
         )
         for ((x, t, accepted) in divCases) {
             val verdict = divScope.verify(
-                divProgram.problem, divSample(x, t), divPolicy, ExecutionControl.Never, integerRows = false,
+                divProgram.problem,
+                divProgram.sampleWithIndicators("x" to x, "t" to t),
+                divPolicy,
+                ExecutionControl.Never,
+                integerRows = false,
             )
             if (accepted) {
                 assertIs<Verification.Accepted<*, *>>(verdict, "expected accept for x=$x t=$t")
@@ -138,14 +136,7 @@ class FlatZincFloatConstraintsDivisionTest {
         )
         val timesPolicy = requireNotNull(timesProgram.semantics.effective.feasibilityTolerance)
         val timesScope = RealToleranceScope.of(timesProgram.problem)
-        val timesReals = DoubleArray(timesProgram.problem.numRealVars)
-        timesReals[timesProgram.floatVarsByName.getValue("x").varId] = -9e-7
-        timesReals[timesProgram.floatVarsByName.getValue("t").varId] = 0.889
-        val timesSample = Sample(
-            BooleanArray(timesProgram.problem.numBoolVars),
-            LongArray(timesProgram.problem.numIntVars),
-            timesReals,
-        )
+        val timesSample = timesProgram.sampleWithIndicators("x" to -9.1e-7, "t" to 0.9)
         assertIs<Verification.Accepted<*, *>>(
             timesScope.verify(timesProgram.problem, timesSample, timesPolicy, ExecutionControl.Never, false),
         )
@@ -171,22 +162,24 @@ class FlatZincFloatConstraintsDivisionTest {
         )
         val policy = requireNotNull(program.semantics.effective.feasibilityTolerance)
         val scope = RealToleranceScope.of(program.problem)
-        val aId = program.floatVarsByName.getValue("a").varId
-        val bId = program.floatVarsByName.getValue("b").varId
-        val tId = program.floatVarsByName.getValue("t").varId
-        fun sample(a: Double, b: Double, t: Double): Sample {
-            val reals = DoubleArray(program.problem.numRealVars)
-            reals[aId] = a
-            reals[bId] = b
-            reals[tId] = t
-            return Sample(BooleanArray(program.problem.numBoolVars), LongArray(program.problem.numIntVars), reals)
-        }
 
         assertIs<Verification.Accepted<*, *>>(
-            scope.verify(program.problem, sample(1e-3, 1e-6, 1000.05), policy, ExecutionControl.Never, false),
+            scope.verify(
+                program.problem,
+                program.sampleWithIndicators("a" to 1e-3, "b" to 1e-6, "t" to 1000.05),
+                policy,
+                ExecutionControl.Never,
+                false,
+            ),
         )
         assertIs<Verification.Rejected>(
-            scope.verify(program.problem, sample(1e-3, 1e-6, 1000.5), policy, ExecutionControl.Never, false),
+            scope.verify(
+                program.problem,
+                program.sampleWithIndicators("a" to 1e-3, "b" to 1e-6, "t" to 1000.5),
+                policy,
+                ExecutionControl.Never,
+                false,
+            ),
         )
     }
 
@@ -204,14 +197,11 @@ class FlatZincFloatConstraintsDivisionTest {
         val scope = RealToleranceScope.of(program.problem)
         val xId = program.floatVarsByName.getValue("x").varId
         val tId = program.floatVarsByName.getValue("t").varId
-        val reals = DoubleArray(program.problem.numRealVars)
-        reals[xId] = -9e-7
-        reals[tId] = 0.889
-        val sample = Sample(BooleanArray(program.problem.numBoolVars), LongArray(program.problem.numIntVars), reals)
+        val sample = program.sampleWithIndicators("x" to -9.1e-7, "t" to 0.9)
 
         val repaired = assertNotNull(scope.publishableSample(program.problem, sample, policy, ExecutionControl.Never))
 
-        assertEquals(-9e-7, repaired.approximateRealValue(xId))
+        assertEquals(-9.1e-7, repaired.approximateRealValue(xId))
         assertTrue(abs(repaired.approximateRealValue(tId) - 1.0) <= 1e-12)
         assertTrue(scope.acceptsPublished(program.problem, repaired, policy, ExecutionControl.Never))
     }
@@ -232,5 +222,25 @@ class FlatZincFloatConstraintsDivisionTest {
         assertEquals(2, remapped.a)
         assertEquals(0, remapped.b)
         assertEquals(1, remapped.result)
+    }
+
+    private fun FlatZincProgram.sampleWithIndicators(vararg values: Pair<String, Double>): Sample {
+        val reals = DoubleArray(problem.numRealVars)
+        for ((name, value) in values) reals[floatVarsByName.getValue(name).varId] = value
+        val bools = BooleanArray(problem.numBoolVars)
+        for (factor in problem.factors) {
+            if (factor is Linear && factor.isEquivalent && factor.realVars.size == 1) {
+                val constants = requireNotNull(factor.realConstants)
+                val lhs = constants.realCoefficients.at(0) * reals[factor.realVars[0]]
+                val rhs = constants.bound
+                bools[factor.activatorBoolVar] = when (factor.op) {
+                    LinearOp.LE -> if (factor.strict) lhs < rhs else lhs <= rhs
+                    LinearOp.GE -> if (factor.strict) lhs > rhs else lhs >= rhs
+                    LinearOp.EQ -> lhs == rhs
+                    LinearOp.NE -> lhs != rhs
+                }
+            }
+        }
+        return Sample(bools, LongArray(problem.numIntVars), reals)
     }
 }
