@@ -20,7 +20,7 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.real.RationalInterval
 import com.eignex.util.numbers.BigFraction
 
 /** Checked declaration-order coordinates and their original source objective value. */

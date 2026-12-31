@@ -6,8 +6,8 @@ import com.eignex.klause.arithmetic.nonlinear.ExactLinearCut
 import com.eignex.klause.arithmetic.nonlinear.ExactNonlinearTable
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.ir.NonlinearOperator
-import com.eignex.klause.ir.isTranscendental
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.isTranscendental
 import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.solveExactNodeLp
@@ -31,11 +31,11 @@ import com.eignex.klause.lp.lp
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.addTerm
-import com.eignex.klause.util.toOutwardLowerDouble
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.toOutwardLowerDouble
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
+import com.eignex.klause.util.rows.addTerm
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 

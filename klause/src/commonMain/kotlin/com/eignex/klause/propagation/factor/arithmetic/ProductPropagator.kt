@@ -5,8 +5,8 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.util.ceilDivOrNull
-import com.eignex.klause.util.floorDivOrNull
+import com.eignex.klause.util.numeric.ceilDivOrNull
+import com.eignex.klause.util.numeric.floorDivOrNull
 import com.eignex.util.numbers.saturatedMul
 
 internal class ProductPropagator(

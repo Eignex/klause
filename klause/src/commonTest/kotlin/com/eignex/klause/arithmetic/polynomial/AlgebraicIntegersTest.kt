@@ -1,8 +1,8 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

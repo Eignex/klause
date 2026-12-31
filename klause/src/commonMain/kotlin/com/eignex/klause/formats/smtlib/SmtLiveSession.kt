@@ -16,6 +16,7 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.withBoundedPolling
+import com.eignex.klause.util.work.counting
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.Volatile

@@ -40,7 +40,7 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

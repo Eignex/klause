@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
-import com.eignex.klause.util.constructionLongArray
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.constructionLongArray
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact

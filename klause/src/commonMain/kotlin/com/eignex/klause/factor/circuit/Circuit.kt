@@ -2,12 +2,12 @@ package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 
 /**
  * Successor-array single-cycle constraint over `n` nodes: `succ(i)` holds the index of node `i`'s

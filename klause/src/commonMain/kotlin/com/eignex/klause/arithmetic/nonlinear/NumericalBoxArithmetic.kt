@@ -1,8 +1,8 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.ir.NonlinearOperator
-import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 import kotlin.math.floor

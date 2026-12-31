@@ -5,8 +5,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
-import com.eignex.klause.util.ceilDivOrNull
-import com.eignex.klause.util.floorDivOrNull
+import com.eignex.klause.util.numeric.ceilDivOrNull
+import com.eignex.klause.util.numeric.floorDivOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

@@ -5,10 +5,10 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.ExactNonlinearTable
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
-import com.eignex.klause.ir.NonlinearOperator
-import com.eignex.klause.ir.isTranscendental
-import com.eignex.klause.util.ArithmeticResourceLimit
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.isTranscendental
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 

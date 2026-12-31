@@ -2,11 +2,11 @@ package com.eignex.klause.factor.bool.internals
 
 import com.eignex.klause.factor.areStrictlyIncreasing
 import com.eignex.klause.factor.coalesceLinearTerms
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.structural.KeySink
 import kotlin.concurrent.Volatile
 
 internal class CountedLiterals private constructor(

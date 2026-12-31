@@ -36,8 +36,8 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

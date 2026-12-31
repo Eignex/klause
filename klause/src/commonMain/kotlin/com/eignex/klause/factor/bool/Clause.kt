@@ -5,14 +5,12 @@ import com.eignex.klause.factor.litVars
 import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
@@ -20,6 +18,8 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.StreamingKeySink
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
 import kotlin.concurrent.Volatile

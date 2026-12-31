@@ -40,8 +40,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
-import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource

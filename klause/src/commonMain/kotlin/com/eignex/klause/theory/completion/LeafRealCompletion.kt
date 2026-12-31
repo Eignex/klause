@@ -33,7 +33,7 @@ import com.eignex.klause.theory.TheoryLeafLinearEncoding
 import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
 
 // Completes a local-search candidate the way a backtrack leaf is completed: pin every Boolean and integer column
 // and solve the residual LP over the continuous columns. The candidate's own continuous values are only guesses.

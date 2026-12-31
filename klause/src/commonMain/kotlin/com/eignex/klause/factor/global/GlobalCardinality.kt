@@ -4,11 +4,11 @@ import com.eignex.klause.factor.OptionalFactor
 import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
 import com.eignex.util.arrays.emptyIntArray
 
 /**

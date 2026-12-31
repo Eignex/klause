@@ -8,10 +8,10 @@ import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PooledWorkSource
-import com.eignex.klause.util.WorkCounter
-import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.PooledWorkSource
+import com.eignex.klause.util.work.WorkCounter
+import com.eignex.klause.util.work.WorkCreditPool
 import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.Mutex

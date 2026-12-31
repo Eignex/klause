@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.quadratic
 
-import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticExecution
 import com.eignex.util.numbers.BigFraction
 
 internal enum class QuadraticStop { CANCELLED, WORK_LIMIT, MATRIX_LIMIT }

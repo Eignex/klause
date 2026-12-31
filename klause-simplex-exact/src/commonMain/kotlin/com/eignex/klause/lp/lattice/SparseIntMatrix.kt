@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.lattice
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.sortedRowTerms
+import com.eignex.klause.util.rows.sortedRowTerms
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap

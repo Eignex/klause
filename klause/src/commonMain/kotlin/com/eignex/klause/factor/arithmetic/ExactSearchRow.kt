@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -12,6 +11,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.intDigitCodes
+import com.eignex.klause.ir.structural.FactorKind
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.lcm

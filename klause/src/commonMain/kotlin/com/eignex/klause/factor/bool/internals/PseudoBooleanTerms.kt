@@ -5,7 +5,6 @@ import com.eignex.klause.factor.coalesceLongTerms
 import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.UnitConsts
@@ -13,6 +12,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.structural.KeySink
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException

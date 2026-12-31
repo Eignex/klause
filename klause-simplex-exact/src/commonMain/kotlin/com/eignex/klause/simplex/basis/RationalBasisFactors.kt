@@ -2,7 +2,7 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeSource

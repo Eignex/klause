@@ -5,8 +5,8 @@ import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.linear.LinearRowSet
 import com.eignex.klause.ir.linearRows
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

@@ -3,7 +3,7 @@ package com.eignex.klause.bound
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.klause.util.linearRowActivity
+import com.eignex.klause.util.rows.linearRowActivity
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact

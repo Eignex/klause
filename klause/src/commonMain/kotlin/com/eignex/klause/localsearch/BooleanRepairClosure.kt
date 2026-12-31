@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.paused
+import com.eignex.klause.util.work.paused
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

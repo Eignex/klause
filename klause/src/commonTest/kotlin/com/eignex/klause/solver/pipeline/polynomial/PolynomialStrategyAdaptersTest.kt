@@ -43,7 +43,7 @@ import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

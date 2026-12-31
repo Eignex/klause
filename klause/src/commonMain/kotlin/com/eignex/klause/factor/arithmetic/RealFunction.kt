@@ -1,12 +1,12 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.structural.FactorKind
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.acos

@@ -2,9 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntVars
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -12,6 +10,8 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 
 /**
  * `increasing(xs)` — the integer chain `xs(0) ⟨≤|<⟩ xs(1) ⟨≤|<⟩ … ⟨≤|<⟩ xs(n−1)`. [strict] selects

@@ -4,8 +4,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.linear.LinearRowSet
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.acceptNullable
@@ -21,9 +21,9 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.isAtLeast
-import com.eignex.klause.util.isAtMost
-import com.eignex.klause.util.sumDown
+import com.eignex.klause.util.numeric.isAtLeast
+import com.eignex.klause.util.numeric.isAtMost
+import com.eignex.klause.util.numeric.sumDown
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException

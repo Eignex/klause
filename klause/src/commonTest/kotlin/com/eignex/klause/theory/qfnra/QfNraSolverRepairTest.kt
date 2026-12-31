@@ -7,8 +7,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

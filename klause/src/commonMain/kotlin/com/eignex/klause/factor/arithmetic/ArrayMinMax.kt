@@ -2,12 +2,10 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -15,6 +13,8 @@ import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 
 /**
  * `result = max(xs)` or `result = min(xs)` over integer or real coordinates.

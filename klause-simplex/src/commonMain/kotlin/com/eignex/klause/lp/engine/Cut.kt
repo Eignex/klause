@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.numbers.BigFraction
 
 // A valid inequality over structural LP columns: it never removes an integer-feasible point. `global` cuts hold for

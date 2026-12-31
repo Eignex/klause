@@ -164,14 +164,6 @@ open class ExecutionControl(
         if (this === stop || (stop is PreparationStop && this === stop.containingStop)) stop
         else this or stop
 
-    // Count direct charges alone, or include settlements from admitted arithmetic work.
-    @InternalKlauseApi
-    fun counting(record: (Long) -> Unit): ExecutionControl = CountingControl(this, record, includeAdmitted = false)
-
-    @InternalKlauseApi
-    fun countingAdmitted(record: (Long) -> Unit): ExecutionControl =
-        CountingControl(this, record, includeAdmitted = true)
-
     /** Require both stop conditions, retaining this execution's accounting owner. */
     infix fun and(other: ExecutionControl): ExecutionControl {
         val owner = this

@@ -33,7 +33,6 @@ import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.resources.SliceControl
 import com.eignex.klause.solver.resources.THEORY_WORK_PER_NODE
-import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
@@ -59,9 +58,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.floorDouble
+import com.eignex.klause.util.numeric.floorDouble
+import com.eignex.klause.util.numeric.toLongOrNull
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -171,7 +170,7 @@ internal class ResumableMinimize(
     }
     internal fun componentWork(): Long = if (::finite.isInitialized) finite.componentWork() else 0L
     private val slice = SliceBudget(
-        { sink.search.searchWork + (clausePrimal?.work ?: 0L) },
+        { sink.search.nodeCount + (clausePrimal?.work ?: 0L) },
         { lpWork },
         propagationWork,
         preparationBudget,
@@ -751,7 +750,7 @@ internal class ResumableMinimize(
     }
 
     private fun nonPrimalWork(): Long {
-        val search = sink.search.searchWork
+        val search = sink.search.nodeCount
         return saturatedAdd(
             saturatedAdd(
                 saturatedAdd(search, lpWork / LP_WORK_PER_NODE),

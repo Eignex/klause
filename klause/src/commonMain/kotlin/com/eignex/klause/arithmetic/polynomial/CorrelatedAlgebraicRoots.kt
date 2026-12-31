@@ -2,11 +2,11 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicLift
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.complete
-import com.eignex.klause.util.mapStored
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.mapStored
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 
 internal class AlgebraicSpecialization(val base: AlgebraicReal, coefficients: List<RationalPolynomial>) {

@@ -6,7 +6,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.factor.compressViolation
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.numeric.ceilDivLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntLongMap
 import com.eignex.util.collections.LongArrayList

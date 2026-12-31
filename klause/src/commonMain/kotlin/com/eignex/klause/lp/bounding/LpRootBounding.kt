@@ -27,10 +27,10 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
-import com.eignex.klause.util.WorkStep
-import com.eignex.klause.util.lowerBoundDouble
+import com.eignex.klause.util.numeric.lowerBoundDouble
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.math.abs

@@ -4,15 +4,15 @@ import com.eignex.klause.util.AlgebraicArithmeticFactory
 import com.eignex.klause.util.AlgebraicArithmeticSession
 import com.eignex.klause.util.AlgebraicImage
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.SparseCoefficients
-import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.complete
-import com.eignex.klause.util.forEachStored
-import com.eignex.klause.util.mapStored
+import com.eignex.klause.util.real.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.SparseCoefficients
+import com.eignex.klause.util.real.forEachStored
+import com.eignex.klause.util.real.mapStored
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.powerBySquaring
 

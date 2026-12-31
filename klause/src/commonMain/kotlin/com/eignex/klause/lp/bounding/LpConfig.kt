@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.config.emphasisOf
+import com.eignex.klause.config.parseEmphasisSpec
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
-import com.eignex.klause.util.emphasisOf
-import com.eignex.klause.util.parseEmphasisSpec
 
 /**
  * Cost tier of an LP-relaxation technique, the LP analogue of [com.eignex.klause.presolve.PresolveTiming].

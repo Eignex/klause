@@ -29,7 +29,8 @@ import com.eignex.klause.theory.AbsRealCompletion.Result
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.counting
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a fixed discrete point by an exact search over the linear encodings of the

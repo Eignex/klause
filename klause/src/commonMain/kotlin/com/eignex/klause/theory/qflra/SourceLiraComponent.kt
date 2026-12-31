@@ -1,12 +1,12 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.linear.ExactRowForm
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpSolveContext

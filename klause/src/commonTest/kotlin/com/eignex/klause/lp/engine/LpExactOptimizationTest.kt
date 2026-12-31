@@ -3,9 +3,9 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
-import com.eignex.klause.util.immediateWork
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
+import com.eignex.klause.util.work.immediateWork
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl

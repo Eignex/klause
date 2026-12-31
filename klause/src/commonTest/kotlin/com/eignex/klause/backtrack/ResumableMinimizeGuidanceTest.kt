@@ -34,7 +34,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

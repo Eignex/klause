@@ -1,10 +1,10 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.DEFAULT_EQUILIBRATION_PASSES
-import com.eignex.klause.util.equilibrateByPowersOfTwo
+import com.eignex.klause.util.numeric.DEFAULT_EQUILIBRATION_PASSES
+import com.eignex.klause.util.numeric.equilibrateByPowersOfTwo
+import com.eignex.klause.util.numeric.roundedBinaryLog
 import com.eignex.klause.util.powerOfTwo
-import com.eignex.klause.util.roundedBinaryLog
 import kotlin.math.abs
 
 @InternalKlauseApi

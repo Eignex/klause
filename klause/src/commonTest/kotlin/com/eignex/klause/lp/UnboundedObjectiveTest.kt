@@ -1,10 +1,10 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.linear.ExactWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

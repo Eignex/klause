@@ -1,6 +1,6 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.ir.add
+import com.eignex.klause.ir.linear.add
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -8,8 +8,8 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
 // A row is bounded from both sides exactly when no direction of the recession cone `Ax <= 0` decreases it.

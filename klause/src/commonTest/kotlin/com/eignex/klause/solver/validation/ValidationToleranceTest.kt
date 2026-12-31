@@ -2,7 +2,7 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.semantic
-import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.numeric.MeasuredReal
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

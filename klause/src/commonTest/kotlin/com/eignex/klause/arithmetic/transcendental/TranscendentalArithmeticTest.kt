@@ -1,8 +1,8 @@
 package com.eignex.klause.arithmetic.transcendental
 
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

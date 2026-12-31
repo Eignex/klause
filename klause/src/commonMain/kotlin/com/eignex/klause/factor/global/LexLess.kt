@@ -2,12 +2,12 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 
 /**
  * `lex_less(xs, ys)` / `lex_lesseq(xs, ys)` — lexicographic ordering on int vectors. [strict] =

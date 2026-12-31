@@ -12,9 +12,9 @@ import com.eignex.klause.lp.engine.LpRowPremises
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.lp.statesLowerBound
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
-import com.eignex.klause.util.constructionIntArray
-import com.eignex.klause.util.constructionLongArray
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.constructionIntArray
+import com.eignex.klause.util.work.constructionLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap

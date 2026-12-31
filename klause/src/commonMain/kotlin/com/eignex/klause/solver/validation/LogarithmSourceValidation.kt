@@ -2,7 +2,7 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.real.RationalInterval
 import com.eignex.util.numbers.BigFraction
 
 internal fun logarithmValueBounds(

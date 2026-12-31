@@ -9,7 +9,6 @@ import com.eignex.klause.factor.bool.toPbOp
 import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
@@ -22,6 +21,7 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.structural.FactorKind
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
 import kotlin.concurrent.Volatile

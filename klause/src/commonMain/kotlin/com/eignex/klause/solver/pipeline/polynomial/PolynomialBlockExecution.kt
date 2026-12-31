@@ -57,8 +57,9 @@ import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.numeric.approximateDouble
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.saturatedAdd

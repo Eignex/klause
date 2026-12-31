@@ -11,10 +11,10 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -18,7 +18,7 @@ import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.rawBoolValue
 import com.eignex.klause.solver.search.rawLiteralTruth
 import com.eignex.klause.solver.search.toCheck
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap

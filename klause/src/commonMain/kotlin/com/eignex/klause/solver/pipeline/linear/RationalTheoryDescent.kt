@@ -49,7 +49,7 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
-import com.eignex.klause.util.floorDouble
+import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource

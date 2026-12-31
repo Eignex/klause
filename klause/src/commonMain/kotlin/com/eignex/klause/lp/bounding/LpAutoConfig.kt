@@ -39,7 +39,7 @@ import com.eignex.klause.lp.relaxation.TimeIndexedWindowAccumulator
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 

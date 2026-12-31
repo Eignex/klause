@@ -22,8 +22,8 @@ import com.eignex.klause.lp.primal.pumpRounds
 import com.eignex.klause.lp.primal.resultBelow
 import com.eignex.klause.lp.primal.rinsAgreementTolerance
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

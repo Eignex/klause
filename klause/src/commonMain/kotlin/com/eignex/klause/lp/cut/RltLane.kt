@@ -5,10 +5,10 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
-import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.outwardAddUpper
-import com.eignex.klause.util.sortedRowTerms
+import com.eignex.klause.util.rows.SparseLongRow
+import com.eignex.klause.util.rows.addTerm
+import com.eignex.klause.util.rows.sortedRowTerms
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.sortedKeys

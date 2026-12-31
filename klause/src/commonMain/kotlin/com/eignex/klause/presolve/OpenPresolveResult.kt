@@ -24,7 +24,7 @@ import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.numeric.ceilDivLong
 import com.eignex.util.collections.Bits
 import kotlin.math.abs
 import kotlin.math.floor

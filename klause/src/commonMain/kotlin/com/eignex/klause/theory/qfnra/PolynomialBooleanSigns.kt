@@ -4,7 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.awaitResult
 
 internal class PolynomialBooleanSigns(
     private val nodes: List<FormulaNode>,

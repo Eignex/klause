@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.LinearForm
@@ -18,6 +17,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
 import com.eignex.klause.openBounds
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider

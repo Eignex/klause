@@ -50,7 +50,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
 import com.eignex.util.numbers.BigFraction
 
 internal fun executeNumericalNonlinearInteger(

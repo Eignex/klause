@@ -12,7 +12,7 @@ import com.eignex.klause.bnb.SpatialObjective
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
-import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

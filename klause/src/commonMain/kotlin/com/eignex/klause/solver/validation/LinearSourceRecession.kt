@@ -22,9 +22,9 @@ import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.isPowerOfTwo
-import com.eignex.klause.util.outwardInterval
-import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.tightSum
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.tightSum
 import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

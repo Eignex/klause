@@ -1,11 +1,11 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.ir.exactColumnLower
-import com.eignex.klause.ir.exactColumnUpper
-import com.eignex.klause.ir.exactRow
+import com.eignex.klause.ir.linear.exactColumnLower
+import com.eignex.klause.ir.linear.exactColumnUpper
+import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.stats.SourceLpWorkStats
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 

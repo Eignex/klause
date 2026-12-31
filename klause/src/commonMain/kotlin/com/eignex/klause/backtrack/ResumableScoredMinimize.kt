@@ -13,7 +13,6 @@ import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.resources.SliceControl
-import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.suppressing
@@ -39,7 +38,7 @@ internal class ResumableScoredMinimize(
 
     // Its LP and propagation readings wait for the traversal below; nothing arms the slice before the first runSlice.
     private val slice: SliceBudget = SliceBudget(
-        { sink.search.searchWork },
+        { sink.search.nodeCount },
         { traversal.lpWork() },
         { traversal.propagationWork() },
         theoryWork = if (params0.componentFactory == null) null else ({ traversal.componentWork() }),

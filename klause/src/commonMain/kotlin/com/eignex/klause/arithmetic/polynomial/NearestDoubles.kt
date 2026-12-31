@@ -1,9 +1,11 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.BinaryRounding
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.complete
+import com.eignex.klause.util.numeric.BinaryRounding
+import com.eignex.klause.util.numeric.binaryRounding
+import com.eignex.klause.util.numeric.nearestDouble
+import com.eignex.klause.util.work.complete
 
 // `values` with each root narrowed under `control` until `AlgebraicReal.nearestDouble` is settled. Each split
 // removes a rounding bound from the isolating interval and lands within one unit in the last place of its midpoint,

@@ -26,7 +26,7 @@ import com.eignex.klause.propagation.rootBakeOutcome
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.theory.hasEncoderRequirements
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

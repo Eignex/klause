@@ -5,7 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.complete
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertFailsWith

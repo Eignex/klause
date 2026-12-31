@@ -1,7 +1,7 @@
 package com.eignex.klause.simplex.exact
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.ExactRationalInequality
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
 // Multipliers orient the equality so its RHS is below the minimum selected by the cited bounds.

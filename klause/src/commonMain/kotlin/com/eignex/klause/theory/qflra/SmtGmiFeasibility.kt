@@ -29,10 +29,10 @@ import com.eignex.klause.lp.engine.refinementCache
 import com.eignex.klause.lp.engine.restrictPreparation
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 

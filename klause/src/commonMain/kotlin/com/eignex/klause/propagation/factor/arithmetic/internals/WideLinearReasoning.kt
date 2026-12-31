@@ -13,7 +13,7 @@ import com.eignex.klause.propagation.factor.arithmetic.IndicatedLinearPropagator
 import com.eignex.klause.propagation.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
 import com.eignex.klause.propagation.factorAt
-import com.eignex.klause.util.linearRowExtrema
+import com.eignex.klause.util.rows.linearRowExtrema
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

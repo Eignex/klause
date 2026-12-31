@@ -72,6 +72,7 @@ import com.eignex.klause.theory.qfnra.followedBy
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.numeric.guideDouble
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BigFraction

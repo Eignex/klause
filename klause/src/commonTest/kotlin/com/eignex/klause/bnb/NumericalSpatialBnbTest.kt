@@ -1,9 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SolveStatsSink

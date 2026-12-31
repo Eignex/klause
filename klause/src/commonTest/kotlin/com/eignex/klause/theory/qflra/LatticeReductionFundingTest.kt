@@ -2,8 +2,8 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -5,7 +5,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 
 internal fun validatePolynomialEncodingCoordinates(
     formula: PolynomialRealFormula?,

@@ -1,7 +1,7 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.util.emphasisOf
-import com.eignex.klause.util.parseEmphasisSpec
+import com.eignex.klause.config.emphasisOf
+import com.eignex.klause.config.parseEmphasisSpec
 
 // Public preset defaults for bake-time SAC `propagate` call caps on PresolveEmphasis; pipeline execution
 // additionally bounds integer SAC work through a PresolveBudget slice.

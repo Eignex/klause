@@ -2,16 +2,16 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.StreamingKeySink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.addExactOrNull
 

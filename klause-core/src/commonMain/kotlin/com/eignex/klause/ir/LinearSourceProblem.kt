@@ -2,6 +2,7 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ToleranceRowScale
 
 /** A numerical declaration with its original rational bounds and coordinate identity. */
 data class LinearSourceVariable(

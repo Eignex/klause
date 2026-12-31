@@ -7,7 +7,8 @@ import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.requireMatchingSemantics
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.paused
+import com.eignex.klause.util.numeric.nearestDouble
+import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.storage.copyWordsFrom

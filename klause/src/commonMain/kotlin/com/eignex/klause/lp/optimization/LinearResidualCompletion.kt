@@ -14,8 +14,8 @@ import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.engine.verifyExactBasis
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
 // One residual owns its continuation and terminal result; changed exact rows retire both.

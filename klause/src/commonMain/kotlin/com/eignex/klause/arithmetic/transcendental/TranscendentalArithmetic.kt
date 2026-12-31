@@ -3,10 +3,10 @@ package com.eignex.klause.arithmetic.transcendental
 import com.eignex.klause.arithmetic.nonlinear.ExactBoxArithmetic
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.machinPi
+import com.eignex.klause.util.real.machinPi
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus

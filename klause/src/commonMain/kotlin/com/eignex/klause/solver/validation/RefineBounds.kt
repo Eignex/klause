@@ -6,7 +6,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.real.RationalInterval
 
 // Encloses a value with twice the series terms per round until `decided` accepts the interval. The last interval,
 // `fallback` before there is one, when the terms or the arithmetic run out, and null when stopped. A round whose

@@ -3,12 +3,12 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.toIntIntMap
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.structural.FactorKind
+import com.eignex.klause.ir.structural.KeySink
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.MutableIntIntMap

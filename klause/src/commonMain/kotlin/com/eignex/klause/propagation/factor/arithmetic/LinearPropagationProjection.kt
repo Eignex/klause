@@ -4,8 +4,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.linear.LinearRowSet
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator

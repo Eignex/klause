@@ -20,7 +20,7 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.kumulant.core.Concurrency
 
 internal class TranscendentalPortfolioInvocation(

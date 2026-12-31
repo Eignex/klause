@@ -6,8 +6,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.complete
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 
 internal class PreparedPolynomialRoot(

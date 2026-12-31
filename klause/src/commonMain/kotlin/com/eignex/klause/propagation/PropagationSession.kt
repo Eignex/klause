@@ -18,8 +18,8 @@ import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.prepared
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.prepared
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

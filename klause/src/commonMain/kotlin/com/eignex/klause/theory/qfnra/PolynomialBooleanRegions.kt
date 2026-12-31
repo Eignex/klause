@@ -8,7 +8,7 @@ import com.eignex.klause.solver.search.BooleanRegionResult
 import com.eignex.klause.solver.search.BooleanRegionSearch
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.awaitResult
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap

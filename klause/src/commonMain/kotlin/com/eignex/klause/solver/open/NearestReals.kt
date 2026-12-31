@@ -12,6 +12,7 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.approximateDouble
 
 // This point with each algebraic real coordinate narrowed under `control` toward its nearest binary64 value, which
 // becomes its approximate coordinate; see `narrowToNearestDoubles`. The narrowed intervals are kept, so every reader

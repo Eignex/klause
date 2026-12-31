@@ -9,8 +9,8 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

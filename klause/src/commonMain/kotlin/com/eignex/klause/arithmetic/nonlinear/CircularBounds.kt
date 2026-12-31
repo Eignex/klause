@@ -1,11 +1,11 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
-import com.eignex.klause.util.machinPi
-import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.outwardSum
+import com.eignex.klause.util.real.CircularFunction
+import com.eignex.klause.util.real.machinPi
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

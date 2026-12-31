@@ -52,8 +52,8 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
 
 /**
  * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].

@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.isExactProduct
-import com.eignex.klause.util.isExactSum
+import com.eignex.klause.util.numeric.isExactProduct
+import com.eignex.klause.util.numeric.isExactSum
 
 // Records whether any binary64 sum or product rounded. An operation outside the range of the error-free checks counts
 // as rounded, which only sends a value to the exact rational recomputation.

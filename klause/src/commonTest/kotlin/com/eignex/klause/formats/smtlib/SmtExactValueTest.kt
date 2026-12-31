@@ -2,8 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times

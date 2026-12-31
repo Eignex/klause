@@ -2,12 +2,12 @@ package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.RowActivityEnd
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.sumUp
+import com.eignex.klause.util.numeric.sumUp
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.RowActivityEnd
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

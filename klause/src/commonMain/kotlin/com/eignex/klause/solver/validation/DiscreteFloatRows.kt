@@ -6,6 +6,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.counting
 import com.eignex.util.collections.IntArrayList
 
 // The rows of `problem` with binary64 constants over integers and Booleans alone. They have no propagator, and an LP

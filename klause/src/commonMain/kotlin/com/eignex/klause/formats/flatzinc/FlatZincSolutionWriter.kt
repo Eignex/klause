@@ -9,6 +9,8 @@ import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.publicationNarrowing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.approximateDouble
+import com.eignex.klause.util.numeric.nearestDouble
 
 /** Render one solved sample in FlatZinc output format. */
 fun writeFlatZincSolution(program: FlatZincProgram, sample: Sample, outputObjective: Boolean = false): String =

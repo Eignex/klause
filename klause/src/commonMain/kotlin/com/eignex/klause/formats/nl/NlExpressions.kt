@@ -25,9 +25,9 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.constantRationalPower
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.graph.foldGraph
 import com.eignex.util.graph.foldTree
 import com.eignex.util.graph.postOrder

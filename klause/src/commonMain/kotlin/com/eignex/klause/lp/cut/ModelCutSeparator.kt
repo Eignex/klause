@@ -23,9 +23,9 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.minusProductUp
 import com.eignex.klause.lp.engine.mixedIntegerTableauCuts
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.exactLongOrNull
-import com.eignex.klause.util.sortedNonzeroRowColumns
+import com.eignex.klause.util.numeric.exactLongOrNull
+import com.eignex.klause.util.rows.SparseLongRow
+import com.eignex.klause.util.rows.sortedNonzeroRowColumns
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet

@@ -10,11 +10,11 @@ import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 
 internal class CheckedSymbolicObjective(val value: ExactRealValue, val bounds: RationalEnclosure)

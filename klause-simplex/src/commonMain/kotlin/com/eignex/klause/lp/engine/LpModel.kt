@@ -1,12 +1,12 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.columnOrder
-import com.eignex.klause.util.isExactDouble
-import com.eignex.klause.util.mergeColumns
-import com.eignex.klause.util.sortedNonzeroRowColumns
-import com.eignex.klause.util.toLongOrNull
+import com.eignex.klause.util.numeric.isExactDouble
+import com.eignex.klause.util.numeric.toLongOrNull
+import com.eignex.klause.util.rows.SparseLongRow
+import com.eignex.klause.util.rows.columnOrder
+import com.eignex.klause.util.rows.mergeColumns
+import com.eignex.klause.util.rows.sortedNonzeroRowColumns
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
