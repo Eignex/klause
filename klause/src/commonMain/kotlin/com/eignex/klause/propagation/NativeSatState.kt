@@ -1221,7 +1221,7 @@ internal class NativeSatState(
                 val lIdx = if (slot0IsFalse) i0 else i1
                 val otherIdx = if (slot0IsFalse) i1 else i0
                 val otherLit = lits[litStart + otherIdx]
-                val otherTruth = watchTruth(otherLit, truthPage)
+                val otherTruth = if (otherLit == blocker) blockerTruth else watchTruth(otherLit, truthPage)
                 work++
                 if (otherTruth == 2 - (otherLit and 1)) {
                     if (directEntries != null) {
