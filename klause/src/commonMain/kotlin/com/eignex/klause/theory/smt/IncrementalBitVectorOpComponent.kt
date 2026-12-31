@@ -1009,7 +1009,6 @@ internal class IncrementalBitVectorOpComponent(
         start: Int,
         width: Int,
     ): Long {
-        if (dense == null) return packWordLeafSlow(context, bits, start, width)
         var word = 0L
         val gen = checkGeneration
         val canCacheRun = !producerIndex.hasOverwrites
@@ -1018,36 +1017,22 @@ internal class IncrementalBitVectorOpComponent(
         var lastLast = -1
         for (i in 0 until width) {
             val lit = bits[start + i]
-            val truth = denseLiteralTruth(dense, lit)
-            val v = lit ushr 1
-            val cached = lastProducer
-            val bit = when {
-                truth >= 0 -> truth != 0
-                cached != null && v in lastBase..lastLast -> cached.cachedBit(v - lastBase) == Lit.isPositive(lit)
-                else -> {
-                    val producer = evaluatedProducerOf(v, gen)
-                    if (producer != null && canCacheRun && producer.resultBaseVar >= 0) {
-                        lastProducer = producer
-                        lastBase = producer.resultBaseVar
-                        lastLast = lastBase + producer.result.size - 1
-                    }
-                    unassignedBitTruth(lit, v, producer)
-                }
+            val truth = trailLiteralTruth(context, dense, lit)
+            if (truth >= 0) {
+                word = word or (truth.toLong() shl i)
+                continue
             }
-            if (bit) word = word or (1L shl i)
-        }
-        return word
-    }
-
-    private fun packWordLeafSlow(
-        context: SearchContext,
-        bits: IntArray,
-        start: Int,
-        width: Int,
-    ): Long {
-        var word = 0L
-        for (i in 0 until width) {
-            if (leafTruth(context, null, bits[start + i])) word = word or (1L shl i)
+            val v = lit ushr 1
+            val producer = if (v in lastBase..lastLast) lastProducer else {
+                val current = evaluatedProducerOf(v, gen)
+                if (current != null && canCacheRun && current.resultBaseVar >= 0) {
+                    lastProducer = current
+                    lastBase = current.resultBaseVar
+                    lastLast = lastBase + current.result.size - 1
+                }
+                current
+            }
+            if (unassignedBitTruth(lit, v, producer)) word = word or (1L shl i)
         }
         return word
     }
