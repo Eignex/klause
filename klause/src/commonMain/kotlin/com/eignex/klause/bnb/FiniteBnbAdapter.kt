@@ -955,14 +955,10 @@ internal class FiniteBnbAdapter(
         if (resumeInitialCuts && lpConfig.resolved(LpTechnique.CUTS) && !globalUnsat &&
             !rootLp.isFallback && !stop()
         ) {
-            val cutStop = stop.shorten(tuning.rootCutSliceFraction)
-            val syntheticRoot = BnbNode.root(
-                bound = rootLp.certifiedBound,
-                exactBound = rootLp.exactBound,
-                basis = rootLp.basis,
-                lpObjective = rootLp.objective,
+            val cutResult = separateRootCutsAtRestart(
+                rootLp, stop, resumeInitial = true, maxRounds = maxRootCutRounds(),
             )
-            when (val cutResult = resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)) {
+            when (cutResult) {
                 is BnbNodeLpResult.Infeasible -> globalUnsat = true
                 is BnbNodeLpResult.Optimal -> if (!cutResult.isFallback) {
                     recordRestartDualBound(cutResult.certifiedBound, cutResult.exactBound, observeAsRootBound = true)
@@ -1046,38 +1042,9 @@ internal class FiniteBnbAdapter(
             lpConfig.resolved(LpTechnique.CUTS) && !rootLp.isFallback && !stop()
         ) {
             val cutsBefore = rootCutsAddedCount
-            val cutStop = stop.shorten(tuning.rootCutSliceFraction)
-            val syntheticRoot = BnbNode.root(
-                bound = rootLp.certifiedBound,
-                exactBound = rootLp.exactBound,
-                basis = rootLp.basis,
-                lpObjective = rootLp.objective,
+            val cutResult = separateRootCutsAtRestart(
+                rootLp, stop, resumeInitialCuts, if (resumeInitialCuts) maxRootCutRounds() else maxExtraRounds,
             )
-            val allowExport = !hasAssumptions && !importedPeerDeductions
-            val cutResult = if (resumeInitialCuts) {
-                resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)
-            } else {
-                rootCuts.separateExtraAtRestart(
-                    syntheticRoot = syntheticRoot,
-                    rootLp = rootLp,
-                    maxExtraRounds = maxExtraRounds,
-                    cutStop = cutStop,
-                    nextRowId = ::takeCutRowId,
-                    separateStructure = { round, point, sepStop ->
-                        separateStructuralCuts(round, point.primal, sepStop, allowExport)
-                    },
-                    admit = { cut ->
-                        val intCut = cut.integerCut
-                        intCut == null || addToCutPool(
-                            intCut, relaxation, allowGlobalExport = cut.global && allowExport,
-                        )
-                    },
-                    stopBeforeRound = ::isIntegralRootOptimum,
-                    resolveRootPausable = ::resolveRootNodePausable,
-                    resolveRootSync = { target, basis, sepStop -> resolveNode(target, basis, LpRoute.ROOT, sepStop) },
-                    onGlobalRowsAppended = ::publishAppendedRootCuts,
-                )
-            }
             cutsAdded = rootCutsAddedCount - cutsBefore
             when (cutResult) {
                 is BnbNodeLpResult.Infeasible -> {
@@ -1099,16 +1066,25 @@ internal class FiniteBnbAdapter(
         return BnbInRootRestartOutcome(probeFixings = probeFixings, cutsAdded = cutsAdded)
     }
 
-    private fun resumeInitialRootCutsAtRestart(
-        syntheticRoot: BnbNode,
+    private fun separateRootCutsAtRestart(
         rootLp: BnbNodeLpResult.Optimal,
-        cutStop: ExecutionControl,
+        stop: ExecutionControl,
+        resumeInitial: Boolean,
+        maxRounds: Int,
     ): BnbNodeLpResult {
+        val cutStop = stop.shorten(tuning.rootCutSliceFraction)
+        val syntheticRoot = BnbNode.root(
+            bound = rootLp.certifiedBound,
+            exactBound = rootLp.exactBound,
+            basis = rootLp.basis,
+            lpObjective = rootLp.objective,
+        )
         val allowExport = !hasAssumptions && !importedPeerDeductions
-        return rootCuts.resumeInitialAtRestart(
+        return rootCuts.separateAtRestart(
             syntheticRoot = syntheticRoot,
             rootLp = rootLp,
-            maxRounds = maxRootCutRounds(),
+            resumeInitial = resumeInitial,
+            maxRounds = maxRounds,
             cutStop = cutStop,
             nextRowId = ::takeCutRowId,
             separateStructure = { round, point, sepStop ->
