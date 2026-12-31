@@ -41,7 +41,7 @@ internal class MatrixPassState(
 
     var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
-    val parallelRows = MatrixParallelRows()
+    val parallelRows = MatrixParallelRows(skipClauses = PresolvePass.SUBSUME_CLAUSES in passes)
     val subsets = SubsetDomination()
     val subsetCursor = MatrixChangeCursor()
     val cliqueCursor = MatrixChangeCursor()

@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.stableMergeSort
 import com.eignex.util.collections.GenerationMarks
@@ -99,24 +100,89 @@ internal object BoundedVariableElimination {
             val occ = matrix.occurrences
             val candidates = IntArrayList()
             val degrees = IntArray(nb)
+            var minDeg = Int.MAX_VALUE
+            var maxDeg = 0
             for (v in 0 until nb) {
                 if (eligible[v]) {
                     val deg = occ.boolDegree(v)
                     if (deg > 0) {
                         candidates.add(v)
                         degrees[v] = deg
+                        if (deg < minDeg) minDeg = deg
+                        if (deg > maxDeg) maxDeg = deg
                     }
                 }
                 if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
             }
-            val src = candidates.toIntArray()
             if (currentControl()()) pauseAt(0L)
-            if (src.size <= 1) return@advance src
-            stableMergeSort(src, IntArray(src.size), { a, b -> degrees[a] <= degrees[b] }) {
-                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
-            }
+            if (candidates.size <= 1 || minDeg == maxDeg) return@advance candidates.toIntArray()
+            bucketSortByDegree(candidates, degrees, minDeg, maxDeg, currentControl)
         } ?: return null
         return if (control()) null else order
+    }
+
+    // Counting sort over degrees shifted by minDeg, capped at candidates.size so high-degree outliers stay O(n)
+    // in memory and prefix-sum work while preserving ascending variable-ID tie-breaking.
+    private suspend fun WorkCursor<IntArray>.bucketSortByDegree(
+        candidates: IntArrayList,
+        degrees: IntArray,
+        minDeg: Int,
+        maxDeg: Int,
+        currentControl: () -> ExecutionControl,
+    ): IntArray {
+        val n = candidates.size
+        val bucketLimit = minOf(maxDeg - minDeg, n)
+        val counts = IntArray(bucketLimit + 1)
+        var overflowCount = 0
+        for (i in 0 until n) {
+            val d = degrees[candidates[i]] - minDeg
+            if (d <= bucketLimit) counts[d]++ else overflowCount++
+            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+        }
+        var offset = 0
+        for (b in 0..bucketLimit) {
+            val count = counts[b]
+            counts[b] = offset
+            offset += count
+            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+        }
+        val out = IntArray(n)
+        val overflow = if (overflowCount > 0) IntArray(overflowCount) else null
+        var overflowPos = 0
+        for (i in 0 until n) {
+            val v = candidates[i]
+            val d = degrees[v] - minDeg
+            if (d <= bucketLimit) {
+                out[counts[d]++] = v
+            } else {
+                checkNotNull(overflow)[overflowPos++] = v
+            }
+            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+        }
+        if (overflow != null) {
+            appendOverflow(overflow, degrees, out, offset, currentControl)
+        }
+        return out
+    }
+
+    private suspend fun WorkCursor<IntArray>.appendOverflow(
+        overflow: IntArray,
+        degrees: IntArray,
+        out: IntArray,
+        offset: Int,
+        currentControl: () -> ExecutionControl,
+    ) {
+        val sorted = if (overflow.size <= 1) {
+            overflow
+        } else {
+            stableMergeSort(overflow, IntArray(overflow.size), { a, b -> degrees[a] <= degrees[b] }) {
+                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+            }
+        }
+        for (i in sorted.indices) {
+            out[offset + i] = sorted[i]
+            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+        }
     }
 
     private enum class Outcome { KEPT, ELIMINATED, STOPPED, REFUTED }

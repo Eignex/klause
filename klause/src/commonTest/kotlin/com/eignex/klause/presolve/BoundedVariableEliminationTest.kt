@@ -476,4 +476,79 @@ class BoundedVariableEliminationTest {
         assertFalse(resumed.interrupted)
         assertTrue(matrix.isLive(clauses.size))
     }
+
+    @Test
+    fun `bve should eliminate candidates in stable ascending degree order across dense and sparse degrees`() {
+        val cases = listOf(
+            intArrayOf(2, 2, 2, 2),
+            intArrayOf(3, 1, 3, 2, 1, 2),
+            intArrayOf(20, 2, 15, 2, 20, 15),
+        )
+        for (degrees in cases) {
+            val guard = degrees.size
+            val clauses = ArrayList<Clause>()
+            for (v in degrees.indices) {
+                repeat(degrees[v]) { clauses.add(clause(pos(v), pos(guard))) }
+            }
+            val problem = Problem(guard + 1, 0, emptyArray(), clauses)
+            val expected = degrees.indices.sortedWith(compareBy({ degrees[it] }, { it }))
+
+            val matrix = unseededMatrix(problem)
+            val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(guard))
+            assertTrue(result.changed)
+            assertFalse(result.interrupted)
+            val actual = matrix.composedRebuilds().steps.asReversed()
+                .map { (it as RebuildStep.SatisfyClauses).variable }
+            assertEquals(expected, actual)
+
+            // Resuming across short grants inside bucket sorting must yield the exact same stable order.
+            val resumedMatrix = unseededMatrix(problem)
+            val resumedCursor = resumedMatrix.newCursor()
+            val resume = BveResume()
+            var completed = false
+            for (grant in 0 until 256) {
+                val slice = BoundedVariableElimination.eliminateOnMatrix(
+                    resumedMatrix,
+                    resumedCursor,
+                    setOf(guard),
+                    PresolveBudget(120L).orSpent(ExecutionControl.Never),
+                    resume,
+                )
+                if (!slice.interrupted) {
+                    completed = true
+                    break
+                }
+            }
+            assertTrue(completed)
+            val resumedActual = resumedMatrix.composedRebuilds().steps.asReversed()
+                .map { (it as RebuildStep.SatisfyClauses).variable }
+            assertEquals(expected, resumedActual)
+        }
+    }
+
+    @Test
+    fun `bve candidate ordering should fit a linear work budget on wide models`() {
+        val count = 2048
+        val guard = count
+        val clauses = ArrayList<Clause>(count * 2)
+        for (v in 0 until count) {
+            val deg = if (v and 1 == 0) 2 else 1
+            repeat(deg) { clauses.add(clause(pos(v), pos(guard))) }
+        }
+        val problem = Problem(guard + 1, 0, emptyArray(), clauses)
+        val matrix = unseededMatrix(problem)
+        // Clean-clause scan (~31k) plus linear bucket sort (~61k) fits well inside 130k, leaving budget to
+        // eliminate candidates, whereas an O(n log n) merge sort (~220k total) would stop before any pivot.
+        val budget = PresolveBudget(130_000L)
+
+        val result = BoundedVariableElimination.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            setOf(guard),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertTrue(result.changed)
+        assertTrue(matrix.liveSlotCount < clauses.size)
+    }
 }

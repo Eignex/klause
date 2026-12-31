@@ -46,7 +46,9 @@ import kotlin.math.nextUp
 // by max-abs with positive leading coefficient. Under positive source feasibility tolerance, real/relaxed
 // rows stay purely in binary64 arithmetic without touching BigInt/BigFraction and preserve unscaled
 // feasibility tolerance envelopes.
-internal class MatrixParallelRows {
+internal class MatrixParallelRows(
+    private val skipClauses: Boolean = false,
+) {
     private val cursor = MatrixChangeCursor()
     private var owner: MatrixChangeLog? = null
     private var pending: Batch? = null
@@ -145,9 +147,16 @@ internal class MatrixParallelRows {
         PresolveScan(control).use { scan ->
             if (scan.poll()) return MatrixPassResult.INTERRUPTED
             val log = matrix.changeLog
+            val skipClauseSlots = skipsClauses(matrix)
             if (owner !== log || needsRebuild || (pending != null && log.hasPendingSlots(cursor))) {
                 clearIndices()
                 owner = log
+            }
+            if (skipClauseSlots && isClauseOnly(matrix)) {
+                clearIndices()
+                owner = log
+                matrix.syncCursor(cursor)
+                return MatrixPassResult.UNCHANGED
             }
             val batch = pending ?: run {
                 val first = !cursor.hasVisitedSlots
@@ -155,7 +164,7 @@ internal class MatrixParallelRows {
                 Batch(slots, first).also { pending = it }
             }
             val committed = matrix.runTransaction(scan) {
-                if (!indexBatch(matrix, batch, scan)) return@runTransaction null
+                if (!indexBatch(matrix, batch, skipClauseSlots, scan)) return@runTransaction null
                 val reconciled = reconcileBuckets(matrix, batch, scan)
                 if (matrix.infeasible) {
                     needsRebuild = true
@@ -171,7 +180,18 @@ internal class MatrixParallelRows {
         }
     }
 
-    private fun indexBatch(matrix: PresolveMatrix, batch: Batch, scan: PresolveScan): Boolean {
+    private fun skipsClauses(matrix: PresolveMatrix): Boolean =
+        skipClauses && matrix.source.numBoolVars > 0
+
+    private fun isClauseOnly(matrix: PresolveMatrix): Boolean =
+        matrix.liveRowCount == 0 && matrix.liveNonLinearCount == matrix.liveClauseCount
+
+    private fun indexBatch(
+        matrix: PresolveMatrix,
+        batch: Batch,
+        skipClauseSlots: Boolean,
+        scan: PresolveScan,
+    ): Boolean {
         // Remove all obsolete duplicate keys before a replacement can match one of them.
         while (batch.retract < batch.slots.size) {
             if (scan.poll()) return false
@@ -180,7 +200,7 @@ internal class MatrixParallelRows {
         while (batch.next < batch.slots.size) {
             if (scan.poll()) return false
             val slot = batch.slots[batch.next]
-            if (matrix.isLive(slot) && !indexLiveSlot(matrix, slot, scan)) {
+            if (matrix.isLive(slot) && !indexLiveSlot(matrix, slot, skipClauseSlots, scan)) {
                 retractSlot(slot)
                 return false
             }
@@ -376,6 +396,7 @@ internal class MatrixParallelRows {
     private fun indexLiveSlot(
         matrix: PresolveMatrix,
         slot: Int,
+        skipClauseSlots: Boolean,
         scan: PresolveScan,
     ): Boolean {
         val row = matrix.readRow(slot, scan)
@@ -383,6 +404,11 @@ internal class MatrixParallelRows {
             return indexMatrixRow(matrix, slot, row, scan)
         }
         val factor = matrix.factorOrNull(slot) ?: return true
+        // Clauses never enter linear buckets; when clause subsumption is active it handles exact duplicates.
+        if (skipClauseSlots && factor is Clause) {
+            scan.charge(1L)
+            return true
+        }
         return indexNonLinearFactor(matrix, slot, factor, scan)
     }
 
