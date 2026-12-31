@@ -38,18 +38,11 @@ internal fun runBoundsSweeps(
     val sweep = BoundsSweep(lo.size, vars, checkWork)
     val byMin = argsortBy(lo.size) { a, b -> lo[a].compareTo(lo[b]) }
     val byMax = argsortBy(hi.size) { a, b -> hi[a].compareTo(hi[b]) }
-    val firstConflict = sweep.raiseMins(lo, hi, newLo, byMin, byMax)
+    val firstConflict = sweep.raiseMins(lo, hi, newLo, byMin, byMax, sign = 1L)
     if (firstConflict != null) return firstConflict
-    val n = lo.size
-    val negLo = LongArray(n) { -hi[it] }
-    val negHi = LongArray(n) { -lo[it] }
-    val negNewLo = negLo.copyOf()
     reverseBoundsOrder(byMax, hi)
     reverseBoundsOrder(byMin, lo)
-    val secondConflict = sweep.raiseMins(negLo, negHi, negNewLo, byMax, byMin)
-    if (secondConflict != null) return secondConflict
-    for (i in 0 until n) newHi[i] = -negNewLo[i]
-    return null
+    return sweep.raiseMins(hi, lo, newHi, byMax, byMin, sign = -1L)
 }
 
 // Negation reverses the bound order, but ties must keep their input order for conflict recovery.
@@ -76,6 +69,7 @@ private fun BoundsSweep.raiseMins(
     outLo: LongArray,
     minsorted: IntArray,
     maxsorted: IntArray,
+    sign: Long,
 ): IntArray? {
     val n = lo.size
 
@@ -87,8 +81,8 @@ private fun BoundsSweep.raiseMins(
     var j = 0
     while (i < n || j < n) {
         checkWork?.invoke()
-        val nextMin = if (i < n) lo[minsorted[i]] else Long.MAX_VALUE
-        val nextMax = if (j < n) hi[maxsorted[j]] + 1 else Long.MAX_VALUE
+        val nextMin = if (i < n) sign * lo[minsorted[i]] else Long.MAX_VALUE
+        val nextMax = if (j < n) sign * hi[maxsorted[j]] + 1 else Long.MAX_VALUE
         val takeMin = nextMin <= nextMax
         val value = if (takeMin) nextMin else nextMax
         if (nb == 0 || value != last) {
@@ -135,12 +129,12 @@ private fun BoundsSweep.raiseMins(
             return if (vars == null) {
                 emptyIntArray()
             } else {
-                recoverOverfullConflict(lo, hi, vars, minsorted, hi[v], checkWork)
+                recoverOverfullConflict(lo, hi, vars, minsorted, sign * hi[v], sign, checkWork)
             }
         }
         if (h[x] > x) {
             val w = pathmax(h, h[x])
-            if (bounds[w] > outLo[v]) outLo[v] = bounds[w]
+            if (bounds[w] > sign * outLo[v]) outLo[v] = sign * bounds[w]
             pathset(h, x, w, w)
         }
         if (d[z] == bounds[z] - bounds[y]) {
@@ -158,6 +152,7 @@ private fun recoverOverfullConflict(
     vars: IntArray,
     minsorted: IntArray,
     upper: Long,
+    sign: Long,
     checkWork: (() -> Unit)?,
 ): IntArray {
     val n = vars.size
@@ -166,9 +161,9 @@ private fun recoverOverfullConflict(
     for (k in n - 1 downTo 0) {
         checkWork?.invoke()
         val u = minsorted[k]
-        if (hi[u] > upper) continue
+        if (sign * hi[u] > upper) continue
         collected[count++] = vars[u]
-        if (exceedsSpan(count, lo[u], upper)) return collected.copyOf(count)
+        if (exceedsSpan(count, sign * lo[u], upper)) return collected.copyOf(count)
     }
     return vars
 }
