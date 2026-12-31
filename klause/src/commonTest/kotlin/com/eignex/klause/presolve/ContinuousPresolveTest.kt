@@ -16,7 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class PassWindowTest {
+class ContinuousPresolveTest {
     private val source = Problem(5, 0, emptyArray(), listOf(
         clause(pos(0), pos(1)), clause(neg(0), pos(2)), clause(pos(0), pos(1), pos(3)),
         clause(neg(1), pos(4)),
@@ -26,6 +26,7 @@ class PassWindowTest {
     fun `compacting and pinning a fork should leave the live postings and bounds unchanged`() {
         val matrix = assertNotNull(PresolveMatrixCodec.load(source))
         val cursor = matrix.syncedCursor()
+        matrix.freeze()
         val fork = assertNotNull(matrix.fork(ExecutionControl.Never))
         fork.tombstone(0)
         fork.pinBool(1, true)
@@ -36,68 +37,101 @@ class PassWindowTest {
     }
 
     @Test
-    fun `an earlier subsumption should invalidate later deletions and preserve reconstruction`() {
-        val baseline = PresolveConfig.parse("off,+clause-subsume,+bce").withEffort(maxRounds = 1)
-        val serial = PresolvePipeline.prepareSource(source, baseline, presolveBudget = PresolveBudget(10_000_000L))
-        fun run(width: Int): Long {
-            val budget = PresolveBudget(10_000_000L)
-            val config = PresolveConfig.parse("off,+clause-subsume,+bce").withEffort(maxRounds = 1)
-                .withPassLanes(width)
-            val reduced = PresolvePipeline.prepareSource(source, config, presolveBudget = budget)
-            assertFalse(reduced.infeasible)
-            assertEquals(serial.problem.factors.size, reduced.problem.factors.size)
-            assertTrue(reduced.problem.factors.size < source.factors.size)
-            val values = booleanArrayOf(true, false, false, false, false)
-            assertTrue(clausesHold(reduced.problem.factors, values))
-            reduced.rebuild.rebuildInto(values)
-            assertTrue(clausesHold(source.factors, values))
-            assertTrue(budget.invocations.any { it.matrixAnalysis.values.any { value -> value > 0 } })
-            return budget.spent()
-        }
-        assertEquals(run(2), run(4))
+    fun `competing clause passes should preserve reconstruction`() {
+        val budget = PresolveBudget(10_000_000L)
+        val config = PresolveConfig.parse("off,+clause-subsume,+bce").withEffort(maxRounds = 1).withPassLanes(4)
+        val reduced = PresolvePipeline.prepareSource(source, config, presolveBudget = budget)
+        assertFalse(reduced.infeasible)
+        assertTrue(reduced.problem.factors.size < source.factors.size)
+        val values = booleanArrayOf(true, false, false, false, false)
+        assertTrue(clausesHold(reduced.problem.factors, values))
+        reduced.rebuild.rebuildInto(values)
+        assertTrue(clausesHold(source.factors, values))
+        assertTrue(budget.invocations.any { it.matrixAnalysis.isNotEmpty() })
+        assertTrue(budget.invocations.sumOf { it.work } <= budget.spent())
     }
 
     @Test
-    fun `a stopped window should charge discarded trials without publishing`() = executionScope(2) { scope ->
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source))
-        val budget = PresolveBudget(1_000_000L)
-        val passes = listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)
-        val group = PassWindow(passes, false, null, budget, scope, PresolveTuning.DEFAULT)
-        var polls = 0
-        val token = budget.orSpent(ExecutionControl { ++polls >= 2 })
-        group.available = budget.remaining()
-        val result = group.take(passes.first(), matrix, PresolveContext.EMPTY, token, { true }, { error("published") })
-        group.finish()
-        assertTrue(assertNotNull(result).interrupted)
-        assertTrue(budget.spent() > 0)
-        assertEquals(source.factors.size, matrix.liveSlotCount)
-    }
-
-    @Test
-    fun `a failed join check should discard every trial before the next window`() = executionScope(2) { scope ->
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source))
-        val budget = PresolveBudget(1_000_000L)
-        val passes = listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)
-        val group = PassWindow(passes, false, null, budget, scope, PresolveTuning.DEFAULT)
-        group.available = budget.remaining()
-        var polls = 0
-        val token = budget.orSpent(ExecutionControl { if (++polls == 2) throw IllegalArgumentException() else false })
-        assertFailsWith<IllegalArgumentException> {
-            group.take(passes.first(), matrix, PresolveContext.EMPTY, token, { true }, { error("published") })
-        }
-        assertTrue(budget.spent() > 0)
-        assertEquals(source.factors.size, matrix.liveSlotCount)
-        group.available = budget.remaining()
-        val retry = group.take(
-            passes.first(), matrix, PresolveContext.EMPTY, budget.orSpent(ExecutionControl.Never), { true },
-            { assertTrue(it.liveSlotCount < matrix.liveSlotCount) },
+    fun `a stopped queue should settle all admitted work without publishing`() = executionScope(2) { scope ->
+        val grants = ArrayDeque(listOf(1, 2, 3))
+        val returned = mutableListOf<Int>()
+        var stopped = false
+        PassQueue<Int>(scope, ExecutionControl.Never).run(
+            stopped = { stopped },
+            next = { grants.removeFirstOrNull() },
+            short = { false },
+            first = { it == 1 },
+            analyze = { task, _ -> if (task == 1) stopped = true },
+            commit = { error("published") },
+            abandon = { returned.add(it) },
         )
-        assertTrue(assertNotNull(retry).changed)
-        group.finish()
+        assertEquals(listOf(1, 2), returned.sorted())
+        assertEquals(3, grants.single())
     }
 
     @Test
-    fun `saturated callers should join independent windows before returning`() {
+    fun `worker failure should join children and settle both grants`() {
+        val grants = ArrayDeque(listOf(1, 2))
+        val returned = mutableListOf<Int>()
+        assertFailsWith<IllegalArgumentException> {
+            executionScope(2) { scope ->
+                PassQueue<Int>(scope, ExecutionControl.Never).run(
+                    stopped = { false },
+                    next = { grants.removeFirstOrNull() },
+                    short = { false },
+                    analyze = { task, _ -> if (task == 1) throw IllegalArgumentException() },
+                    commit = { returned.add(it) },
+                    abandon = { returned.add(it) },
+                )
+            }
+        }
+        assertEquals(listOf(1, 2), returned.sorted())
+    }
+
+    @Test
+    fun `a live witness should justify only its own stale clause deletion`() {
+        val model = Problem(5, 0, emptyArray(), source.factors.toList() + clause(neg(1), pos(4), neg(2)))
+        val base = assertNotNull(PresolveMatrixCodec.load(model))
+        base.freeze()
+        val candidate = assertNotNull(base.fork(ExecutionControl.Never))
+        candidate.clauseEdits = mutableListOf()
+        val pass = PresolvePass.SUBSUME_CLAUSES
+        val state = MatrixPassState(false, listOf(pass))
+        assertTrue(pass.applyMatrix(candidate, state, PresolveContext.EMPTY, ExecutionControl.Never).changed)
+        val head = assertNotNull(base.fork(ExecutionControl.Never))
+        head.tombstone(0)
+        head.freeze()
+        val merged = assertNotNull(MatrixReductions(pass, base, candidate).replay(head, false, ExecutionControl.Never))
+        assertTrue(merged.isLive(2))
+        assertFalse(merged.isLive(4))
+        assertTrue(head.isLive(4))
+        assertTrue(base.isLive(0))
+    }
+
+    @Test
+    fun `independent bounds should intersect across versions until a column rewrite`() {
+        val model = intProblem(arrayOf(IntDomain(0, 9), IntDomain(0, 9)))
+        val base = assertNotNull(PresolveMatrixCodec.load(model))
+        base.freeze()
+        val earlier = assertNotNull(base.fork(ExecutionControl.Never))
+        earlier.tightenIntLower(0, 3)
+        earlier.excludeIntValue(1, 4)
+        val current = assertNotNull(base.fork(ExecutionControl.Never))
+        current.tightenIntUpper(0, 7)
+        current.tightenIntUpper(1, 8)
+        current.freeze()
+        val edits = MatrixReductions(PresolvePass.PROBE, base, earlier)
+        assertNull(edits.replay(current, false, ExecutionControl.Never))
+        val merged = assertNotNull(edits.replay(current, true, ExecutionControl.Never))
+        assertEquals(3L, merged.columns.intLower(0))
+        assertEquals(7L, merged.columns.intUpper(0))
+        assertTrue(merged.columns.isIntValueExcluded(1, 4))
+        assertEquals(8L, merged.columns.intUpper(1))
+        assertEquals(0L, current.columns.intLower(0))
+    }
+
+    @Test
+    fun `saturated callers should drain their own queues before returning`() {
         executionScope(2) { parent ->
             parent.forkJoin(2) {
                 val budget = PresolveBudget(10_000_000L)
@@ -112,15 +146,12 @@ class PassWindowTest {
     }
 
     @Test
-    fun `unfunded replicas should leave the entire grant with the serial pass`() = executionScope(2) { scope ->
+    fun `an unfunded snapshot should leave its grant untouched`() {
         val matrix = assertNotNull(PresolveMatrixCodec.load(source))
+        matrix.freeze()
         val budget = PresolveBudget(10L)
-        val passes = listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)
-        val group = PassWindow(passes, false, null, budget, scope, PresolveTuning.DEFAULT)
-        group.available = budget.remaining()
-        val result = group.take(passes.first(), matrix, PresolveContext.EMPTY, budget.slice(10), { true }, {})
-        assertNull(result)
-        assertTrue(budget.remaining() == budget.allowance)
+        assertNull(matrix.fork(budget.slice(10)))
+        assertEquals(budget.allowance, budget.remaining())
     }
 
     @Test
@@ -137,7 +168,7 @@ class PassWindowTest {
     }
 
     @Test
-    fun `whole bound and hole passes should retain the earlier refutation and account for the retry`() {
+    fun `whole bound and hole passes should merge root deductions`() {
         val budget = PresolveBudget(100_000_000L)
         val token = budget.orSpent(ExecutionControl.Never)
         val model = intProblem(

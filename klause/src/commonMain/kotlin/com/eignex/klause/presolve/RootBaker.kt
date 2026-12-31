@@ -163,7 +163,7 @@ object RootBaker {
             if (config.probeIntHoles) add(PresolvePass.PROBE_INT_HOLES)
         }
 
-        // A fresh run keeps the serial ordering and weights for any suffix invalidated by a deduction.
+        // Serial probes share their search order. Concurrent tiers own their weights and randomness.
         class Order {
             val weights by lazy { DoubleArray(problem.numFactors) { 1.0 } }
             val rng by lazy { Random(config.probeSeed) }
@@ -185,36 +185,45 @@ object RootBaker {
         val share = (cancellation.admission?.quotaAvailable ?: 0L) / passes.size
         val parallel = scope != null && budget != null && !cancellation.workScheduled && share > 0 &&
             passes.count { it.namespaceEligible(problem) } > 1
-        val trials = if (parallel) {
-            val children = passes.map { PresolveBudget(share).also { it.tuning = checkNotNull(budget).tuning } }
-            val results = arrayOfNulls<PropagationResult>(passes.size)
-            val deadline = cancellation.deadline()
-            var retained = 0
-            try {
-                checkNotNull(scope).forkJoin(passes.size) { i ->
-                    val stop = ExecutionControl { scope.isCancelled || deadline?.hasPassedNow() == true }
-                    results[i] = run(passes[i], base, children[i].orSpent(stop), Order())
-                }
-                if (!cancellation()) {
-                    for (result in results) {
-                        retained++
-                        if (result !== base) break
-                    }
-                }
-            } finally {
-                children.forEachIndexed { i, child ->
-                    child.lastInvocation?.matrixAnalysis = mapOf("ConcurrentPass" to 1L)
-                    checkNotNull(budget).settlePass(child, retainObservations = i < retained)
-                }
+        if (parallel) {
+            val parent = checkNotNull(budget)
+            class Tier(val pass: PresolvePass, val seed: PropagationResult.Implied) {
+                val grant = PresolveBudget(share).also { it.tuning = parent.tuning }
+                var deductions: PropagationResult = seed
             }
-            results.take(retained)
-        } else emptyList()
+
+            var root: PropagationResult = base
+            val pending = ArrayDeque(passes.filter { it.namespaceEligible(problem) })
+            PassQueue<Tier>(checkNotNull(scope), cancellation).run(
+                stopped = { root is PropagationResult.Unsat || cancellation() },
+                next = { pending.removeFirstOrNull()?.let { Tier(it, root as PropagationResult.Implied) } },
+                short = { false },
+                analyze = { tier, stop ->
+                    tier.deductions = run(tier.pass, tier.seed, tier.grant.orSpent(stop), Order())
+                },
+                commit = { tier ->
+                    tier.grant.lastInvocation?.matrixAnalysis = mapOf("ConcurrentPass" to 1L)
+                    parent.settlePass(tier.grant, retainObservations = true)
+                    // All deductions are necessary conditions on the same baked model. Intersection
+                    // preserves independent holes and pins, and conflicting facts refute the root.
+                    val before = root as PropagationResult.Implied
+                    val extra = tier.deductions
+                    root = when {
+                        extra === tier.seed -> before
+                        extra is PropagationResult.Unsat || before === tier.seed -> extra
+                        else -> before.merge(extra as PropagationResult.Implied)
+                    }
+                },
+                abandon = { parent.settlePass(it.grant) },
+            )
+            return root
+        }
 
         val order = Order()
         var result: PropagationResult = base
-        for ((i, pass) in passes.withIndex()) {
+        for (pass in passes) {
             if (result is PropagationResult.Unsat) break
-            result = trials.getOrNull(i) ?: run(pass, result, cancellation, order)
+            result = run(pass, result, cancellation, order)
         }
         return result
     }

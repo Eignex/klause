@@ -409,13 +409,13 @@ internal object OriginalClauseSubsumption {
                 state.clearMatch()
                 when (outcome.kind) {
                     MATCH_FORWARD -> {
-                        if (!applyMatrixReplacement(matrix, other, peer, outcome.flippedLit, state, isHead = false)) {
+                        if (!applyMatrixReplacement(matrix, other, peer, outcome.flippedLit, state, slot, false)) {
                             return SCAN_REFUTED
                         }
                         onChanged()
                     }
                     MATCH_REVERSE -> {
-                        if (!applyMatrixReplacement(matrix, slot, clause, outcome.flippedLit, state, isHead = true)) {
+                        if (!applyMatrixReplacement(matrix, slot, clause, outcome.flippedLit, state, other, true)) {
                             return SCAN_REFUTED
                         }
                         onChanged()
@@ -489,15 +489,23 @@ internal object OriginalClauseSubsumption {
         return sig
     }
 
+    @Suppress("LongParameterList")
     private fun applyMatrixReplacement(
         matrix: PresolveMatrix,
         slot: Int,
         target: IntArray,
         flipped: Int,
         state: ClauseSubsumptionState,
+        witness: Int,
         isHead: Boolean,
     ): Boolean {
+        fun remember(next: Clause?) {
+            matrix.clauseEdits?.add(ClauseEdit(
+                slot, matrix.factorOrNull(slot) as Clause, witness, matrix.factorOrNull(witness) as Clause, next,
+            ))
+        }
         if (flipped == NO_FLIP) {
+            remember(null)
             matrix.tombstone(slot, ExecutionControl.Never)
             if (slot < state.sigClauses.size) state.sigClauses[slot] = null
             if (slot < state.inQueue.size) state.inQueue.set(slot, false)
@@ -516,6 +524,7 @@ internal object OriginalClauseSubsumption {
             if (matrix.infeasible) return false
         }
         val nextClause = Clause(shortened)
+        remember(nextClause)
         matrix.replaceFactor(slot, nextClause, ExecutionControl.Never)
         state.ensureSigCapacity(slot)
         state.sigs[slot] = signature(shortened)

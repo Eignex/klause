@@ -122,9 +122,9 @@ internal class PresolveMatrix internal constructor(
     )
     internal val changeLog = MatrixChangeLog(numBoolVars, numIntVars, numRealVars)
 
-    private val rows = ArrayList<MatrixRow?>()
-    private val factors = ArrayList<Factor?>()
-    private val origins = ArrayList<Factor?>()
+    private val rows = MatrixPages<MatrixRow>()
+    private val factors = MatrixPages<Factor>()
+    private val origins = MatrixPages<Factor>()
     private val sourceFactorIds = IntArrayList()
     private val tombstones = DynamicBits()
     private val impliedFlags = DynamicBits()
@@ -172,19 +172,32 @@ internal class PresolveMatrix internal constructor(
 
     val inTransaction: Boolean get() = activeTransaction != null
 
-    // Rows, factors, domains and rebuild instructions are immutable. Posting lists, even those
-    // used only for a lookup, may compact in place and must belong to exactly one pass.
+    // Called by the writer before publishing the version. Readers fork without writing to it.
+    fun freeze() {
+        check(!inTransaction)
+        rows.freeze()
+        factors.freeze()
+        origins.freeze()
+        occurrences.freeze()
+        clauseEdits = null
+    }
+
+    var clauseEdits: MutableList<ClauseEdit>? = null
+
+    fun snapshotWork(): Long = slotCount.toLong() + 3L * (slotCount / MatrixPages.WIDTH + 1) +
+        numBoolVars * 4L + numIntVars * 6L + numRealVars * 5L +
+        changeLog.entries() + rebuildStack.size + occurrences.boolDropLogSize
+
     fun fork(token: ExecutionControl): PresolveMatrix? {
         check(!inTransaction)
-        val work = slotCount * 4L + numBoolVars * 2L + numIntVars * 4L + numRealVars * 3L +
-            changeLog.entries() + rebuildStack.size + occurrences.boolDropLogSize
+        val work = snapshotWork()
         if (token() || !token.fitsPresolveEntry(work)) return null
         token.charge(work)
         val dest = PresolveMatrix(source, columns.fork(), objective, tuning)
-        if (!occurrences.copyInto(dest.occurrences, token)) return null
-        dest.rows.addAll(rows)
-        dest.factors.addAll(factors)
-        dest.origins.addAll(origins)
+        occurrences.copyInto(dest.occurrences)
+        rows.copyInto(dest.rows)
+        factors.copyInto(dest.factors)
+        origins.copyInto(dest.origins)
         dest.sourceFactorIds.addAll(sourceFactorIds)
         dest.tombstones.resize(tombstones.size)
         dest.impliedFlags.resize(impliedFlags.size)
@@ -947,9 +960,9 @@ internal class PresolveMatrix internal constructor(
             }
         }
         while (rows.size > journal.savedSlotCount) {
-            rows.removeAt(rows.size - 1)
-            factors.removeAt(factors.size - 1)
-            origins.removeAt(origins.size - 1)
+            rows.removeLast()
+            factors.removeLast()
+            origins.removeLast()
         }
         sourceFactorIds.truncateTo(journal.savedSlotCount)
         tombstones.resize(journal.savedSlotCount)

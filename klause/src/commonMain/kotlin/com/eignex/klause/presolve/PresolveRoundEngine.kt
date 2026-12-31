@@ -31,8 +31,6 @@ internal object PresolveRoundEngine {
         // `slice` caps this pass's share of the phase budget; null leaves the host's cancellation in place.
         fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome
 
-        val window: PassWindow? get() = null
-
         // Invoked whether or not the pass fired.
         fun afterPass(pass: PresolvePass) {}
 
@@ -100,58 +98,48 @@ internal object PresolveRoundEngine {
         while (round < maxRounds && !cancellation.presolveStopped()) {
             budget?.recordRound()
             var ranAny = false
-            val window = host.window
-            val scheduled = window?.let { passes.filterTo(mutableSetOf()) { due(it) && host.isEligible(it) } }
-            window?.due = scheduled
-            val activeEligible = scheduled?.size ?: passes.count { due(it) && host.isEligible(it) }
+            val activeEligible = passes.count { due(it) && host.isEligible(it) }
             val roundBudget = budget?.let {
                 roundSliceBudget(it, cancellation, maxRounds - round, passes.size, activeEligible, maxPassSliceDivisor)
             }
-            try {
-                for (pass in passes) {
-                    if (cancellation.presolveStopped()) break
-                    if (!due(pass)) continue
-                    ranAtVersion[pass] = version
-                    ranAny = true
-                    val passShare = roundBudget?.nextShare(budget, cancellation) ?: 0L
-                    val slice = budget?.let { it.slice(passShare) or cancellation }
-                    val size = host.modelSize()
-                    budget?.recordPass(pass)
-                    val before = budget?.lastInvocation
-                    if (window != null && roundBudget != null) {
-                        window.available = roundBudget.remaining(budget, cancellation)
+            for (pass in passes) {
+                if (cancellation.presolveStopped()) break
+                if (!due(pass)) continue
+                ranAtVersion[pass] = version
+                ranAny = true
+                val passShare = roundBudget?.nextShare(budget, cancellation) ?: 0L
+                val slice = budget?.let { it.slice(passShare) or cancellation }
+                val size = host.modelSize()
+                budget?.recordPass(pass)
+                val before = budget?.lastInvocation
+                val outcome = host.runPass(pass, slice)
+                when (outcome) {
+                    PassOutcome.INFEASIBLE -> {
+                        fired.add(pass)
+                        infeasible = true
                     }
-                    val outcome = host.runPass(pass, slice)
-                    when (outcome) {
-                        PassOutcome.INFEASIBLE -> {
-                            fired.add(pass)
-                            infeasible = true
-                        }
 
-                        PassOutcome.CHANGED -> {
-                            fired.add(pass)
-                            version++
-                        }
+                    PassOutcome.CHANGED -> {
+                        fired.add(pass)
+                        version++
+                    }
 
-                        PassOutcome.UNCHANGED -> if (pass.skipAfterEmpty) exhausted[pass] = host.inputRevision(pass)
-                        PassOutcome.SKIPPED, PassOutcome.INTERRUPTED, -> Unit
-                        PassOutcome.UNFUNDED -> continue
-                    }
-                    if (infeasible) break
-                    val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
-                    if (shouldCooldown(pass, outcome, observation, passShare, fastPassCooldownDivisor)) {
-                        unitsAfterRun[pass] = host.changedUnits()
-                        sizeAtRun[pass] = size
-                        changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
-                    } else {
-                        unitsAfterRun.remove(pass)
-                        sizeAtRun.remove(pass)
-                        changeForCost.remove(pass)
-                    }
-                    host.afterPass(pass)
+                    PassOutcome.UNCHANGED -> if (pass.skipAfterEmpty) exhausted[pass] = host.inputRevision(pass)
+                    PassOutcome.SKIPPED, PassOutcome.INTERRUPTED, -> Unit
+                    PassOutcome.UNFUNDED -> continue
                 }
-            } finally {
-                window?.finish()
+                if (infeasible) break
+                val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
+                if (shouldCooldown(pass, outcome, observation, passShare, fastPassCooldownDivisor)) {
+                    unitsAfterRun[pass] = host.changedUnits()
+                    sizeAtRun[pass] = size
+                    changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
+                } else {
+                    unitsAfterRun.remove(pass)
+                    sizeAtRun.remove(pass)
+                    changeForCost.remove(pass)
+                }
+                host.afterPass(pass)
             }
             if (infeasible || !ranAny) break
             round++
@@ -174,13 +162,11 @@ internal object PresolveRoundEngine {
         private val allowance: Long,
         private val fairPassShare: Long,
     ) {
-        fun remaining(budget: PresolveBudget, cancellation: ExecutionControl): Long {
+        fun nextShare(budget: PresolveBudget, cancellation: ExecutionControl): Long {
             val roundRemaining = (allowance - (budget.spent() - startSpent)).coerceAtLeast(0L)
-            return minOf(remainingBudget(budget, cancellation), roundRemaining)
+            val avail = minOf(remainingBudget(budget, cancellation), roundRemaining)
+            return minOf(avail, fairPassShare)
         }
-
-        fun nextShare(budget: PresolveBudget, cancellation: ExecutionControl): Long =
-            minOf(remaining(budget, cancellation), fairPassShare)
     }
 
     private fun roundSliceBudget(

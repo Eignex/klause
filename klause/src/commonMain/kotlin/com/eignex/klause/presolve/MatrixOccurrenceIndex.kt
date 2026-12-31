@@ -46,10 +46,18 @@ internal class MatrixOccurrenceIndex(
     private val varMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
     private val slotMarks = GenerationMarks(16)
 
-    fun copyInto(dest: MatrixOccurrenceIndex, token: ExecutionControl): Boolean {
+    fun freeze() {
+        bools.freeze()
+        ints.freeze()
+        reals.freeze()
+    }
+
+    fun copyInto(dest: MatrixOccurrenceIndex) {
         dest.boolDropReadPos = boolDropReadPos
         dest.boolDroppedToTwo.addAll(boolDroppedToTwo)
-        return bools.copyInto(dest.bools, token) && ints.copyInto(dest.ints, token) && reals.copyInto(dest.reals, token)
+        bools.copyInto(dest.bools)
+        ints.copyInto(dest.ints)
+        reals.copyInto(dest.reals)
     }
 
     fun boolDegree(v: Int): Int = bools.degree(v)
@@ -256,13 +264,13 @@ internal class MatrixOccurrenceIndex(
         mentions: (Int) -> Boolean,
     ): IntArrayList? {
         if (columns.isUnread(variable, matrix)) return null
-        val list = columns.slots(variable) ?: return null
         if (columns.takeDirty(variable)) {
+            val list = columns.writable(variable) ?: return null
             if (compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)) {
                 columns.markDirty(variable)
             }
         }
-        return list
+        return columns.slots(variable)
     }
 
     private inline fun forEachLiveSlot(
@@ -339,17 +347,29 @@ internal class ColumnOccurrences(
     // Marks columns whose occurrence list may contain stale, tombstoned, or duplicate entries.
     private val dirty = DynamicBits(count).apply { resize(count) }
 
-    fun copyInto(dest: ColumnOccurrences, token: ExecutionControl): Boolean {
+    // Even a lookup may compact a dirty posting. Never expose a shared list to those writes.
+    private var owned: BooleanArray? = null
+
+    fun freeze() {
+        owned = BooleanArray(slots.size)
+    }
+
+    fun copyInto(dest: ColumnOccurrences) {
+        slots.copyInto(dest.slots)
         degrees.copyInto(dest.degrees)
+        dest.freeze()
         dirty.forEachSet { dest.dirty.set(it) }
-        for (i in slots.indices) {
-            if (i % 256 == 0 && token()) return false
-            val list = slots[i] ?: continue
-            if (!token.fitsPresolveEntry(list.size.toLong())) return false
-            token.charge(list.size.toLong())
-            dest.slots[i] = IntArrayList(list.size).also { it.addAll(list) }
+    }
+
+    fun writable(v: Int): IntArrayList? {
+        val list = slots[v] ?: return null
+        val flags = owned ?: return list
+        if (flags[v]) return list
+        flags[v] = true
+        return IntArrayList(list.size).also {
+            it.addAll(list)
+            slots[v] = it
         }
-        return true
     }
 
     fun degree(v: Int): Int = degrees[v]
@@ -367,13 +387,14 @@ internal class ColumnOccurrences(
         if (degrees[v] != 0) return false
         if (!matrix.inTransaction) {
             dirty.clear(v)
-            slots[v]?.truncateTo(0)
+            slots[v] = null
         }
         return true
     }
 
     fun resize(count: Int) {
         slots = slots.copyOf(count)
+        owned = owned?.copyOf(count)
         degrees = degrees.copyOf(count)
         dirty.resize(count)
     }
@@ -396,7 +417,10 @@ internal class ColumnOccurrences(
     }
 
     fun add(v: Int, slot: Int) {
-        val list = slots[v] ?: IntArrayList(4).also { slots[v] = it }
+        val list = writable(v) ?: IntArrayList(4).also {
+            slots[v] = it
+            owned?.set(v, true)
+        }
         list.add(slot)
         degrees[v]++
     }
@@ -404,11 +428,11 @@ internal class ColumnOccurrences(
     fun removeOnEdit(v: Int, slot: Int) {
         dropDegree(v)
         val list = slots[v] ?: return
-        if (list.size <= eagerRemoveLimit) list.removeValueSwap(slot) else dirty.set(v)
+        if (list.size <= eagerRemoveLimit) writable(v)?.removeValueSwap(slot) else dirty.set(v)
     }
 
     fun removeEagerly(v: Int, slot: Int) {
         dropDegree(v)
-        slots[v]?.removeValueSwap(slot)
+        writable(v)?.removeValueSwap(slot)
     }
 }
