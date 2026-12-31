@@ -182,8 +182,10 @@ internal class NonlinearIntegerRefuter private constructor(
         for (v in boxes.indices) {
             arithmetic.step()
             val box = boxes[v]
-            if (box.lower != null && box.lower != emitted[v].lower) lower[coordinates[v]] = box.lower
-            if (box.upper != null && box.upper != emitted[v].upper) upper[coordinates[v]] = box.upper
+            val lo = box.lower
+            val hi = box.upper
+            if (lo != null && lo != emitted[v].lower) lower[coordinates[v]] = lo
+            if (hi != null && hi != emitted[v].upper) upper[coordinates[v]] = hi
             emitted[v] = box
         }
         return NonlinearIntegerRefutation(infeasible = false, lower, upper)
@@ -298,8 +300,10 @@ internal class NonlinearIntegerRefuter private constructor(
             val reach = BigFraction.ofInteger(floorRoot(constant, exponent, arithmetic::step))
             if (!narrow(v, integers.withMagnitude(boxes[v], ExactBox(BigFraction.ONE, reach)))) return false
             val box = boxes[v]
-            if (box.lower == null || box.upper == null || box.upper - box.lower > DIVISOR_SCAN_SPAN) continue
-            if (!narrow(v, divisorsIn(box.lower.num, box.upper.num, exponent, constant))) return false
+            val lo = box.lower
+            val hi = box.upper
+            if (lo == null || hi == null || hi - lo > DIVISOR_SCAN_SPAN) continue
+            if (!narrow(v, divisorsIn(lo.num, hi.num, exponent, constant))) return false
         }
         return true
     }
@@ -388,9 +392,12 @@ internal fun refuteFastNonlinearIntegerRegion(
 }
 
 // Whether the atoms over a variable are worth revisiting before the small moves that are waiting.
-private fun isMeaningfulMove(old: ExactBox, next: ExactBox): Boolean =
-    (next.lower != null && next.upper != null && next.upper - next.lower <= EXACT_SPAN) ||
-        isMeaningfulEndMove(old.lower, next.lower) || isMeaningfulEndMove(old.upper, next.upper)
+private fun isMeaningfulMove(old: ExactBox, next: ExactBox): Boolean {
+    val nextLo = next.lower
+    val nextHi = next.upper
+    return (nextLo != null && nextHi != null && nextHi - nextLo <= EXACT_SPAN) ||
+        isMeaningfulEndMove(old.lower, nextLo) || isMeaningfulEndMove(old.upper, nextHi)
+}
 
 private fun isMeaningfulEndMove(old: BigFraction?, next: BigFraction?): Boolean = when {
     next == null || next == old -> false

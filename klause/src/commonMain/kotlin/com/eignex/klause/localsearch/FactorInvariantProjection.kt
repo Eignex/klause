@@ -99,11 +99,14 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is NValue -> NValueInvariant(this)
 
-    is Reified -> ReifiedInvariant(
-        auxBoolVar,
-        body,
-        if (body is Clause) ClauseInvariant.owned(body) else body.buildInvariantProjection(domains),
-    )
+    is Reified -> {
+        val inner = body
+        ReifiedInvariant(
+            auxBoolVar,
+            inner,
+            if (inner is Clause) ClauseInvariant.owned(inner) else inner.buildInvariantProjection(domains),
+        )
+    }
 
     is BinPacking -> BinPackingInvariant(bins, sizes, capacity)
 

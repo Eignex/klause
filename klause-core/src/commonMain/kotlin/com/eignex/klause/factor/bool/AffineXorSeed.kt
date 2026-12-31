@@ -1,0 +1,72 @@
+package com.eignex.klause.factor.bool
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.util.collections.MutableIntIntMap
+
+@InternalKlauseApi
+class AffineXorSeed(
+    val variables: IntArray,
+    val localCoordinates: IntArray,
+    val rhs: IntArray,
+    val dependencies: Array<LongArray>,
+    val freeColumns: Int,
+) {
+    constructor(
+        coordinates: IntArray,
+        rhs: IntArray,
+        dependencies: Array<LongArray>,
+        freeColumns: Int,
+    ) : this(IntArray(coordinates.size) { it }, coordinates, rhs, dependencies, freeColumns)
+
+    private val denseLocalIndex: IntArray?
+    private val sparseLocalIndex: MutableIntIntMap?
+
+    init {
+        val maxVar = variables.maxOrNull() ?: -1
+        if (maxVar.toLong() > variables.size.toLong() * 4L + 64L) {
+            denseLocalIndex = null
+            sparseLocalIndex = MutableIntIntMap(variables.size * 2).also { map ->
+                for (i in variables.indices) map.put(variables[i], i)
+            }
+        } else {
+            denseLocalIndex = IntArray(maxVar + 1) { -1 }.also { map ->
+                for (i in variables.indices) map[variables[i]] = i
+            }
+            sparseLocalIndex = null
+        }
+    }
+
+    val localCount: Int get() = variables.size
+    val words: Int = ((freeColumns.toLong() + 63L) / 64L).toInt()
+    val reasonWords: Int = ((freeColumns.toLong() + 64L) / 64L).toInt()
+
+    fun localIndex(variable: Int): Int {
+        val dense = denseLocalIndex
+        if (dense != null) return if (variable in dense.indices) dense[variable] else -1
+        return sparseLocalIndex?.getOrDefault(variable, -1) ?: -1
+    }
+
+    fun modeledBytes(): Long {
+        val indexBytes = denseLocalIndex?.size?.toLong()?.times(Int.SIZE_BYTES)
+            ?: (sparseLocalIndex?.size?.toLong()?.times(16L) ?: 0L)
+        return modeledBytes(localCount, rhs.size, freeColumns) + indexBytes
+    }
+
+    @InternalKlauseApi
+    companion object {
+        fun initializationWork(columns: Int, free: Int): Long {
+            val words = (free.toLong() + 63L) / 64L
+            val reasons = (free.toLong() + 64L) / 64L
+            return (columns.toLong() * (words + reasons) + words + reasons + columns * 3L + free + 1L) * 2L + 32L
+        }
+
+        fun modeledBytes(columns: Int, rank: Int, free: Int): Long {
+            val words = (free.toLong() + 63L) / 64L
+            val reasons = (free.toLong() + 64L) / 64L
+            val longSlots = columns.toLong() * (words + reasons) + words + reasons
+            val intSlots = columns * 3L + free + 1L
+            val snapshot = columns * 9L + rank * (words * 8L + 12L)
+            return snapshot + longSlots * 8L + intSlots * 4L + columns * 1152L + rank * 8L + 256L
+        }
+    }
+}
