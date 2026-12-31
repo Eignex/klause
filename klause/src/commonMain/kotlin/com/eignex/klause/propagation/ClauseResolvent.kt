@@ -272,7 +272,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             backjump = bj
         }
         return ConflictAnalyzer.AnalysisResult.Learned(
-            minimized.toIntArray(),
+            minimized,
             backjump,
             levels.size,
             levels,
