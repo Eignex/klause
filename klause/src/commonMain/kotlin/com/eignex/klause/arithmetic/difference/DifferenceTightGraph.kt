@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StrongComponentScratch
+import com.eignex.klause.util.walkStrongComponents
 import com.eignex.util.collections.IntArrayList
 
 // Maintained zero-reduced-weight active subgraph `G_0` (excluding self-loops) for the scaled `Long` lane.
@@ -221,7 +222,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
     // Resumes iterative Tarjan over `coreNodes[0 until coreCount]`. Non-core nodes are singletons
     // whose `sccId[x] == x` and `sccStart[x] == -1`; multi-node SCCs store their Tarjan root as
     // `sccId` and record modified entries in `dirtySccNodes`/`dirtySccRoots` for O(dirty) resets.
-    @Suppress("LongParameterList", "ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    @Suppress("LongParameterList")
     fun resumeCoreStrongComponents(
         tarjan: StrongComponentScratch,
         target: IntArray,
@@ -242,125 +243,23 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
             for (i in 0 until total) index[coreNodes[i]] = -1
             tarjan.beginSparse(total)
         }
-        val index = tarjan.index
-        val lowlink = tarjan.lowlink
-        val tarjanStack = tarjan.tarjanStack
-        val callStack = tarjan.callStack
-        val iterStack = tarjan.iterStack
-        val accounting = stop.accounting
-        var start = tarjan.start
-        var depth = tarjan.depth
-        var stackTop = tarjan.stackTop
-        var nextIndex = tarjan.nextIndex
-        var nextScc = tarjan.nextScc
-        var memberCount = tarjan.memberCount
-        var entered = -1
-        var budget = stop.unmeteredSteps()
-        var budgetStart = budget
-        while (true) {
-            if (depth < 0) {
-                var root = -1
-                while (start < total) {
-                    val candidate = coreNodes[start]
-                    if (index[candidate] == -1) {
-                        root = candidate
-                        break
-                    }
-                    start++
-                }
-                if (root < 0) {
-                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
-                    tarjan.clear()
-                    return true
-                }
-                if (budget > 0) {
-                    budget--
-                } else {
-                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
-                    if (stop()) {
-                        tarjan.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
-                        return false
-                    }
-                    budget = stop.unmeteredSteps()
-                    budgetStart = budget
-                }
-                accounting?.charge(1)
-                entered = root
-                start++
-            }
-            while (true) {
-                if (entered >= 0) {
-                    depth++
-                    callStack[depth] = entered
-                    iterStack[depth] = outHead[entered]
-                    index[entered] = nextIndex
-                    lowlink[entered] = nextIndex
-                    nextIndex++
-                    tarjanStack[stackTop++] = entered
-                    entered = -1
-                }
-                val v = callStack[depth]
-                var cursor = iterStack[depth]
-                var low = lowlink[v]
-                while (cursor >= 0) {
-                    if (budget > 0) {
-                        budget--
-                    } else {
-                        if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
-                        if (stop()) {
-                            lowlink[v] = low
-                            iterStack[depth] = cursor
-                            tarjan.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
-                            return false
-                        }
-                        budget = stop.unmeteredSteps()
-                        budgetStart = budget
-                    }
-                    accounting?.charge(1)
-                    val w = target[cursor]
-                    cursor = outNext[cursor]
-                    if (outHead[w] < 0) continue
-                    val wIdx = index[w]
-                    if (wIdx == -1) {
-                        entered = w
-                        break
-                    }
-                    if (wIdx < low) low = wIdx
-                }
-                lowlink[v] = low
-                if (entered >= 0) {
-                    iterStack[depth] = cursor
-                } else {
-                    if (low == index[v]) {
-                        val topMember = tarjanStack[--stackTop]
-                        index[topMember] = index.size
-                        if (topMember == v) {
-                            sccOrder[v] = nextScc
-                        } else {
-                            val sccStartPos = memberCount
-                            sccId[topMember] = v
-                            sccOrder[topMember] = nextScc
-                            sccNodes[memberCount++] = topMember
-                            dirtySccNodes.add(topMember)
-                            while (true) {
-                                val member = tarjanStack[--stackTop]
-                                index[member] = index.size
-                                sccId[member] = v
-                                sccOrder[member] = nextScc
-                                sccNodes[memberCount++] = member
-                                dirtySccNodes.add(member)
-                                if (member == v) break
-                            }
-                            sccStart[v] = sccStartPos
-                            sccEnd[v] = memberCount
-                            dirtySccRoots.add(v)
-                        }
-                        nextScc++
-                    }
-                    depth--
-                    if (depth < 0) break
-                    val parent = callStack[depth]
-                    if (low < lowlink[parent]) lowlink[parent] = low
+        return tarjan.resumeDifferenceComponents(
+            total, outHead, outNext, stop,
+            nodeAt = { coreNodes[it] },
+            target = { _, edge ->
+                val node = target[edge]
+                if (outHead[node] >= 0) node else -1
+            },
+        ) { member, root, order, first ->
+            sccOrder[member] = order
+            if (!first || member != root) {
+                if (first) sccStart[root] = tarjan.memberCount
+                sccId[member] = root
+                tarjan.appendMember(sccNodes, member)
+                dirtySccNodes.add(member)
+                if (member == root) {
+                    sccEnd[root] = tarjan.memberCount
+                    dirtySccRoots.add(root)
                 }
             }
         }
@@ -399,6 +298,45 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
         }
         dirtySccRoots.clear()
     }
+}
+
+@Suppress("LongParameterList")
+internal inline fun StrongComponentScratch.resumeDifferenceComponents(
+    total: Int,
+    head: IntArray,
+    nextEdge: IntArray,
+    stop: ExecutionControl,
+    nodeAt: (Int) -> Int = { it },
+    target: (Int, Int) -> Int,
+    pop: (member: Int, root: Int, order: Int, first: Boolean) -> Unit,
+): Boolean {
+    val accounting = stop.accounting
+    var budget = stop.unmeteredSteps()
+    var budgetStart = budget
+    val count = walkStrongComponents(
+        total, this,
+        stop = poll@{
+            if (budget > 0) {
+                budget--
+            } else {
+                if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                if (stop()) return@poll true
+                budget = stop.unmeteredSteps()
+                budgetStart = budget
+            }
+            accounting?.charge(1)
+            false
+        },
+        root = {},
+        first = { head[it] },
+        next = { _, edge -> nextEdge[edge] },
+        target = target,
+        nodeAt = nodeAt,
+        pop = pop,
+    )
+    if (count < 0) return false
+    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+    return true
 }
 
 private fun isEpsTight(isStrict: Boolean, fromEps: Long, toEps: Long): Boolean =

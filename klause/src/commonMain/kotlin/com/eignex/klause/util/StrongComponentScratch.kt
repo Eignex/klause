@@ -43,14 +43,16 @@ internal class StrongComponentScratch(val capacity: Int) {
         activeTotal = -1
     }
 
-    @Suppress("LongParameterList")
-    fun save(start: Int, depth: Int, stackTop: Int, nextIndex: Int, nextScc: Int, memberCount: Int) {
+    fun appendMember(nodes: IntArray, member: Int) {
+        nodes[memberCount++] = member
+    }
+
+    fun save(start: Int, depth: Int, stackTop: Int, nextIndex: Int, nextScc: Int) {
         this.start = start
         this.depth = depth
         this.stackTop = stackTop
         this.nextIndex = nextIndex
         this.nextScc = nextScc
-        this.memberCount = memberCount
     }
 }
 
@@ -101,7 +103,7 @@ internal inline fun labelStrongComponents(
 
 // Continues a Tarjan component walk on [scratch], initializing it when inactive and saving traversal cursors
 // whenever [stop] interrupts before a root or edge. Returns the component count on completion, or -1 if paused.
-@Suppress("LongParameterList", "ReturnCount")
+@Suppress("LongParameterList")
 internal inline fun resumeStrongComponents(
     total: Int,
     scratch: StrongComponentScratch,
@@ -113,6 +115,25 @@ internal inline fun resumeStrongComponents(
     first: (Int) -> Int,
     next: (Int, Int) -> Int,
     target: (Int, Int) -> Int,
+): Int = walkStrongComponents(total, scratch, stop, root, first, next, target) { member, componentRoot, order, _ ->
+    sccId[member] = order
+    if (sccNodes != null) scratch.appendMember(sccNodes, member)
+    if (member == componentRoot && sccEnd != null) sccEnd[order] = scratch.memberCount
+}
+
+// Members arrive in stack order, with the component root last. A sparse walk seeds the discovery index
+// for its own nodes with beginSparse before passing their enumeration to nodeAt.
+@Suppress("LongParameterList", "ReturnCount")
+internal inline fun walkStrongComponents(
+    total: Int,
+    scratch: StrongComponentScratch,
+    stop: () -> Boolean,
+    root: () -> Unit,
+    first: (Int) -> Int,
+    next: (Int, Int) -> Int,
+    target: (Int, Int) -> Int,
+    nodeAt: (Int) -> Int = { it },
+    pop: (member: Int, componentRoot: Int, order: Int, firstMember: Boolean) -> Unit,
 ): Int {
     if (scratch.activeTotal != total) scratch.reset(total)
     val index = scratch.index
@@ -125,21 +146,20 @@ internal inline fun resumeStrongComponents(
     var stackTop = scratch.stackTop
     var nextIndex = scratch.nextIndex
     var nextScc = scratch.nextScc
-    var memberCount = scratch.memberCount
     var entered = -1
     while (true) {
         if (depth < 0) {
-            while (start < total && index[start] != -1) start++
+            while (start < total && index[nodeAt(start)] != -1) start++
             if (start >= total) {
                 scratch.clear()
                 return nextScc
             }
             if (stop()) {
-                scratch.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
+                scratch.save(start, depth, stackTop, nextIndex, nextScc)
                 return -1
             }
             root()
-            entered = start
+            entered = nodeAt(start)
             start++
         }
         while (true) {
@@ -159,7 +179,7 @@ internal inline fun resumeStrongComponents(
             while (w < 0 && cursor >= 0) {
                 if (stop()) {
                     iterStack[depth] = cursor
-                    scratch.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
+                    scratch.save(start, depth, stackTop, nextIndex, nextScc)
                     return -1
                 }
                 w = target(v, cursor)
@@ -174,14 +194,13 @@ internal inline fun resumeStrongComponents(
                 }
             } else {
                 if (lowlink[v] == index[v]) {
+                    val top = stackTop
                     while (true) {
                         val member = tarjanStack[--stackTop]
                         index[member] = index.size
-                        sccId[member] = nextScc
-                        if (sccNodes != null) sccNodes[memberCount++] = member
+                        pop(member, v, nextScc, stackTop == top - 1)
                         if (member == v) break
                     }
-                    if (sccEnd != null) sccEnd[nextScc] = memberCount
                     nextScc++
                 }
                 depth--
