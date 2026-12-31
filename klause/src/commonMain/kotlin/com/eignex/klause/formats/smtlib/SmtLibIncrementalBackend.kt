@@ -52,6 +52,8 @@ internal class SmtLibIncrementalBackend(
     recorder: ProblemRecorder? = null,
     // Whether the recorded script has a function that is undefined somewhere, which only an unselected branch permits.
     guardsDomains: Boolean = false,
+    // Whether real equalities hold within a tolerance, so none fixes the value of a term.
+    relaxesReals: Boolean = false,
 ) : AutoCloseable {
     private val termSession = SmtTermSession(cancellation, recorder, datatypeLayout = ::datatypeLayout)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
@@ -64,6 +66,7 @@ internal class SmtLibIncrementalBackend(
     private val arithmetic = SmtIncrementalArithmetic(
         termSession = termSession,
         realFunctions = realFunctions,
+        relaxesReals = relaxesReals,
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
     )

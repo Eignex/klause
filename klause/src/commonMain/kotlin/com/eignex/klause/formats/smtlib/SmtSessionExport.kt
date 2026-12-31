@@ -75,7 +75,9 @@ internal fun exportSmtProblem(
     var functions: TranscendentalFormula? = null
     var functionCost: TranscendentalExpression? = null
     val guardsDomains = script.original?.hasPartialLog == true
-    SmtLibIncrementalBackend(cancellation, recorder = recorder, guardsDomains = guardsDomains).use { backend ->
+    SmtLibIncrementalBackend(
+        cancellation, recorder = recorder, guardsDomains = guardsDomains, relaxesReals = semantics.relaxesFeasibility,
+    ).use { backend ->
         for (command in commands) {
             if (scalarObjective != null && (command.headText == "minimize" || command.headText == "maximize")) continue
             if (!backend.onSourceCommand(command)) {
