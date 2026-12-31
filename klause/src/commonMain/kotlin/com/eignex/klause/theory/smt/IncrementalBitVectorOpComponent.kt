@@ -59,6 +59,11 @@ internal class IncrementalBitVectorOpComponent(
         operator fun invoke(variable: Int): Boolean
     }
 
+    // Keep each result bit unboxed across the allocator call.
+    fun interface LiteralAllocator {
+        operator fun invoke(): Int
+    }
+
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
@@ -91,7 +96,7 @@ internal class IncrementalBitVectorOpComponent(
         lhs: IntArray,
         rhs: IntArray = EMPTY_INT_ARRAY,
         condLit: Int = -1,
-        allocateLit: () -> Int,
+        allocateLit: LiteralAllocator,
     ): IntArray {
         val (canonLhs, canonRhs) = if (kind.commutative && !kind.unary && compareBits(lhs, rhs) > 0) {
             rhs to lhs
