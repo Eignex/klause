@@ -137,14 +137,14 @@ internal object BoundedVariableElimination {
         for (i in 0 until n) {
             val d = degrees[candidates[i]] - minDeg
             if (d <= bucketLimit) counts[d]++ else overflowCount++
-            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+            if (currentControl().stoppedAfter()) pauseAt(0L)
         }
         var offset = 0
         for (b in 0..bucketLimit) {
             val count = counts[b]
             counts[b] = offset
             offset += count
-            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+            if (currentControl().stoppedAfter()) pauseAt(0L)
         }
         val out = IntArray(n)
         val overflow = if (overflowCount > 0) IntArray(overflowCount) else null
@@ -157,7 +157,7 @@ internal object BoundedVariableElimination {
             } else {
                 checkNotNull(overflow)[overflowPos++] = v
             }
-            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+            if (currentControl().stoppedAfter()) pauseAt(0L)
         }
         if (overflow != null) {
             appendOverflow(overflow, degrees, out, offset, currentControl)
@@ -181,7 +181,7 @@ internal object BoundedVariableElimination {
         }
         for (i in sorted.indices) {
             out[offset + i] = sorted[i]
-            if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+            if (currentControl().stoppedAfter()) pauseAt(0L)
         }
     }
 

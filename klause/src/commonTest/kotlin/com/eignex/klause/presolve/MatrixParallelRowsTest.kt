@@ -476,12 +476,12 @@ class MatrixParallelRowsTest {
         val factors = listOf<Factor>(
             Clause(intArrayOf(pos(0), pos(1))),
             Clause(intArrayOf(pos(0), pos(1))),
-            Increasing(intArrayOf(0, 1), strict = false),
-            Increasing(intArrayOf(0, 1), strict = false),
+            Increasing(intArrayOf(0, 1, 2), strict = false),
+            Increasing(intArrayOf(0, 1, 2), strict = false),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
         )
-        val problem = Problem(2, 2, Array(2) { IntDomain(0, 5) }, factors)
+        val problem = Problem(2, 3, Array(3) { IntDomain(0, 5) }, factors)
 
         val skipMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val skipResult = MatrixParallelRows(skipClauses = true).reconcile(skipMatrix)

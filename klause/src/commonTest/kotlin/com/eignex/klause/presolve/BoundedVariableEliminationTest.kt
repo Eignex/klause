@@ -511,7 +511,7 @@ class BoundedVariableEliminationTest {
                     resumedMatrix,
                     resumedCursor,
                     setOf(guard),
-                    PresolveBudget(120L).orSpent(ExecutionControl.Never),
+                    PresolveBudget(300L).orSpent(ExecutionControl.Never),
                     resume,
                 )
                 if (!slice.interrupted) {
@@ -537,9 +537,9 @@ class BoundedVariableEliminationTest {
         }
         val problem = Problem(guard + 1, 0, emptyArray(), clauses)
         val matrix = unseededMatrix(problem)
-        // Clean-clause scan (~31k) plus linear bucket sort (~61k) fits well inside 130k, leaving budget to
-        // eliminate candidates, whereas an O(n log n) merge sort (~220k total) would stop before any pivot.
-        val budget = PresolveBudget(130_000L)
+        // Clean-clause scan (~31k) plus linear bucket sort (~25k) fits inside 100k, leaving budget to
+        // eliminate candidates, whereas an O(n log n) merge sort (~220k total) stops before any pivot.
+        val budget = PresolveBudget(100_000L)
 
         val result = BoundedVariableElimination.eliminateOnMatrix(
             matrix,
