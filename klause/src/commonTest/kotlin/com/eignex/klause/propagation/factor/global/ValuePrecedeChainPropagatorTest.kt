@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
-import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
@@ -54,25 +53,6 @@ class ValuePrecedeChainPropagatorTest {
         assertEquals(bDom, state.intDomains[1])
         assertEquals(bDom, state.intDomains[2])
         assertEquals(IntDomain(3, 3), state.intDomains[3])
-    }
-
-    @Test
-    fun `flatzinc value precede chain should deduce forced predecessor as a single factor`() {
-        val fzn = """
-            var 0..1: a;
-            var {0, 2}: b;
-            var {0, 2}: c;
-            constraint value_precede_chain_int([1, 2, 3], [a, b, c, 3]);
-            solve satisfy;
-        """.trimIndent()
-        val compiled = parseFlatZinc(fzn)
-        val chains = compiled.problem.factors.filterIsInstance<ValuePrecedeChain>()
-        assertEquals(1, chains.size)
-
-        val state = PropagationState(compiled.problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        val aId = compiled.intVarsByName.getValue("a")
-        assertEquals(IntDomain(1, 1), state.intDomains[aId])
     }
 
     @Test

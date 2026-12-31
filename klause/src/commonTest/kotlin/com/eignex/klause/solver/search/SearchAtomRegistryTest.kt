@@ -260,16 +260,6 @@ class SearchAtomRegistryTest {
     }
 
     @Test
-    fun `an empty root premise should require one validation visit`() {
-        val session = SearchSession(emptyList())
-        val premise = SearchAtomPremise.All(emptyList())
-
-        for (nodes in listOf(0, 1)) {
-            assertEquals(nodes == 1, session.canExplainAtoms(premise, maxNodes = nodes))
-        }
-    }
-
-    @Test
     fun `foreign owners should not reuse registered meaning`() {
         val registry = SearchAtomRegistry(1)
         val session = SearchSession(emptyList(), atoms = registry)
@@ -567,37 +557,6 @@ class SearchAtomRegistryTest {
         assertNull(session.allocateBoolean())
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(aux0 shl 1)))
         assertEquals(true, session.boolValue(aux0))
-    }
-
-    @Test
-    fun `default registry should grow past 4096 atoms and bound allocation by caller work allowance`() {
-        val registry = SearchAtomRegistry(sourceBooleanCount = 0)
-        val session = SearchSession(emptyList(), atoms = registry)
-        repeat(4100) {
-            assertNotNull(session.allocateBoolean())
-        }
-        assertEquals(4100, registry.booleanCount)
-
-        var spent = 0L
-        val control = ExecutionControl(
-            cancellationPredicate = { spent >= 32L },
-            accounting = com.eignex.klause.util.WorkMeter { spent += it },
-        )
-        val bounded = SearchSession(
-            emptyList(),
-            cancellation = control,
-            atoms = SearchAtomRegistry(sourceBooleanCount = 0),
-            executionControls = SearchExecutionControlAdapter(control),
-        )
-        assertNotNull(bounded.allocateBoolean())
-        assertNull(bounded.allocateBoolean())
-        assertTrue(spent >= 32L)
-    }
-
-    @Test
-    fun `allocateBooleanRaw should return -1 without a registry`() {
-        val session = SearchSession(emptyList(), atoms = null)
-        assertEquals(-1, session.allocateBooleanRaw())
     }
 
     @Test

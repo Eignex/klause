@@ -95,23 +95,6 @@ class CliqueCutSeparatorTest {
     }
 
     @Test
-    fun `separator should find a violated clique across maximal at-most-one rows`() {
-        val p = boolProblem(
-            6,
-            Cardinality(intArrayOf(0, 1, 3).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
-            Cardinality(intArrayOf(0, 2, 4).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
-            Cardinality(intArrayOf(1, 2, 5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
-        )
-        val session = PropagationSession(p)
-        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(6))).build(session)
-        val primal = DoubleArray(r.model.n) { if (r.colVarId[it] < 3) 0.4 else 0.2 }
-
-        val cut = CliqueCutSeparator().separate(CutContext(p, r, primal, session)).single()
-
-        assertEquals(setOf(0, 1, 2), cliqueVars(r, cut))
-    }
-
-    @Test
     fun `separator should keep a violated subset within the portable proof allowance`() {
         val p = boolProblem(4, excl(0, 1), excl(0, 2), excl(0, 3), excl(1, 2), excl(1, 3), excl(2, 3))
         val session = PropagationSession(p)

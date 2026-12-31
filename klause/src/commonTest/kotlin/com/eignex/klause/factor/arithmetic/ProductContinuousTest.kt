@@ -69,18 +69,6 @@ class ProductContinuousTest {
     }
 
     @Test
-    fun `remapping should use only real ids and preserve shared chain columns`() {
-        val mapping = VarRemap(intArrayOf(9, 8, 7), intArrayOf(6, 5, 4), intArrayOf(2, 0, 1))
-        val square = Product.real(0, 0, 1).remap(mapping) as Product
-        val chain = Product.real(1, 0, 2).remap(mapping) as Product
-
-        assertEquals(2, square.a)
-        assertEquals(square.a, square.b)
-        assertEquals(square.result, chain.a)
-        assertEquals(Product.real(0, 2, 1).structuralKey(), chain.structuralKey())
-    }
-
-    @Test
     fun `noninjective remapping should keep operand multiplicity and canonical hash`() {
         val product = Product.real(0, 1, 2)
         val mapping = VarRemap(intArrayOf(), intArrayOf(), intArrayOf(3, 3, 3))

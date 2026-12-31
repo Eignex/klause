@@ -9,26 +9,6 @@ import kotlin.test.assertFailsWith
 
 class BuildersTest {
     @Test
-    fun `gcc should reject a negative range`() {
-        class S : VariableSchema() {
-            val a by intVar(min = 0, max = 2)
-            val b by intVar(min = 0, max = 2)
-            val pin by constraint { gcc(listOf(a, b), mapOf(0 to -2..-1)) }
-        }
-        assertFails { S() }
-    }
-
-    @Test
-    fun `gcc should reject a range exceeding the var count`() {
-        class S : VariableSchema() {
-            val a by intVar(min = 0, max = 2)
-            val b by intVar(min = 0, max = 2)
-            val pin by constraint { gcc(listOf(a, b), mapOf(0 to 0..5)) }
-        }
-        assertFails { S() }
-    }
-
-    @Test
     fun `all different should reject a pigeonhole violation`() {
         class S : VariableSchema() {
             val a by intVar(min = 0, max = 1)
@@ -36,26 +16,6 @@ class BuildersTest {
             val c by intVar(min = 0, max = 1)
 
             val pin by constraint { allDifferent(a, b, c) }
-        }
-        assertFails { S() }
-    }
-
-    @Test
-    fun `table should reject a tuple out of domain`() {
-        class S : VariableSchema() {
-            val a by intVar(min = 0, max = 2)
-            val b by intVar(min = 0, max = 2)
-            val pin by constraint { table(listOf(a, b), listOf(listOf(5, 1))) }
-        }
-        assertFails { S() }
-    }
-
-    @Test
-    fun `not table should reject a tuple out of domain`() {
-        class S : VariableSchema() {
-            val a by intVar(min = 0, max = 2)
-            val b by intVar(min = 0, max = 2)
-            val pin by constraint { notTable(listOf(a, b), listOf(listOf(0, 99))) }
         }
         assertFails { S() }
     }

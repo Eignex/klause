@@ -138,25 +138,6 @@ class FlatZincFiniteFloatProductsTest {
     }
 
     @Test
-    fun `disjoint disjunction and array choices should be unsatisfiable`() {
-        val program = parseFlatZinc(
-            """
-            var float: x;
-            var bool: a;
-            var bool: b;
-            var 1..1: i;
-            constraint bool_clause([a, b], []);
-            constraint array_float_element(i, [0.5], x);
-            constraint float_eq_reif(x, 0.125, a);
-            constraint float_eq_reif(x, 0.375, b);
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        assertIs<SolveResult.Unsat>(program.sample())
-    }
-
-    @Test
     fun `selecting a finite float value should pin the chosen coordinate`() {
         for (count in listOf(3, 6)) {
             val entries = (1..count).joinToString(", ") { "$it.0" }

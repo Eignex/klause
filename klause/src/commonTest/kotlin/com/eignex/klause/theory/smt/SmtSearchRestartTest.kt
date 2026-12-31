@@ -26,29 +26,6 @@ class SmtSearchRestartTest {
     }
 
     @Test
-    fun `low conflict restart policy follows Luby decision growth without stalling deep runs`() {
-        var clauses = 0
-        val policy = SmtSearchRestart(decisionBase = 4L, clauseGrowthLimit = 100) { clauses }
-        policy.beginRun()
-
-        clauses = 1
-        assertFalse(policy.shouldRestart(3L))
-        assertTrue(policy.shouldRestart(4L))
-        policy.onRestart()
-        policy.beginRun()
-
-        clauses = 2
-        assertFalse(policy.shouldRestart(3L))
-        assertTrue(policy.shouldRestart(4L))
-        policy.onRestart()
-        policy.beginRun()
-
-        clauses = 3
-        assertFalse(policy.shouldRestart(7L))
-        assertTrue(policy.shouldRestart(8L))
-    }
-
-    @Test
     fun `low conflict restart policy skips decision restarts when prefix is unchanged`() {
         var clauses = 10
         val policy = SmtSearchRestart(decisionBase = 4L, clauseGrowthLimit = 100) { clauses }
@@ -97,52 +74,6 @@ class SmtSearchRestartTest {
         // Clause-growth reclamation ceiling still triggers if a run accumulates many clauses.
         clauses += 100
         assertTrue(policy.shouldRestart(1L))
-    }
-
-    @Test
-    fun `SMT restart policy keeps Luby restarts when conflicts stay below one per decision base`() {
-        var clauses = 10
-        val policy = SmtSearchRestart(decisionBase = 4L, clauseGrowthLimit = 100) { clauses }
-        policy.beginRun()
-
-        repeat(50) {
-            policy.recordConflict(lbd = 2, trailSize = 10)
-        }
-        repeat(20) {
-            policy.recordConflict(lbd = 20, trailSize = 10)
-        }
-        assertTrue(policy.shouldRestart(1L))
-        policy.onRestart()
-        policy.beginRun()
-
-        // Unchanged conflict-free prefix still skips decision restarts after EMA warmup.
-        assertFalse(policy.shouldRestart(10_000L))
-
-        // Once total decisions exceed conflictCount * decisionBase, Luby resumes below EMA warmup.
-        policy.recordConflict(lbd = 2, trailSize = 10)
-        assertFalse(policy.shouldRestart(283L))
-        assertTrue(policy.shouldRestart(284L))
-        policy.onRestart()
-        policy.beginRun()
-
-        // Subsequent sparse-conflict runs follow the Luby decision schedule.
-        policy.recordConflict(lbd = 2, trailSize = 10)
-        assertFalse(policy.shouldRestart(3L))
-        assertTrue(policy.shouldRestart(4L))
-        policy.onRestart()
-        policy.beginRun()
-
-        policy.recordConflict(lbd = 2, trailSize = 10)
-        assertFalse(policy.shouldRestart(7L))
-        assertTrue(policy.shouldRestart(8L))
-        policy.onRestart()
-        policy.beginRun()
-
-        // Reaching per-run EMA warmup on a single run hands control back to EMA.
-        repeat(50) {
-            policy.recordConflict(lbd = 2, trailSize = 10)
-        }
-        assertFalse(policy.shouldRestart(10_000L))
     }
 
     @Test

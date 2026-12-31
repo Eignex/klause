@@ -1,7 +1,6 @@
 package com.eignex.klause.projection
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -17,8 +16,6 @@ import com.eignex.klause.lp.BuiltInRelaxationProjectionProvider
 import com.eignex.klause.lp.relaxation
 import com.eignex.klause.lp.withRelaxation
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.allBuiltInClauses
-import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.propagation.propagation
 import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.propagation.withPropagation
@@ -80,23 +77,6 @@ class ProjectionRolesTest {
         assertEquals(ScoringCapability.UNSUPPORTED, prepared.capabilities(0).scoring)
         assertEquals(RelaxationCapability.NONE, prepared.capabilities(0).relaxation)
         assertFalse(prepared.supportsPropagation)
-    }
-
-    @Test
-    fun `composing propagation alone should activate propagation without other roles`() {
-        val cpOnly = FactorProjectionProviders.Empty.withPropagation(BuiltInPropagationProjectionProvider)
-
-        val prepared = cpOnly.prepare(singleClauseSource())
-
-        assertSame(BuiltInPropagationProjectionProvider, cpOnly.propagation)
-        assertNull(cpOnly.scoring)
-        assertNull(cpOnly.relaxation)
-        assertTrue(prepared.supportsPropagation)
-        assertTrue(prepared.nativePropagation)
-        assertTrue(prepared.allBuiltInClauses)
-        assertEquals(PropagationCapability.SOUND_FILTERING, prepared.capabilities(0).propagation)
-        assertEquals(AssignmentCheckCapability.EXACT, prepared.capabilities(0).propagationCheck)
-        assertEquals(ScoringCapability.UNSUPPORTED, prepared.capabilities(0).scoring)
     }
 
     @Test

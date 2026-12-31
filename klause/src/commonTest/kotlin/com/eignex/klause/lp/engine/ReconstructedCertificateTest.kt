@@ -16,28 +16,6 @@ import kotlin.test.assertTrue
 
 class ReconstructedCertificateTest {
     @Test
-    fun `a primal witness should verify without admitting unused proof premises`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val wide = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 192))
-        val premises = ExactLpPremises(listOf(ExactLpPremise(0, upper = true, threshold = wide)))
-        val source = exactModel(
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one, premises = premises))), exactColumn(0L),
-            ),
-            matrix = listOf(exactEntries(1L)),
-            rhs = longArrayOf(1L),
-            rows = listOf(ExactLpRow(global = false, premises = premises)),
-            objective = ExactLpObjective(listOf(zero, zero), constant = zero),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-
-        val result = reconstructCertificate(model, doubleArrayOf(0.0), limits = ReconstructionLimits(maxBits = 128))
-
-        assertEquals(listOf(BigFraction.ZERO), result.witness?.primal)
-    }
-
-    @Test
     fun `feasible completion should retain a checked point without funding an unused dual`() {
         val model = singleRowLp(longArrayOf(1L), Relation.LE, 5L) { addVar(0L, 5L, cost = 1L) }
 

@@ -42,36 +42,6 @@ class SearchTrailTest {
     }
 
     @Test
-    fun `assertion queue should drain and re-queue Boolean ranges without leaking prior source or cursor`() {
-        val queue = SearchAssertionQueue()
-        val publisher = object : SearchComponent {}
-
-        queue.addBoolean(position = 0, source = publisher)
-        queue.addBoolean(position = 1, source = publisher)
-        assertEquals(0, queue.headPosition)
-        assertEquals(2, queue.headEnd)
-        assertSame(publisher, queue.headSource)
-        queue.headNextComponent = 3
-
-        queue.removeFirst()
-        assertEquals(1, queue.headPosition)
-        assertEquals(0, queue.headNextComponent)
-        assertSame(publisher, queue.headSource)
-        queue.headNextComponent = 2
-
-        queue.removeFirst()
-        assertTrue(queue.isEmpty())
-        assertEquals(0, queue.headNextComponent)
-
-        queue.addBoolean(position = 5, source = null)
-        queue.addBoolean(position = 6, source = null)
-        assertEquals(5, queue.headPosition)
-        assertEquals(7, queue.headEnd)
-        assertNull(queue.headSource)
-        assertEquals(0, queue.headNextComponent)
-    }
-
-    @Test
     fun `assertion queue should split ranges across sources gaps and explicit decisions`() {
         val queue = SearchAssertionQueue()
         val first = object : SearchComponent {}

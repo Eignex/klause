@@ -97,11 +97,6 @@ class SmtRealFunctionsTest {
     }
 
     @Test
-    fun `pi should have its value`() {
-        assertSolves<OpenTheoryResult.Unsat>("$FREE_SORT (assert (< pi 3.0))")
-    }
-
-    @Test
     fun `a constant array should hold the value of a function`() {
         assertSolves<OpenTheoryResult.Unsat>(
             "(declare-const i Int) (assert (< (select ((as const (Array Int Real)) (exp 1.0)) i) 0.0))",

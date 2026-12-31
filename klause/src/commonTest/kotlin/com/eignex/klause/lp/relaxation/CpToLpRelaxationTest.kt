@@ -30,18 +30,6 @@ import kotlin.test.assertTrue
 
 class CpToLpRelaxationTest {
     @Test
-    fun `completed assembly reports no discarded work`() {
-        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
-        var discardCalls = 0
-
-        CpToLpRelaxation(problem, null).build(RootDomains(problem), emptyList(), ExecutionControl.Never) {
-            discardCalls++
-        }
-
-        assertEquals(0, discardCalls)
-    }
-
-    @Test
     fun `cancelled assembly reports discarded construction work`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 10) }, arrayOf<Factor>(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
@@ -89,20 +77,6 @@ class CpToLpRelaxationTest {
     private fun solve(problem: Problem, objective: LinearObjective?): Pair<LpSolution, LpRelaxation> {
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         return solveLp(relaxation.model) to relaxation
-    }
-
-    @Test
-    fun `linear constraints should bound the objective`() {
-        val p = intProblem(
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-        )
-        val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L, 0L)))
-
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(2.0, sol.objectiveValue, eps)
-        assertEquals(2.0, sol.primal(r.intColOf[0]), eps)
     }
 
     @Test

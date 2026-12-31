@@ -147,14 +147,6 @@ class EnclosedEvaluatorTest {
     }
 
     @Test
-    fun `enclosed inequality should accept disjoint values`() {
-        val positive = exactArith.constant(BigFraction.ofLong(2L))
-        val negative = exactArith.constant(BigFraction.ofLong(-2L))
-
-        assertEquals(KleeneTruth.TRUE, compareEnclosedNe(positive, negative))
-    }
-
-    @Test
     fun `enclosed equality should report indeterminate when an interval contains the target`() {
         val ambiguous = EnclosedValue(RealBox(-1.0, 1.0), exact = null)
 

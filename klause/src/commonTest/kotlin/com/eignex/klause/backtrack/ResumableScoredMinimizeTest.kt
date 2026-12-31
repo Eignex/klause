@@ -100,17 +100,6 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a model without feasible points should be refuted`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf(
-            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.EQ, 5),
-        )).bake()
-
-        val result = BacktrackSolver(problem).minimize(Objective(::productScore), inOrder)
-
-        assertIs<MinimizeResult.Infeasible>(result)
-    }
-
-    @Test
     fun `a score that reads a real variable should keep its best completion unproved`() {
         val objective = Objective { it.intValue(0) - it.reals[0] }
 

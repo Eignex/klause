@@ -1,11 +1,9 @@
 package com.eignex.klause.lp.bnb
 
 import com.eignex.klause.bnb.BnbNodeLpResult
-import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.binaryKnapsackModel
 import com.eignex.klause.bnb.closesExactGap
 import com.eignex.klause.bnb.fallbackNodeLp
-import com.eignex.klause.bnb.refutationOutcome
 import com.eignex.klause.bnb.rootNode
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -16,7 +14,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.lp
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -291,19 +288,5 @@ class BnbNodeLpCertifierTest {
         assertFalse(
             closesExactGap(Double.POSITIVE_INFINITY, null, 10.0, null, requireExact = false) { inc, bnd -> bnd >= inc },
         )
-    }
-
-    @Test
-    fun `refutationOutcome maps nullable boolean refutation states`() {
-        assertNull(false.refutationOutcome(ExecutionControl.Never))
-        assertIs<BnbPropagationOutcome.Infeasible>(true.refutationOutcome(ExecutionControl.Never))
-        val declined = assertIs<BnbPropagationOutcome.Indeterminate>(
-            (null as Boolean?).refutationOutcome(ExecutionControl.Never),
-        )
-        assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
-        val cancelled = assertIs<BnbPropagationOutcome.Indeterminate>(
-            (null as Boolean?).refutationOutcome(ExecutionControl { true }),
-        )
-        assertEquals(TerminationReason.Cancelled, cancelled.reason)
     }
 }

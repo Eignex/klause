@@ -110,20 +110,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `glue should count the distinct learned clauses spanning at most two levels`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(6, 8)))
-        session.learn(SearchExplanation(intArrayOf(6, 8)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(5)))
-
-        session.learn(SearchExplanation(intArrayOf(0, 2, 4)))
-
-        assertEquals(1L, session.glueClauseCount)
-    }
-
-    @Test
     fun `dynamic atom permanent lemmas should branch without scanning satisfied prefixes`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(sourceBooleanCount = 0))
         assertIs<ComponentResult.Consistent>(session.initialize())

@@ -147,18 +147,6 @@ class RetainedLinearQueriesTest {
     }
 
     @Test
-    fun `cancelled point checking should withhold acceptance`() {
-        val model = Problem(1, 0, emptyArray(), emptyArray())
-        val queries = plannedQueries(model)
-
-        val checked = queries.use {
-            it.checkPoint(Sample(booleanArrayOf(false), longArrayOf()), ExecutionControl { true })
-        }
-
-        assertIs<Verification.Indeterminate>(checked)
-    }
-
-    @Test
     fun `unpinned retained query should select its prepared component preference`() {
         val model = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),

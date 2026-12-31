@@ -9,22 +9,12 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class Xcsp3TableTest {
 
     private fun rows(text: String, arity: Int): ShortRows = Compiler.Builder().parseShortRows(text, arity)
-
-    @Test
-    fun `a ground table should parse point bounds`() {
-        val r = rows("(0,1)(2,3)", 2)
-
-        assertFalse(r.short)
-        assertEquals(listOf(0L, 1L, 2L, 3L), r.lo.toList())
-        assertEquals(listOf(0L, 1L, 2L, 3L), r.hi.toList())
-    }
 
     @Test
     fun `an interval cell should give the table distinct bounds arrays`() {

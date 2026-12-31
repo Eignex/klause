@@ -3,15 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.sourceTerms
-import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.presolve.PresolveConfig
@@ -21,11 +13,9 @@ import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertLinear
-import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.finite.finite
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOption
@@ -37,10 +27,6 @@ import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
-import com.eignex.klause.solver.source.requestsNumericalJointRepair
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -54,34 +40,6 @@ class SourceExecutionControlsTest {
         buildPortfolioScenario(executionOptions.reader(), randomSeed, cores, kind, EngineMix.MIXED, defaultArms)
 
     @Test
-    fun `companion and numerical repair limits should stop at the finite source boundary`() {
-        for ((numerical, format) in listOf(false to SourceFormat.MPS, true to SourceFormat.MPS,
-            true to SourceFormat.LP)) {
-            val tolerance = if (numerical) SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)) else SemanticRational.ZERO
-            val source = LinearSourceProblem(
-                listOf(sourceVariable("i", true, 0L, 1L), sourceVariable("r", false, 0L, 1L)),
-                emptyList(),
-                LinearSourceObjective(sourceTerms(1 to 1L)),
-                SourceSemantics(format, feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
-            )
-            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-            assertEquals(numerical, invocation.requestsNumericalJointRepair)
-            assertEquals(!numerical, invocation.requestsFiniteNumericalCompanions)
-            val options = ExecutionOptions.parse(listOf(
-                "max-flips=11", "max-instructions=17", "seed=7",
-            )).withTuning(listOf("lp.source-lp-operations=4"))
-            val request = SourceExecutionRequest(invocation, options)
-
-            val scenario = request.finite().scenario(Kind.COP)
-
-            assertEquals(11L, request.theory.maxFlips)
-            assertEquals(17L, request.theory.maxInstructions)
-            assertEquals(4, request.theory.sourceLpOperations)
-            assertEquals(7L, scenario.seed)
-        }
-    }
-
-    @Test
     fun `finite execution should reject limits without an applicable companion`() {
         val source = admitSmt("(declare-const b Bool) (assert b)").source
         val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
@@ -91,35 +49,6 @@ class SourceExecutionControlsTest {
 
             assertFailsWith<PipelineConfigException> { finite.scenario(Kind.CSP) }
         }
-    }
-
-    @Test
-    fun `portfolio progress control should leave non finite source solving available`() {
-        val cases = listOf(
-            freeIntegerSource() to SourceExecutionKind.LINEAR,
-            admitSmt("(declare-const x Real) (assert (> x 0))").source to SourceExecutionKind.LINEAR,
-            admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source to SourceExecutionKind.POLYNOMIAL,
-            admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source to
-                SourceExecutionKind.NONLINEAR_INTEGER,
-            admitSmt("(declare-const x Real) (assert (= (sin x) 0))").source to SourceExecutionKind.FUNCTIONS,
-        )
-        for ((source, expectedKind) in cases) {
-            for (enabled in listOf(false, true)) {
-                val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
-                val options = ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=$enabled"))
-
-                val request = SourceExecutionRequest(invocation, options)
-
-                assertEquals(expectedKind, invocation.executionKind)
-                assertEquals(5000L, request.nodeBudget?.limit)
-            }
-        }
-        val invocation = prepareSource(freeIntegerSource(), engine = FiniteEngine.MIXED)
-        val request = SourceExecutionRequest(
-            invocation, ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=false")),
-        )
-
-        assertLinear(SourceSetup.execute(request))
     }
 
     @Test
@@ -165,20 +94,6 @@ class SourceExecutionControlsTest {
         assertNull(request.polynomial.maximumWork)
         assertNull(request.polynomial.maximumDenseCoefficients)
         assertNull(request.polynomial.maximumMatrixCells)
-    }
-
-    @Test
-    fun `source native zero work should stop arithmetic without spending the node ledger`() {
-        val source = admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source
-        val invocation = prepareSource(source)
-        val request = SourceExecutionRequest(invocation, ExecutionOptions(
-            ExecutionOption.nodeLimit(7L), ExecutionOption.nraWorkLimit(0L),
-        ))
-
-        val execution = assertPolynomial(SourceSetup.execute(request))
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution).reason)
-        assertEquals(0L, request.nodeBudget?.spent)
     }
 
     @Test

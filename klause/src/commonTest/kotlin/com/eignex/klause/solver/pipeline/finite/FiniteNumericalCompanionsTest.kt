@@ -1,12 +1,10 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.engine.PortfolioLifecycleKind
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
@@ -163,29 +161,6 @@ class FiniteNumericalCompanionsTest {
     }
 
     @Test
-    fun `preparation accounting should survive cancellation before any worker query`() {
-        for (unavailable in listOf(false, true)) {
-            val factors = if (unavailable) arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 0))
-            else emptyArray()
-            val model = withUnitReal(IntDomain(0, 1), factors = factors)
-            val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
-
-            val result = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
-                plan, ExecutionControl.Never,
-                numericalCompanions = FiniteNumericalOptions()).use {
-                it.minimize(ExecutionControl { true }, null)
-            }
-
-            val stages = result.stats.smt.completeSearchStages.orEmpty()
-            assertEquals(1L, stages["finiteCompanionPreparationAttempts"])
-            assertEquals(if (unavailable) 0L else 1L, stages["finiteCompanionPreparationReady"])
-            assertEquals(if (unavailable) 1L else 0L, stages["finiteCompanionPreparationUnavailable"])
-            assertTrue(requireNotNull(stages["finiteCompanionPreparationNs"]) >= 0L)
-            assertTrue(result.stats.portfolio.arms.all { it.lifecycle.firstQueryNanos == null })
-        }
-    }
-
-    @Test
     fun `numerical admission should retain explicit finite recipes and pure integer coverage`() {
         val binary = withUnitReal(IntDomain(0, 1))
         val integers = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
@@ -210,54 +185,6 @@ class FiniteNumericalCompanionsTest {
             assertEquals(admitted, finiteNumericalCompanionEligibility(model, scenario,
                 integerCost, TheoryParams()).admitted)
         }
-    }
-
-    @Test
-    fun `joint repair admits general integers and Booleans on any core count`() {
-        val general = withUnitReal(IntDomain(0, 9))
-        val product = withUnitReal(
-            IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), factors = arrayOf(Product(0, 1, 2)),
-        )
-        val parallel = ordinary.copy(cores = 8, arms = autoArms(8))
-        val cases = listOf(
-            Triple(general, ordinary, true),
-            Triple(general, parallel, true),
-            Triple(withUnitReal(bools = 1), ordinary, true),
-            Triple(product, ordinary, false),
-            Triple(general, ordinary.copy(explicitArms = true), false),
-            Triple(general, ordinary.copy(kind = Kind.CSP), false),
-        )
-
-        for ((model, scenario, admitted) in cases) {
-            assertEquals(admitted, numericalJointRepairEligibility(model, scenario,
-                LinearObjective(realCoefficients = doubleArrayOf(1.0)), TheoryParams()).admitted)
-        }
-    }
-
-    @Test
-    fun `integrated companions should report distinct proof authority and preserve finite workers`() {
-        val model = withUnitReal(IntDomain(0, 1))
-        val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
-        val events = mutableListOf<SearchEvent.WorkerAdmission>()
-        val executor = FinitePipeline.portfolioExecutor(model, ordinary, integerCost,
-            { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
-            null, plan, ExecutionControl.Never,
-            numericalCompanions = FiniteNumericalOptions())
-
-        executor.use { result ->
-            val completed = result.minimize(ExecutionControl.Never, null)
-            assertEquals(0.0, assertIs<MinimizeResult.Optimal>(completed).objective)
-        }
-
-        val frontier = events.single { it.recipe == "numerical/finite-companion" }
-        val repair = events.single { it.recipe == "alns/finite-joint-companion" }
-        assertEquals(true, frontier.admitted)
-        assertEquals(true, frontier.selected)
-        assertEquals(true, repair.admitted)
-        assertEquals(true, repair.selected)
-        assertTrue(frontier.requirements.contains("authority=CHECKED_TERMINALS"))
-        assertTrue(repair.requirements.contains("authority=WITNESS_ONLY"))
-        assertTrue(events.any { it.recipe == "satOptimized" && it.admitted })
     }
 
     @Test

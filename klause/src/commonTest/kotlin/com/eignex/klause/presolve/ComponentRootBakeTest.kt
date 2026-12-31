@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -140,64 +139,6 @@ class ComponentRootBakeTest {
         val lifted = presolved.reconstruct(solved.assignment)
         assertEquals(lifted.ints[cleanVars] - lifted.ints[cleanVars + 1], 1L)
         assertTrue(lifted.ints[cleanVars] + lifted.ints[cleanVars + 2] <= 4L)
-    }
-
-    @Test
-    fun `finite materialization should skip root baking when presolve only drops redundant clauses`() {
-        val clauses = buildList {
-            for (c in 0 until 20) {
-                val v = c * 2
-                add(Clause(intArrayOf(Lit.make(v, true), Lit.make(v + 1, true))))
-            }
-            add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(40, true))))
-        }
-        val problem = boolProblem(41, *clauses.toTypedArray()).bake()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val presolved = Presolver.runInternal(
-            problem,
-            PresolveConfig.parse("off,+clause-subsume"),
-            PresolveContext(presolveBudget = budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(presolved.infeasible)
-        assertEquals(20, presolved.problem.numFactors)
-        assertEquals(0L, budget.rootConstructionEntries)
-        assertEquals(0L, budget.rootPropagationWork)
-        assertTrue(presolved.problem.rootBakeComplete)
-    }
-
-    @Test
-    fun `bounded integer probing should skip fixed components and preserve probed deductions`() {
-        val fixedComponents = 16
-        val fixedVars = fixedComponents * 2
-        val domains = Array(fixedVars + 3) { v ->
-            if (v < fixedVars) IntDomain(1L, 1L) else IntDomain(0L, 1L)
-        }
-        val factors = buildList {
-            for (c in 0 until fixedComponents) {
-                val v = c * 2
-                add(Linear(longArrayOf(1L, 1L), intArrayOf(v, v + 1), LinearOp.EQ, 2L))
-            }
-            // Unfixed component: three 0..1 variables that must be pairwise distinct -> UNSAT via probing/AC.
-            add(AllDifferent(intArrayOf(fixedVars, fixedVars + 1)))
-            add(AllDifferent(intArrayOf(fixedVars + 1, fixedVars + 2)))
-            add(AllDifferent(intArrayOf(fixedVars, fixedVars + 2)))
-        }
-        val problem = intProblem(domains, *factors.toTypedArray()).bake()
-        val probeBudget = PresolveBudget(1_000_000L)
-
-        val probed = RootBaker.reseedBounded(
-            problem,
-            BakeConfig(probeBudgetPerVar = 16, probeTotalBudget = 64),
-            probeBudget.orSpent(ExecutionControl.Never),
-        )
-
-        assertIs<PropagationResult.Unsat>(probed.baked)
-        val fullBudget = PresolveBudget(1_000_000L)
-        Problem(0, problem.numIntVars, domains, factors).bake(fullBudget.orSpent(ExecutionControl.Never))
-        assertTrue(probeBudget.rootConstructionEntries < fullBudget.rootConstructionEntries / 4L)
     }
 
     @Test

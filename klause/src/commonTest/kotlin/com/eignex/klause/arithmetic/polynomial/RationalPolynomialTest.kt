@@ -189,17 +189,6 @@ class RationalPolynomialTest {
     }
 
     @Test
-    fun `refinement should preserve an irrational root in a narrower interval`() {
-        val polynomial = RationalPolynomial.of(-2, 0, 1)
-        val initial = arithmetic.isolate(polynomial).last()
-
-        val refined = arithmetic.refine(polynomial, initial)
-
-        assertTrue(refined.upper - refined.lower < initial.upper - initial.lower)
-        assertEquals(1, arithmetic.countOpen(arithmetic.sturm(polynomial), refined))
-    }
-
-    @Test
     fun `refinement should narrow a simple root without rebuilding its Sturm chain`() {
         val polynomial = RationalPolynomial.of(1, 0, -10, 0, 1)
         val initial = arithmetic.isolate(polynomial).last()

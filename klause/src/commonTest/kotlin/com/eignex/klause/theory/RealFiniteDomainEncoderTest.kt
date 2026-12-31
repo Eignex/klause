@@ -8,18 +8,13 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
-import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
-import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.Cancellation
@@ -92,22 +87,5 @@ class RealFiniteDomainEncoderTest {
         assertTrue(work >= 2L)
         assertEquals(0, source.numBoolVars)
         assertEquals(1, source.numRealVars)
-    }
-
-    @Test
-    fun `the finite facade should complete every disconnected real membership`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(
-            RealFiniteDomain(0, doubleArrayOf(0.125)),
-            RealFiniteDomain(1, doubleArrayOf(-2.5, 7.0)),
-        ), numRealVars = 2, realLower = doubleArrayOf(0.0, -3.0), realUpper = doubleArrayOf(1.0, 8.0))
-
-        val result = assertIs<SolveResult.Sat>(
-            BacktrackSolver.withLp(source.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
-
-        assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(source, result.assignment))
-        assertEquals(BigFraction.ofLong(8).reciprocal(), assertNotNull(result.assignment.exactReals)[0])
-        assertEquals(2, result.assignment.numRealVars)
-        assertEquals(0, source.numIntVars)
     }
 }

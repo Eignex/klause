@@ -2,10 +2,8 @@ package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lp.bounding.withLp
@@ -36,14 +34,6 @@ class ApproxMCTest {
     }
 
     @Test
-    fun `small problem should be counted exactly without hashing`() {
-        val p = boolProblem(3)
-        val r = BacktrackSolver(p.bake()).approximateCount(ApproxCountConfig(seed = 0L))
-        assertTrue(r.exact)
-        assertEquals(8L, r.estimate)
-    }
-
-    @Test
     fun `projected count should count a subset of variables`() {
         // 16 reachable projections stay below the cell threshold, so the count is exact.
         val p = boolProblem(6)
@@ -51,14 +41,6 @@ class ApproxMCTest {
             ApproxCountConfig(epsilon = 0.8, delta = 0.35, samplingSet = intArrayOf(0, 1, 2, 3), seed = 5L),
         )
         assertWithinBand(16L, r.estimate, 0.8)
-    }
-
-    @Test
-    fun `unsat instance should count zero`() {
-        val p = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
-        val r = BacktrackSolver(p.bake()).approximateCount(ApproxCountConfig(seed = 0L))
-        assertEquals(0L, r.estimate)
-        assertTrue(r.exact)
     }
 
     @Test

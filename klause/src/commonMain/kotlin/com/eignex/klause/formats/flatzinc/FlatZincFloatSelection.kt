@@ -12,8 +12,10 @@ internal fun FlatZincCompiler.emitFloatSelection(c: FznConstraint) {
     factors.add(Element.real(idx, x.varId, arr))
 }
 
-internal fun FlatZincCompiler.emitRealMinMax(c: FznConstraint, max: Boolean) =
+internal fun FlatZincCompiler.emitRealMinMax(c: FznConstraint, max: Boolean) {
+    expectArity(c, 3)
     postRealExtremum(c.args.take(2).map(::resolveFloatVarOrConst), c.args[2], max)
+}
 
 internal fun FlatZincCompiler.emitRealArrayMinMax(c: FznConstraint, max: Boolean) {
     expectArity(c, 2)

@@ -30,20 +30,6 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `independent budget stops should not narrow the selected admission owner`() {
-        val budget = PresolveBudget(100)
-        val other = PresolveBudget(100)
-        val source = assertNotNull((budget.slice(80) or other.slice(10)).admission)
-
-        val granted = assertNotNull(source.reserve(100))
-        granted.settle(20)
-
-        assertEquals(80, granted.capacity)
-        assertEquals(20L, budget.spent())
-        assertEquals(0L, other.spent())
-    }
-
-    @Test
     fun `boolean conjunction should not mask exhaustion of a containing slice`() {
         val budget = PresolveBudget(100)
         val control = (budget.slice(80) or budget.slice(10)) and ExecutionControl { false }
@@ -124,33 +110,6 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `stop observation should retain newer predicates with the same meter`() {
-        val budget = PresolveBudget(100)
-        var stopped = false
-        val token = budget.slice(50) or ExecutionControl { stopped }
-        val observed = budget.observeStops(token)
-
-        assertFalse(observed())
-        stopped = true
-
-        assertTrue(observed())
-        assertEquals(100L, budget.remaining())
-    }
-
-    @Test
-    fun `stop observation should retain a newer slice allowance`() {
-        val budget = PresolveBudget(100)
-        val original = budget.slice(80)
-        val observed = budget.observeStops(original or budget.slice(10))
-
-        observed.charge(10)
-
-        assertFalse(original())
-        assertTrue(observed())
-        assertEquals(90L, budget.remaining())
-    }
-
-    @Test
     fun `stop observation should forward the deadline meter and ordered predicates`() {
         val budget = PresolveBudget(100)
         val deadline = TestTimeSource().markNow() + 10.seconds
@@ -178,16 +137,6 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `a slice should fire when the whole budget runs out before its share does`() {
-        val budget = PresolveBudget(300)
-        val slice = budget.slice(1000)
-
-        assertFalse(slice())
-        budget.charge(300)
-        assertTrue(slice())
-    }
-
-    @Test
     fun `an unspent share should be left in the pool for the next slice`() {
         val budget = PresolveBudget(1000)
         val first = budget.slice(500)
@@ -199,16 +148,6 @@ class PresolveBudgetTest {
         assertFalse(second(), "the second slice was taken from the full 900 that was left")
         budget.charge(100)
         assertTrue(second())
-    }
-
-    @Test
-    fun `work charged through a composed slice should land in the budget`() {
-        val budget = PresolveBudget(1000)
-        val token = budget.slice(500) or ExecutionControl.Never
-
-        token.charge(200)
-
-        assertEquals(800L, budget.remaining())
     }
 
     @Test

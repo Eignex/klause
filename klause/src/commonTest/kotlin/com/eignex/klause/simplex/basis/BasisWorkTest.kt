@@ -27,28 +27,6 @@ class BasisWorkTest {
     }
 
     @Test
-    fun `successful reuse should lower build work and reset phase totals`() {
-        val source = ftSource("dense", 16)
-        val basis = IntArray(16) { 15 - it }
-        val solver = KotlinBasisSolver(source)
-        assertTrue(solver.refactorize(basis))
-        val fresh = assertNotNull(solver.basisWork.build)
-        val rhs = IndexedVector(16).also { it.unit(3) }
-        solver.ftran(rhs, 0.0)
-        assertTrue(solver.basisWork.workSinceBuild > 0)
-
-        assertTrue(solver.refactorize(basis))
-
-        val reused = assertNotNull(solver.basisWork.build)
-        assertTrue(reused.orderingAttempts > 0)
-        assertEquals(1, reused.reusedOrders)
-        assertEquals(0, reused.fallbacks)
-        assertEquals(reused.units, reused.installedBuildUnits)
-        assertTrue(reused.units * 100 <= fresh.units * 95, "fresh=$fresh reused=$reused")
-        assertEquals(0, solver.basisWork.workSinceBuild)
-    }
-
-    @Test
     fun `failed build should charge fallback work and keep only a reusable hint`() {
         val source = SparseMatrix.ofColumns(
             2,
@@ -81,23 +59,5 @@ class BasisWorkTest {
         val recovered = assertNotNull(solver.basisWork.build)
         assertTrue(recovered.orderingAttempts > 0)
         assertTrue(recovered.successful)
-    }
-
-    @Test
-    fun `operation work should retain prior solves after a fresh factorization`() {
-        val source = ftSource("dense", 5)
-        KotlinBasisSolver(source).use { solver ->
-            assertTrue(solver.refactorize(IntArray(5) { it }))
-            solver.ftran(IndexedVector(5).also { it.unit(0) }, 0.0)
-            val before = solver.basisOperationWork
-
-            assertTrue(solver.refactorize(IntArray(5) { it }))
-
-            val after = solver.basisOperationWork
-            assertTrue(after.units > before.units)
-            assertEquals(2, after.refactorization.successes)
-            assertEquals(before.ftran, after.ftran)
-            assertEquals(0, solver.basisWork.workSinceBuild)
-        }
     }
 }

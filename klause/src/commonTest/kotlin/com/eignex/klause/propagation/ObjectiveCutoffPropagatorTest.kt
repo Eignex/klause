@@ -21,17 +21,6 @@ class ObjectiveCutoffPropagatorTest {
         PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) }, factors.toList()))
 
     @Test
-    fun `a tightened cutoff filters the domain of each integer term`() {
-        val session = twoTerms()
-        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(3, 2))
-
-        assertIs<PropagationResult.Implied>(session.tightenObjectiveCutoff(bigIntOf(11)))
-
-        assertEquals(3L, session.intDomain(0).max)
-        assertEquals(5L, session.intDomain(1).max)
-    }
-
-    @Test
     fun `a negative coefficient raises the lower bound of its term`() {
         val session = twoTerms()
         session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, -2))

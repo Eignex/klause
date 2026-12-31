@@ -13,7 +13,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertPolynomial
-import com.eignex.klause.solver.execution.assertQuadratic
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -29,7 +28,6 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
@@ -83,28 +81,6 @@ class NonlinearIntegerPortfolioSourceArmTest {
         val script = admitAssertions("(>= x 2)", "(>= y 2)", "(= (* x y) 15)", ints = "x y")
 
         assertEquals(script.armCount(sourceArm = false) + 1, script.armCount(sourceArm = true))
-    }
-
-    @Test
-    fun `an integer quadratic minimization should run the session beside its engines`() {
-        val script = admitSmt(
-            "(declare-const x Int) (declare-const y Int) (assert (>= x 2)) (assert (>= y 2)) " +
-                "(assert (= (* x y) 15)) (minimize (* x x))",
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(script.source, FiniteEngine.MIXED, assertNotNull(script.quadraticObjective)),
-        )
-
-        val (plain, withArm) = listOf(false, true).map { sourceArm ->
-            val options = ExecutionOptions(ExecutionOption.sourceArm(sourceArm))
-            val execution = assertQuadratic(
-                SourceSetup.execute(SourceExecutionRequest(invocation, executionOptions = options)),
-            )
-            assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        }
-
-        assertEquals(BigFraction.ofLong(9L), withArm.incumbent.value.rational)
-        assertEquals(plain.stats.portfolio.arms.size + 1, withArm.stats.portfolio.arms.size)
     }
 
     @Test

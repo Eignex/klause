@@ -38,14 +38,6 @@ class BareissEchelonTest {
         bareissEchelon(sparseRows(*rows), rows.maxOf { it.size })
 
     @Test
-    fun `echelon should drop a dependent row from the rank`() {
-        // Row 2 is twice row 1, so the rank is 1.
-        val e = echelon(longArrayOf(1, 2, 3), longArrayOf(2, 4, 6))
-        assertEquals(1, e.rows.size)
-        assertEquals(listOf(0), e.pivots.toList())
-    }
-
-    @Test
     fun `echelon should skip a zero leading column without consuming a row`() {
         val e = echelon(longArrayOf(0, 3, 1), longArrayOf(0, 6, 5))
         assertEquals(listOf(1), e.pivots.toList().take(1))

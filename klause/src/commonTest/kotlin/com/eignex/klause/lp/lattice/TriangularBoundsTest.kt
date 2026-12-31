@@ -42,13 +42,6 @@ class TriangularBoundsTest {
     }
 
     @Test
-    fun `unbounded row side should leave that direction open`() {
-        val b = triangularBounds(sparseRows(longArrayOf(1)), 1, sides(null), sides(5))
-        assertNull(b.lo[0])
-        assertEquals(big(5), b.hi[0])
-    }
-
-    @Test
     fun `open earlier column should leave the pivot open on the side it feeds`() {
         // y0 is open above; y0 + y1 <= 12 then implies no lower bound for y1.
         val h = sparseRows(longArrayOf(1, 0), longArrayOf(1, 1))

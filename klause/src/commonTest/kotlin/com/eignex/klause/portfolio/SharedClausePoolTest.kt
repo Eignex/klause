@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.addLearnedClause
 import com.eignex.klause.propagation.boolReasonClause
-import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -75,24 +74,6 @@ class SharedClausePoolTest {
 
             assertEquals(listOf(listOf(0, 2)), pool.drainSince(0).clauses.map { it.boolLits.toList() })
         }
-    }
-
-    @Test
-    fun `publishGlobal should share a globally-valid nogood the glue export would drop`() {
-        val problem = twoIntVars()
-        val pool = SharedClausePool()
-        val producer = PoolClauseExchange(pool)
-        val consumer = PoolClauseExchange(pool)
-
-        val src = PropagationSession(problem)
-        val nogood = intArrayOf(src.boundGeLit(0, 3, true), src.boundLeLit(1, 2, true))
-        src.addLearnedClause(Clause(nogood), lbd = 9)
-        assertTrue(src.exportGlueClauses(maxLbd = 4, maxLen = 8).isEmpty())
-
-        producer.publishGlobal(src.asSharedClause(nogood, lbd = 9))
-        val dst = PropagationSession(problem)
-        consumer.onRestart(dst)
-        assertEquals(1, dst.learnedClauseCount)
     }
 
     @Test

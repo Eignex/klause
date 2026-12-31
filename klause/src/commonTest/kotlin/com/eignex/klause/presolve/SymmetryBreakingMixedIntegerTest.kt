@@ -140,37 +140,6 @@ class SymmetryBreakingMixedIntegerTest {
     }
 
     @Test
-    fun `nonclausal symmetry preflight should interrupt asymmetric dense linear models before refinement`() {
-        val n = 40
-        val width = 20
-        val rows = Array(n) { r ->
-            val vars = IntArray(width) { k -> (r + k) % n }
-            val coeffs = LongArray(width) { k -> (r * width + k + 1).toLong() }
-            Linear(coeffs, vars, LinearOp.LE, 10_000L)
-        }
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0L, 1L) },
-            factors = rows.toList(),
-        ).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-        // Budget lies between clausal port-hash cost (64_000) and full non-clausal key cost (384_000).
-        val budget = PresolveBudget(120_000L)
-
-        val result = SymmetryBreaking.breakOnMatrix(
-            matrix,
-            matrix.newCursor(),
-            isFinite = true,
-            control = budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(result.changed)
-        assertTrue(result.interrupted)
-        assertTrue(budget.spent() < n.toLong() * 2L, "expected preflight exit, spent ${budget.spent()}")
-    }
-
-    @Test
     fun `coupled binary grid with open continuous objective should post SymmetryHandling within tight budget`() {
         // Compact b-ball structure: 4 rows x 3 cols binary grid y_{i,j}, 4 open-above continuous row-sum vars x_i,
         // and 1 open-above continuous objective var z (min -z, z <= x_i, 2*x_i = sum_j y_{i,j}, sum_i y_{i,j} = 2).

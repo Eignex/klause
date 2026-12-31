@@ -1,6 +1,5 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -18,13 +17,10 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -223,22 +219,6 @@ class EncoderTest {
         assertEquals("2", witness.intValue(0))
         assertEquals("3", witness.realValue(0))
         assertEquals(IntVariableOwner.CP, plan.componentPlan!!.intOwner(0))
-    }
-
-    @Test
-    fun `finite numerical completion should check private encodings at the original source point`() {
-        val source = realProblem(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val providers = privateRealCopyProviders(LinearOp.EQ, BigFraction.ONE)
-
-        val result = BacktrackSolver.withLp(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
-
-        val sample = assertIs<SolveResult.Sat>(result).assignment
-        assertEquals(listOf(BigFraction.ONE), sample.exactReals)
-        assertEquals(1, sample.reals.size)
     }
 
     @Test

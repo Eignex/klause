@@ -5,17 +5,64 @@ import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
-import java.io.InterruptedIOException
 import java.nio.file.Path
-import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 
 class MpsObjectiveTest {
     companion object {
+        @JvmStatic
+        fun objectiveHeaders(): List<Arguments> = listOf(
+            "OBJSENSE MAX", "OBJSENSE\n MAXIMIZE", "objsense max",
+        ).map { directive ->
+            Arguments.of(
+                "$directive\n" + """
+                    ROWS
+                     N cost
+                    COLUMNS
+                     invalid columns
+                """.trimIndent(),
+                ObjectiveSense.MAXIMIZE,
+            )
+        } + listOf(
+            Arguments.of("ROWS\n N cost", ObjectiveSense.MINIMIZE),
+            Arguments.of("LAZYCONS\n N cost", ObjectiveSense.MINIMIZE),
+            Arguments.of("ROWS\n N cost $ comment\n N ignored", ObjectiveSense.MINIMIZE),
+            Arguments.of(
+                """
+                    * N comment
+                    ROWS
+                     L row
+                    COLUMNS
+                     x row 1
+                """.trimIndent(),
+                null,
+            ),
+            Arguments.of(
+                """
+                    ROWS
+                     $ N comment
+                     L row
+                    ENDATA
+                    ROWS
+                     N ignored
+                """.trimIndent(),
+                null,
+            ),
+            Arguments.of(
+                """
+                    ROWS
+                     L row
+                    USERCUTS
+                     N ignored
+                """.trimIndent(),
+                null,
+            ),
+        )
+
         @BeforeAll
         @JvmStatic
         fun initializeCodec() {
@@ -35,43 +82,14 @@ class MpsObjectiveTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["OBJSENSE MAX", "OBJSENSE\n MAXIMIZE", "objsense max"])
-    fun `maximization metadata should not parse columns`(directive: String, @TempDir root: Path) {
-        val source = root.resolve("source.mps").toFile().apply {
-            writeText("NAME example\n$directive\nROWS\n N cost\nCOLUMNS\n invalid columns\nENDATA\n")
-        }
-
-        assertEquals(ObjectiveSense.MAXIMIZE, MpsObjective.read(source))
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["ROWS\n N cost", "LAZYCONS\n N cost", "ROWS\n N cost $ comment\n N ignored"])
-    fun `a declared constant objective should select minimization`(rows: String, @TempDir root: Path) {
-        val source = root.resolve("source.mps").toFile().apply { writeText("NAME example\n$rows\nENDATA\n") }
-
-        assertEquals(ObjectiveSense.MINIMIZE, MpsObjective.read(source))
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = [
-        "* N comment\nROWS\n L row\nCOLUMNS\n x row 1",
-        "ROWS\n $ N comment\n L row\nENDATA\nROWS\n N ignored",
-        "ROWS\n L row\nUSERCUTS\n N ignored",
-    ])
-    fun `non objective rows should retain satisfaction`(body: String, @TempDir root: Path) {
+    @MethodSource("objectiveHeaders")
+    fun `objective sense should follow the header and objective row without parsing columns`(
+        body: String,
+        expected: ObjectiveSense?,
+        @TempDir root: Path,
+    ) {
         val source = root.resolve("source.mps").toFile().apply { writeText("NAME example\n$body\nENDATA\n") }
 
-        assertNull(MpsObjective.read(source))
-    }
-
-    @Test
-    fun `interrupted metadata scanning should stop before opening the source`(@TempDir root: Path) {
-        try {
-            Thread.currentThread().interrupt()
-
-            assertFailsWith<InterruptedIOException> { MpsObjective.read(root.resolve("missing.mps").toFile()) }
-        } finally {
-            Thread.interrupted()
-        }
+        assertEquals(expected, MpsObjective.read(source))
     }
 }

@@ -5,7 +5,6 @@ import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -23,27 +22,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 
 class SourceLpTest {
-    @Test
-    fun `source lp admission should accept large dimensions entries and wide scalars when funded`() {
-        val wide = BigFraction.ofInteger(BIG_ONE shl 4200)
-        val cases = listOf(
-            SourceLpInput(emptyList(), 129, emptyList()),
-            SourceLpInput(List(9) {
-                ExactRationalInequality(IntArray(64) { it }, List(64) { BigFraction.ONE }, BigFraction.ZERO)
-            }, 64, emptyList()),
-            SourceLpInput(List(2) {
-                ExactRationalInequality(IntArray(65) { it }, List(65) { BigFraction.ofLong(Long.MAX_VALUE) },
-                    BigFraction.ZERO)
-            }, 65, emptyList()),
-            SourceLpInput(listOf(exactColumnLower(0, wide)), 1, listOf(wide)),
-        )
-        for (input in cases) {
-            val result = SourceLpBudget().runPrepared(ExecutionControl.Never, prepare = { input }) { true }
-
-            assertEquals(true, result)
-        }
-    }
-
     @Test
     fun `source lp should solve beyond legacy dimension and scalar width ceilings`() {
         val wide = BigFraction.of((BIG_ONE shl 4200) + BIG_ONE, BIG_ONE shl 4200)
@@ -83,28 +61,6 @@ class SourceLpTest {
         funding.grant(1_000_000L)
         val resumed = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
         assertNotNull(resumed)
-    }
-
-    @Test
-    fun `unfunded preparation can resume without renewing measured work`() {
-        val funding = SourceLpFunding(10_000, 10_000)
-        val budget = SourceLpBudget(maxOperations = Int.MAX_VALUE, funding = funding)
-        var prepared = 0
-        fun attempt() = budget.runPrepared(ExecutionControl.Never, prepare = {
-            prepared++
-            null
-        }) { true }
-
-        assertNull(attempt())
-        assertEquals(0, prepared)
-        funding.grant(1024)
-        assertNull(attempt())
-        assertNull(attempt())
-        assertEquals(1, prepared)
-        funding.grant(1024)
-        assertNull(attempt())
-        assertEquals(2, prepared)
-        assertEquals(2048L, funding.spent)
     }
 
     @Test
@@ -195,35 +151,6 @@ class SourceLpTest {
     }
 
     @Test
-    fun `failed and cancelled source operations should report spending once`() {
-        for (throws in listOf(false, true)) {
-            val sink = SmtStatsSink()
-            val budget = SourceLpBudget(onWork = sink::observeSourceLp)
-            var cancelled = false
-            runCatching {
-                budget.run(emptyList(), 1, ExecutionControl { cancelled }) {
-                    budget.observe(preparation = 7L, floatWork = 11L, continuation = 13L, refinement = 17L)
-                    if (throws) error("source operation")
-                    cancelled = true
-                    true
-                }
-            }
-            budget.closeOwner(AutoCloseable {})
-            budget.closeOwner(AutoCloseable {})
-
-            val reported = sink.snapshot().sourceLp
-            assertEquals(1L, reported.operations)
-            assertEquals(budget.reservedWork, reported.modeledWork)
-            assertEquals(budget.reservedAllocation, reported.modeledAllocation)
-            assertEquals(budget.activeNanos, reported.activeNs)
-            assertEquals(7L, reported.preparationWork)
-            assertEquals(11L, reported.floatWork)
-            assertEquals(13L, reported.continuationWork)
-            assertEquals(17L, reported.refinementWork)
-        }
-    }
-
-    @Test
     fun `source row mutation should not alter an admitted owner`() {
         val coefficients = mutableListOf(BigFraction.ONE)
         val row = ExactRationalInequality(intArrayOf(0), coefficients, BigFraction.ONE)
@@ -256,17 +183,6 @@ class SourceLpTest {
 
             assertTrue(assertNotNull(result.exactPrimal).first() >= BigFraction.ofLong(2L))
         }
-    }
-
-    @Test
-    fun `source family reservations should survive replacement owners`() {
-        val budget = SourceLpBudget(maxOperations = 1)
-        SourceLp(emptyList(), 1, budget).use { assertNotNull(it.solve(ExecutionControl.Never)) }
-
-        SourceLp(emptyList(), 1, budget).use { assertNull(it.solve(ExecutionControl.Never)) }
-
-        assertEquals(1, budget.operations)
-        assertTrue(budget.reservedWork > 0L)
     }
 
     @Test

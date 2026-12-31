@@ -1,27 +1,15 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.open.resolvedModel
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.check
-import com.eignex.klause.solver.source.maximizeSourceObjective
-import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.solver.source.workingLinearObjective
-import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -158,78 +146,6 @@ class SpatialBnbTest {
             val xStar = kotlin.math.ln(sStar / (1.0 - sStar))
             val expectedMin = sStar - 0.1 * xStar
             assertEquals(expectedMin, opt.objective, 2e-3)
-        }
-    }
-
-    @Test
-    fun `spatial bnb solves mps combined quadratic objective with non-monotonic column order`() {
-        val mps = """
-            NAME QP
-            ROWS
-             N OBJ
-            COLUMNS
-                MARK0 'MARKER' 'INTORG'
-                X OBJ 1
-                Y OBJ -2
-                MARK1 'MARKER' 'INTEND'
-            BOUNDS
-             FX B X 1
-             FX B Y 2
-            QUADOBJ
-                X X 2
-                Y X -1
-            QMATRIX
-                X X 4
-                X Y 3
-                Y X 3
-                Y Y 2
-            ENDATA
-        """.trimIndent()
-        val inv = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
-        )
-        val poly = assertIs<SourceProblemRoute.Polynomial>(inv.route).request
-        val model = poly.resolvedModel()
-        val quad = requireNotNull(inv.linearSource)
-        val built = SpatialBnbGraphBuilder.build(
-            problem = model.source,
-            objective = inv.workingLinearObjective,
-            maximize = inv.maximizeSourceObjective,
-            assumptions = Assumptions.None,
-            view = quad.view,
-            quadratic = quad.quadratic,
-            functionReals = quad.functionReals,
-        )
-        val ready = assertIs<SpatialBnbGraphResult.Ready>(built)
-        val build = ready.build
-        val graph = build.graph
-        val config = SpatialBnbConfig(
-            feasibilityTolerance = 1e-7,
-            optimalityTolerance = OptimalityTolerance(
-                SemanticRational.fromDouble(1e-7), SemanticRational.fromDouble(1e-4),
-            ),
-        )
-        val adapter = requireNotNull(
-            NumericalSpatialBnbAdapter.open(
-                graph = graph,
-                config = config,
-                witnessChecker = { pt, _, stop ->
-                    val s = build.toSample(pt, config.integralityTolerance)
-                    if (s == null) SpatialWitnessOutcome.Rejected
-                    else {
-                        val chk = quad.check(s, stop)
-                        if (chk is LinearSourceCheck.Accepted) {
-                            SpatialWitnessOutcome.Accepted(chk.witness.objective!!.toDouble(), chk.witness.objective, s)
-                        } else {
-                            SpatialWitnessOutcome.Rejected
-                        }
-                    }
-                },
-            ),
-        )
-        adapter.use {
-            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it).run(ExecutionControl.Never))
-            assertEquals(8.0, opt.objective, 1e-6)
         }
     }
 

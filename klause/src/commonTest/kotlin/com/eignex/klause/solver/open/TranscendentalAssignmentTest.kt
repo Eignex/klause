@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.open
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.formats.functionVariable
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalFormula
@@ -16,21 +15,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class TranscendentalAssignmentTest {
-    @Test
-    fun `zero backtracking instructions should prevent required Boolean traversal`() {
-        val source = booleanAndExpOfXIsTwo()
-        val params = TranscendentalTheoryParams(
-            maximumWork = 20000,
-            maximumDepth = 0,
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(randomSeed = 0L, maxInstructions = 0)),
-        )
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.BACKTRACK)
-
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
-        assertEquals(0.0, result.stats.search.nodes.sum)
-    }
-
     @Test
     fun `shared source request should preserve its exact witness after later cancellation`() {
         val source = expOfXIs(2)

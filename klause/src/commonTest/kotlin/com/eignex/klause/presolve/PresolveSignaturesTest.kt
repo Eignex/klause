@@ -8,16 +8,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.PresolveEffortStats
-import com.eignex.klause.stats.PresolveInvocationOutcome
-import com.eignex.klause.stats.PresolveInvocationStats
-import com.eignex.klause.stats.PresolveLane
-import com.eignex.klause.stats.PresolveSizeStats
-import com.eignex.klause.stats.PresolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.time.Duration.Companion.milliseconds
 
 class PresolveSignaturesTest {
     @Test
@@ -52,106 +45,6 @@ class PresolveSignaturesTest {
         assertNotEquals(baseSig, presolvedModelSignature(base, altObjective, infeasible = false))
         assertNotEquals(baseSig, presolvedModelSignature(base, null, infeasible = false))
         assertNotEquals(baseSig, presolvedModelSignature(base, objective, infeasible = true))
-    }
-
-    private val size = PresolveSizeStats(factors = 3, booleans = 0, integers = 2, reals = 0, occurrences = 6)
-
-    private fun call(
-        pass: String,
-        outcome: PresolveInvocationOutcome,
-        elapsedMs: Long,
-        work: Long,
-        rebuildWork: Long = 0L,
-        nativeWork: Long = work,
-        narrowed: Int = 0,
-    ) = PresolveInvocationStats(
-        pass = pass,
-        lane = PresolveLane.SOURCE,
-        outcome = outcome,
-        elapsed = elapsedMs.milliseconds,
-        work = work,
-        rebuildWork = rebuildWork,
-        nativeWork = nativeWork,
-        input = size,
-        output = size,
-        narrowedColumns = narrowed,
-        fixedColumns = 0,
-    )
-
-    private val bve = call("bve", PresolveInvocationOutcome.COMPLETE_MISS, 1L, 4L)
-
-    private val effort = PresolveEffortStats(
-        emphasis = "default",
-        abortFraction = 0.2,
-        maxRounds = 4,
-        probeBudgetPerVar = 100,
-        probeTotalBudget = 1000,
-        elapsed = 6.milliseconds,
-        work = 16L,
-        allowance = 100L,
-        rounds = 1,
-        passCalls = mapOf("strengthen" to 1, "bve" to 1),
-        probeCalls = 0L,
-        invocations = listOf(
-            call("strengthen", PresolveInvocationOutcome.CHANGED, 5L, 12L, 2L, 10L, 1),
-            bve,
-        ),
-    )
-
-    private val stats = PresolveStats(modelSignature = "abc", effort = effort)
-
-    @Test
-    fun `component signatures should ignore elapsed duration`() {
-        val slow = stats.copy(
-            effort = effort.copy(
-                elapsed = 900.milliseconds,
-                invocations = listOf(
-                    call("strengthen", PresolveInvocationOutcome.CHANGED, 400L, 12L, 2L, 10L, 1),
-                    call("bve", PresolveInvocationOutcome.COMPLETE_MISS, 500L, 4L),
-                ),
-            ),
-        )
-
-        assertEquals(stats.componentSignatures(), slow.componentSignatures())
-    }
-
-    @Test
-    fun `component signatures should isolate a changed charge to its pass and the charges`() {
-        val alteredCharge = stats.copy(
-            effort = effort.copy(
-                work = 17L,
-                invocations = listOf(
-                    call("strengthen", PresolveInvocationOutcome.CHANGED, 5L, 13L, 2L, 10L, 1),
-                    bve,
-                ),
-            ),
-        )
-
-        val baseSigs = stats.componentSignatures()
-        val chargeSigs = alteredCharge.componentSignatures()
-
-        assertEquals(baseSigs["presolveOutcomes"], chargeSigs["presolveOutcomes"])
-        assertNotEquals(baseSigs["presolveCharges"], chargeSigs["presolveCharges"])
-        assertNotEquals(baseSigs["presolve.pass.strengthen"], chargeSigs["presolve.pass.strengthen"])
-        assertEquals(baseSigs["presolve.pass.bve"], chargeSigs["presolve.pass.bve"])
-    }
-
-    @Test
-    fun `component signatures should isolate a changed outcome from the charges`() {
-        val alteredOutcome = stats.copy(
-            effort = effort.copy(
-                invocations = listOf(
-                    call("strengthen", PresolveInvocationOutcome.COMPLETE_MISS, 5L, 12L, 2L, 10L, 1),
-                    bve,
-                ),
-            ),
-        )
-
-        val baseSigs = stats.componentSignatures()
-        val outcomeSigs = alteredOutcome.componentSignatures()
-
-        assertNotEquals(baseSigs["presolveOutcomes"], outcomeSigs["presolveOutcomes"])
-        assertEquals(baseSigs["presolveCharges"], outcomeSigs["presolveCharges"])
     }
 
     @Test

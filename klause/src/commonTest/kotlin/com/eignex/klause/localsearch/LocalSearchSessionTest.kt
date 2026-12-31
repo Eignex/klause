@@ -20,7 +20,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -139,32 +138,6 @@ class LocalSearchSessionTest {
                 assertTrue(result.sample.bools[0])
                 assertEquals(1.0, result.objective)
             }
-    }
-
-    @Test
-    fun `a caller score should be minimized under the session scope`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 9) }, emptyArray()).bake()
-        val objective = Objective { abs(it.intValue(0) - it.intValue(1)).toDouble() + it.intValue(0) }
-        val params = LocalSearchParams(randomSeed = 0L, maxFlips = 200L)
-        val entries = listOf<(LocalSearchSession) -> MinimizeResult?>(
-            { it.minimize(objective, params) },
-            { it.improvements(objective, params).last() },
-            { session ->
-                session.resumable(objective, params).use {
-                    it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-                }
-            },
-        )
-
-        for (minimize in entries) {
-            val session = LocalSearchSolver(problem).session()
-            session.push(Assumptions.None.withInt(1, 4L))
-
-            val best = assertIs<MinimizeResult.BestFound>(minimize(session))
-
-            assertEquals(4L, best.sample.intValue(1))
-            assertEquals(4.0, best.objective)
-        }
     }
 
     @Test

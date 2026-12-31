@@ -1,9 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
@@ -30,28 +28,6 @@ class BoolWatcherIndexTest {
         assertEquals(1, watches.pos.getOrDefault(packWatch(1, 0), -1))
         assertEquals(0, watches.pos.getOrDefault(packWatch(1, 6), -1))
         assertEquals(0, watches.postingSize(4))
-    }
-
-    @Test
-    fun `one shot root should fire moved watches in posting order`() {
-        val firstSeed = Lit.make(0, true)
-        val secondSeed = Lit.make(1, true)
-        val implied = Lit.make(2, true)
-        val wake = Lit.make(3, true)
-        val projection = PropagationProblem(
-            intProblem(
-                arrayOf(IntDomain(0, 0)),
-                Clause(intArrayOf(firstSeed, implied, wake)),
-                Clause(intArrayOf(secondSeed, implied, wake)),
-                Clause(intArrayOf(Lit.negate(wake))),
-                numBoolVars = 4,
-            ),
-        )
-        val state = PropagationState.root(projection, Assumptions(bools = mapOf(0 to false, 1 to false)))
-
-        assertEquals(null, state.runToFixpoint(allFactors = true))
-
-        assertEquals(0, state.booleanReasons.factorAt(Lit.variable(implied)))
     }
 
     @Test

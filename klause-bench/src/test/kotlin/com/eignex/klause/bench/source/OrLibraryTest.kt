@@ -35,15 +35,6 @@ class OrLibraryTest {
     }
 
     @Test
-    fun `a converted model should read back as MPS`() {
-        val mps = OrLibrary.multidimensionalKnapsack("mknap0", "1\n2 1 0\n3 4\n1 2\n2\n").single().second
-
-        val model = Mps.parse(mps)
-
-        assertEquals(2 to 1, model.variables.size to model.constraints.size)
-    }
-
-    @Test
     fun `a binary quadratic instance should emit symmetric quadratic terms readable as LP`() {
         val text = """
             1

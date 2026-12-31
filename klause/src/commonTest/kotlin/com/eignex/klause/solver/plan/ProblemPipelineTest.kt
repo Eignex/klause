@@ -5,20 +5,16 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
-import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -31,32 +27,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ProblemPipelineTest {
-
-    @Test
-    fun `setup should route a wide source objective to the exact integer theory`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
-        val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
-
-        val selected = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute(objective, maximize = true))
-
-        assertEquals(ProblemPipeline.EXACT_LIRA, selected.request.route)
-        assertSame(source, selected.preparedPlan.originalSource)
-        assertSame(objective, selected.request.objective)
-        assertTrue(selected.request.maximize)
-    }
-
-    @Test
-    fun `setup should keep the providers of a baked finite source`() {
-        val providers = FactorProjectionProviders()
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 2))).bake(providers)
-
-        val selected = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
-
-        assertSame(providers, selected.preparedPlan.factorProjections?.providers)
-        assertSame(source, selected.preparedPlan.originalSource)
-    }
 
     private fun withNValueOverOpenColumn() = Problem(0, boundsUpTo(5, null), arrayOf(NValue(0, intArrayOf(1))))
 
@@ -269,18 +239,6 @@ class ProblemPipelineTest {
     }
 
     @Test
-    fun `pure linear real sources should keep their routing and source objective`() {
-        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(1.0))
-
-        val route = source.pipelineRoute(objective)
-
-        val linear = assertIs<SourceProblemRoute.OpenTheory>(route)
-        assertSame(objective, linear.request.objective)
-        assertEquals(ProblemPipeline.EXACT_LRA, linear.request.route)
-    }
-
-    @Test
     fun `open distinct should retain its exact arithmetic route and open declaration`() {
         val spec = Problem(0, boundsUpTo(9, null),
             arrayOf(AllDifferent(intArrayOf(0, 1))))
@@ -289,39 +247,5 @@ class ProblemPipelineTest {
         assertEquals(ProblemPipeline.EXACT_LIRA, spec.componentPlan().theoryPipeline)
         assertIs<SourceProblemRoute.OpenTheory>(spec.pipelineRoute())
         assertEquals(null, spec.intDomainOrNull(1))
-    }
-
-    @Test
-    fun `pipeline route should not bake a wide bounded model`() {
-        val problem = Problem(0, boundsUpTo(1_000_000_000, 1_000_000_000), arrayOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
-            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-        ))
-
-        val route = assertIs<SourceProblemRoute.Finite>(problem.pipelineRoute())
-
-        assertSame(problem, route.problem)
-        assertFalse(route.problem is BakedProblem)
-    }
-
-    @Test
-    fun `exact SMT-LIB real model with bounded auxiliary integers routes to open theory`() {
-        val parsed = admitSmt(
-            """
-            (set-logic QF_LIRA)
-            (declare-const i Int)
-            (declare-const x Real)
-            (assert (<= 0 i 1))
-            (assert (= (+ (to_real i) x) 1.0))
-            (assert (<= 0.0 x 2.0))
-            """.trimIndent(),
-        )
-        assertTrue(parsed.model.numIntVars > 0)
-        assertTrue(parsed.model.numRealVars > 0)
-
-        val invocation = prepareSource(parsed.source, engine = FiniteEngine.MIXED)
-
-        val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
-        assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
     }
 }

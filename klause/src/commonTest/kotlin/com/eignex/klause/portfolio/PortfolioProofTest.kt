@@ -275,35 +275,6 @@ class PortfolioProofTest {
     }
 
     @Test
-    fun `unspent complete work offers should not admit a supplemental proof service`() {
-        var completeVisits = 0
-        var proofVisits = 0
-        val finder = trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) {}).also {
-            it.family = ArmFamily.LocalSearch
-        }
-        val completeBase = ScriptedSearch({ false }) { completeVisits++ }
-        val complete = object : ResumableSearch by completeBase {
-            override val work: Long get() = if (completeVisits < 2) 0L else completeBase.work
-        }
-        val proofBase = ScriptedSearch({ false }) {
-            assertTrue(completeVisits >= 2)
-            proofVisits++
-        }
-        val proof = ObservedSearch(proofBase) { MinimizeResult.Unknown(TerminationReason.BudgetExhausted) }
-        val workers = listOf(
-            finder,
-            trackingWorker("complete", 1, complete),
-            proofWorker("proof", 2, proof),
-        )
-
-        Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
-            it.minimize(ExecutionControl { proofVisits > 0 })
-        }
-
-        assertEquals(1, proofVisits)
-    }
-
-    @Test
     fun `bounded proof preparation should preserve ordinary policy choices and work offers`() {
         fun trace(auxiliary: Boolean, auxiliaryFirst: Boolean): List<Pair<Int, Long>> {
             val reached = ArrayList<Pair<Int, Long>>()

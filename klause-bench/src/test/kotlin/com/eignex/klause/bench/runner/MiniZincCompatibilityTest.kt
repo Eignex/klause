@@ -2,7 +2,7 @@ package com.eignex.klause.bench.runner
 
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
+import org.junit.jupiter.params.provider.CsvSource
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,61 +31,28 @@ class MiniZincCompatibilityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-        strings = [
-            "Error: type error: undefined identifier `is_output'",
-            "Error: type error: no function or predicate with this signature found: int_search",
-        ],
+    @CsvSource(
+        "type-error, Error: type error: undefined identifier `is_output'",
+        "type-error, Error: type error: no function or predicate with this signature found: int_search",
+        "index-set-mismatch, Error: evaluation error: Index set mismatch. " +
+            "Declared index sets of argument DSR are different",
+        "undefined-evaluation, Error: result of evaluation is undefined: maximum of empty set is undefined",
+        "assertion, Error: evaluation error: Assertion failed: n must be positive",
+        "unsupported, Error: flattening error: set of float is not supported",
     )
-    fun `annotation failures should be source type incompatibilities`(diagnostic: String) {
-        assertEquals("type-error", MiniZincCompileFailure.classify(diagnostic))
-    }
-
-    @Test
-    fun `array index mismatch should be a source instance incompatibility`() {
-        assertEquals(
-            "index-set-mismatch",
-            MiniZincCompileFailure.classify(
-                "Error: evaluation error: Index set mismatch. Declared index sets of argument DSR are different",
-            )
-        )
+    fun `compiler diagnostics should identify the source incompatibility`(reason: String, diagnostic: String) {
+        assertEquals(reason, MiniZincCompileFailure.classify(diagnostic))
     }
 
     @ParameterizedTest
-    @ValueSource(
-        strings = [
-            "Error: result of evaluation is undefined: maximum of empty set is undefined",
-            "Error: evaluation error: Assertion failed: n must be positive",
-            "Error: flattening error: set of float is not supported",
-        ],
+    @CsvSource(
+        "1, Error: cannot open file 'missing.mzn'",
+        "1, Error: evaluation error: out of memory",
+        "1, Config exception: no solver with tag klause found",
+        "137, Error: type error: undefined identifier",
     )
-    fun `recognised compile rejections should get their own reason`(diagnostic: String) {
-        val reason = MiniZincCompileFailure.classify(diagnostic)
-        assertEquals(
-            when {
-                "undefined" in diagnostic -> "undefined-evaluation"
-                "Assertion" in diagnostic -> "assertion"
-                else -> "unsupported"
-            },
-            reason,
-        )
-    }
-
-    @Test
-    fun `unrecognised compile rejections should be generic compile errors`() {
-        assertEquals("compile-error", failure(1, "Error: something new went wrong").incompatibility)
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-        strings = [
-            "Error: cannot open file 'missing.mzn'",
-            "Error: evaluation error: out of memory",
-            "Config exception: no solver with tag klause found",
-        ],
-    )
-    fun `infrastructure failures should not quarantine a source`(diagnostic: String) {
-        assertNull(failure(1, diagnostic).incompatibility)
+    fun `infrastructure failures should not quarantine a source`(exitCode: Int, diagnostic: String) {
+        assertNull(failure(exitCode, diagnostic).incompatibility)
     }
 
     @Test
@@ -97,19 +64,5 @@ class MiniZincCompatibilityTest {
         source.writeText("predicate p() = false;")
 
         assertNotEquals(original, MiniZincCompatibility.treeHash(root))
-    }
-
-    @Test
-    fun `abnormal compiler exits should not classify stale type diagnostics as source incompatibility`() {
-        val failure = MiniZincCompileFailure(
-            137,
-            "Error: type error: undefined identifier",
-            identity,
-            emptyList(),
-            0,
-            emptyMap(),
-        )
-
-        assertNull(failure.incompatibility)
     }
 }

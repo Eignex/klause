@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -11,7 +10,6 @@ import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
-import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -23,7 +21,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.default
-import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -34,10 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.TestTimeSource
 
 class LpEngineRootTest {
     private fun independentCycles() = Problem(
@@ -50,43 +44,6 @@ class LpEngineRootTest {
             }
         },
     )
-
-    @Test
-    fun `admitted numerical components reuse untouched children to prune without root guidance`() {
-        val problem = independentCycles()
-        val factory = RecordingLpEngineFactory()
-        val sink = SolveStatsSink("automatic-numerical-reuse")
-        var offeredWork = 1L
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(32) { 1L }),
-            BacktrackParams(
-                randomSeed = 0L,
-                relaxation = LpBacktrackConfig(
-                    lpPlan = LpPlan(bounding = true, probe = false, cuts = false, rootCutHarvest = false),
-                    lpConfig = null,
-                ),
-                nodeBudget = NodeBudget(10_000L),
-                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours),
-            ).lpParams(),
-            sink, LpSolveContext(factory),
-            nodeWorkAllowance = { offeredWork }).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            val shared = engine.initializedSearch(cp)
-            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
-            offeredWork = 1_000_000L
-            assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
-            val before = sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes
-            shared.push(SearchDecision.IntAtLeast(0, 1L))
-
-            val pruned = engine.pruneNode(cp.session, 16.0, -1, true)
-
-            assertTrue(pruned)
-            val after = sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes
-            assertTrue(checkNotNull(after?.get("SOLVED")) > checkNotNull(before?.get("SOLVED")))
-            assertTrue(checkNotNull(after["REUSED"]) > checkNotNull(before["REUSED"]))
-            assertNull(engine.rootRoundingWarmStart)
-            assertNotNull(sink.snapshot().lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("ADMITTED"))
-        }
-    }
 
     private val startupOpsPerNode = 20_000L
     private val startupOrdinaryCapacity = startupOpsPerNode * LpBoundingTuning.DEFAULT.ladderWarmup

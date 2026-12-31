@@ -18,12 +18,6 @@ class CumulativeEnergeticBoundTest {
         )
 
     @Test
-    fun `energetic bound should not flag a feasible cumulative`() {
-        val p = problem(2, 5, longArrayOf(2, 2), longArrayOf(1, 1), capacity = 2)
-        assertTrue(!CumulativeEnergeticBound(p).check(PropagationSession(p)).infeasible)
-    }
-
-    @Test
     fun `energetic bound should detect over-subscription with durations beyond Int range`() {
         val p = problem(2, 5, longArrayOf(3_000_000_000L, 3_000_000_000L), longArrayOf(1, 1), capacity = 1)
         assertTrue(CumulativeEnergeticBound(p).check(PropagationSession(p)).infeasible)

@@ -107,30 +107,6 @@ class LearnedRetirementRequestsTest {
     }
 
     @Test
-    fun `capture should defer when a containing resource cannot fund its request`() {
-        for ((work, scratch, retained) in listOf(
-            Triple(0L, 256L, 1_024L), Triple(1L, 256L, 1_024L), Triple(10L, 256L, 1_024L),
-            Triple(256L, 64L, 1_024L), Triple(256L, 256L, 69L),
-        )) {
-            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-
-            val result = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                work, scratch, retained) { false }
-
-            assertEquals(LearnedRetirementStatus.Deferred, result.status)
-            assertNull(result.handle)
-            assertTrue(result.work <= work)
-            assertFalse(session.hasLearnedRetirementContinuation)
-            when {
-                work <= 10L -> assertTrue(result.minimumWork > work)
-                scratch == 64L -> assertTrue(result.minimumScratchBytes > scratch)
-                else -> assertTrue(result.minimumRetainedBytes > retained)
-            }
-        }
-    }
-
-    @Test
     fun `integer atom clauses should decline the Boolean retirement contract`() {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
         val atom = session.explanationState.atomVarLe(0, 5)

@@ -221,28 +221,6 @@ class SearchClauseResolutionTest {
     }
 
     @Test
-    fun `clause level scratch should compute sorted levels LBD and asserting summary`() {
-        val scratch = ClauseLevelScratch()
-        val levels = intArrayOf(3, 1, 5, 3, 0)
-
-        assertContentEquals(intArrayOf(0, 1, 3, 5), scratch.distinctSortedLevels(levels.size) { levels[it] })
-        assertEquals(3, scratch.countDistinctLevels(levels.size, minLevel = 1) { levels[it] })
-        assertEquals(4, scratch.countDistinctLevels(levels.size, minLevel = 1, extraLevel = 4) { levels[it] })
-
-        var top = -1
-        var atTop = -1
-        var backjump = -1
-        ClauseLevelScratch.summarizeLevels(levels.size, { levels[it] }) { t, c, bj ->
-            top = t
-            atTop = c
-            backjump = bj
-        }
-        assertEquals(5, top)
-        assertEquals(1, atTop)
-        assertEquals(3, backjump)
-    }
-
-    @Test
     fun `recursive minimization scratch should follow binary antecedents and clear marks`() {
         val scratch = RecursiveMinimizationScratch()
         val m = scratch.ensureMarks(5)

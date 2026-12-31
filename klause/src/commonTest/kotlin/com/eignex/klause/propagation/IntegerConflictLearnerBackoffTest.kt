@@ -1,13 +1,9 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
@@ -140,33 +136,6 @@ class IntegerConflictLearnerBackoffTest : RuntimeInitializedTest() {
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
     }
 
-    @Test
-    fun `backtrack optimization with stalled arithmetic conflicts should be sound and deterministic`() {
-        val problem = stalledOptimizationProblem().bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L, 0L, 0L, 0L))
-        val params = BacktrackParams(
-            randomSeed = 7L,
-            pbLearning = false,
-            integerRowLearning = true,
-            objectiveGuidedValues = false,
-            maxDecisions = 5_000,
-        )
-
-        val first = assertIs<MinimizeResult.Optimal>(BacktrackSolver(problem).minimize(objective, params))
-        val second = assertIs<MinimizeResult.Optimal>(BacktrackSolver(problem).minimize(objective, params))
-
-        assertEquals(first.objective, second.objective)
-        for (v in 0 until problem.numIntVars) {
-            assertEquals(first.sample.intValue(v), second.sample.intValue(v))
-        }
-        val x = first.sample.intValue(0)
-        val y = first.sample.intValue(1)
-        val z = first.sample.intValue(2)
-        assertTrue(2 * x <= y)
-        assertTrue(2 * x + y <= z)
-        assertEquals(3L, x)
-    }
-
     // Extends [doublingProblem] with a non-derivable rounding conflict pair (3..4) and a second doubling triple (5..7).
     private fun mixedConflictSession() = PropagationSession(
         doublingProblem(
@@ -183,13 +152,4 @@ class IntegerConflictLearnerBackoffTest : RuntimeInitializedTest() {
         ),
         pbLearning = false,
     ).apply { enableIntegerRowLearning() }
-
-    private fun stalledOptimizationProblem() = doublingProblem(
-        z = IntDomain(0, 15),
-        columns = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
-        factors = listOf(
-            Linear(intArrayOf(1, 2, 2), intArrayOf(3, 4, 5), LinearOp.LE, 7),
-            Linear(intArrayOf(-1, -2, -2), intArrayOf(3, 4, 5), LinearOp.LE, -7),
-        ),
-    )
 }

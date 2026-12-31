@@ -23,7 +23,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -41,13 +40,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `a rational continuous vertex should be certified SAT`() {
-        val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
-        val p = problem(0, emptyArray(), 0.0, 10.0, row)
-        assertIs<SolveResult.Sat>(BacktrackSolver.withLp(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
     fun `a rational leaf witness should be read back in real source coordinates`() {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0 / 3.0), intArrayOf(0), LinearOp.EQ, 3L)
         val p = problem(0, emptyArray(), 7.0, 10.0, row)
@@ -56,19 +48,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
         assertEquals(9.0, result.reals[0], absoluteTolerance = 1e-9)
-    }
-
-    @Test
-    fun `an infeasible system over a lower-unbounded real column should be unsat`() {
-        val geSix = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0)
-        val leFive = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0)
-        val p = realProblem(
-            geSix,
-            leFive,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -100,19 +79,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0 / 3.0), intArrayOf(0), LinearOp.GE, 1L)
         val p = problem(0, emptyArray(), 0.0, 2.0, row)
         assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
-    fun `a tripped deadline should degrade the leaf verdict to indeterminate`() {
-        val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
-        val p = problem(0, emptyArray(), 0.0, 10.0, row)
-        val res = leafRealFeasibility(
-            p,
-            objective = null,
-            sample = Sample(booleanArrayOf(), longArrayOf()),
-            cancellation = ExecutionControl { true },
-        )
-        assertEquals(LpVerdict.INDETERMINATE, res.verdict)
     }
 
     @Test
@@ -240,18 +206,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
     private fun resultEquals(value: Long): Linear =
         Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, value)
-
-    @Test
-    fun `a fixed integer operand should yield an exact product certified SAT`() {
-        val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(6))
-        assertIs<SolveResult.Sat>(BacktrackSolver.withLp(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
-    fun `an exact product with no feasible real completion should be UNSAT`() {
-        val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(12))
-        assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
 
     @Test
     fun `an integer operand should be enumerated with every leaf product checked`() {

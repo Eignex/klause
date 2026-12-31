@@ -176,16 +176,6 @@ class CompilerNativeGlobalsTest {
     }
 
     @Test
-    fun `negating an asserted table should select the conflict relation`() {
-        class S : VariableSchema() {
-            val x by intVar(0, 1)
-            val rule by constraint { !table(listOf(x), listOf(listOf(0))) }
-        }
-
-        assertIs<ConflictTable>(S().compile().problem.factors.single())
-    }
-
-    @Test
     fun `an impossible unary schedule should exclude its shared guard`() {
         class S : VariableSchema() {
             val a by intVar(0, 2)

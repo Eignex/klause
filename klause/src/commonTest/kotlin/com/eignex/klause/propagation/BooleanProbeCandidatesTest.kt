@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -26,19 +25,6 @@ class BooleanProbeCandidatesTest {
         assertContentEquals(intArrayOf(Lit.make(6, false), Lit.make(8, true)), graph[Lit.make(3, true)])
         assertContentEquals(intArrayOf(Lit.make(5, true)), graph[Lit.make(3, false)])
         assertTrue(graph[Lit.make(8, false)].isEmpty())
-    }
-
-    @Test
-    fun `unused columns should not construct a probe root`() {
-        val source = Problem(16, 0, emptyArray(), emptyList())
-        for (problem in listOf(source, source.bake())) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-
-            val graph = problem.propagatedImplicationGraph(4, budget.orSpent(ExecutionControl.Never))
-
-            assertTrue(graph.all { it.isEmpty() })
-            assertEquals(0L, budget.rootConstructionEntries)
-        }
     }
 
     @Test

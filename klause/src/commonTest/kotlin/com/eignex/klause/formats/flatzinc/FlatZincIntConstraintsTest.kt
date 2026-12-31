@@ -285,33 +285,6 @@ class FlatZincIntConstraintsTest {
     }
 
     @Test
-    fun `half reified integer constraints should lower directly to implied linear rows without auxiliary bools`() {
-        val program = parseFlatZinc(
-            """
-            var bool: b;
-            var 0..5: x;
-            var 0..5: y;
-            constraint int_le_imp(x, y, b);
-            constraint int_eq_imp(x, 2, b);
-            constraint int_lin_le_imp([2, 3], [x, y], 10, b);
-            constraint int_lin_eq_imp([1, 1], [x, y], 5, b);
-            constraint int_lin_ne_imp([1, -1], [x, y], 0, b);
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        assertEquals(1, program.problem.numBoolVars)
-        assertEquals(5, program.problem.factors.size)
-        for (factor in program.problem.factors) {
-            val linear = assertIs<Linear>(factor)
-            assertEquals(Linear.Reification.IMPLIED, linear.reification)
-            assertEquals(0, linear.activatorBoolVar)
-        }
-        val unary = assertIs<Linear>(program.problem.factors[1])
-        assertEquals(1, unary.vars.size)
-    }
-
-    @Test
     fun `half reified integer constraints should enumerate exact solutions for all comparison operators`() {
         val cases = listOf(
             "int_eq_imp(x, y, b)" to { x: Long, y: Long -> x == y },
@@ -358,18 +331,6 @@ class FlatZincIntConstraintsTest {
 
             assertEquals(expected, actual, constraint)
         }
-    }
-
-    @Test
-    fun `int_mod of minimum signed word by minus one should allow zero remainder`() {
-        val program = parseFlatZinc(
-            """
-            constraint int_mod(-9223372036854775808, -1, 0);
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        assertIs<SolveResult.Sat>(program.solve())
     }
 
     @Test

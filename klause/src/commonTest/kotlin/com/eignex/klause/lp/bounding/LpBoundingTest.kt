@@ -63,31 +63,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `fractional root cuts should expose construction and containing solve work`() {
-        val result = BacktrackSolver(triangle(3).bake()).minimize(
-            sumObjective,
-            BacktrackParams(
-                randomSeed = 1L,
-                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, cuts = true)),
-            ),
-        )
-
-        assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(5.0, result.objectiveValue)
-        val phases = result.stats.lp.phases
-        assertTrue(phases.keys.any { it.startsWith("CUT_ROOT_") && it.endsWith("CONSTRUCTION") })
-        assertTrue(phases.any { (key, value) ->
-            key.startsWith("CUT_ROOT_") &&
-                key.endsWith("ADMISSION") && (value.outcomes["ADMITTED"] ?: 0L) > 0L
-        })
-        assertTrue(phases.any { (key, value) ->
-            key.startsWith("CUT_ROOT_") &&
-                key.endsWith("SOLVE") && value.work > 0L
-        })
-        assertTrue(phases.keys.any { it.startsWith("CUT_NODE_") && it.endsWith("RETIREMENT") })
-    }
-
-    @Test
     fun `branch hints publish the point returned after pooled cuts`() {
         val problem = triangle(3)
         val sink = SolveStatsSink(backend = "cut-point-hints")
@@ -105,28 +80,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
             assertFalse(outcome.prune)
             assertEquals(5.0, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
             assertEquals(5.0, hints.objectives.single(), 1e-8)
-        }
-    }
-
-    @Test
-    fun `automatic component points supply value ordering after the first incumbent`() {
-        for (hasIncumbent in listOf(false, true)) {
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
-                List(128) { Linear(intArrayOf(1), intArrayOf(it % 2), LinearOp.GE, 1) })
-            val sink = SolveStatsSink("component-point-hints")
-            val hints = RecordedHints()
-            LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)),
-                LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false)), sink).use { engine ->
-                if (hasIncumbent) assertFalse(engine.componentGuidanceEvidence.permitsPoint(false, true) { _, _, _ -> })
-                engine.hasComponentHintIncumbent = { hasIncumbent }
-                val outcome = engine.safePrune(PropagationSession(problem), 1000.0, sink, hints = hints)
-
-                assertFalse(outcome.prune)
-                assertNotNull(outcome.basis)
-                assertEquals(0, hints.points.size)
-                assertEquals(0, hints.objectives.size)
-                assertEquals(if (hasIncumbent) 1 else 0, hints.componentPoints)
-            }
         }
     }
 

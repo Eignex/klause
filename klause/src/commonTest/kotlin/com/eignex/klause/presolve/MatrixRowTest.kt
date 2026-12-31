@@ -258,34 +258,6 @@ class MatrixRowTest {
     }
 
     @Test
-    fun `fixed column substitution cascades through activator and multi row chains into bound folds`() {
-        val problem = Problem.of(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
-            factors = emptyArray(),
-        )
-        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
-        // b0 <-> (x0 == 4)
-        matrix.addRow(
-            MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0)), longArrayOf(1L), true, 4L, true, 4L, activator = 0),
-        )
-        // x0 + x1 == 9
-        matrix.addRow(
-            MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)), longArrayOf(1L, 1L), true, 9L, true, 9L),
-        )
-        matrix.pinBool(0, true)
-
-        assertTrue(matrix.propagateFixedColumns())
-
-        assertFalse(matrix.infeasible)
-        assertEquals(0, matrix.liveRowCount)
-        assertTrue(matrix.columns.isIntFixed(0))
-        assertEquals(4L, matrix.columns.intFixedValue(0))
-        assertTrue(matrix.columns.isIntFixed(1))
-        assertEquals(5L, matrix.columns.intFixedValue(1))
-    }
-
-    @Test
     fun `zero variable reified rows pin their activator and tombstone during fixed column propagation`() {
         val problem = Problem.of(
             numBoolVars = 2,

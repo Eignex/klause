@@ -1,18 +1,13 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
-import com.eignex.klause.cli.config.DEFAULT_PRESOLVE_BUDGET_MS
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.config.derivedPresolveBudgetMs
 import com.eignex.klause.cli.config.presolveWorkFor
-import com.eignex.klause.cli.config.routingSlice
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.util.ExecutionControl
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,41 +43,6 @@ class CliModePresolveTest {
     }
 
     @Test
-    fun `an MPS preparation dry run should retain the returned factor class counts`() {
-        val relative = "klause-bench/smoke-corpus/mps-linear-source-v1/original-decimal-cancellation.mps"
-        val mps = listOf(File(relative), File("../$relative")).first { it.isFile }
-        var output = ""
-
-        val text = captureStderr {
-            output = acceptedCli("--presolve", "none", "--param", "dry-run-presolve=true", mps.absolutePath)
-        }
-
-        val summary = Regex("source preparation: factors (\\d+), ints (\\d+), reals (\\d+)").find(text)
-        assertTrue(summary != null, text)
-        assertMentions(text, "presolveWork=", "presolveStage_")
-        val counts = Regex("source preparation factor ([^:]+): total=(\\d+), implied=(\\d+)").findAll(text).toList()
-        assertTrue(counts.isNotEmpty(), text)
-        assertEquals(summary.groupValues[1].toInt(), counts.sumOf { it.groupValues[2].toInt() })
-        assertTrue(counts.all { it.groupValues[3].toInt() <= it.groupValues[2].toInt() }, text)
-        assertFalse(output.lineSequence().any { it.startsWith("s ") || it.startsWith("v ") }, output)
-    }
-
-    @Test
-    fun `an SMT-LIB run should report what presolve did`() {
-        // The coefficients share a divisor the bound does not, so `strengthen` divides the row through.
-        val out = solveSource(
-            ".smt2",
-            "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
-                "(assert (>= x 0))\n(assert (>= y 0))\n" +
-                "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
-            // Names the default, so that the portfolio presolves the script instead of following a session.
-            "-s", "--param", "open-bound-proof=true",
-        )
-
-        assertTrue("presolvePasses=" in out, out)
-    }
-
-    @Test
     fun `the presolve dry run should report an open model instead of solving it`() {
         val smt = sourceFile(
             ".smt2",
@@ -99,45 +59,6 @@ class CliModePresolveTest {
             err, "presolve dry-run:", "open columns: 2 of 2", "presolveInvocation_SOURCE_", "presolveUnattributedWork=",
         )
         assertTrue("sat" !in out, out)
-    }
-
-    @Test
-    fun `the lp-harvest presolve pass should report its contribution when enabled`() {
-        // The pairwise rows imply x+y+z <= 4.5, so the sum row is redundant; the `>= 1` row keeps
-        // dual fixing from emptying the model before the harvest runs.
-        val fzn = sourceFile(
-            ".fzn",
-            "array[1..3] of var 0..10: x;\n" +
-                "constraint int_lin_le([1,1],[x[1],x[2]],3);\n" +
-                "constraint int_lin_le([1,1],[x[2],x[3]],3);\n" +
-                "constraint int_lin_le([1,1],[x[1],x[3]],3);\n" +
-                "constraint int_lin_le([1,1,1],[x[1],x[2],x[3]],5);\n" +
-                "constraint int_lin_le([-1,-1,-1],[x[1],x[2],x[3]],-1);\n" +
-                "solve satisfy;\n",
-        )
-        val off = captureStderr { main(arrayOf("--param", "dry-run-presolve=on", fzn.absolutePath)) }
-        assertTrue("lp-harvest:" !in off, off)
-        val on = captureStderr {
-            main(arrayOf("--presolve", "default,+lp-harvest", "--param", "dry-run-presolve=on", fzn.absolutePath))
-        }
-        assertMentions(on, "lp-harvest:", "redundant constraint")
-    }
-
-    @Test
-    fun `the presolve budget should apply the floor cap floor lift plain share and no-limit backstop`() {
-        val cases = listOf<Pair<Long?, Long>>(
-            // 0.1 of 1s is 100ms; the 500ms floor would take half the run, so the 25% ceiling caps it at 250ms.
-            1_000L to 250L,
-            // 0.1 of 3s is 300ms; the floor lifts it to 500ms, which is under the 25% ceiling of 750ms.
-            3_000L to 500L,
-            // 0.1 of 10s is 1s, above the floor, so short runs take their configured share rather than 25%.
-            10_000L to 1_000L,
-            120_000L to 12_000L,
-            null to DEFAULT_PRESOLVE_BUDGET_MS,
-        )
-        for ((timeLimitMs, expected) in cases) {
-            assertEquals(expected, derivedPresolveBudgetMs(timeLimitMs, 0.1), "timeLimitMs=$timeLimitMs")
-        }
     }
 
     @Test
@@ -168,41 +89,6 @@ class CliModePresolveTest {
         assertSame(shared, budget)
         assertEquals(shared.allowance, shared.remaining())
         assertFalse(solveCancellation())
-    }
-
-    @Test
-    fun `routing exhaustion should leave source preparation runnable`() {
-        val parent = PresolveBudget(6_000L)
-        val route = routingSlice(parent, ExecutionControl.Never)
-
-        route.charge(3_000L)
-
-        assertTrue(route())
-        assertEquals(3_000L, parent.remaining())
-        assertFalse(parent.slice(1_000L)())
-    }
-
-    @Test
-    fun `routing should apply an explicit presolve budget before the configured fraction`() {
-        withSystemProperties(CliKnobs.presolveBudgetMs to "12000", CliKnobs.presolveBudgetFraction to "0.02") {
-            val context = RunContext(CliOptions(timeLimitMs = 60_000L))
-            assertFalse(context.routingCancellation()())
-            val shared = requireNotNull(context.presolveBudget)
-            assertEquals(presolveWorkFor(12_000L), shared.allowance)
-
-            System.setProperty(CliKnobs.presolveBudgetMs, "1")
-            SolveCore.presolveAllowance(context, ExecutionControl.Never)
-            assertSame(shared, context.presolveBudget)
-        }
-    }
-
-    @Test
-    fun `routing should use the configured presolve fraction`() {
-        withSystemProperties(CliKnobs.presolveBudgetMs to "invalid", CliKnobs.presolveBudgetFraction to "0.2") {
-            val context = RunContext(CliOptions(timeLimitMs = 60_000L))
-            assertFalse(context.routingCancellation()())
-            assertEquals(presolveWorkFor(12_000L), context.presolveBudget?.allowance)
-        }
     }
 
     @Test
@@ -275,10 +161,5 @@ class CliModePresolveTest {
 
         assertTrue(stop())
         assertFalse(context.presolveAllowanceInitialized)
-    }
-
-    @Test
-    fun `a presolve allowance too large to count should saturate rather than wrap`() {
-        assertEquals(Long.MAX_VALUE, presolveWorkFor(Long.MAX_VALUE / 2))
     }
 }

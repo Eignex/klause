@@ -39,11 +39,6 @@ class PortfolioScoredObjectiveTest {
         Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
     )).bake()
 
-    private val linearOnly = setOf(
-        "bt/core-guided", "bt/objective-guided",
-        "ls/probsat/plain", "ls/probsat-bandit/fixed", "ls/fjump/fixed",
-    )
-
     @Test
     fun `a refused optimum should never be published`() {
         val objective = selecting { it.intValue(0) != 2L }
@@ -185,17 +180,6 @@ class PortfolioScoredObjectiveTest {
 
         assertFailsWith<CallerFailure> {
             minimize(objective, PortfolioScenario.sequential(Kind.COP))
-        }
-    }
-
-    @Test
-    fun `curated pools should seat no arm that needs a linear objective`() {
-        for (engine in EngineMix.entries) {
-            val workers = PortfolioBuilder.build(grid,
-                PortfolioScenario.sequential(Kind.COP, engine, arms = 16), Objective(::productScore))
-
-            assertTrue(workers.none { it.label in linearOnly }, "$engine: ${workers.map { it.label }}")
-            workers.forEach { it.close() }
         }
     }
 

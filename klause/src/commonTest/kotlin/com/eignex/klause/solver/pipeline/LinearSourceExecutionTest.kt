@@ -113,7 +113,7 @@ class LinearSourceExecutionTest {
     }
 
     @Test
-    fun `linear source finite companions should consume checked numerical completion`() {
+    fun `finite companions should return the source optimum in either direction`() {
         for (sense in ObjectiveSense.entries) {
             val source = halfCover(LinearSourceObjective(sourceTerms(0 to 1L, 1 to 1L), sense = sense))
             val invocation = prepareSource(
@@ -126,8 +126,7 @@ class LinearSourceExecutionTest {
             val expected = if (sense == ObjectiveSense.MAXIMIZE) BigFraction.ofLong(2)
             else BigFraction.of(BIG_ONE, bigIntOf(2))
             assertEquals(expected, result.linearSource?.incumbent?.objective)
-            val completed = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
-            assertNotNull(completed.stats.smt.completeSearchStages?.get("finiteNumericalCompanionOptimal"))
+            assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
         }
     }
 

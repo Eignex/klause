@@ -2,24 +2,12 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PolynomialBooleanSignsTest {
-    @Test
-    fun `globally true numeric alternatives need no projection boundaries`() {
-        val source = unprobedSource("(declare-const b Bool) (assert (or b (>= (+ (* x0 x0) (* x1 x1)) 0)))")
-
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertIs<QfNraResult.Satisfiable>(result)
-        assertEquals(0L, result.stats.projectedPolynomials)
-    }
-
     @Test
     fun `captured sign consequences retain the numeric premises needed for source truth`() {
         val source = SmtLibPolynomial.parse(

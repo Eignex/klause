@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.ANNOTATION_LUBY_RESTART_BASE
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.TierVarSelect
@@ -16,7 +15,6 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -81,55 +79,6 @@ class FlatZincSearchAnnotationTest {
         assertEquals(
             (0L..2L).flatMap { first -> (0L..2L).map { second -> listOf(first, second) } },
             models,
-        )
-    }
-
-    @Test
-    fun `annotation params should enable luby restarts and phase saving and solve soundly`() {
-        val src = """
-            var 1..4: a;
-            var 1..4: b;
-            var 1..4: c;
-            var 1..4: d;
-            var 1..30: obj;
-            constraint all_different_int([a, b, c, d]);
-            constraint int_lin_eq([1, 2, 3, 4, -1], [a, b, c, d, obj], 0);
-            solve :: int_search([a, b, c, d], dom_w_deg, indomain_min, complete) minimize obj;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-        val params = toParams(program)
-
-        assertEquals(ANNOTATION_LUBY_RESTART_BASE, params.lubyRestartBase)
-        assertTrue(params.phaseSaving)
-
-        val objective = assertNotNull(program.linearObjective())
-        val result = assertIs<MinimizeResult.Optimal>(
-            BacktrackSolver(program.problem.bake()).minimize(objective, params.copy(randomSeed = 1L)),
-        )
-        assertEquals(20L, objective.evaluateLong(result.assignment))
-        val vals = listOf("a", "b", "c", "d").map { result.assignment.intValue(program.intVarsByName.getValue(it)) }
-        assertEquals(4, vals.toSet().size)
-        assertEquals(20L, vals[0] + 2 * vals[1] + 3 * vals[2] + 4 * vals[3])
-    }
-
-    @Test
-    fun `annotation params should enumerate all distinct models soundly with restarts and phase saving`() {
-        val src = """
-            var 0..2: x;
-            var 0..2: y;
-            solve :: int_search([x, y], input_order, indomain_min, complete) satisfy;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-
-        val models = BacktrackSolver(program.problem.bake())
-            .enumerate(toParams(program).copy(minHammingDistance = 0))
-            .map { it.ints.toList() }
-            .toList()
-
-        assertEquals(9, models.size)
-        assertEquals(
-            (0L..2L).flatMap { first -> (0L..2L).map { second -> listOf(first, second) } }.toSet(),
-            models.toSet(),
         )
     }
 

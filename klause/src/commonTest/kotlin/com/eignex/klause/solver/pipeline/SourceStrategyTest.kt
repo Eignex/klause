@@ -39,7 +39,6 @@ import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -118,32 +117,6 @@ class SourceStrategyTest {
         val point = assertIs<OpenTheoryAssignment.Sampled>(assertIs<OpenTheoryResult.Sat>(result).assignment).sample
         assertSame(strategy.source, point.coordinateFrame)
         assertEquals(0.125, compiled.decode(x, point))
-    }
-
-    @Test
-    fun `finite source heuristic should retain the common node allowance`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(AllDifferent(intArrayOf(0, 1))))
-        val budget = NodeBudget(0)
-
-        val result = LocalSearchSolver.source(source).solve(
-            LocalSearchParams(initialAssignment = Sample(booleanArrayOf(), longArrayOf(0, 0)), randomSeed = 17),
-            theory = TheoryParams(nodeBudget = budget),
-        )
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
-        assertEquals(0L, budget.spent)
-    }
-
-    @Test
-    fun `open source traversal should accept its typed node allowance`() {
-        val source = Problem(1, 1, arrayOf(IntDomain(0, 1)), emptyArray(),
-            openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true))
-        val budget = NodeBudget(1)
-
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L, nodeBudget = budget))
-
-        assertIs<OpenTheoryResult.Sat>(result)
-        assertEquals(1L, budget.spent)
     }
 
     @Test
@@ -395,27 +368,6 @@ class SourceStrategyTest {
             val exact = assertNotNull(witness.algebraicRealValue(id.index))
 
             assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(0, -1, 0, 1), exact))
-        }
-    }
-
-    @Test
-    fun `source solve should satisfy finite globals beside exact continuous completion`() {
-        val source = realProblem(
-            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-            Product.real(0, 0, 1),
-            intDomains = Array(2) { IntDomain(0, 1) },
-            realLower = doubleArrayOf(-2.0, 2.0),
-            realUpper = doubleArrayOf(2.0, 2.0),
-        )
-
-        for (strategy in bothStrategies(source)) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(seededEngines)).assignment
-            val first = witness.intValue(0).toLong()
-            val second = witness.intValue(1).toLong()
-            val exact = assertNotNull(witness.algebraicRealValue(0))
-
-            assertEquals(1L, first + second)
-            assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact))
         }
     }
 

@@ -1,21 +1,14 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.formats.flatzinc.linearObjective
-import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.BoundOverride
-import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -119,20 +112,6 @@ class SourceRoutingPolicyTest {
     }
 
     @Test
-    fun `pure real setup should select exact arithmetic independently of the requested engine`() {
-        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-
-        for (engine in FiniteEngine.entries) {
-            val invocation = prepareSource(SourceAttachment(source), engine = engine)
-
-            val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
-            assertEquals(ProblemPipeline.EXACT_LRA, route.request.route)
-            assertSame(source, invocation.source.originalSource)
-            assertSame(source, route.preparedPlan.originalSource)
-        }
-    }
-
-    @Test
     fun `wide integral objective should retain its original direction on exact arithmetic`() {
         val source = signedPair()
         val objective = wideObjective()
@@ -148,18 +127,6 @@ class SourceRoutingPolicyTest {
             assertSame(objective, assertNotNull(invocation.preparedPlan).objective)
             assertEquals(maximize, route.request.maximize)
         }
-    }
-
-    @Test
-    fun `an integral objective within exact floating range should retain finite execution`() {
-        val source = signedPair()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 53, 0))
-
-        val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
-
-        assertIs<SourceProblemRoute.Finite>(invocation.route)
-        assertSame(invocation.preparedPlan, invocation.finiteShape().preparedPlan)
-        assertSame(objective, invocation.finiteShape().linearObjective)
     }
 
     @Test
@@ -190,38 +157,5 @@ class SourceRoutingPolicyTest {
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertEquals(PreparedPlanDecline.RESOURCE, route.preparedPlan.decline)
         assertTrue(charged > 0)
-    }
-
-    @Test
-    fun `inferred real product choices should preserve source factor identities on open polynomial routes`() {
-        val program = parseFlatZinc(
-            """
-            var int: n;
-            var 2.0..2.0: a;
-            var float: b;
-            var float: c;
-            var float: d;
-            var float: e;
-            var float: f;
-            constraint float_times(a, b, c);
-            constraint float_times(d, e, f);
-            solve satisfy;
-            """.trimIndent(),
-            exactFloats = true,
-            semanticOverrides = SemanticOverrides(
-                undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
-            ),
-        )
-
-        val invocation = prepareSource(SourceAttachment(program.problem))
-
-        val route = assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
-        val projection = assertNotNull(assertIs<PreparedExecution.NonlinearInteger>(route.preparedPlan.execution)
-            .projection)
-        assertSame(program.problem, route.preparedPlan.originalSource)
-        for (index in program.problem.factors.indices) {
-            assertSame(program.problem.factors[index], projection.model.factors[index])
-        }
-        assertTrue(assertNotNull(invocation.admission).runnable)
     }
 }

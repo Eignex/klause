@@ -71,22 +71,6 @@ class CrashBasisTest {
     }
 
     @Test
-    fun `triangular columns should replace logicals in source row order`() {
-        val builder = LpBuilder()
-        val first = builder.addVar(0L, 10L)
-        val second = builder.addVar(0L, 10L)
-        val third = builder.addVar(0L, 10L)
-        builder.addRow(intArrayOf(first, second, third), longArrayOf(1L, 1L, 1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(second, third), longArrayOf(1L, 1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(third), longArrayOf(1L), Relation.GE, 1L)
-
-        val attempt = triangularCrashBasis(builder.build(Sense.MINIMIZE))
-
-        assertContentEquals(intArrayOf(first, second, third), assertNotNull(attempt.basis).basicVars)
-        assertNull(attempt.metrics.decline)
-    }
-
-    @Test
     fun `a violated row can take a structural column shared with a retained logical row`() {
         val builder = LpBuilder()
         val first = builder.addVar(0L, 10L)

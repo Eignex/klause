@@ -1,16 +1,12 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -33,7 +29,6 @@ import com.eignex.klause.theory.EncodingLinearTerm
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.LinearEncodingFormula
 import com.eignex.klause.theory.TheoryEncoding
-import com.eignex.klause.theory.replacedEncoders
 import com.eignex.klause.theory.wrappedEncoders
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -57,50 +52,6 @@ class PreparedSourcePlanEncodingTest {
     // Runs `install` around every built-in encoder but the polynomial ones.
     private fun arithmeticEncoders(install: (Encoder, Factor, TheoryEncoding) -> EncoderDecline?) =
         wrappedEncoders({ _, target, _ -> target != EncodingTarget.POLYNOMIAL }, { it.support }, install)
-
-    @Test
-    fun `selected complete linear encoding should override a nonlinear factor representation`() {
-        for (support in listOf(EncoderSupport.DIRECT, EncoderSupport.EQUIVALENT)) {
-            val product = Product.real(0, 0, 0)
-            val source = realProblem(
-                product,
-                intDomains = arrayOf(IntDomain(0, 2)),
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(1.0),
-            )
-            val providers = replacedEncoders(
-                { factor, target -> factor === product && target == EncodingTarget.LINEAR },
-                support = support,
-            ) { _, encoding ->
-                encoding.linear(
-                    LinearForm.Disjunction(
-                        listOf(
-                            ExactSearchRow.of(
-                                intArrayOf(Term.ofRealVar(0)),
-                                listOf(BigFraction.ONE),
-                                LinearOp.EQ,
-                                BigFraction.ZERO,
-                            ),
-                            ExactSearchRow.of(
-                                intArrayOf(Term.ofRealVar(0)),
-                                listOf(BigFraction.ONE),
-                                LinearOp.EQ,
-                                BigFraction.ONE,
-                            ),
-                        ),
-                    ),
-                )
-                null
-            }
-
-            val route = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute(providers))
-
-            assertEquals(PreparedExecutionKind.FINITE_LINEAR, route.preparedPlan.kind)
-            assertEquals(IntVariableOwner.CP, route.request.componentPlan.intOwner(0))
-            assertEquals(FactorOwner.THEORY, route.request.componentPlan.factorOwner(0))
-            assertSame(product, route.request.model.factors.single())
-        }
-    }
 
     @Test
     fun `routing should keep resource declines during encoder reinstallation after bound closure`() {

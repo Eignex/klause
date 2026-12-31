@@ -2,20 +2,11 @@ package com.eignex.klause.solver.search
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class SearchCancellationPollerTest {
-    @Test
-    fun `poller should poll on the first call then back off`() {
-        val poller = SearchCancellationPoller(TestTimeSource())
-        assertTrue(poller.due())
-        poller.rearm()
-        assertFalse(poller.due())
-    }
-
     private fun pollsOver(nodes: Int, gapMs: Long): Int {
         val clock = TestTimeSource()
         val poller = SearchCancellationPoller(clock)

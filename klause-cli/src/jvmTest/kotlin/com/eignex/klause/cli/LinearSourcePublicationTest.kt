@@ -8,7 +8,6 @@ import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -17,11 +16,9 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class LinearSourcePublicationTest {
     @Test
@@ -97,73 +94,6 @@ class LinearSourcePublicationTest {
         val native = assertIs<OpenTheoryExecution.Optimize>(assertIs<NativeEvidence.Open>(linear.evidence).execution)
         assertEquals(BigFraction.ofLong(31), assertNotNull(native.result.linearResult).value)
         assertEquals(Verdict.OPTIMAL, output.verdict)
-    }
-
-    @Test
-    fun `zero work should retain unknown without a source publication`() {
-        val source = sourceFile(
-            ".mps",
-            """
-            OBJSENSE
-             MAX
-            ROWS
-             N COST
-             L R
-            COLUMNS
-             M0 'MARKER' 'INTORG'
-             n COST 1 R 2
-             M1 'MARKER' 'INTEND'
-            RHS
-             RHS R 7
-            BOUNDS
-             FR B n
-            ENDATA
-            """.trimIndent(),
-        )
-        val context = RunContext(
-            CliOptions(
-                engine = "fixed",
-                exact = true,
-                engineParams = listOf("node-limit=0"),
-            ),
-        )
-        val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        val output = object : RecordingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
-                error("a stopped execution published a point")
-        }
-
-        SolveCore.solve(solvable, context, output)
-
-        assertEquals(Verdict.UNKNOWN, output.verdict)
-        assertEquals(TerminationReason.BudgetExhausted, output.verdictContext?.terminationReason)
-    }
-
-    @Test
-    fun `an unknown linear source parameter should reject before execution`() {
-        val source = sourceFile(
-            ".mps",
-            """
-            ROWS
-             N COST
-            COLUMNS
-             x COST 0
-            BOUNDS
-             FR B x
-            ENDATA
-            """.trimIndent(),
-        )
-        val context = RunContext(
-            CliOptions(
-                engine = "fixed",
-                engineParams = listOf("unknown-source-knob=1"),
-            ),
-        )
-        val solvable = MpsMode.newSession().load(source.absolutePath, context)
-
-        val failure = assertFails { SolveCore.solve(solvable, context, SmtLibOutput()) }
-
-        assertTrue("unknown-source-knob" in failure.message.orEmpty())
     }
 
     @Test

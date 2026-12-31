@@ -5,7 +5,6 @@ import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.catalog.corpus
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -59,19 +58,6 @@ class ProblemKindTest {
                 true,
             ),
         )
-    }
-
-    @Test
-    fun `weighted maxsat should be COP`() {
-        val ref = ProblemRef(
-            "conditional-cost",
-            Format.WCNF,
-            corpus("conditional-symmetry/conditional-cost.wcnf"),
-            Category.OPTIMIZATION,
-            Expected.Unknown,
-        )
-
-        assertTrue(ProblemKind.isCop(ref))
     }
 
     @ParameterizedTest

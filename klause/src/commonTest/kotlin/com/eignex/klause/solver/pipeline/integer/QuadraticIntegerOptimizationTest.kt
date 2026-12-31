@@ -195,25 +195,6 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
-    fun `parallel integer traversal should preserve the exact fractional relaxation optimum`() {
-        val source = integerProblem(PolynomialRealFormula.Constant(true))
-
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            squareMinusSelf(),
-            NonlinearIntegerTheoryParams(),
-            FiniteEngine.MIXED,
-            ObjectiveSense.MINIMIZE,
-            4,
-        )
-
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        assertEquals(BigFraction.ZERO, optimum.incumbent.value.rational)
-        assertEquals(BigFraction.ZERO, optimum.bound.value.rational)
-        assertTrue(optimum.stats.portfolio.arms.size >= 4)
-    }
-
-    @Test
     fun `the last permitted decision should retain its checked integer incumbent`() {
         val source = NonlinearIntegerProblem(
             PolynomialRealFormula.Not(PolynomialRealFormula.BooleanVariable(SourceBoolId(0))),

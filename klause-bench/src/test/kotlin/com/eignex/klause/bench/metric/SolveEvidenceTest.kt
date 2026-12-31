@@ -3,16 +3,128 @@ package com.eignex.klause.bench.metric
 import com.eignex.klause.bench.catalog.Format
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-class SolveEvidenceTest {
+internal class SolveEvidenceTest {
+    companion object {
+        @JvmStatic
+        fun incompleteResponses(): List<Arguments> = listOf(
+            Arguments.of(Format.MINIZINC, "=====UNKNOWN=====\n"),
+            Arguments.of(Format.OPB, "=====UNKNOWN=====\n"),
+            Arguments.of(Format.XCSP3, "=====UNKNOWN=====\n"),
+            Arguments.of(Format.XCSP3, "v <instantiation>\nv <list>x</list>\n"),
+            Arguments.of(Format.SMTLIB, ""),
+            Arguments.of(Format.SMTLIB, "unsat\n"),
+            Arguments.of(Format.SMTLIB, "unknown\n"),
+            Arguments.of(Format.SMTLIB, "sat\n"),
+            Arguments.of(Format.SMTLIB, "; objective=7\n; optimizationStatus=optimal\n"),
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (error "model production is disabled")
+                """.trimIndent() + "\n",
+            ),
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (
+                      discarded
+                    (
+                      (define-fun x () Int 2)
+                    )
+                """.trimIndent() + "\n",
+            ),
+        )
+
+        @JvmStatic
+        fun renderedWitnesses(): List<Arguments> = listOf(
+            Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS,
+        ).map { format ->
+            Arguments.of(
+                format,
+                """
+                    v x1
+                    o 2
+                    v -x1 x2
+                    c solveTime=1
+                """.trimIndent() + "\n",
+                "v -x1 x2",
+            )
+        } + listOf(
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (
+                      (define-fun x () Int 2)
+                    )
+                    )
+                """.trimIndent() + "\n",
+                "(\n  (define-fun x () Int 2)\n)",
+            ),
+            Arguments.of(
+                Format.XCSP3,
+                """
+                    v <instantiation><list>x</list><values>1</values></instantiation>
+                    v <instantiation><list>x</list><values>2</values></instantiation>
+                    v <instantiation>
+                    v <list>x</list>
+                """.trimIndent() + "\n",
+                "v <instantiation><list>x</list><values>2</values></instantiation>",
+            ),
+            Arguments.of(
+                Format.OPB,
+                """
+                    s SATISFIABLE
+                    v
+                    c solutions=1
+                """.trimIndent() + "\n",
+                "v",
+            ),
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (
+                    )
+                    ; solveTime=0.01
+                """.trimIndent() + "\n",
+                "(\n)",
+            ),
+            Arguments.of(
+                Format.MINIZINC,
+                """
+                    % klause-exact: x = 1/3;
+                    % klause-coordinate: y = 2;
+                    ----------
+                """.trimIndent() + "\n",
+                "\n% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;",
+            ),
+            Arguments.of(
+                Format.MINIZINC,
+                """
+                    noise line
+                    x = [
+                      1, 2
+                    ];
+                    =====UNSAT=====
+                    ----------
+                """.trimIndent() + "\n",
+                "x = [\n  1, 2\n];",
+            ),
+        )
+    }
+
     @Test
     fun `compiled content ignores only generated path header comments`(@TempDir root: File) {
         fun source(name: String, path: String, body: String = "var 1..2: x;\n") = root.resolve(name).apply {
@@ -34,18 +146,6 @@ class SolveEvidenceTest {
     }
 
     @Test
-    fun `ordinary compiled text retains its exact byte identity`() {
-        val file = Files.createTempFile("compiled-text-", ".fzn").toFile()
-        try {
-            file.writeText("string: x = \"% Command line invocation: source\";\r\nsolve satisfy;\r\n")
-
-            assertEquals(SolveEvidence.fileHashes(mapOf("raw" to file))["raw"], SolveEvidence.flatZincContentHash(file))
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
     fun `compiled identities follow bytes independently of artifact paths`(@TempDir root: File) {
         val first = root.resolve("first.fzn").apply { writeText("abc") }
         val relocated = root.resolve("second.fzn").apply { writeText("abc") }
@@ -58,36 +158,20 @@ class SolveEvidenceTest {
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", hashes["outputMapping"])
     }
 
-    @Test
-    fun `only the last complete minizinc candidate should be retained`() {
-        val raw = "x = 1;\n----------\nx = 2;\n----------\nx = 3;\n"
-
-        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw)
-
-        assertEquals("x = 2;", witness)
+    @ParameterizedTest
+    @MethodSource("renderedWitnesses")
+    fun `a complete witness should retain its rendering without surrounding output`(
+        format: Format,
+        raw: String,
+        expected: String,
+    ) {
+        assertEquals(expected, SolveEvidence.finalWitness(format, raw))
     }
 
-    @Test
-    fun `competition records should retain the final rendered witness`() {
-        for (format in listOf(Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS)) {
-            val witness = SolveEvidence.finalWitness(format, "v x1\no 2\nv -x1 x2\nc solveTime=1\n")
-
-            assertEquals("v -x1 x2", witness)
-        }
-    }
-
-    @Test
-    fun `an empty OPB assignment should be retained`() {
-        val witness = SolveEvidence.finalWitness(Format.OPB, "s SATISFIABLE\nv\nc solutions=1\n")
-
-        assertEquals("v", witness)
-    }
-
-    @Test
-    fun `a stream without a complete candidate should carry no witness`() {
-        for (format in listOf(Format.MINIZINC, Format.OPB, Format.XCSP3)) {
-            assertNull(SolveEvidence.finalWitness(format, "=====UNKNOWN=====\n"))
-        }
+    @ParameterizedTest
+    @MethodSource("incompleteResponses")
+    fun `a stream without a complete candidate should carry no witness`(format: Format, raw: String) {
+        assertNull(SolveEvidence.finalWitness(format, raw))
     }
 
     @Test
@@ -109,21 +193,6 @@ class SolveEvidenceTest {
 
             assertEquals(model, witness, status)
         }
-    }
-
-    @Test
-    fun `model free SMT results should carry no witness`() {
-        for (raw in listOf("", "unsat\n", "unknown\n", "sat\n", "; objective=7\n; optimizationStatus=optimal\n",
-            "sat\n(error \"model production is disabled\")\n")) {
-            assertNull(SolveEvidence.finalWitness(Format.SMTLIB, raw), raw)
-        }
-    }
-
-    @Test
-    fun `an empty SMT model should be retained`() {
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, "sat\n(\n)\n; solveTime=0.01\n")
-
-        assertEquals("(\n)", witness)
     }
 
     @ParameterizedTest
@@ -167,34 +236,6 @@ class SolveEvidenceTest {
 
         assertEquals(listOf("(", "", "", "  (define-fun |wide é𝄞| () Int 2)", "", ")")
             .joinToString(separator), witness)
-    }
-
-    @Test
-    fun `an unterminated SMT response cannot expose its nested list as a model`() {
-        val raw = "sat\n(\n  discarded\n(\n  (define-fun x () Int 2)\n)\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertNull(witness)
-    }
-
-    @Test
-    fun `SMT models retain formatting independently of physical line boundaries`() {
-        val model = "(\n  (define-fun x () Int 3) )"
-        val raw = "sat\n ()\n  $model\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertEquals(model, witness)
-    }
-
-    @Test
-    fun `an unmatched SMT closing line should retain the completed model`() {
-        val raw = "sat\n(\n  (define-fun x () Int 2)\n)\n)\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertEquals("(\n  (define-fun x () Int 2)\n)", witness)
     }
 
     @ParameterizedTest
@@ -241,24 +282,6 @@ class SolveEvidenceTest {
                 "% klause-assignment: hidden = 14;\n% klause-assignment-end",
             witness,
         )
-    }
-
-    @Test
-    fun `a MiniZinc solution of exact coordinates alone should keep only those lines`() {
-        val raw = "% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;\n----------\n"
-
-        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw)
-
-        assertEquals("\n% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;", witness)
-    }
-
-    @Test
-    fun `a MiniZinc solution should start at its first assignment line`() {
-        val raw = "noise line\nx = [\n  1, 2\n];\n=====UNSAT=====\n----------\n"
-
-        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw)
-
-        assertEquals("x = [\n  1, 2\n];", witness)
     }
 
     @Test
@@ -315,39 +338,6 @@ class SolveEvidenceTest {
         val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw) { error("no solution to map") }
 
         assertEquals("\n% klause-exact: x = 1/3;", witness)
-    }
-
-    @Test
-    fun `XCSP3 witnesses should keep the last complete instantiation with one v prefix`() {
-        val raw = "v <instantiation><list>x</list><values>1</values></instantiation>\no 4\n" +
-            "v <instantiation type='solution' cost='3'>\nv   <list> x y </list>\n" +
-            "v   <values> 1 2 </values>\nv </instantiation>\ns OPTIMUM FOUND\n"
-
-        val witness = SolveEvidence.finalWitness(Format.XCSP3, raw)
-
-        assertEquals(
-            "v <instantiation type='solution' cost='3'>\n  <list> x y </list>\n  <values> 1 2 </values>\n" +
-                "</instantiation>",
-            witness,
-        )
-    }
-
-    @Test
-    fun `an unterminated XCSP3 instantiation should carry no witness`() {
-        val raw = "v <instantiation>\nv <list>x</list>\n"
-
-        assertNull(SolveEvidence.finalWitness(Format.XCSP3, raw))
-    }
-
-    @Test
-    fun `only the last complete XCSP3 instantiation should be retained`() {
-        val model = "<instantiation><list>x</list><values>2</values></instantiation>"
-        val raw = "v <instantiation><list>x</list><values>1</values></instantiation>\n" +
-            "v $model\nv <instantiation>\nv <list>x</list>\n"
-
-        val witness = SolveEvidence.finalWitness(Format.XCSP3, raw)
-
-        assertEquals("v $model", witness)
     }
 
     @Test

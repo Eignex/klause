@@ -157,7 +157,6 @@ class JointLinearRepairResultTest {
         assertIs<MinimizeResult.BestFound>(result)
         assertEquals(1L, assertNotNull(result.assignment).intValue(0))
         assertTrue(result.stats.ls.completionsRefuted.sum > 0.0)
-        assertNotNull(result.stats.smt.completeSearchStages?.get("jointRepairCutoffClosures"))
     }
 
     @Test

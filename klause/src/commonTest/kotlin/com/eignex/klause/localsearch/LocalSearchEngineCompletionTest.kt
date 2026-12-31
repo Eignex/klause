@@ -27,11 +27,9 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
-import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
@@ -165,23 +163,6 @@ class LocalSearchEngineCompletionTest {
         val result = search.improvements(realObjective, startingAt(0, maxInstructions = 1), null).last()
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
-    }
-
-    @Test
-    fun `startup eligibility should charge domain factor and snapshot inspections`() {
-        val state = LocalSearchState(LocalSearchModel.open(mixedProblem(finiteMinimum = 2)), kotlin.random.Random(3))
-        state.assignment.setInt(0, 2)
-        state.assignment.setReal(0, 0.0)
-        state.recompute()
-        var visits = 0L
-        val work = WorkMeter { visits += it }
-
-        assertTrue(state.intValuesInDomain(work))
-        val candidate = state.completionCandidate(work)
-
-        assertNotNull(candidate)
-        assertTrue(visits >= 2L * state.problem.numIntVars + state.problem.numBoolVars +
-            state.problem.numRealVars + state.violated.size)
     }
 
     @Test

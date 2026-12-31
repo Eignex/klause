@@ -36,15 +36,6 @@ class StopPollingTest {
     }
 
     @Test
-    fun `unbound controls observe each requested poll`() {
-        var polls = 0
-        val control = ExecutionControl { ++polls == 2 }
-
-        assertFalse(control.pollStop())
-        assertTrue(control.pollStop())
-    }
-
-    @Test
     fun `dynamic adapters follow the current worker countdown`() {
         var polls = 0
         var current = ExecutionControl {

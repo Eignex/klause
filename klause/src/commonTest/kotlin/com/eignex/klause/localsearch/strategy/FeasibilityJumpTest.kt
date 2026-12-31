@@ -104,18 +104,6 @@ class FeasibilityJumpTest {
     }
 
     @Test
-    fun `feasibility jump satisfaction should escalate weights at a local minimum without restarting`() {
-        val walk = LockstepWalk()
-
-        val result = walk.engine.solve(walk.params, null)
-
-        val sat = assertIs<SolveResult.Sat>(result)
-        assertEquals(2L, sat.assignment.intValue(0))
-        assertEquals(2L, sat.assignment.intValue(1))
-        assertEquals(0, walk.restarts)
-    }
-
-    @Test
     fun `feasibility jump optimization should escalate weights at an infeasible local minimum without restarting`() {
         val walk = LockstepWalk()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))

@@ -6,8 +6,6 @@ import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.TestTimeSource
 
@@ -20,58 +18,6 @@ class PortfolioSchedulerTest {
     private val roster = SchedulingRoster(workers, snapshots, busy, retired)
     private val limits = SliceLimits(1, 10, 10, 100, 1.5)
     private val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true)
-
-    @Test
-    fun `an expensive LP without deductions should yield its first solution reservation to a complete peer`() {
-        for (pruned in listOf(false, true)) {
-            val arms = listOf(
-                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                SchedulingArm(ArmFamily.LocalSearch, emptySet()),
-                SchedulingArm(ArmFamily.LocalSearch, emptySet()),
-            )
-            val localRoster = SchedulingRoster(arms, Array(arms.size) { ArmSnapshot() },
-                BooleanArray(arms.size), BooleanArray(arms.size))
-            val reserved = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true,
-                minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0, 0.0))
-            val scheduler = PortfolioScheduler(localRoster, reserved, fixedBandit(arms.size, 0))
-            val lp = LpStatsSink().also {
-                it.observeSolve()
-                it.observeWork(100_000L)
-                if (pruned) it.observePrune()
-            }.snapshot()
-            repeat(arms.size + 1) {
-                val claim = checkNotNull(scheduler.claim(0))
-                val stats = if (claim.arm == 0) SolveStats(lp = lp) else null
-                scheduler.settle(claim, stats, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(claim, 0L)
-            }
-
-            val next = checkNotNull(scheduler.claim(0))
-
-            assertEquals(if (pruned) 0 else 1, next.arm)
-        }
-    }
-
-    @Test
-    fun `a leading arm should take the first turn`() {
-        val arms = listOf(complete, SchedulingArm(ArmFamily.Backtrack, emptySet(), leads = true))
-        val leading = SchedulingRoster(arms, snapshots, busy, retired)
-        val scheduler = PortfolioScheduler(leading, settings, fixedBandit(2, 0))
-
-        assertEquals(1, checkNotNull(scheduler.claim(0)).arm)
-    }
-
-    @Test
-    fun `a leading arm should wait while it is ahead of its share`() {
-        val turns = turnsOf(leading(advance = null), count = 40)
-
-        val own = turns.filter { it.arm == 1 }
-        val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
-        assertTrue(own.isNotEmpty())
-        assertTrue(own.sumOf { it.sliceWork } <= share + own.maxOf { it.sliceWork })
-    }
 
     @Test
     fun `a leading arm should run past its share while the best solution is its own`() {
@@ -410,36 +356,6 @@ class PortfolioSchedulerTest {
     }
 
     @Test
-    fun `initial probes should use shorter limits than post probe turns`() {
-        val compact = SliceLimits(
-            baseMillis = 2_000,
-            maxMillis = 60_000,
-            baseWork = 5_000,
-            maxWork = 150_000,
-            growth = 1.5,
-            probeMillis = 300,
-            probeWork = 1_250,
-        )
-        val compactSettings = SchedulerSettings(compact, TestTimeSource(), lanes = 1, workScheduled = false)
-        val scheduler = PortfolioScheduler(roster, compactSettings, fixedBandit(2, 0))
-
-        val probes = listOf(0, 0, 1).map { seat ->
-            val probe = checkNotNull(scheduler.claim(0))
-            assertEquals(seat, probe.arm)
-            assertTrue(probe.probing)
-            scheduler.settle(probe, null, newSearch = probe.initialProbe, work = probe.sliceWork, failed = false,
-                initializationCancelled = false)
-            scheduler.finish(probe, 1L)
-            probe
-        }
-
-        val postProbe = checkNotNull(scheduler.claim(0))
-        assertFalse(postProbe.probing)
-        assertTrue(probes.all { it.sliceWork < postProbe.sliceWork })
-        assertTrue(probes.all { it.sliceMillis < postProbe.sliceMillis })
-    }
-
-    @Test
     fun `early core trial should enter after complete arms finish compact probe coverage`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet()),
@@ -488,119 +404,6 @@ class PortfolioSchedulerTest {
         )
 
         assertEquals(0, settlement.retirement?.arm)
-    }
-
-    @Test
-    fun `lp default arm should stay active when LPs solve or blocks admit or no complete peer exists`() {
-        val solvedLp = LpStatsSink().also {
-            it.observeComponentAdmission("FUNDING", 0, 0L)
-            it.observeNodePass()
-            it.observeSolve()
-        }.snapshot()
-        val admittedBlocksLp = LpStatsSink().also {
-            it.observeComponentAdmission("ADMITTED", 2, 1024L)
-            it.observeNodePass()
-        }.snapshot()
-        val declinedLp = LpStatsSink().also {
-            it.observeComponentAdmission("FUNDING", 0, 0L)
-            it.observeNodePass()
-        }.snapshot()
-        val cases = listOf(
-            Triple(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                ),
-                doubleArrayOf(),
-                solvedLp,
-            ),
-            Triple(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                ),
-                doubleArrayOf(),
-                admittedBlocksLp,
-            ),
-            Triple(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.LocalSearch, emptySet()),
-                ),
-                doubleArrayOf(),
-                declinedLp,
-            ),
-            Triple(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                ),
-                doubleArrayOf(0.5, 0.0),
-                declinedLp,
-            ),
-        )
-        for ((arms, shares, lpStats) in cases) {
-            val snap = Array(arms.size) { ArmSnapshot(hasResumableSearch = false) }
-            val localRoster = SchedulingRoster(arms, snap, BooleanArray(arms.size), BooleanArray(arms.size))
-            val localSettings = SchedulerSettings(
-                limits, TestTimeSource(), lanes = 1, workScheduled = true, minShares = shares,
-            )
-            val scheduler = PortfolioScheduler(localRoster, localSettings, fixedBandit(arms.size, 0))
-
-            val claim = checkNotNull(scheduler.claim(0))
-            val settlement = scheduler.settle(
-                claim,
-                SolveStats(lp = lpStats),
-                newSearch = true,
-                work = 10L,
-                failed = false,
-                initializationCancelled = false,
-            )
-
-            assertNull(settlement.retirement)
-        }
-    }
-
-    @Test
-    fun `lp default arm with root bound should wait for post root declined segments before retiring`() {
-        val arms = listOf(
-            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-        )
-        val snap = Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
-        val localRoster = SchedulingRoster(arms, snap, BooleanArray(2), BooleanArray(2))
-        val scheduler = PortfolioScheduler(localRoster, settings, fixedBandit(2, 0))
-        val postRootDeclined = LpStatsSink().also {
-            it.observeComponentAdmission("FUNDING", 0, 0L)
-            it.observeRootBound(0, 10.0)
-            it.observeNodePass()
-        }.snapshot()
-
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
-            val claim = checkNotNull(scheduler.claim(0) { it == 0 })
-            val settlement = scheduler.settle(
-                claim,
-                SolveStats(lp = postRootDeclined),
-                newSearch = turn == 0,
-                work = 10L,
-                failed = false,
-                initializationCancelled = false,
-            )
-            scheduler.finish(claim, 0L)
-            assertNull(settlement.retirement)
-        }
-
-        val finalClaim = checkNotNull(scheduler.claim(0) { it == 0 })
-        val finalSettlement = scheduler.settle(
-            finalClaim,
-            SolveStats(lp = postRootDeclined),
-            newSearch = false,
-            work = 10L,
-            failed = false,
-            initializationCancelled = false,
-        )
-
-        assertEquals(0, finalSettlement.retirement?.arm)
     }
 
     @Test

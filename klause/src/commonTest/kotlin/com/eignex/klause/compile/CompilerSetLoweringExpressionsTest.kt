@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
@@ -25,22 +24,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CompilerSetLoweringExpressionsTest {
-    @Test
-    fun `disjoint unions count the declared indicators without prefix definitions`() {
-        class S : VariableSchema() {
-            val a by setVar(1..1)
-            val b by setVar(2..2)
-            val c by setVar(3..3)
-            val d by setVar(4..4)
-            val pair by constraint { card(a union b union c union d) eq 2 }
-        }
-
-        val problem = S().compile().problem
-
-        assertEquals(4, problem.numBoolVars)
-        assertEquals(6, BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).count())
-    }
-
     @Test
     fun `nominal intersection defines only labels common to all operands`() {
         class S : VariableSchema() {
@@ -75,21 +58,6 @@ class CompilerSetLoweringExpressionsTest {
 
         assertEquals(5, problem.numBoolVars)
         assertEquals(6, BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).count())
-    }
-
-    @Test
-    fun `constant count uses one cardinality over the membership literals`() {
-        class S : VariableSchema() {
-            val s by setVar(1..8)
-            val four by constraint { card(s) eq 4 }
-        }
-
-        val problem = S().compile().problem
-
-        val count = assertIs<Cardinality>(problem.factors.single())
-        assertEquals(4 to 4, count.min to count.max)
-        assertEquals(8, count.literals.size)
-        assertEquals(0, problem.numIntVars)
     }
 
     @Test

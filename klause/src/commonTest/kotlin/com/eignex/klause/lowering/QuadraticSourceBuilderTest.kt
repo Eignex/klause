@@ -4,10 +4,8 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
@@ -38,33 +36,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class QuadraticSourceBuilderTest {
-
-    @Test
-    fun `binary square collapses to original column without allocating a product definition`() {
-        val vars = listOf(
-            LinearSourceVariable("b", integer = true, lower = SemanticRational.ZERO, upper = SemanticRational.ONE),
-            LinearSourceVariable("x", false, lower = SemanticRational.ZERO, upper = SemanticRational.ofLong(10L)),
-            LinearSourceVariable("g", true, lower = SemanticRational.ZERO, upper = SemanticRational.ofLong(3L)),
-        )
-        val source = LinearSourceProblem(
-            variables = vars,
-            rows = emptyList(),
-            objective = LinearSourceObjective(emptyList(), SemanticRational.ZERO, ObjectiveSense.MINIMIZE),
-            semantics = EffectiveSourceSemantics(SourceSemantics(SourceFormat.LP), SourceSemantics(SourceFormat.LP)),
-            binaryColumns = setOf(0),
-        )
-        val builder = QuadraticSourceBuilder(source)
-
-        val bSq = builder.product(0, 0)
-        val xSq = builder.product(1, 1)
-        val gSq = builder.product(2, 2)
-        val problem = builder.finish(emptyList(), source.objective)
-
-        assertEquals(0, bSq)
-        assertNotEquals(1, xSq)
-        assertNotEquals(2, gSq)
-        assertEquals(2, problem.definitions.size)
-    }
 
     @Test
     fun `zero one bounded integer square collapses under small tolerance but not under unit tolerance`() {

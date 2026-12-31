@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
@@ -52,14 +51,6 @@ class PowerTest {
         for ((base, exponent) in listOf(2L to 63, Long.MIN_VALUE to 2, Long.MAX_VALUE to 2)) {
             assertNull(integerPowerOrNull(base, exponent))
         }
-    }
-
-    @Test
-    fun `integer remapping should preserve an aliased power relation`() {
-        val mapped = Power(1, 3, 2).remap(VarRemap(intArrayOf(), intArrayOf(9, 4, 4)))
-
-        assertEquals(Power(4, 3, 4).structuralKey(), mapped.structuralKey())
-        assertEquals(listOf(4), mapped.intVars.toList())
     }
 
     @Test

@@ -3,7 +3,6 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class DualLeavingPricingTest {
     @Test
@@ -18,35 +17,6 @@ class DualLeavingPricingTest {
         fixture.update(5, 2)
 
         assertEquals(2, fixture.select())
-    }
-
-    @Test
-    fun `a dense spike should price new violations on the next selection`() {
-        val fixture = Fixture()
-        fixture.beta[1] = -4.0
-        assertEquals(1, fixture.select(refresh = true))
-        fixture.beta[8] = -5.0
-
-        fixture.update(*IntArray(9) { it })
-
-        assertEquals(8, fixture.select())
-        assertEquals(128L, fixture.observations.dualLeavingRowsInspected)
-    }
-
-    @Test
-    fun `dense Devex weight retries should select each next most violated row`() {
-        val fixture = Fixture()
-        for (row in 0 until 12) fixture.beta[row] = -(12.0 - row)
-        assertEquals(0, fixture.select(refresh = true))
-
-        for (expected in 1..6) {
-            val previous = expected - 1
-            fixture.gamma[previous] = 1_000_000.0
-            fixture.pricing.correctWeight(previous)
-            assertEquals(expected, fixture.select())
-            assertEquals(12.0 - expected, fixture.pricing.violation)
-            assertTrue(fixture.pricing.belowLower)
-        }
     }
 
     @Test

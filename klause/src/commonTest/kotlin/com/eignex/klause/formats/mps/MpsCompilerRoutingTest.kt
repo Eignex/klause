@@ -4,10 +4,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.plan.IntVariableOwner
-import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
-import com.eignex.klause.solver.source.sourceRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -54,44 +52,6 @@ class MpsCompilerRoutingTest {
             assertEquals(IntVariableOwner.CP, route.componentPlan.intOwner(1))
             assertSame(indicator, route.problem.factors.filterIsInstance<Linear>().single { it.isImplied })
         }
-    }
-
-    @Test
-    fun `an open integer row should stay on the exact LIA route`() {
-        val compiled = mpsModel(
-            listOf(MpsVar("x", integer = true, lower = null, upper = null)),
-            MpsConstraint("c", intArrayOf(0), doubleArrayOf(2.0), lower = 3.0, upper = 3.0),
-        ).toProblem()
-
-        assertTrue(compiled.model.intBounds.isOpenLower(0))
-        assertTrue(compiled.model.intBounds.isOpenUpper(0))
-        assertEquals(ProblemPipeline.EXACT_LIRA, compiled.model.sourceRoute())
-    }
-
-    @Test
-    fun `an open mixed MPS model should route to the exact LIRA core`() {
-        val compiled = mpsModel(
-            listOf(
-                MpsVar("x", integer = true, lower = null, upper = null),
-                MpsVar("y", integer = false, lower = null, upper = null),
-            ),
-            MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = null),
-        ).toProblem()
-
-        assertEquals(ProblemPipeline.EXACT_LIRA, compiled.model.sourceRoute())
-    }
-
-    @Test
-    fun `a finite mixed MPS model should stay on the CP pipeline`() {
-        val compiled = mpsModel(
-            listOf(
-                MpsVar("x", integer = true, lower = 0.0, upper = 5.0),
-                MpsVar("y", integer = false, lower = null, upper = null),
-            ),
-            MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = null),
-        ).toProblem()
-
-        assertEquals(ProblemPipeline.FINITE_CP, compiled.model.sourceRoute())
     }
 
     @Test

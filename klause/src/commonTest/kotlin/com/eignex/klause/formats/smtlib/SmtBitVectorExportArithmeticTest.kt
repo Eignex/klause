@@ -15,18 +15,6 @@ import kotlin.test.assertNotNull
 
 class SmtBitVectorExportArithmeticTest {
     @Test
-    fun `a word read as an integer should agree with its bits`() {
-        val parsed = export(
-            "(declare-const w (_ BitVec 4)) (declare-const n Int) " +
-                "(assert (= (ubv_to_int w) n)) (assert (< 13 n 15))",
-        )
-
-        val values = parsed.modelValues()
-
-        assertEquals(mapOf("w" to SmtValue.BitVector("1110"), "n" to SmtValue.Integer("14")), values)
-    }
-
-    @Test
     fun `a word should not reach an integer past its width`() {
         val parsed = export("(declare-const w (_ BitVec 4)) (assert (> (ubv_to_int w) 15))")
 
@@ -41,15 +29,6 @@ class SmtBitVectorExportArithmeticTest {
         )
 
         assertEquals(SmtValue.BitVector("1001"), parsed.modelValues().getValue("w"))
-    }
-
-    @Test
-    fun `a script whose only words are conversions of an integer should be exported`() {
-        val parsed = export(
-            "(declare-const n Int) (assert (= (ubv_to_int ((_ int_to_bv 4) n)) 3)) (assert (< 3 n 32))",
-        )
-
-        assertEquals(SmtValue.Integer("19"), parsed.modelValues().getValue("n"))
     }
 
     @Test

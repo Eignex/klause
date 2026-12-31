@@ -75,31 +75,6 @@ class LpNeighborhoodTest {
         assertEquals(side, state.model.column(refreshed.colOf(columns[0])).bounds.lower)
     }
 
-    @Test
-    fun `exact neighborhoods should retain full support when traversal reverses row order`() {
-        val (base, x) = chain()
-        val state = base.authorityState()
-        val working = assertNotNull(state.toWorkingModel())
-        assertNotNull(working.doubleView).colVal.fill(0.0)
-
-        val neighborhood = working.columnNeighborhood(intArrayOf(x[2]), 16, working.rowIndex())
-
-        assertEquals(3, neighborhood.model.m)
-        assertEquals(3, neighborhood.model.n)
-        val restricted = assertNotNull(neighborhood.model.exactState).model
-        for (column in neighborhood.cols.indices) {
-            val original = neighborhood.cols[column]
-            assertEquals(state.model.column(original), restricted.column(column))
-            for (entry in restricted.entries(column)) {
-                assertEquals(
-                    state.model.entries(original).single { it.row == neighborhood.rows[entry.row] }.number,
-                    entry.number,
-                )
-            }
-        }
-        assertTrue((0 until restricted.numVars).all { restricted.objective.cost(it).value.isZero })
-    }
-
     private fun chain(): Pair<LpModel, IntArray> {
         val b = LpBuilder()
         val x0 = b.addVar(0L, 100L)

@@ -81,7 +81,7 @@ internal class SmtLibPolynomialEvaluator(
         val arguments = node.items.drop(1)
         val shadowed = lookup(head) != null
         val macro = if (shadowed) null else visible(head)?.macro
-        if (macro != null) return if (arguments.isEmpty()) callNullary(macro) else call(macro, arguments)
+        if (macro != null) return call(macro, arguments)
         if (shadowed && head in setOf("exp", "log", "sin", "cos", "pi")) {
             smtUnsupported("a numeric binding cannot be invoked as a function")
         }

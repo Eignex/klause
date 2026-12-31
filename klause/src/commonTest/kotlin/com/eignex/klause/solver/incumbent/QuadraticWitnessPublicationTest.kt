@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.incumbent
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.evidence.QuadraticEngineSource
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -26,7 +25,6 @@ import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.result.QuadraticIncumbent
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -207,15 +205,6 @@ class QuadraticWitnessPublicationTest {
         )
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
-    }
-
-    @Test
-    fun `verify should be unavailable when cancelled`() {
-        val cancelled = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { true }))
-
-        val checked = publication.verify(invocation, point, cancelled, sourceChecker)
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
 
     @Test

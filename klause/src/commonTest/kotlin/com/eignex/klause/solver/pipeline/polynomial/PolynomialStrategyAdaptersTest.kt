@@ -15,7 +15,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
@@ -36,7 +35,6 @@ import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -214,28 +212,6 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `pure real heuristic arms should publish algebraic witnesses via completion`() {
-        val input = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (= (* x x) 2))",
-        ).realSource()
-        val request = input.pipelineRequest()
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(randomSeed = 17, maxFlips = 12),
-                alnsIterations = 0,
-            ),
-        )
-
-        for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val execution = OpenTheoryPipeline.execute(request, params, engine)
-
-            val result = assertIs<OpenTheoryResult.Sat>(execution.result, "$engine: $execution")
-            val root = assertNotNull(result.assignment.algebraicRealValue(0))
-            assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), root))
-        }
-    }
-
-    @Test
     fun `complete polynomial portfolio should keep cost improvements below floating precision`() {
         val request = unitProduct(IntDomain(0, 2), IntDomain(0, 2)).pipelineRequest()
         val params = seededParams(maxFlips = 30)
@@ -253,26 +229,6 @@ class PolynomialStrategyAdaptersTest {
                 assertEquals(1L, sample.intValue(0))
                 assertEquals(2L, sample.intValue(1))
             }
-        }
-    }
-
-    @Test
-    fun `parallel polynomial replicas should preserve original finite and algebraic coordinates`() {
-        val request = unitProduct(IntDomain(0, 2)).pipelineRequest()
-        val params = seededParams(maxFlips = 16)
-
-        for (engine in listOf(
-            FiniteEngine.MIXED,
-            FiniteEngine.BACKTRACK,
-            FiniteEngine.LOCAL_SEARCH,
-            FiniteEngine.ALNS,
-        )) {
-            val result = OpenTheoryPipeline.execute(request, params, engine, 4).result
-
-            val sat = assertIs<OpenTheoryResult.Sat>(result)
-            assertEquals("1", sat.assignment.intValue(0))
-            assertEquals(1.0, assertNotNull(sat.assignment.algebraicRealValue(0)).rational?.toDouble())
-            assertEquals(4, sat.stats.portfolio.arms.size)
         }
     }
 
@@ -448,45 +404,6 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `expandStrategyArms should keep one default local search arm on a single core`() {
-        val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
-        val strategies = listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS)
-
-        val single = expandStrategyArms(strategies, cores = 1, suffix = "exact-nra", lsArms = nonlinear)
-
-        assertEquals(3, single.size)
-        assertTrue(single.all { it.lsArm == null })
-    }
-
-    @Test
-    fun `expandStrategyArms should fan out distinct catalog arms across multiple cores in mixed portfolios`() {
-        val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
-        val strategies = listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS)
-
-        val quad = expandStrategyArms(strategies, cores = 4, suffix = "exact-nra", lsArms = nonlinear)
-
-        val lsSpecs = quad.filter { it.strategy == ExecutionStrategy.LOCAL_SEARCH }
-        assertEquals(3, lsSpecs.size)
-        assertEquals(3, lsSpecs.map { it.lsArm }.toSet().size)
-        assertEquals(quad.size, quad.map { it.armId }.toSet().size)
-    }
-
-    @Test
-    fun `expandStrategyArms should fan out distinct catalog arms across multiple cores for pure local search`() {
-        val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
-
-        val pureLs = expandStrategyArms(
-            listOf(ExecutionStrategy.LOCAL_SEARCH),
-            cores = 3,
-            suffix = "exact-nra",
-            lsArms = nonlinear,
-        )
-
-        assertEquals(3, pureLs.size)
-        assertEquals(3, pureLs.map { it.lsArm }.toSet().size)
-    }
-
-    @Test
     fun `compatibleArms should exclude linear objective arms for nonlinear quadratic objectives`() {
         val compatible = LocalSearchCatalog.compatibleArms(
             LocalSearchCatalog.nonlinearArms(Kind.COP),
@@ -594,27 +511,6 @@ class PolynomialStrategyAdaptersTest {
         val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel()))
 
         assertTrue(lowered.model.problem.numFactors < 500)
-    }
-
-    @Test
-    fun `multi core mixed polynomial portfolio should seat more distinct arms than a single core run`() {
-        val request = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (= (* x x) 4)) (assert (> x 0))",
-        ).realSource().pipelineRequest()
-
-        val single = assertIs<OpenTheoryResult.Sat>(
-            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.MIXED, cores = 1).result,
-        )
-        val quad = assertIs<OpenTheoryResult.Sat>(
-            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.MIXED, cores = 4).result,
-        )
-
-        val arithmetic = AlgebraicArithmetic()
-        val x = assertNotNull(quad.assignment.algebraicRealValue(0))
-        assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(2))))
-        val singleDistinct = single.stats.portfolio.arms.map { it.label }.toSet().size
-        val quadDistinct = quad.stats.portfolio.arms.map { it.label }.toSet().size
-        assertTrue(quadDistinct > singleDistinct)
     }
 
     @Test

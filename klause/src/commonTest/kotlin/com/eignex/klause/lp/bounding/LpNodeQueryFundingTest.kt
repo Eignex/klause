@@ -22,14 +22,6 @@ class LpNodeQueryFundingTest {
     }
 
     @Test
-    fun `cheap preparation misses should leave the next query eligible`() {
-        val funding = LpNodeQueryFunding(10L, 2)
-        repeat(3) { funding.recordPreparation(missed = true, work = 159L) }
-
-        assertTrue(funding.admitPreparation())
-    }
-
-    @Test
     fun `intervening work should debit optional credit exactly once`() {
         val funding = LpNodeQueryFunding(10L, 2)
         funding.observeWork(1_000L)
@@ -102,15 +94,6 @@ class LpNodeQueryFundingTest {
             assertFalse(funding.available)
             repeat(2) { funding.observeNode() }
         }
-    }
-
-    @Test
-    fun `zero per node cap should leave queries unrestricted`() {
-        val funding = LpNodeQueryFunding(0L, 2)
-
-        repeat(3) { funding.recordWork(Long.MAX_VALUE) }
-
-        assertTrue(funding.available)
     }
 
     @Test

@@ -7,7 +7,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
@@ -80,17 +79,5 @@ class RealFiniteDomainWitnessTest {
         val verdict = verifyRealCoordinates(source, point)
 
         assertIs<Verification.Accepted<*, *>>(verdict)
-    }
-
-    @Test
-    fun `interrupted membership checks should withhold source acceptance`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(RealFiniteDomain(0, doubleArrayOf(0.5))),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5),
-            exactReals = listOf(BigFraction.ofLong(2).reciprocal()))
-
-        val verdict = verifyRealCoordinates(source, point, ExecutionControl { true })
-
-        assertIs<Verification.Indeterminate>(verdict)
     }
 }

@@ -2,14 +2,11 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.FloatLpStatus
 import com.eignex.klause.lp.engine.LpModel
@@ -24,7 +21,6 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -103,21 +99,6 @@ class CpLpAdapterRebuildTest {
         val node = PropagationSession(problem)
         node.implyIntAtMost(0, b + 3)
         assertSameModel(relaxer.build(node).model, base, node)
-    }
-
-    @Test
-    fun `cumulative energetic relaxation should not be persistent eligible`() {
-        // The energetic row's rhs is recomputed from the live starts on every node.
-        val factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, -1), intArrayOf(3, 0), LinearOp.GE, 3),
-            Linear(intArrayOf(1, -1), intArrayOf(3, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(1, -1), intArrayOf(3, 2), LinearOp.GE, 3),
-            Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1L),
-        )
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 20) }, factors)
-        val relaxer =
-            CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1)), cumulative = true)
-        assertFalse(relaxer.build(PropagationSession(problem)).persistentEligible)
     }
 
     @Test

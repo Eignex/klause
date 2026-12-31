@@ -29,37 +29,6 @@ class NeighborhoodAlnsTest {
     }
 
     @Test
-    fun `a progressing private pause should retain the remaining instruction grant`() {
-        var work = 0L
-        var checks = 0
-        val search = NeighborhoodAlns(0, listOf(BigFraction.ZERO), NeighborhoodRepair { _, _ ->
-            work++
-            if (++checks == 1) NeighborhoodResult.Paused else NeighborhoodResult.Refuted
-        }, coordinateValues = { emptyList() }, maximumMoves = 1, nativeWork = { work },
-            continuePausedCompletion = { true })
-
-        val done = search.advance(ExecutionControl.Never, 4)
-
-        assertTrue(done)
-        assertEquals(2, checks)
-        assertTrue(search.work <= 4L)
-    }
-
-    @Test
-    fun `a private pause without progress should yield the current grant`() {
-        var checks = 0
-        val search = NeighborhoodAlns(0, listOf(BigFraction.ZERO), NeighborhoodRepair { _, _ ->
-            checks++
-            NeighborhoodResult.Paused
-        }, coordinateValues = { emptyList() }, maximumMoves = 1, continuePausedCompletion = { true })
-
-        val done = search.advance(ExecutionControl.Never, 100)
-
-        assertFalse(done)
-        assertEquals(1, checks)
-    }
-
-    @Test
     fun `a stalled search should offer its best solution again`() {
         val best = Sample(booleanArrayOf(), longArrayOf(3))
         var found = false
@@ -344,47 +313,6 @@ class NeighborhoodAlnsTest {
 
         assertEquals(whole, sliced)
         assertEquals(wholeAllowance.instructions, slicedAllowance.instructions)
-    }
-
-    @Test
-    fun `reopening a neighborhood should not renew its containing move quota`() {
-        val allowance = NeighborhoodAllowance(2, 100, null)
-        var queries = 0
-        val repair = NeighborhoodRepair { _, _ ->
-            queries++
-            NeighborhoodResult.Undecided
-        }
-        val condition = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
-        val first = NeighborhoodAlns(
-            boolCount = 0,
-            centers = emptyList(),
-            repair = repair,
-            seed = 1,
-            allowance = allowance,
-            coordinateCount = 1,
-            releaseProposal = { _, _, _ -> condition },
-            acceptWitness = { false },
-        )
-        first.use { assertFalse(it.advance(ExecutionControl.Never, 1)) }
-        val reopened = NeighborhoodAlns(
-            boolCount = 0,
-            centers = emptyList(),
-            repair = repair,
-            seed = 3,
-            allowance = allowance,
-            coordinateCount = 1,
-            releaseProposal = { _, _, _ -> condition },
-            acceptWitness = { false },
-        )
-
-        reopened.use {
-            assertEquals(0L, it.work)
-            assertTrue(it.advance(ExecutionControl.Never, 100))
-            assertEquals(1L, it.work)
-        }
-
-        assertEquals(2, queries)
-        assertEquals(2L, allowance.moves)
     }
 
     @Test

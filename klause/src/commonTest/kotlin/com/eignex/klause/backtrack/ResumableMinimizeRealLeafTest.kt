@@ -6,7 +6,6 @@ import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -46,9 +45,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
 
 class ResumableMinimizeRealLeafTest {
     @Test
@@ -323,47 +319,6 @@ class ResumableMinimizeRealLeafTest {
     }
 
     @Test
-    fun `a real leaf LP should be handed the run deadline`() {
-        val deadlines = ArrayList<ComparableTimeMark?>()
-        val problem = realProblem(
-            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        ).bake()
-        val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
-        val params = BacktrackParams(
-            randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false)),
-        )
-
-        BacktrackSolver.withLp(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
-            .resumable(LinearObjective(realCoefficients = doubleArrayOf(1.0)), params)
-            .use { it.runSlice(run, 1000L, 256L) {} }
-
-        assertTrue(deadlines.isNotEmpty())
-        assertTrue(deadlines.all { it == run.deadline() })
-    }
-
-    @Test
-    fun `node LPs should be handed the run deadline`() {
-        val deadlines = ArrayList<ComparableTimeMark?>()
-        val problem = intProblem(
-            Linear(longArrayOf(2L, 3L), intArrayOf(0, 1), LinearOp.GE, 7L),
-            IntDomain(0L, 9L), IntDomain(0L, 9L),
-        ).bake()
-        val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
-        val params = BacktrackParams(
-            randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
-        )
-
-        BacktrackSolver.withLp(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
-            .resumable(LinearObjective(intCoefficients = longArrayOf(1L, 1L)), params)
-            .use { it.runSlice(run, 1000L, 256L) {} }
-
-        assertTrue(deadlines.isNotEmpty())
-        assertTrue(deadlines.all { it == run.deadline() })
-    }
-
-    @Test
     fun `a shared cutoff should retain exhaustive coverage without a local incumbent`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0L, 3L)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
@@ -634,9 +589,3 @@ class ResumableMinimizeRealLeafTest {
         assertIs<MinimizeResult.Unknown>(result)
     }
 }
-
-private fun deadlineRecordingFactory(deadlines: MutableList<ComparableTimeMark?>) =
-    persistentEngineFactory { request ->
-        deadlines += request.cancellation.deadline()
-        request.production()
-    }

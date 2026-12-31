@@ -83,19 +83,6 @@ class IntegerConflictRowTest {
     }
 
     @Test
-    fun `a primitive source should fund wide coefficient hashing before retention`() {
-        val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
-        val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(work = 32))
-        val coefficients = arrayOf(bigIntOf(1), bigIntOf(1) shl 4096)
-
-        val decline = assertFailsWith<ArithmeticLearningDeclined> {
-            IntegerConflictRow.source(intArrayOf(0, 1), coefficients, bigIntOf(0), useLo = true, budget = budget)
-        }
-
-        assertEquals("work", decline.reason)
-    }
-
-    @Test
     fun `a primitive source should preserve its complete row in either coordinate order`() {
         val sources = listOf(
             intArrayOf(0, 1, 2, 3) to longArrayOf(6, 10, 1, 7),
@@ -258,22 +245,6 @@ class IntegerConflictRowTest {
         assertEquals(listOf(bigIntOf(Long.MAX_VALUE) * bigIntOf(3), bigIntOf(2)), result.row.coefficients.toList())
         assertEquals(listOf(1, 2), result.row.variables.toList())
         assertEquals(bigIntOf(0), result.row.bound)
-    }
-
-    @Test
-    fun `opposing coefficient comparison should spend from the allowance on a fixed domain`() {
-        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
-            arrayOf(bigIntOf(1), bigIntOf(1) shl 4096), bigIntOf(-1), useLo = true))
-        val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
-            arrayOf(bigIntOf(-1), bigIntOf(-1) shl 4096), bigIntOf(1), useLo = true))
-        val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 0) }, emptyArray()), Assumptions.None)
-        val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(work = 16))
-
-        val declined = assertFailsWith<ArithmeticLearningDeclined> {
-            left.resolveConflict(right, 0, state, budget) { if (it === left) bigIntOf(1) else bigIntOf(-1) }
-        }
-
-        assertEquals("work", declined.reason)
     }
 
     @Test

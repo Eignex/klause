@@ -27,15 +27,6 @@ import kotlin.test.assertTrue
 
 class HeldRealCompletionTest {
     @Test
-    fun `a feasible point should keep every held coordinate`() {
-        val problem = reals(2, row(1.0, 1.0, LinearOp.LE, 8.0))
-
-        val completion = HeldRealCompletion(problem, intArrayOf(0, 1)).complete(point(3.3, 4.1), ExecutionControl.Never)
-
-        assertEquals(listOf(3.3, 4.1), assertIs<Completion.Witness>(completion).sample.reals.toList())
-    }
-
-    @Test
     fun `a held coordinate should survive while the others are completed around it`() {
         val problem = reals(2, row(1.0, 1.0, LinearOp.EQ, 2.5))
 

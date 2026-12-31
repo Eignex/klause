@@ -183,19 +183,7 @@ class MaxSdTest {
         )
         val session = PropagationSession(problem)
         val values = MaxSd().values(session, VarRef.IntVar(0), Random(0L)).toList()
-        assertTrue(2 !in values, "MaxSd must drop infeasible value 2; got $values")
+        assertEquals(0, session.decisionLevel)
         assertEquals(setOf(0L, 1L, 3L), values.toSet())
-    }
-
-    @Test
-    fun `MaxSd should restore the trail level after probing`() {
-        val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2)),
-            IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
-        )
-        val session = PropagationSession(problem)
-        val levelBefore = session.decisionLevel
-        MaxSd().values(session, VarRef.IntVar(0), Random(11L)).toList()
-        assertEquals(levelBefore, session.decisionLevel)
     }
 }

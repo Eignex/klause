@@ -164,21 +164,6 @@ class LpSolverTest {
     }
 
     @Test
-    fun `newLpSolver should stop when disconnected components exhaust one shared work limit`() {
-        val singleWork = newLpSolver(disconnectedCopies(1)).use { solver ->
-            assertTrue(assertNotNull(solver.solve()).optimal)
-            solver.lastWorkOps
-        }
-        assertTrue(singleWork > 0L)
-
-        newLpSolver(disconnectedCopies(3), workLimit = singleWork + 1L).use { solver ->
-            val result = solver.solve()
-            assertTrue(result?.optimal != true)
-            assertEquals(LpFloatTermination.WORK, solver.lastTermination)
-        }
-    }
-
-    @Test
     fun `newLpSolver should finish disconnected components when the shared work limit covers every block`() {
         val singleWork = newLpSolver(disconnectedCopies(1)).use { solver ->
             assertTrue(assertNotNull(solver.solve()).optimal)

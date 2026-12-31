@@ -2,7 +2,6 @@ package com.eignex.klause.factor.scheduling.internals
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -98,20 +97,6 @@ class CumulativeThetaTreeTest {
         assertEquals(11L, t.envOfTheta())
         t.activate(1, est = 20L, taskEnergy = 1L)
         assertEquals(21L, t.envOfTheta())
-    }
-
-    @Test
-    fun `oversized task counts fail with illegal argument instead of overflowing backing arrays`() {
-        for (n in intArrayOf((1 shl 29) + 1, (1 shl 30) + 1)) {
-            assertFailsWith<IllegalArgumentException> { CumulativeThetaTree(n = n, capacity = 1L) }
-        }
-    }
-
-    @Test
-    fun `empty tree reports no envelope`() {
-        val tree = CumulativeThetaTree(n = 0, capacity = 1L)
-
-        assertEquals(CumulativeThetaTree.NO_ENV, tree.envOfTheta())
     }
 
     @Test

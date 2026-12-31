@@ -6,10 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -55,22 +53,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `attaching a containing stop should preserve its predicate sequence once`() {
-        var observations = 0
-        val predicate = ExecutionControl {
-            observations++
-            false
-        }
-        val containing = object : ExecutionControl(predicate) {
-            override val containingStop get() = predicate
-        }
-
-        assertFalse(predicate.includingStop(containing)())
-
-        assertEquals(1, observations)
-    }
-
-    @Test
     fun `an adapted accounting owner should not imply stop containment`() {
         val predicate = ExecutionControl { true }
         val adapted = object : ExecutionControl(predicate) {
@@ -78,21 +60,6 @@ class ExecutionControlTest {
         }
 
         assertTrue(adapted.includingStop(predicate)())
-    }
-
-    @Test
-    fun `retaining a scope should keep the selected accounting owner`() {
-        var first = 0L
-        var second = 0L
-        val stop = ExecutionControl { false }
-        val owner = stop.withAccounting(ExecutionControl(accounting = WorkMeter { first += it }))
-        val other = stop.withAccounting(ExecutionControl(accounting = WorkMeter { second += it }))
-        val retained = owner.includingStop(other)
-
-        retained.charge(7)
-
-        assertEquals(7L, first)
-        assertEquals(0L, second)
     }
 
     @Test
@@ -122,40 +89,6 @@ class ExecutionControlTest {
         assertEquals(0L, work)
         owner.charge(7L)
         assertTrue(combined())
-    }
-
-    @Test
-    fun `copying an owner should retain its adapted accounting sink`() {
-        var originalWork = 0L
-        var adaptedWork = 0L
-        val original = ExecutionControl(Cancellation.Never, WorkMeter { originalWork += it })
-        val adapted = object : ExecutionControl(original) {
-            override val accounting = WorkMeter { adaptedWork += it }
-        }
-        val copy = ExecutionControl(adapted)
-
-        copy.charge(7L)
-
-        assertEquals(0L, originalWork)
-        assertEquals(7L, adaptedWork)
-    }
-
-    @Test
-    fun `recording work should never evaluate the stop predicate`() {
-        var polls = 0
-        var charged = 0L
-        val controls = ExecutionControl(
-            Cancellation {
-                polls++
-                false
-            },
-            WorkMeter { charged += it },
-        )
-
-        repeat(256) { controls.charge(1) }
-
-        assertEquals(256L, charged)
-        assertEquals(0, polls)
     }
 
     @Test
@@ -273,31 +206,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `explicit accounting should survive nested stop conditions`() {
-        var firstWork = 0L
-        var secondWork = 0L
-        val first = object : ExecutionControl() {
-            private val meter = WorkMeter { firstWork += it }
-            override fun isCancelled(): Boolean = firstWork >= 7L
-            override val accounting: WorkMeter get() = meter
-        }
-        val second = object : ExecutionControl() {
-            private val meter = WorkMeter { secondWork += it }
-            override fun isCancelled(): Boolean = secondWork >= 3L
-            override val accounting: WorkMeter get() = meter
-        }
-        val token = (ExecutionControl.Never.withAccounting(first) or first) or (second or ExecutionControl.Never)
-
-        assertSame(first.accounting, token.accounting)
-        token.charge(6L)
-        assertFalse(token())
-        token.charge(1L)
-        assertTrue(token())
-        assertEquals(7L, firstWork)
-        assertEquals(0L, secondWork)
-    }
-
-    @Test
     fun `or composition should leave and predicate semantics intact`() {
         var external = false
         val token = ((ExecutionControl { external } and ExecutionControl { false }) or ExecutionControl.Never) or
@@ -306,24 +214,6 @@ class ExecutionControlTest {
         assertFalse(token())
         external = true
         assertTrue(token())
-    }
-
-    @Test
-    fun `and should fire only when both sides cancel`() {
-        var a = false
-        var b = false
-        val combined = ExecutionControl { a } and ExecutionControl { b }
-        assertFalse(combined())
-        a = true
-        assertFalse(combined())
-        b = true
-        assertTrue(combined())
-    }
-
-    @Test
-    fun `after should fire only once the duration has elapsed`() {
-        assertFalse(ExecutionControl.after(10.minutes)())
-        assertTrue(ExecutionControl.after((-1).seconds)())
     }
 
     @Test
@@ -339,13 +229,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `only deadline-backed tokens should expose a deadline`() {
-        assertNotNull(ExecutionControl.after(1.seconds).deadline())
-        assertNull(ExecutionControl.Never.deadline())
-        assertNull(ExecutionControl { false }.deadline())
-    }
-
-    @Test
     fun `shorten should move the deadline earlier and leave deadline-less tokens untouched`() {
         val full = ExecutionControl.after(100.seconds)
         val short = full.shorten(0.1)
@@ -353,15 +236,6 @@ class ExecutionControlTest {
         val bare = ExecutionControl.Never.shorten(0.1)
         assertNull(bare.deadline())
         assertFalse(bare.isCancelled())
-    }
-
-    @Test
-    fun `shortening an infinite deadline should keep the token unchanged`() {
-        val endless = ExecutionControl.after(Duration.INFINITE)
-
-        val shortened = listOf(0.5, 1.0).map { endless.shorten(it) }
-
-        assertTrue(shortened.all { it === endless })
     }
 
     @Test

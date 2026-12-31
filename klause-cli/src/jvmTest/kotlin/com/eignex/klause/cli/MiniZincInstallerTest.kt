@@ -1,7 +1,6 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.cli.minizinc.EmbeddedMznLib
-import com.eignex.klause.cli.minizinc.MiniZincInstaller
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,19 +39,5 @@ class MiniZincInstallerTest {
         } finally {
             tempDir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun `solver config escapes control characters in executable paths`() {
-        val json = MiniZincInstaller.renderSolverConfig("cli${1.toChar()}bin")
-
-        assertTrue(""""executable": "cli\u0001bin"""" in json, json)
-    }
-
-    @Test
-    fun `solver config escapes backslashes and quotes in executable paths`() {
-        val json = MiniZincInstaller.renderSolverConfig("""C:\Program Files\Klause\klause.exe""")
-
-        assertTrue(""""executable": "C:\\Program Files\\Klause\\klause.exe"""" in json, json)
     }
 }

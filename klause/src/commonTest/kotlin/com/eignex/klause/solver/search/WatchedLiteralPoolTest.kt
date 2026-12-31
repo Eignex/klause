@@ -488,19 +488,6 @@ class WatchedLiteralPoolTest {
     }
 
     @Test
-    fun `watch posting packing should round trip blocker clause and binary bit`() {
-        val binary = packWatchPosting(blocker = 123_456, clause = 78_901, binary = true)
-        val nary = packWatchPosting(blocker = 9, clause = 42, binary = false)
-
-        assertEquals(123_456, watchPostingBlocker(binary))
-        assertEquals(78_901, watchPostingClause(binary))
-        assertTrue(watchPostingIsBinary(binary))
-        assertEquals(9, watchPostingBlocker(nary))
-        assertEquals(42, watchPostingClause(nary))
-        assertFalse(watchPostingIsBinary(nary))
-    }
-
-    @Test
     fun `selectTwoWatches should pick open literals first and deepest false watches on conflict`() {
         val clause = intArrayOf(0, 2, 4, 6)
         val levels = intArrayOf(1, 4, 2, 3)

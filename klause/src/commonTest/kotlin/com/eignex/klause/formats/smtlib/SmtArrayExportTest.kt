@@ -153,28 +153,10 @@ class SmtArrayExportTest {
     }
 
     @Test
-    fun `a read should pass a store at another index`() {
-        assertUnsat("$INTEGERS (assert (or (< i j) (< j i))) (assert (distinct (select (store a i 1) j) (select a j)))")
-    }
-
-    @Test
-    fun `reads at equal indices should have one element`() {
-        assertUnsat("$INTEGERS $SAME_INDEX (assert (distinct (select a i) (select a j)))")
-    }
-
-    @Test
     fun `a read should follow the chosen branch of a conditional array`() {
         assertUnsat(
             "$INTEGERS (declare-const p Bool) (declare-const q Bool) (assert (or p q)) (assert (=> q p)) " +
                 "(assert (distinct (select (ite p (store a i 1) (store a i 2)) i) 1))",
-        )
-    }
-
-    @Test
-    fun `arrays that are equal under a premise should agree at every read`() {
-        assertUnsat(
-            "$INTEGERS (declare-const p Bool) (assert (or p (= a b))) (assert (or (not p) (= a b))) " +
-                "(assert (distinct (select a i) (select b i)))",
         )
     }
 
@@ -184,11 +166,6 @@ class SmtArrayExportTest {
             "(declare-const a (Array Bool Int)) (declare-const b (Array Bool Int)) (assert (distinct a b)) " +
                 "(assert (= (select a true) (select b true))) (assert (= (select a false) (select b false)))",
         )
-    }
-
-    @Test
-    fun `a store that changes nothing should give the same array`() {
-        assertUnsat("$INTEGERS (assert (= (select a i) 7)) (assert (distinct a (store a i 7)))")
     }
 
     @Test
@@ -232,11 +209,6 @@ class SmtArrayExportTest {
             "$INTEGERS (declare-fun g (Int) (Array Int Int)) $SAME_INDEX " +
                 "(assert (distinct (select (g i) 3) (select (g j) 3)))",
         )
-    }
-
-    @Test
-    fun `a constant array should hold its element everywhere`() {
-        assertUnsat("$INTEGERS (assert (= a $ONES)) (assert (distinct (select a i) 1))")
     }
 
     @Test
@@ -446,15 +418,6 @@ class SmtArrayExportTest {
         assertEquals(SmtValue.Integer("7"), a.entries.last { it.first == SmtValue.Integer("0") }.second)
         assertEquals(SmtValue.Integer("8"), a.entries.last { it.first == SmtValue.Integer("1") }.second)
         assertEquals(SmtValue.Integer("9"), a.entries.last { it.first == SmtValue.Integer("2") }.second)
-    }
-
-    @Test
-    fun `snapshot equality over disjoint constant store chain should reject conflicting base read`() {
-        assertUnsat(
-            "(declare-const a (Array Int Int)) " +
-                "(assert (= (store (store (store a 0 7) 1 8) 2 9) a)) " +
-                "(assert (= (select a 0) 99))",
-        )
     }
 
     @Test

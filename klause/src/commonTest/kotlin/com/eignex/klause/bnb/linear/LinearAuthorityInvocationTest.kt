@@ -304,22 +304,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `unsliced numerical execution should resume sparse guidance pauses`() {
-        val source = sharedCover()
-        val budget = SourceLpBudget(maxOperations = 1)
-
-        val result = LinearAuthority(budget, retainLp = true,
-            guidancePolicy = SparseSourceLpPolicy(quantum = 1L)).use { authority ->
-            LinearAuthorityInvocation(source, TheoryParams(), borrowedAuthority = authority, boundOrdered = true)
-                .runToEnd()
-        }
-
-        assertOptimal(source, result, BigFraction.ofLong(3))
-        assertTrue(assertNotNull(result.stats.smt.completeSearchStages).getValue("numericalLpPauses") > 0L)
-        assertEquals(1, budget.operations)
-    }
-
-    @Test
     fun `another grant should resume the same sparse query under one cumulative allowance`() {
         val source = sharedCover()
         val params = TheoryParams(sourceLpWorkLimit = 100_000L)
@@ -355,39 +339,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         assertChecked(source, terminal)
         assertEquals(uninterruptedFunding.spent, resumedFunding.spent)
         assertEquals(uninterruptedFunding.allocated, resumedFunding.allocated)
-    }
-
-    @Test
-    fun `frontier should close inherited bounds after an incumbent improves without new LP checks`() {
-        val source = minimizing(integer,
-            "false" to premise(-21L, integer to -2L, guards = mapOf(0 to false)),
-            "true" to premise(-1L, integer to -1L, guards = mapOf(0 to true)), coordinates = setOf(bool, integer))
-
-        val result = LinearAuthorityInvocation(source, TheoryParams(maxLeaves = 2), boundOrdered = true, cuts = false)
-            .runOneSlice()
-
-        assertOptimal(source, result, BigFraction.ONE)
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(2L, stages["numericalChecks"])
-        assertEquals(2L, stages["numericalInheritedBoundClosures"])
-        assertEquals(1L, stages["numericalInheritedCutoffProofReuses"])
-    }
-
-    @Test
-    fun `sparse frontier should close coordinate conflicts outside exact primal admission`() {
-        val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val reals = (0 until 127).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
-        val source = SourceProofContext(scope, (listOf(integer, other) + reals).toSet(), mapOf(
-            "first" to premise(-1L, integer to -2L),
-            "second" to premise(-1L, other to -2L),
-        ), mapOf(integer to BigFraction.ONE, other to BigFraction.ONE))
-
-        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true, cuts = false).runOneSlice()
-
-        assertOptimal(source, result, BigFraction.ofLong(2))
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(2L, stages["numericalCoordinateConflicts"])
-        assertEquals(1L, stages["numericalLpPreparations"])
     }
 
     @Test

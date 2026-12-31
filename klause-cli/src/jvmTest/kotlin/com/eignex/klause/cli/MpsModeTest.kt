@@ -4,14 +4,10 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MpsMode
-import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
 import org.junit.BeforeClass
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,51 +44,6 @@ class MpsModeTest {
         )
 
         assertPrints(output, "s OPTIMUM FOUND", "o 4")
-    }
-
-    @Test
-    fun `default MPS presolve should solve a ranged row over symmetric integer columns`() {
-        val text = solveSource(
-            ".mps",
-            """
-            NAME BAND
-            ROWS
-             L BAND
-             G FLOOR
-            COLUMNS
-             M0 'MARKER' 'INTORG'
-             X BAND 1
-             Y BAND 1
-             M1 'MARKER' 'INTEND'
-             R FLOOR 1
-            RHS
-             RHS BAND 5
-            RANGES
-             RG BAND 1
-            BOUNDS
-             UP B X 5
-             UP B Y 5
-             UP B R 1
-            ENDATA
-            """.trimIndent(),
-            "-p", "1",
-        )
-
-        assertTrue("s SATISFIABLE" in text.lines(), text)
-    }
-
-    @Test
-    fun `retired component ownership should be rejected by the MPS CLI`() {
-        val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
-        val source = listOf(File(relative), File("../$relative")).first { it.isFile }
-
-        for (enabled in listOf(false, true)) {
-            val error = refusedCli(
-                "-e", "cp", "-p", "1", "--param", "lp-component-ownership=$enabled", source.absolutePath,
-            )
-
-            assertTrue("lp-component-ownership" in error, error)
-        }
     }
 
     @Test
@@ -372,51 +323,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `open MPS optimization should report its optimum under the exact policy`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 1 R 1\n M1 'MARKER' 'INTEND'\n X R 1\n" +
-                "BOUNDS\n LI B I 0\n FR B X\nENDATA\n",
-            "-s", "-e", "cp", "-p", "1", "--exact",
-        )
-
-        assertPrints(text, "s OPTIMUM FOUND", "o 0", "v I=0 X=0", "c frontendRoutingOutcome=open")
-        assertTrue("reportedBackend=linear-authority" in text, text)
-        assertFalse("declaredTheoryRoute=" in text, text)
-    }
-
-    @Test
-    fun `exact continuous decimals should retain numerical execution and source certificates`() {
-        val source = sourceFile(
-            ".mps",
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 3\nRHS\n RHS R 1\n" +
-                "BOUNDS\n LO B X 0.1\n UP B X 1\nENDATA\n",
-        )
-        assertTrue(Mps.parse(source.readText()).toProblem().sourceExact)
-        val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = true)))
-
-        val text = acceptedCli("-e", "cp", "-p", "1", "--exact", source.absolutePath)
-
-        val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-        assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
-        assertEquals(SourceTolerance(), invocation.source.semantics.effective.feasibilityTolerance)
-        assertPrints(text, "s OPTIMUM FOUND", "o 1/30")
-        assertTrue("exact original MPS source witness" in text, text)
-    }
-
-    @Test
-    fun `exact one-sided real optimization should retain the rational optimum`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 10\nRHS\n RHS R 1\nENDATA\n",
-            "-e", "cp", "-p", "1", "--exact",
-        )
-
-        assertPrints(text, "s OPTIMUM FOUND", "o 0.1", "v X=0.1", "c optimizationStatus=attained-optimum")
-    }
-
-    @Test
     fun `a numerical optimum should print decimals and its measured violation`() {
         val text = solveSource(
             ".mps",
@@ -663,22 +569,6 @@ class MpsModeTest {
         assertFalse(text.lines().any { it.startsWith("v ") }, text)
         assertFalse(text.lines().any { it.startsWith("o ") }, text)
         assertFalse("s OPTIMUM FOUND" in text.lines(), text)
-    }
-
-    @Test
-    fun `complete search should report numerical binary64 objective optimality`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R -1\n" +
-                " M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" +
-                "BOUNDS\n LI B I 0\n UP B I 10\n LO B X 0.1\nENDATA\n",
-            "-e", "cp", "-p", "1", "--param", "node-limit=10000",
-        )
-
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("optimizationStatus=attained-optimum" in text, text)
-        val optimum = "0.1"
-        assertPrints(text, "o $optimum", "v I=0 X=$optimum")
     }
 
     @Test

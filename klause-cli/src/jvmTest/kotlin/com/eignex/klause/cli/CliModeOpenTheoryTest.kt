@@ -8,32 +8,12 @@ import kotlin.test.assertTrue
 
 class CliModeOpenTheoryTest {
     @Test
-    fun `unknown execution parameters should be refused across captured source families`() {
-        for (source in listOf(
-            "(declare-const b Bool) (assert b)",
-            "(declare-const x Real) (assert (> x 0))",
-            "(declare-const x Real) (assert (= (* x x) 2))",
-            "(declare-const x Int) (assert (= (* x x) 2))",
-            "(declare-const x Real) (assert (= (sin x) 0))",
-        )) {
-            val smt = sourceFile(".smt2", "$source\n(check-sat)")
+    fun `an unknown solver parameter should be named in the CLI error`() {
+        val smt = sourceFile(".smt2", "(declare-const x Real) (assert (> x 0)) (check-sat)")
 
-            val err = refusedCli("-e", "backtrack", "--param", "unknown=1", smt.absolutePath)
+        val err = refusedCli("-e", "backtrack", "--param", "unknown-knob=1", smt.absolutePath)
 
-            assertTrue("unknown" in err, err)
-        }
-    }
-
-    @Test
-    fun `a zero node allowance should retain an open root witness and report its ledger`() {
-        val out = solveSource(
-            ".smt2",
-            "(declare-const x Real) (assert (> x 0)) (check-sat)",
-            "-s", "-e", "backtrack", "--param", "node-limit=0",
-        )
-
-        assertEquals("sat", out.lines().first())
-        assertMentions(out, "; nodeBudgetLimit=0", "; nodeBudgetSpent=0")
+        assertTrue("unknown-knob" in err, err)
     }
 
     @Test
@@ -59,22 +39,6 @@ class CliModeOpenTheoryTest {
     }
 
     @Test
-    fun `an open theory optimum should report its incumbent under all-solutions`() {
-        val out = solveSource(
-            ".mps",
-            "NAME          T\nROWS\n N  COST\n G  R1\nCOLUMNS\n" +
-                "    MARKER                 'MARKER'                 'INTORG'\n" +
-                "    x  COST  1.0   R1  1.0\n" +
-                "    MARKER                 'MARKER'                 'INTEND'\n" +
-                "RHS\n    RHS  R1  2.0\nBOUNDS\n LI BND  x  0\nENDATA\n",
-            "-a", "-s", "--exact", "-t", "10000",
-        )
-
-        assertFalse("openTheoryChecks=0" in out, out)
-        assertTrue("v x=2" in out, out)
-    }
-
-    @Test
     fun `an open theory satisfaction model should report unknown for all-solutions`() {
         val out = solveSource(
             ".smt2",
@@ -87,38 +51,6 @@ class CliModeOpenTheoryTest {
         )
 
         assertEquals("unknown", out.lines().first(), out)
-    }
-
-    @Test
-    fun `an open SMT objective over a continuous column should be searched by local search`() {
-        val out = solveSource(
-            ".smt2",
-            """
-            (set-logic QF_LIRA)
-            (declare-const x Int)
-            (declare-const y Real)
-            (assert (>= x 3))
-            (assert (>= y (to_real x)))
-            (minimize y)
-            (check-sat)
-            """.trimIndent(),
-            "-e", "ls", "--param", "node-limit=100",
-        )
-
-        assertTrue("sat" in out.lines(), out)
-    }
-
-    @Test
-    fun `constant SMT sources should execute with ALNS`() {
-        for ((source, expected) in listOf(
-            "" to "sat",
-            "(assert (= 0.0 0.0))" to "sat",
-            "(assert (= 0.0 1.0))" to "unsat",
-        )) {
-            val out = solveSource(".smt2", "$source\n(check-sat)", "-e", "alns")
-
-            assertEquals(expected, out.lines().first(), out)
-        }
     }
 
     @Test

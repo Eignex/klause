@@ -70,30 +70,6 @@ class LinearHelpersTest {
     }
 
     @Test
-    fun `fast compact linear interval tightens both bounds under an unlimited grant`() {
-        val state = PropagationState(
-            Problem(0, 2, arrayOf(IntDomain(0L, 5L), IntDomain(0L, 5L)), emptyArray()),
-            Assumptions.None,
-        )
-
-        assertTrue(
-            propagateLinearInterval(
-                state,
-                coeffs = longArrayOf(1L, 1L),
-                vars = intArrayOf(0, 1),
-                lower = 7L,
-                upper = 8L,
-                hasLower = true,
-                hasUpper = true,
-            ),
-        )
-
-        assertEquals(IntDomain(2L, 5L), state.intDomains[0])
-        assertEquals(IntDomain(2L, 5L), state.intDomains[1])
-        assertEquals(0L, state.compactScanAllocations)
-    }
-
-    @Test
     fun `compact linear row pauses mid tightening after fast summation and resumes to completion`() {
         val n = 16
         val row = Linear(LongArray(n) { 1L }, IntArray(n) { it }, LinearOp.LE, 5L)

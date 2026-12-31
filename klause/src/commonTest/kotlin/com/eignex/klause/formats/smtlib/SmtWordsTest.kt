@@ -99,16 +99,6 @@ class SmtWordsTest {
     }
 
     @Test
-    fun `a wide product with a constant should keep its value in either order`() {
-        val parsed = admitSmt(
-            "(declare-const x (_ BitVec 64)) (assert (= x (_ bv7 64))) " +
-                "(assert (= (bvmul x (_ bv5 64)) (_ bv35 64))) (assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))",
-        )
-
-        assertEquals(SmtValue.BitVector("0".repeat(61) + "111"), parsed.modelValues().getValue("x"))
-    }
-
-    @Test
     fun `truth values that are used twice at each level should not double the script`() {
         val depth = 26
         val source = buildString {

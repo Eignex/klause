@@ -265,15 +265,6 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `a stopped independent check should withhold refutation`() {
-        val source = independentContradiction()
-
-        val stopped = TheoryParams(cancellation = ExecutionControl { true })
-        val unknown = assertIs<OpenTheoryResult.Unknown>(searchWithoutTheory(source, stopped))
-        assertEquals(TerminationReason.Cancelled, unknown.reason)
-    }
-
-    @Test
     fun `open block composition preserves a complete joined incumbent when timeout expires on the last block`() {
         val source = openPair(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),

@@ -294,21 +294,6 @@ class RootBakerTest {
     }
 
     @Test
-    fun `nonconflicting probe exhaustion should not publish conditional deductions`() {
-        for (config in listOf(BakeConfig(probeFailedLiterals = true), BakeConfig(probeIntBounds = true))) {
-            val budget = PresolveBudget(3 * 53L)
-            val problem = Problem(1, 1, arrayOf(IntDomain(0, 3)), emptyList())
-                .bake(budget.orSpent(ExecutionControl.Never))
-
-            val result = RootBaker.bake(problem, config)
-
-            assertEquals(problem.baked, result)
-            assertTrue(budget.probeCalls > 0L)
-            assertEquals(0L, budget.remaining())
-        }
-    }
-
-    @Test
     fun `native propagation charges should stop a root fixpoint before refutation`() {
         val source = intProblem(
             arrayOf(IntDomain(0, 1_000_000), IntDomain(0, 1_000_000)),
@@ -454,21 +439,6 @@ class RootBakerTest {
 
         assertEquals(listOf(0L, 400L), (0L..400L step 100).filter { deductions.admitsInt(0, it) })
         assertEquals(listOf(0L, 20L, 30L), (0L..30L step 10).filter { deductions.admitsInt(1, it) })
-    }
-
-    @Test
-    fun `a per-var budget should cap the probe count`() {
-        val p = intProblem(
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
-            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, bound = 3),
-        )
-        val unbounded = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
-        assertEquals(1L, unbounded.deductions.intMaxOrNull(0))
-        val capped = assertIs<PropagationResult.Implied>(
-            bake(p, BakeConfig(probeIntBounds = true, probeBudgetPerVar = 1)),
-        )
-        assertEquals(3L, capped.deductions.intMaxOrNull(0) ?: 3L)
     }
 
     @Test

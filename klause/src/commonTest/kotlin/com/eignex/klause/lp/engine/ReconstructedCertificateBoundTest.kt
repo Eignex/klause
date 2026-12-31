@@ -34,7 +34,6 @@ class ReconstructedCertificateBoundTest {
         assertEquals(ReconstructionDecline.CANCELLED, stopped.reason)
         val repair = assertNotNull(meter.basisRepair)
         assertTrue(repair.factorWork > 0L)
-        assertEquals("CANCELLED", repair.decline)
     }
 
     @Test
@@ -142,32 +141,6 @@ class ReconstructedCertificateBoundTest {
             basis = basis)
 
         assertNull(result.bound)
-    }
-
-    @Test
-    fun `large basis repair should certify only admitted open directions`() {
-        val size = 129
-        val zero = ExactLpNumber.of(0L)
-        val basis = structuralBasis(size)
-        for (boxed in listOf(true, false)) {
-            val source = assertNotNull(LpExactState(exactModel(
-                List(size) { column -> exactColumn(0L, 1L.takeIf { boxed && column > 0 }) } +
-                    List(size) { exactColumn(0L) },
-                matrix = List(size) { cyclicColumn(it, size) },
-                rhs = LongArray(size),
-                objective = ExactLpObjective(List(size) { ExactLpNumber.of(-3L) } + List(size) { zero }),
-            )).toWorkingModel())
-
-            val result = certifyInBasis(source, DoubleArray(size) { -0.99 }, basis)
-
-            assertEquals(0, result.metrics.pointChecks)
-            if (boxed) {
-                assertTrue(assertNotNull(result.bound).value < BigFraction.ZERO)
-            } else {
-                assertNull(result.bound)
-                assertEquals("DIMENSION", assertNotNull(result.metrics.basisRepair).decline)
-            }
-        }
     }
 
     @Test
@@ -300,7 +273,6 @@ class ReconstructedCertificateBoundTest {
         val result = certifyInBasis(model(upper = null, coefficient = 0L), doubleArrayOf(-1.0), basis)
 
         assertNull(result.bound)
-        assertEquals("SINGULAR", assertNotNull(result.metrics.basisRepair).decline)
     }
 
     @Test

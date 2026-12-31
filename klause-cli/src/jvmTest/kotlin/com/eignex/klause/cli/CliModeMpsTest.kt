@@ -7,31 +7,6 @@ import kotlin.test.assertTrue
 class CliModeMpsTest {
 
     @Test
-    fun `an MPS objective should be reported in file units`() {
-        val out = solveSource(
-            ".mps",
-            """
-            NAME          OBJECTIVE
-            ROWS
-             N  COST
-             G  LOWER
-            COLUMNS
-                MK1       'MARKER'                 'INTORG'
-                X         COST           0.5
-                X         LOWER          1.0
-                MK2       'MARKER'                 'INTEND'
-            RHS
-                RHS       LOWER          3.0
-            BOUNDS
-             UP BND       X              10
-            ENDATA
-            """.trimIndent(),
-        )
-
-        assertTrue("o 1.5" in out, out)
-    }
-
-    @Test
     fun `a rounded MPS source row should be solved within tolerance`() {
         val out = solveSource(
             ".mps",
@@ -54,35 +29,6 @@ class CliModeMpsTest {
     }
 
     @Test
-    fun `an MPS maximize objective should report its maximum`() {
-        val model = """
-            NAME          MAXINT
-            OBJSENSE
-                MAX
-            ROWS
-             N  COST
-             L  R
-            COLUMNS
-                M1        'MARKER'                 'INTORG'
-                I         COST           1.0   R           1.0
-                J         COST           2.0   R           1.0
-                M2        'MARKER'                 'INTEND'
-            RHS
-                RHS       R              4
-            BOUNDS
-             UP BND       I              10
-             UP BND       J              3
-            ENDATA
-        """.trimIndent()
-        val mps = sourceFile(".mps", model)
-
-        val out = captureStdout { main(arrayOf(mps.absolutePath)) }
-
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertPrints(out, "o 7", "v I=1 J=3")
-    }
-
-    @Test
     fun `an MPS objective with a continuous contribution should be reported whole`() {
         val output = LinearSourceOutput()
 
@@ -90,23 +36,6 @@ class CliModeMpsTest {
 
         assertTrue("o 60" in out, out)
         assertTrue("o 0" !in out, "the discrete part alone must not be reported: $out")
-    }
-
-    @Test
-    fun `portfolio telemetry should carry exact discrete and whole continuous objectives`() {
-        val output = LinearSourceOutput()
-
-        val out = captureStdout {
-            output.onImprovement("integer", 9_007_199_254_740_993L, elapsedMs = 10)
-            output.onImprovement("continuous", 0L, continuousObjective = 60.0, elapsedMs = 20)
-            output.onImprovement("mixed-min", -3L, continuousObjective = -63.5, elapsedMs = 30)
-            output.onImprovement("mixed-max", 3L, continuousObjective = 63.5, elapsedMs = 40)
-        }
-
-        assertTrue("label=integer objective=9007199254740993 time=10" in out, out)
-        assertTrue("label=continuous objective=0 continuousObjective=60.0 time=20" in out, out)
-        assertTrue("label=mixed-min objective=-3 continuousObjective=-63.5 time=30" in out, out)
-        assertTrue("label=mixed-max objective=3 continuousObjective=63.5 time=40" in out, out)
     }
 
     @Test

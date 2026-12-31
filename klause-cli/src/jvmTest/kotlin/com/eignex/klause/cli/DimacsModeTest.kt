@@ -8,13 +8,6 @@ class DimacsModeTest {
     private fun cnf(text: String): String = sourceFile(".cnf", text).absolutePath
 
     @Test
-    fun `debug should print runtime counters with a terminal admission result`() {
-        val out = acceptedCli("--debug", cnf("p cnf 1 2\n1 0\n-1 0\n"))
-
-        assertMentions(out, "s UNSATISFIABLE", "c runtimeDebug=true", "c jvmCompilationSupported=")
-    }
-
-    @Test
     fun `a satisfiable cnf should print s SATISFIABLE with a full signed model line`() {
         val out = captureStdout { main(arrayOf(cnf("p cnf 2 2\n1 2 0\n-1 0\n"))) }
         assertTrue("s SATISFIABLE" in out, out)
@@ -34,14 +27,6 @@ class DimacsModeTest {
             assertTrue("s UNSATISFIABLE" in out.lines(), out)
             assertTrue(out.lines().none { it.startsWith("v ") }, out)
         }
-    }
-
-    @Test
-    fun `the cnf extension and the explicit format should both route to the DIMACS front-end`() {
-        val path = cnf("p cnf 1 1\n1 0\n")
-        val byExt = captureStdout { main(arrayOf(path)) }
-        val byFormat = captureStdout { main(arrayOf("--format", "dimacs", path)) }
-        assertTrue("s SATISFIABLE" in byExt && "s SATISFIABLE" in byFormat, "$byExt\n---\n$byFormat")
     }
 
     @Test

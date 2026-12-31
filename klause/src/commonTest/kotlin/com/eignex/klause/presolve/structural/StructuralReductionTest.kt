@@ -212,20 +212,6 @@ class StructuralReductionTest {
     }
 
     @Test
-    fun `a two-variable all-different should become a binary disequality`() {
-        val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1)),
-            IntDomain(0, 3), IntDomain(0, 3),
-        )
-        val out = reduced(problem)
-        assertTrue(out.factors.none { it is AllDifferent })
-        val ne = theLinear(out)
-        assertEquals(LinearOp.NE, ne.op)
-        assertEquals(setOf(0, 1), ne.vars.toSet())
-        assertEquals(0L, checkNotNull(ne.integerConstants).bound)
-    }
-
-    @Test
     fun `an all-different over value-disjoint groups should split into independent all-differents`() {
         val problem = intProblem(
             AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5)),

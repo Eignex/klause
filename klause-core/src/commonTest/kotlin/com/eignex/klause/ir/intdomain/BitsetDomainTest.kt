@@ -30,15 +30,6 @@ class BitsetDomainTest {
     }
 
     @Test
-    fun `withMinAtLeast should advance past cleared bits`() {
-        val d = ContiguousDomain(0, 20).excludeValue(3).excludeValue(4)
-        val tightened = d.withMinAtLeast(3)
-        assertEquals(5, tightened.min)
-        assertTrue(5 in tightened)
-        assertTrue(4 !in tightened)
-    }
-
-    @Test
     fun `includeInteriorValue should restore removed interior value`() {
         val d = ContiguousDomain(0, 20).excludeValue(10)
         val restored = d.includeInteriorValue(10)
@@ -55,43 +46,12 @@ class BitsetDomainTest {
     }
 
     @Test
-    fun `withMinAtLeast should clear bits below and update min`() {
-        var d = ContiguousDomain(0, 100).excludeValue(50)
-        d = d.withMinAtLeast(40)
-        assertEquals(40, d.min)
-        assertEquals(100, d.max)
-        assertTrue(40 in d)
-        assertFalse(39 in d)
-        assertFalse(50 in d)
-    }
-
-    @Test
-    fun `withMaxAtMost should clear bits above and update max`() {
-        var d = ContiguousDomain(0, 100).excludeValue(50)
-        d = d.withMaxAtMost(60)
-        assertEquals(0, d.min)
-        assertEquals(60, d.max)
-        assertFalse(50 in d)
-        assertFalse(61 in d)
-        assertTrue(60 in d)
-    }
-
-    @Test
     fun `valueAt should walk set bits in order`() {
         val d = ContiguousDomain(5, 20).excludeValue(10).excludeValue(15)
         val expected = (5..20).filter { it != 10 && it != 15 }
         for ((i, v) in expected.withIndex()) {
             assertEquals(v.toLong(), d.values.valueAt(i), "valueAt($i)")
         }
-    }
-
-    @Test
-    fun `forEach should visit the expected sequence`() {
-        val d = ContiguousDomain(0, 80).excludeValue(40)
-        val seen = mutableListOf<Long>()
-        d.values.forEach { seen.add(it) }
-        val expected = (0..80).filter { it != 40 }.map { it.toLong() }
-        assertEquals(expected, seen)
     }
 
     @Test

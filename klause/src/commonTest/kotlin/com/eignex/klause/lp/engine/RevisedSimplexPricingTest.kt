@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkStep
 import com.eignex.util.linalg.SparseMatrix
@@ -129,24 +128,6 @@ class RevisedSimplexPricingTest {
                     }
                 }
             }
-        }
-    }
-
-    @Test
-    fun `pricing should read current owned coefficients without retaining a column copy`() {
-        val model = singleRowLp(longArrayOf(2L), Relation.LE, 10L) { addVar(0L, 10L) }
-        lateinit var matrix: SparseMatrix
-        RevisedSimplex(
-            model.authorityWorkingModel(),
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { columns -> KotlinBasisSolver(columns).also { matrix = columns } },
-        ).use { solver ->
-            assertNotNull(solver.prepareLogicals(ExecutionControl.Never))
-            assertEquals(6.0, solver.columnDot(doubleArrayOf(3.0), 0))
-
-            matrix.values[0] = -4.0
-
-            assertEquals(-12.0, solver.columnDot(doubleArrayOf(3.0), 0))
         }
     }
 

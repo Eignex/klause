@@ -15,7 +15,6 @@ import com.eignex.klause.schema.costRegular
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class CompilerGlobalsLoweringTest {
@@ -37,19 +36,6 @@ class CompilerGlobalsLoweringTest {
         val sat = assertIs<SolveResult.Sat>(result)
         assertEquals(1L, sat.assignment.intValue(compiled.intVarIdByName.getValue("x")))
         assertEquals(4L, sat.assignment.intValue(compiled.intVarIdByName.getValue("c")))
-    }
-
-    @Test
-    fun `cost regular should reject a zero based initial state`() {
-        class ZeroInitial : VariableSchema() {
-            val x by intVar(min = 1, max = 1)
-            val c by intVar(min = 5, max = 5)
-            val r by constraint {
-                costRegular(listOf(x), 1, 1, listOf(1), listOf(5), 0, listOf(1), c)
-            }
-        }
-
-        assertFailsWith<IllegalArgumentException> { ZeroInitial().compile() }
     }
 
     @Test

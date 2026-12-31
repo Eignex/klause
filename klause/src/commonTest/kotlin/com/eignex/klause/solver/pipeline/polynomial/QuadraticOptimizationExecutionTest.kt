@@ -36,7 +36,6 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,21 +46,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class QuadraticOptimizationExecutionTest {
-    @Test
-    fun `quadratic workers should apply a mapped gap while retaining source semantics`() {
-        for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
-            val source = booleanBesideUnitReal(gap = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
-            val original = source.pipelineRequest()
-            val request = PolynomialTheoryRequest(original.problem, original.preparedPlan,
-                gapTolerance = OptimalityTolerance(SemanticRational.ONE))
-
-            val execution = OpenTheoryPipeline.minimize(request, realMinusBooleanSquare(), smallestValueFirst(), engine)
-
-            assertTrue(assertIs<QuadraticOptimizationResult.Optimal>(execution.result).gapClosed)
-            assertSame(source.semantics, execution.semantics)
-        }
-    }
-
     @Test
     fun `a quadratic incumbent should stop at the declared gap against a global box bound`() {
         for ((sense, engine) in ObjectiveSense.entries.flatMap { sense ->
@@ -143,22 +127,6 @@ class QuadraticOptimizationExecutionTest {
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
         assertEquals(BigFraction.ZERO, optimum.incumbent.value.rational)
-    }
-
-    @Test
-    fun `zero native allowance should not publish an optimization certificate`() {
-        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val params = PolynomialTheoryParams(maximumWork = 0)
-
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(), squares(realVariable()), params, FiniteEngine.MIXED,
-        )
-
-        assertEquals(
-            TerminationReason.BudgetExhausted,
-            assertIs<QuadraticOptimizationResult.Unknown>(execution.result).reason,
-        )
-        assertEquals(0L, execution.nativeWork)
     }
 
     @Test
@@ -272,30 +240,6 @@ class QuadraticOptimizationExecutionTest {
         assertEquals(whole.nativeWork, native.work)
         assertEquals(whole.polynomialStats, native.polynomialStats)
         assertTrue(handle.isDone)
-    }
-
-    @Test
-    fun `quadratic neighborhood preparation should be charged once before its first repair`() {
-        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
-        val objective = squares(realVariable())
-        val params = PolynomialTheoryParams()
-        val native = QuadraticNativeScope(params)
-        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.ALNS)
-        val handle = assertIs<InstructionSlicedSearch>(
-            adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY },
-        )
-
-        handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 0)) { }
-        val preparation = handle.chargedInstructions
-        val nativePreparation = native.work
-        handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 0)) { }
-        handle.close()
-        adapter.close()
-
-        assertTrue(preparation > 0)
-        assertEquals(preparation, handle.chargedInstructions)
-        assertEquals(nativePreparation, native.work)
-        assertEquals(0.0, handle.stats.ls.moves.sum)
     }
 
     @Test

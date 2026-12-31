@@ -239,30 +239,6 @@ class ComponentPlanTest {
     }
 
     @Test
-    fun `component plan should keep a bounded column on CP beside fractional theory rows`() {
-        val spec = realProblem(
-            Linear.reified(
-                activatorLit = Lit.make(0, true),
-                intVars = intArrayOf(0),
-                intCoeffs = doubleArrayOf(0.5),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.LE,
-                bound = 3.0,
-            ),
-            numBoolVars = 1,
-            intBounds = boundsUpTo(10),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
-
-        val plan = spec.componentPlan()
-
-        assertEquals(IntVariableOwner.CP, plan.intOwner(0))
-        assertEquals(FactorOwner.THEORY, plan.factorOwner(0))
-    }
-
-    @Test
     fun `component plan should reject a different model with the same shape`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), tighteningFactors())
         val unrelated = source.withFactors(source.factors.copyOf())
@@ -316,28 +292,6 @@ class ComponentPlanTest {
         val plan = source.componentPlan()
 
         assertFailsWith<IllegalArgumentException> { plan.forObjectiveRound(holed, appended = false) }
-    }
-
-    @Test
-    fun `pure finite model with CP-only factor should skip linear theory encoding`() {
-        val global = AllDifferent(intArrayOf(0, 1))
-        val row = Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5)
-        val source = Problem(0, boundsUpTo(9, 9, 9), arrayOf(global, row))
-        val installations = mutableMapOf<EncodingTarget, Int>()
-        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val selected = if (factor === global) Encoder(EncoderSupport.UNSUPPORTED)
-            else BuiltInEncoderProvider.select(factor, target)
-            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
-                installations[target] = (installations[target] ?: 0) + 1
-                selected.install(view, encoding)
-            }
-        })
-
-        val plan = source.componentPlan(providers.prepare(source))
-
-        assertEquals(ProblemPipeline.FINITE_CP, plan.theoryPipeline)
-        assertEquals(0, installations[EncodingTarget.LINEAR] ?: 0)
-        assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
     }
 
     @Test

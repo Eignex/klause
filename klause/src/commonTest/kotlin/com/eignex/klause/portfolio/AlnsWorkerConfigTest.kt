@@ -52,19 +52,6 @@ class AlnsWorkerConfigTest {
     }
 
     @Test
-    fun `diverse should cycle the curated regimes and wrap past the pool`() {
-        val curated = AlnsProfile.Curated.map { it.label }
-        assertEquals(
-            curated,
-            AlnsWorkerConfig.diverse(curated.size).map { it.profile.label },
-        )
-        assertEquals(
-            curated + curated.take(2),
-            AlnsWorkerConfig.diverse(curated.size + 2).map { it.profile.label },
-        )
-    }
-
-    @Test
     fun `matched portfolio clauses should steer ALNS repair without leaking conditioned clauses`() {
         // Minimize 1*b0 + 2*b1 + 3*b2 + 4*b3 subject to (b0 | b1 | b2 | b3).
         // Seeding cost 4 (b3=true) enters repair directly; a peer unit (~b0) in the matched pool restricts

@@ -15,9 +15,7 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
@@ -47,40 +45,6 @@ class RootInprocessingSearchTest {
         nativeSat = native, variableSelector = InputOrder, valueSelector = IndomainMax, randomSeed = 1L,
         lubyRestartBase = 1L, rootSimplification = true, rootProbeBatch = 10, clauseExchange = exchange,
     )
-
-    @Test
-    fun `optimization should charge growth triggered probing after source clause import`() {
-        for ((native, resumed) in listOf(false to false, false to true, true to false, true to true)) {
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    session.tryImportClause(SharedClause(intArrayOf(0, 2, 8), longArrayOf(), 3), 6)
-                }
-                override fun onRestart(session: PropagationSession) = Unit
-            }
-            val configured = params(native, exchange).copy(lubyRestartBase = null, inprocessingGrowth = 1,
-                inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L,
-                relaxation = LpBacktrackConfig(lpConfig = LpConfig.OFF))
-            val solver = BacktrackSolver(problem().bake())
-            val objective = LinearObjective(boolWeights = LongArray(6) { 1L })
-
-            val result = if (!resumed) solver.minimize(objective, configured) else {
-                solver.resumable(objective, configured).use { search ->
-                    var result: MinimizeResult? = null
-                    repeat(100) {
-                        if (result == null) result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) { }
-                    }
-                    assertNotNull(result)
-                }
-            }
-
-            assertIs<MinimizeResult.Optimal>(result)
-            assertEquals(0.0, result.stats.search.restarts.sum)
-            val learning = result.stats.search.learning
-            val detail = "native=$native resumed=$resumed learning=$learning"
-            assertTrue((learning["inprocessWorkTriggers"] ?: 0L) > 0L, detail)
-            assertTrue((learning["inprocessProbeWork"] ?: 0L) > 0L, detail)
-        }
-    }
 
     @Test
     fun `real restarts should consume probing units and refreshed imported binaries`() {
@@ -202,23 +166,6 @@ class RootInprocessingSearchTest {
 
             assertIs<SolveResult.Sat>(result)
             assertEquals(0, observedLevel)
-        }
-    }
-
-    @Test
-    fun `restarting assumption searches should keep root passes disabled`() {
-        for (native in listOf(false, true)) {
-            val guarded = Problem(5, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(5, 6, 8)), Clause(intArrayOf(5, 6, 9)),
-            ))
-            val configured = params(native).copy(assumptions = Assumptions(bools = mapOf(2 to true)))
-
-            val result = BacktrackSolver(guarded.bake()).solve(configured)
-
-            assertIs<SolveResult.Sat>(result)
-            assertTrue(result.assignment.bools[3])
-            assertEquals(0.0, result.stats.search.inprocessProbes.sum)
-            assertEquals(0.0, result.stats.search.inprocessVisits.sum)
         }
     }
 

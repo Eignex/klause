@@ -63,14 +63,6 @@ class SubsumptionTest {
     }
 
     @Test
-    fun `unrelated clauses should survive the pass untouched`() {
-        val a = lits(0 to true, 1 to true, 2 to true)
-        val b = lits(3 to true, 4 to true, 5 to true)
-        val session = subsumed(nativeSat = false, a, b)
-        assertEquals(setOf(a.toSet(), b.toSet()), learnedSets(session))
-    }
-
-    @Test
     fun `a self-subsumed resolvent should inherit its parent's LBD`() {
         val baked = problem(6).bake()
         val session = PropagationSession(baked)

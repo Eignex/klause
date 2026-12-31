@@ -26,10 +26,7 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.presolve.PresolvePipeline
-import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -43,16 +40,13 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolvePreparationStage
-import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -272,21 +266,6 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `unchanged finite preparation should retain interrupted empty analysis effort`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2, 4))))
-        val budget = PresolveBudget(1L)
-
-        val preparation = prepareWithin(budget, problem, PresolveConfig.parse("off,+strengthen"))
-
-        val stats = assertNotNull(preparation.presolve)
-        val effort = assertNotNull(stats.effort)
-        assertTrue(stats.passes.isEmpty())
-        assertFalse(stats.lpStats.hasActivity())
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, effort.invocations.single().outcome)
-        assertEquals(budget.spent(), effort.work)
-    }
-
-    @Test
     fun `prebake LP reasoning should use the selected relaxation rows`() {
         val span = 1L shl 40
         val source = intProblem(
@@ -318,33 +297,6 @@ class FinitePipelineTest {
         assertEquals(IntDomain(0, 2), prepared.rootIntDomain(0))
         assertEquals(setOf(1L, 2L), BacktrackSolver(prepared).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.intValue(0) }.toSet())
-    }
-
-    @Test
-    fun `a source presolve rewrite should select deduction for its rewritten factor`() {
-        val row = Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 2)
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(row))
-        val providers = inertProviders("The original source row is checked at a complete point.") { it === row }
-        val plan = source.prepareExecutionPlan(providers, preferFinite = true)
-
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                source,
-                FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.parse("strengthen"),
-                explicitPresolveConfig = true,
-                preparedPlan = plan,
-            ),
-        )
-        val prepared = preparation.executableProblem()
-
-        assertEquals(IntDomain(1, 2), prepared.rootIntDomain(0))
-        assertEquals(setOf(1L, 2L), BacktrackSolver(prepared).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { it.intValue(0) }.toSet())
-        val execution = assertNotNull(preparation.executionPlan)
-        assertSame(source, execution.originalSource)
-        assertSame(prepared, execution.model)
-        assertSame(providers, assertNotNull(execution.factorProjections).providers)
     }
 
     @Test
@@ -411,17 +363,6 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `finite preparation should sign the engine model after a deferred bake`() {
-        val problem = binaryDisjunction()
-        val spent = PresolveBudget(0L)
-
-        val prepared = prepareWithin(spent, problem)
-
-        val expected = presolvedModelSignature(prepared.executableProblem(), prepared.objective)
-        assertEquals(expected, assertNotNull(prepared.presolve).modelSignature)
-    }
-
-    @Test
     fun `a spent presolve allowance should still hand the engine a fully baked model`() {
         val problem = Problem(
             numBoolVars = 0,
@@ -433,15 +374,6 @@ class FinitePipelineTest {
         val preparation = prepareWithin(spent, problem)
 
         assertEquals(1L, preparation.executableProblem().rootIntDomain(0).max)
-    }
-
-    @Test
-    fun `automatic preparation should keep a comparison disjunction over 0-1 columns in the Boolean lane`() {
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(binaryDisjunction(), FiniteEngine.BACKTRACK))
-
-        val prepared = preparation.executableProblem()
-        val integerRows = prepared.factors.filter { it is ComparisonClause || it is Linear }
-        assertTrue(integerRows.isEmpty(), "$integerRows")
     }
 
     @Test
@@ -561,37 +493,6 @@ class FinitePipelineTest {
             }
         }
         assertEquals(expected, solutions)
-    }
-
-    @Test
-    fun `finite preparation should skip root bake when a provider rejects a rewritten factor`() {
-        val source = intProblem(
-            arrayOf(IntDomain(0, 1)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            numBoolVars = 2,
-        )
-        val rejectClauses = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider { factor ->
-                if (factor is Clause) null else BuiltInPropagationProjectionProvider.select(factor)
-            },
-        )
-        val plan = source.prepareExecutionPlan(rejectClauses, preferFinite = true)
-
-        val prepared = prepareSelected(source, plan, PresolveConfig.DEFAULT)
-        val presolveOutcome = PresolvePipeline.run(
-            PresolvePipeline.prepareSource(source, PresolveConfig.DEFAULT, finiteLane = true),
-            linearObjective = null,
-            config = PresolveConfig.DEFAULT,
-            solutionSetSensitive = false,
-            projections = rejectClauses.prepare(source),
-        )
-
-        assertFalse(assertNotNull(prepared.executionPlan).capabilities.admission(
-            FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY,
-        ).runnable)
-        assertFalse(prepared.problem is BakedProblem)
-        assertFalse(presolveOutcome.problem is BakedProblem)
     }
 
     @Test

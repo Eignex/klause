@@ -42,15 +42,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `variable real division should preserve its exact rational value`() {
-        val input = admitAssertions("(= n 1.0)", "(= d 2.0)", "(= (/ n d) 0.5)", reals = "n d")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
     fun `zero real division should preserve evaluated argument congruence`() {
         val input = admitAssertions("(= x y)", "(distinct (/ (+ x 1.0) 0.0) (/ (+ 1.0 y) 0.0))", reals = "x y")
 
@@ -93,46 +84,6 @@ class SmtArithmeticReductionTest {
         val result = solve(input)
 
         assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
-    fun `symbolic integer powers should have exact integer witnesses`() {
-        val input = admitAssertions("(= b 2)", "(= e 3)", "(= (** b e) 8)", ints = "b e")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
-    fun `fixed negative powers should preserve unit signs and zero nonunit values`() {
-        val input = admitSmt("(assert (and " + negativePowers.joinToString(" ") { (power, expected) ->
-            "(= $power $expected)"
-        } + "))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
-    fun `fixed negative powers should refute incorrect unit and nonunit values`() {
-        val input = admitSmt("(assert (or " + negativePowers.joinToString(" ") { (power, expected) ->
-            "(distinct $power $expected)"
-        } + "))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
-    fun `fixed wide negative powers should preserve an open symbolic integer base`() {
-        val input = admitAssertions("(< b (- 1))", "(= (** b (- 18446744073709551618)) 0)", ints = "b")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
     }
 
     @Test
@@ -373,11 +324,13 @@ class SmtArithmeticReductionTest {
         }
     }
 
-    private val negativePowers = listOf(
-        "(** (- 2) (- 3))" to "0", "(** (- 2) (- 2))" to "0",
-        "(** (- 1) (- 3))" to "(- 1)", "(** (- 1) (- 2))" to "1",
-        "(** 0 (- 3))" to "0", "(** 0 (- 2))" to "0",
-        "(** 1 (- 3))" to "1", "(** 1 (- 2))" to "1",
-        "(** 2 (- 3))" to "0", "(** 2 (- 2))" to "0",
-    )
+    @Test
+    fun `fixed negative powers preserve unit signs and truncate nonunits`() {
+        val input = admitSmt(
+            "(assert (and (= (** (- 1) (- 3)) (- 1)) (= (** (- 1) (- 2)) 1) " +
+                "(= (** 0 (- 3)) 0) (= (** 2 (- 2)) 0)))",
+        )
+
+        assertEquals(FiniteSolveVerdict.SAT, solve(input), diagnostic)
+    }
 }

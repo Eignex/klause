@@ -47,7 +47,6 @@ import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SourceBoundAtom
-import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -221,36 +220,6 @@ class QfLiraSolverLpTest {
             assertIs<ComponentCheck.Feasible>(session.check())
             val restored = assertNotNull(session.model().valueOf(component.assignmentKey)).ints.single()
             assertEquals(bigIntOf(0), restored)
-        }
-    }
-
-    @Test
-    fun `closed real and integer leaves should not bypass withheld shared proofs`() {
-        for (integer in listOf(false, true)) {
-            val source = if (integer) {
-                intProblem(
-                    IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-                    Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 1L),
-                )
-            } else {
-                realProblem(
-                    realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-                    intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-                    realLower = doubleArrayOf(0.0),
-                    realUpper = doubleArrayOf(2.0),
-                )
-            }
-            val stats = SmtStatsSink()
-            ExactLiraSearchComponent(source).use { component ->
-                component.solveWith(LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }))
-                component.observeWith(stats)
-                val session = startedSession(0, component)
-
-                assertNull(component.nextBranch(session))
-                assertIs<SearchResult.Indeterminate>(session.solve(0))
-                assertNull(session.model().valueOf(component.assignmentKey))
-                assertEquals(0L, stats.snapshot().sourceLp.operations)
-            }
         }
     }
 

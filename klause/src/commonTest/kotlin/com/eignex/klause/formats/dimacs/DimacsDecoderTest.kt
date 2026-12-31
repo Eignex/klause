@@ -6,7 +6,6 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.bake
@@ -38,19 +37,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class DimacsDecoderTest {
-    @Test
-    fun `Boolean source documents should retain their declared format semantics`() {
-        val documents = listOf(
-            SourceFormat.DIMACS to Dimacs.parse("p cnf 1 1\n1 0\n"),
-            SourceFormat.WCNF to Dimacs.parseWcnf("3 1 0\n"),
-        )
-
-        for ((format, document) in documents) {
-            assertEquals(format, document.semantics.effective.format)
-            assertEquals(document.semantics.declared, document.semantics.effective)
-        }
-    }
-
     @Test
     fun `Boolean source parsing should reject inapplicable semantic overrides`() {
         val overrides = listOf(

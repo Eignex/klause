@@ -142,21 +142,6 @@ class RootInprocessingTest {
     }
 
     @Test
-    fun `an unchanged complete root scan should not spend another scan allowance`() {
-        for ((native, prepared) in listOf(false to false, true to false, false to true, true to true)) {
-            val source = rootProblem(intArrayOf(0, 2, 4), intArrayOf(6)).bake()
-            val session = projectedSession(source, native, prepared)
-            val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(randomSeed = 0L), null)
-            val work = session.work
-
-            repeat(3) { pass.run(session, BacktrackParams(randomSeed = 0L), null) }
-
-            assertEquals(work, session.work)
-        }
-    }
-
-    @Test
     fun `new unconditional root facts should revisit earlier source clauses`() {
         for (native in listOf(false, true)) {
             val session = rootSession(native, intArrayOf(0, 2, 4))

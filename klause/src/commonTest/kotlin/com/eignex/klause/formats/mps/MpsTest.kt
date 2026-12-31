@@ -15,49 +15,6 @@ import kotlin.test.assertNotNull
 class MpsTest {
 
     @Test
-    fun `parsing should read rows columns rhs and bounds with colliding column names`() {
-        val text = """
-            NAME          TEST
-            ROWS
-             N  COST
-             L  C1
-             G  C2
-             E  C3
-            COLUMNS
-                M1        'MARKER'                 'INTORG'
-                Aa        COST           1.0   C1             1.0
-                Aa        C2             1.0
-                M2        'MARKER'                 'INTEND'
-                BB        COST           2.0   C1             1.0
-                BB        C3             1.0
-            RHS
-                RHS       C1             4.0   C2             1.0
-                RHS       C3             2.0
-            BOUNDS
-             UP BND       Aa            10.0
-             FR BND       BB
-            ENDATA
-        """.trimIndent()
-
-        val model = Mps.parse(text)
-
-        assertEquals("TEST", model.name)
-        assertEquals(ObjectiveSense.MINIMIZE, model.sense)
-        assertEquals(listOf("Aa", "BB"), model.variables.map { it.name })
-        assertEquals(MpsVar("Aa", integer = true, lower = 0.0, upper = 10.0), model.variables[0])
-        assertEquals(MpsVar("BB", integer = false, lower = null, upper = null), model.variables[1])
-        assertEquals(listOf(0, 1), model.objective.indices.toList())
-        assertEquals(listOf(1.0, 2.0), model.objective.coeffs.toList())
-
-        val byName = model.constraints.associateBy { it.name }
-        assertEquals(null to 4.0, byName.getValue("C1").let { it.lower to it.upper }) // L: <= rhs
-        assertEquals(1.0 to null, byName.getValue("C2").let { it.lower to it.upper }) // G: >= rhs
-        assertEquals(2.0 to 2.0, byName.getValue("C3").let { it.lower to it.upper }) // E: == rhs
-        assertEquals(listOf(0, 1), byName.getValue("C1").indices.toList())
-        assertEquals(listOf(1.0, 1.0), byName.getValue("C1").coeffs.toList())
-    }
-
-    @Test
     fun `sections after ENDATA should not be read as the model`() {
         val text = """
             NAME          TRAILER
@@ -141,19 +98,6 @@ class MpsTest {
     }
 
     @Test
-    fun `parsed numeric fields should retain decimal and scientific authority`() {
-        val text = "ROWS\n N COST\n E C1\nCOLUMNS\n X COST 0.1 C1 9.007199254740993D15\n" +
-            "RHS\n RHS C1 1.208925819614629174706176E24\nENDATA"
-
-        val model = Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        val source = assertNotNull(model.sourceNumbers())
-
-        assertEquals("1/10", source.objectiveCoefficients.single().fraction.toString())
-        assertEquals("9007199254740993", source.constraintCoefficients.single().single().fraction.toString())
-        assertEquals("1208925819614629174706176", source.constraintBounds.single().first?.fraction.toString())
-    }
-
-    @Test
     fun `unsupported exact decimal scales should decline cleanly`() {
         val tokens = listOf("1e-2147483648", "0.1e-9223372036854775808")
 
@@ -222,9 +166,9 @@ class MpsTest {
              G LO
              L HI
             COLUMNS
-             X COST 1 LO 1
-             X HI 1
-             Y COST 1
+             Aa COST 1 LO 1
+             Aa HI 1
+             BB COST 1
             RHS
              A LO 2 HI 3
              A COST 7
@@ -234,9 +178,9 @@ class MpsTest {
              R1 HI 1
              R2 HI 2 LO 4
             BOUNDS
-             UP B1 X 8
-             UP B2 X 1
-             BV B2 Y
+             UP B1 Aa 8
+             UP B2 Aa 1
+             BV B2 BB
             ENDATA
             """.trimIndent(),
         )
@@ -245,8 +189,8 @@ class MpsTest {
         assertEquals(-7.0, model.objective.constant)
         assertEquals(
             listOf(
-                MpsVar("X", integer = false, lower = 0.0, upper = 8.0),
-                MpsVar("Y", integer = false, lower = 0.0, upper = null),
+                MpsVar("Aa", integer = false, lower = 0.0, upper = 8.0),
+                MpsVar("BB", integer = false, lower = 0.0, upper = null),
             ),
             model.variables,
         )

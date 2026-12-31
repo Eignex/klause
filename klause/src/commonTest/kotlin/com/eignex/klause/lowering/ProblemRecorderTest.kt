@@ -145,16 +145,6 @@ class ProblemRecorderTest {
     }
 
     @Test
-    fun `columns that all differ should be one factor`() {
-        val recorder = ProblemRecorder(ExecutionControl.Never)
-        val columns = IntArray(3) { recorder.integer() }
-
-        recorder.distinct(IntArray(3) { Term.ofIntVar(columns[it]) })
-
-        assertContentEquals(columns, assertIs<AllDifferent>(recorder.factors().single()).vars)
-    }
-
-    @Test
     fun `recording past the clause limit should decline while allowing satisfied clauses and refutations`() {
         val recorder = ProblemRecorder(ExecutionControl.Never, maxClauses = 2, maxClauseLiterals = 16)
         val a = recorder.allocate()

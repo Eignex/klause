@@ -445,20 +445,6 @@ class IntConflictLiteralBranchingTest {
     }
 
     @Test
-    fun `conflict literal branching should produce valid sat witnesses`() {
-        val satProblem = constrainedCpProblem()
-        val satBaked = satProblem.bake()
-        for (params in listOf(
-            BacktrackPresets.satOptimized(randomSeed = 11L),
-            BacktrackPresets.conflictDriven(randomSeed = 11L),
-        )) {
-            val res = BacktrackSolver(satBaked).solve(params)
-            assertIs<SolveResult.Sat>(res)
-            assertConstrainedCpValid(res.assignment)
-        }
-    }
-
-    @Test
     fun `conflict literal branching should prove unsat by splitting active threshold literals`() {
         // Complete 3-literal contradiction over threshold 5_000 on [0, 10_000]^3: root propagation prunes nothing,
         // so search must branch, learn active threshold literals, and split at 5_000 / 5_001 to prove UNSAT within

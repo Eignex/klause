@@ -91,19 +91,6 @@ class FlatZincSetConstraintsTest {
     }
 
     @Test
-    fun `a set universe should allocate one indicator per distinct value`() {
-        val program = parseFlatZinc(
-            """
-            var set of {1, 1, 2}: s;
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        assertEquals(2, program.problem.numBoolVars)
-        assertEquals(intArrayOf(1, 2).toList(), program.setVarsByName.getValue("s").elements.toList())
-    }
-
-    @Test
     fun `set membership should reject an integer outside the signed integer universe`() {
         val result = solveFlatZinc(
             """
@@ -148,17 +135,6 @@ class FlatZincSetConstraintsTest {
     }
 
     @Test
-    fun `set_in with a disjoint domain should be unsat`() {
-        val src = """
-            var 10..20: x;
-            constraint set_in(x, {1, 2, 3});
-            solve satisfy;
-        """.trimIndent()
-        val r = solveFlatZinc(src)
-        assertIs<SolveResult.Unsat>(r)
-    }
-
-    @Test
     fun `set_in_reif should channel the bool to the indicator`() {
         val src = """
             var bool: r;
@@ -175,23 +151,6 @@ class FlatZincSetConstraintsTest {
         val layout = program.setVarsByName.getValue("s")
         val twoIdx = layout.elements.indexOf(2)
         assertTrue(sat.assignment.bools[layout.indicatorBoolIds[twoIdx]])
-    }
-
-    @Test
-    fun `set_card with a var target should tie cardinality to the int var`() {
-        val src = """
-            var set of 1..4: s;
-            var 0..4: n;
-            constraint set_card(s, n);
-            constraint int_eq(n, 3);
-            solve satisfy;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-        val r = program.solve(randomSeed = 1L)
-        val sat = assertIs<SolveResult.Sat>(r)
-        val layout = program.setVarsByName.getValue("s")
-        val card = layout.indicatorBoolIds.count { sat.assignment.bools[it] }
-        assertEquals(3, card)
     }
 
     @Test

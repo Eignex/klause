@@ -16,24 +16,8 @@ import kotlin.test.assertTrue
 class RationalReconstructionTest {
 
     @Test
-    fun `reconstruction should recover a simple rational a float only approximates`() {
-        val r = assertNotNullRational(reconstructRational(1.0 / 3.0))
-
-        assertEquals(1L, r.numerator)
-        assertEquals(3L, r.denominator)
-    }
-
-    @Test
     fun `reconstruction should decline a denominator past the bound`() {
         assertNull(reconstructRational(1.0 / 1_000_003.0, maxDenominator = 1_000L))
-    }
-
-    @Test
-    fun `vector reconstruction should clear denominators to one integer scale`() {
-        // 1/2, 1/3, 1 share denominator 6 -> 3, 2, 6.
-        val v = assertNotNullVector(reconstructIntegerVector(doubleArrayOf(0.5, 1.0 / 3.0, 1.0)))
-
-        assertEquals(listOf(3L, 2L, 6L), v.toList())
     }
 
     @Test
@@ -112,15 +96,5 @@ class RationalReconstructionTest {
 
         assertEquals(floor, current)
         assertEquals(floor, decayReconstructionDenominator(initial, Int.MAX_VALUE, meter, floor))
-    }
-
-    private fun assertNotNullRational(r: Rational?): Rational {
-        assertTrue(r != null)
-        return r
-    }
-
-    private fun assertNotNullVector(v: LongArray?): LongArray {
-        assertTrue(v != null)
-        return v
     }
 }

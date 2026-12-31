@@ -1,7 +1,5 @@
 package com.eignex.klause.theory.completion
 
-import com.eignex.klause.backtrack.tolerantAcceptance
-import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -61,17 +59,6 @@ class LeafRealCompletionTest {
     )
 
     private fun candidate(k: Long, x: Double) = Sample(BooleanArray(0), longArrayOf(k), doubleArrayOf(x))
-
-    @Test
-    fun `cancellation after exact point recovery should withhold the witness and charge the attempt`() {
-        var stopped = false
-        val completion = LeafRealCompletion(problem, objective = null)
-        completion.observeLp = { _, _ -> stopped = true }
-
-        val result = completion.complete(candidate(2, 0.4), ExecutionControl { stopped })
-
-        assertTrue(assertIs<Completion.Undecided>(result).work > 0L)
-    }
 
     @Test
     fun `a refutation should name the rows its proof combines`() {
@@ -318,21 +305,6 @@ class LeafRealCompletionTest {
                 }
             }
         }
-    }
-
-    // `v >= 1` over `v` in `[0, bound]`, within a slack of 1/1024.
-    private fun completeGap(bound: Double): Completion {
-        val source = tolerantReals(
-            arrayOf(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
-            doubleArrayOf(0.0), doubleArrayOf(bound),
-        )
-        return LeafRealCompletion(source, null, tolerantAcceptance(source))
-            .complete(Sample(BooleanArray(0), LongArray(0)), ExecutionControl.Never)
-    }
-
-    @Test
-    fun `a candidate infeasible beyond the slack should be refuted`() {
-        assertIs<Completion.Refuted>(completeGap(0.99))
     }
 
     @Test

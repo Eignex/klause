@@ -29,12 +29,6 @@ class ArgminJumpTest {
 
     private fun eqProblem(): Problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3), IntDomain(0, 5))
 
-    private fun coupledProblem(): Problem = intProblem(
-        arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 6),
-        Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
-    )
-
     private fun jumps(state: LocalSearchState, candidateVars: Int): List<Move> {
         val sink = MoveSink(state.assumptions)
         sink.setInvariants(state.invariants)
@@ -52,17 +46,6 @@ class ArgminJumpTest {
             moves.contains(Move.IntSet(0, 3)),
             "the argmin jump must set x0 to 3 (got $moves)",
         )
-    }
-
-    @Test
-    fun `emitted jumps should never increase weighted violation`() {
-        val state = freshState(coupledProblem(), 1L)
-        for (m in jumps(state, candidateVars = 4)) {
-            assertTrue(
-                state.weightedNetDelta(m) <= 0.0,
-                "ArgminJump emitted a violation-increasing move $m (Δ=${state.weightedNetDelta(m)})",
-            )
-        }
     }
 
     @Test

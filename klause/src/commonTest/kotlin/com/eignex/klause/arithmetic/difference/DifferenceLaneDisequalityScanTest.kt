@@ -160,41 +160,6 @@ class DifferenceLaneDisequalityScanTest {
     }
 
     @Test
-    fun `singleton scc disequality scan detects self-disequality match`() {
-        val edges = listOf(RealDifferenceEdge(0, 0, BigFraction.ZERO))
-        val disequalities = listOf(
-            RealDifferenceDisequality(0, 0, BigFraction.ZERO),
-            RealDifferenceDisequality(0, 0, BigFraction.ONE),
-        )
-        val (fragment, engine) = differenceEngineOf(edges, disequalities)
-        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
-        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
-        val scc = engine.zeroReducedSccOf(fragment.nodeOf(0))
-        val head = IntArray(fragment.numNodes) { -1 }
-        val next = IntArray(disequalities.size) { -1 }
-        val target = IntArray(disequalities.size)
-        for (i in disequalities.indices) {
-            val s = fragment.nodeOf(disequalities[i].source)
-            target[i] = fragment.nodeOf(disequalities[i].target)
-            next[i] = head[s]
-            head[s] = i
-        }
-        var remaining = 64
-        val stop = object : ExecutionControl() {
-            override fun unmeteredSteps(): Int = remaining
-            override fun consumeUnmeteredSteps(steps: Int) {
-                remaining -= steps
-            }
-        }
-
-        val packed = engine.advanceConsistentSccDisequalities(
-            scc, engine.zeroReducedSccEnd(scc), engine.zeroReducedSccStart(scc), -1, head, next, target, stop,
-        )
-
-        assertEquals(0, unpackSccDiseq(packed))
-    }
-
-    @Test
     fun `exact lane scc disequality scan detects matching rational bound`() {
         val edges = listOf(
             RealDifferenceEdge(0, 1, BigFraction.of(1L, 3L)),

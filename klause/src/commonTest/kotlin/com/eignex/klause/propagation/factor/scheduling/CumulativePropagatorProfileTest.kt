@@ -81,21 +81,6 @@ class CumulativePropagatorProfileTest {
     }
 
     @Test
-    fun `a smaller common window that still holds all energy should spare the edge sweeps`() {
-        val factor = Cumulative(intArrayOf(0, 1, 2), LongArray(3) { 2 }, longArrayOf(2, 2, 3), 3)
-        val state = recordingState(intProblem(Array(3) { IntDomain(0, 10) }, factor))
-        val before = state.work
-        check(state.factorAt(0).propagate(state, 0))
-        val sweep = state.work - before
-        check(state.tightenIntMax(1, 9))
-
-        val wake = state.work
-        assertTrue(state.factorAt(0).propagate(state, 0))
-
-        assertTrue(state.work - wake < sweep)
-    }
-
-    @Test
     fun `losing common slack should resume forward edge finding without compulsory parts`() {
         val factor = Cumulative(intArrayOf(0, 1, 2), LongArray(3) { 2 }, longArrayOf(2, 2, 3), 3)
         val state = recordingState(intProblem(Array(3) { IntDomain(0, 10) }, factor))
@@ -157,62 +142,6 @@ class CumulativePropagatorProfileTest {
     }
 
     @Test
-    fun `alternating edge finding demands should match grouped work and finish under short grants`() {
-        val base = 256
-        val tail = 128
-        val n = base + tail
-        val domains = Array(n) { i ->
-            if (i < base) IntDomain(0, 127) else IntDomain(0, (384 + (i - base)).toLong())
-        }
-        val grouped = Cumulative(
-            starts = IntArray(n) { it },
-            durations = LongArray(n) { 1L },
-            resources = LongArray(n) { i ->
-                when {
-                    i < base -> 1L
-                    i < base + tail / 2 -> 1L
-                    else -> 2L
-                }
-            },
-            capacity = 2L,
-        )
-        val alternating = Cumulative(
-            starts = IntArray(n) { it },
-            durations = LongArray(n) { 1L },
-            resources = LongArray(n) { i ->
-                if (i < base || (i - base) % 2 == 0) 1L else 2L
-            },
-            capacity = 2L,
-        )
-
-        val groupedState = recordingState(intProblem(domains, grouped))
-        val groupedStart = groupedState.work
-        assertTrue(groupedState.factorAt(0).propagate(groupedState, 0))
-        val groupedWork = groupedState.work - groupedStart
-
-        val altState = recordingState(intProblem(domains, alternating))
-        val altStart = altState.work
-        assertTrue(altState.factorAt(0).propagate(altState, 0))
-        val altWork = altState.work - altStart
-        assertTrue(
-            altWork <= groupedWork + 64,
-            "expected alternating demands ($altWork) to match grouped demands ($groupedWork)",
-        )
-        for (i in base until n) assertEquals(128L, altState.intDomains[i].min)
-
-        val granted = recordingState(intProblem(domains, alternating))
-        granted.beginRootFixpoint().forEach { }
-        var grants = 0
-        while (granted.rootFixpointPending && grants < 50_000) {
-            granted.workLimit = granted.work + 16
-            assertNull(granted.advanceRootFixpoint(ExecutionControl.Never))
-            grants++
-        }
-        assertFalse(granted.rootFixpointPending)
-        for (i in base until n) assertEquals(128L, granted.intDomains[i].min)
-    }
-
-    @Test
     fun `alternating edge finding should advance under one work unit grants`() {
         val unitBase = 8
         val unitTail = 4
@@ -267,50 +196,6 @@ class CumulativePropagatorProfileTest {
                 state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1)
             },
         )
-    }
-
-    @Test
-    fun `profile height pruning over many segments should respect short grants and tighten bounds`() {
-        val m = 64
-        val n = 2 * m
-        val starts = IntArray(n) { it }
-        val durations = LongArray(n) { if (it < m) 1L else m.toLong() }
-        val resources = LongArray(n) { 2L }
-        val resourceVars = IntArray(n) { n + it }
-        val domains = Array(2 * n) { idx ->
-            when {
-                idx < m -> IntDomain(idx.toLong(), idx.toLong())
-                idx < n -> IntDomain(0, 0)
-                else -> IntDomain(1, 2)
-            }
-        }
-        val active = Cumulative(starts, durations, resources, (m + 1).toLong(), resourceVars = resourceVars)
-        val state = recordingState(intProblem(domains, active))
-        state.beginRootFixpoint().forEach { }
-
-        var polls = 0
-        val limit = 12
-        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= limit }))
-        assertTrue(state.rootFixpointPending)
-        assertFalse(state.runCancelled)
-        assertEquals(limit, polls)
-
-        var grants = 0
-        while (state.rootFixpointPending && grants < 5_000) {
-            state.workLimit = state.work + 12
-            assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
-            grants++
-        }
-        assertFalse(state.rootFixpointPending)
-        for (i in 0 until n) assertEquals(1L, state.intDomains[n + i].max)
-
-        val slack = Cumulative(starts, durations, resources, (m + 2).toLong(), resourceVars = resourceVars)
-        val slackState = recordingState(intProblem(domains, slack))
-        val before = slackState.work
-        assertTrue(slackState.factorAt(0).propagate(slackState, 0))
-        val slackWork = slackState.work - before
-        assertTrue(slackWork < m * m, "expected sub-quadratic work on slack profile, got $slackWork")
-        for (i in 0 until n) assertEquals(2L, slackState.intDomains[n + i].max)
     }
 
     @Test

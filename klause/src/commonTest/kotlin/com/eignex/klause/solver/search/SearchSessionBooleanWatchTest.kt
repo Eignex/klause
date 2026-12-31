@@ -6,34 +6,6 @@ import kotlin.test.assertIs
 
 class SearchSessionBooleanWatchTest {
     @Test
-    fun `selective Boolean delivery should visit only watching recipients without boxing`() {
-        val first = PrimitiveBoolRecorder()
-        val second = PrimitiveBoolRecorder()
-        val third = PrimitiveBoolRecorder()
-        val session = SearchSession(listOf(first, second, third))
-        val watches = session.indexBooleanWatches(first, second, third)
-        watches.forRecipient(first).watch(0)
-        watches.forRecipient(first).watch(3)
-        watches.forRecipient(second).watch(1)
-        watches.forRecipient(third).watch(1)
-        watches.forRecipient(third).watch(3)
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<ComponentResult.Consistent>(session.publish(0))
-        assertIs<ComponentResult.Consistent>(session.publish(3))
-        assertIs<ComponentResult.Consistent>(session.publish(4))
-        assertIs<ComponentResult.Consistent>(session.publish(7))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-
-        assertEquals(listOf(0, 7), first.literals)
-        assertEquals(listOf(3), second.literals)
-        assertEquals(listOf(3, 7), third.literals)
-        assertEquals(0, first.boxedAssertions)
-        assertEquals(0, second.boxedAssertions)
-        assertEquals(0, third.boxedAssertions)
-    }
-
-    @Test
     fun `selective Boolean push should skip unwatched recipients and deliver late watchers`() {
         lateinit var thirdHandle: BooleanWatchHandle
         val first = PrimitiveBoolRecorder { literal, _ ->

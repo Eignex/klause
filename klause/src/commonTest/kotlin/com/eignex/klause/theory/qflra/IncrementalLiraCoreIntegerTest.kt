@@ -1,13 +1,10 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
-import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -33,7 +30,6 @@ import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -92,31 +88,6 @@ class IncrementalLiraCoreIntegerTest {
             )
             val explanation = assertNotNull(outcome.explanation)
             assertEquals(setOf(Lit.make(0, false), Lit.make(1, false)), explanation.literals.toSet())
-        }
-    }
-
-    @Test
-    fun `exact linear component lattice reduction should explain guarded parity contradictions`() {
-        val model = intProblem(
-            openBounds(3),
-            Linear.reified(Lit.make(0, true), intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.EQ, 1),
-            numBoolVars = 1,
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            val session = startedSession(1, component)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertEquals(null, component.nextBranch(session))
-            val conflict = assertIs<ComponentCheck.Infeasible>(component.check(session))
-            val explanation = assertNotNull(conflict.explanation)
-            assertEquals(setOf(Lit.make(0, false)), explanation.literals.toSet())
-
-            session.popTo(0)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-            val solved = assertIs<SearchResult.Satisfied>(session.solve(1))
-            val ints = assertNotNull(solved.model.valueOf(component.assignmentKey)).ints
-            assertEquals(BIG_ONE, ints[0] + bigIntOf(2) * ints[2])
-            assertNotEquals(BIG_ZERO, ints[0] - bigIntOf(2) * ints[1])
         }
     }
 

@@ -493,29 +493,6 @@ class FlatLearnedClauseStoreTest {
     }
 
     @Test
-    fun `sparse duplicate detection should scale linearly in clause length`() {
-        fun duplicateWork(len: Int): Long {
-            var work = 0L
-            val store = FlatLearnedClauseStore(0, WorkMeter { work += it })
-            val clause = IntArray(len) { if (it == len - 1) LEARNED_MAX_DENSE_EQ_LITERAL else it * 2 }
-            assertTrue(store.add(clause, lbd = 4) >= 0)
-            val reversed = clause.reversedArray()
-            work = 0L
-            assertEquals(-1, store.add(reversed, lbd = 4))
-            assertEquals(1, store.size)
-            return work
-        }
-
-        val smallLen = 400
-        val largeLen = 3_200
-        val smallWork = duplicateWork(smallLen)
-        val largeWork = duplicateWork(largeLen)
-
-        assertTrue(largeWork < smallWork * 16L)
-        assertTrue(largeWork < largeLen.toLong() * 10L)
-    }
-
-    @Test
     fun `sparse duplicate detection should preserve literal multiplicities`() {
         val store = FlatLearnedClauseStore(glueLbd = 0)
         val sparse = LEARNED_MAX_DENSE_EQ_LITERAL

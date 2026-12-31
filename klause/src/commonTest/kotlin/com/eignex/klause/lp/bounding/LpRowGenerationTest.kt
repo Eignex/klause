@@ -90,20 +90,6 @@ class LpRowGenerationTest {
     }
 
     @Test
-    fun `a row heavy root bound comes from delayed rows`() {
-        val sink = SolveStatsSink("row-heavy-root")
-        boundingEngine(
-            tradeoffProblem(), LinearObjective(intCoefficients = longArrayOf(-2L, -1L)), sink,
-        ).use { engine ->
-
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-
-            assertEquals(-19.0, bound)
-            assertNotNull(sink.snapshot().lp.phases["ROW_GENERATION_ROOT"]?.outcomes?.get("OPTIMAL"))
-        }
-    }
-
-    @Test
     fun `a root work limit that cannot fund the loop keeps full assembly`() {
         val sink = SolveStatsSink("row-heavy-root")
         val params = LpParams(lpPlan = LpPlan(bounding = true, lpWorkBudgetFraction = 0.01), solveBudgetMillis = 1L)

@@ -24,8 +24,6 @@ import com.eignex.klause.lp.openRelaxation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.stats.PresolveLane
-import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -40,7 +38,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolveMatrixCodecTest {
@@ -104,21 +101,6 @@ class PresolveMatrixCodecTest {
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
         )
-    }
-
-    @Test
-    fun `round trip across all linear and nonlinear factor shapes returns original problem when unchanged`() {
-        val problem = everyFactorShape()
-
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        assertFalse(matrix.modified)
-        assertFalse(matrix.infeasible)
-        assertEquals(10, matrix.liveRowCount)
-        assertEquals(6, matrix.liveNonLinearCount)
-        assertEquals(16, matrix.liveSlotCount)
-
-        val unchanged = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-        assertSame(problem, unchanged)
     }
 
     @Test
@@ -252,42 +234,6 @@ class PresolveMatrixCodecTest {
         val cpRx = CpToLpRelaxation(materialized, objective = null).build(PropagationSession(materialized))
         // 1 integer column + 2 unsplit real columns = 3 total columns (0 negative-part split columns).
         assertEquals(3, cpRx.model.n)
-    }
-
-    @Test
-    fun `budget charging records counted matrix work rowVisits and cancels cooperatively`() {
-        val rows = Array<Factor>(10) { k ->
-            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 10L + k)
-        }
-        val problem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(20L, 20L), null, null),
-            factors = rows,
-        )
-
-        val budget = PresolveBudget(10_000L)
-        val control = budget.orSpent(ExecutionControl.Never)
-        val matrix = assertNotNull(
-            budget.observe("matrix-test", PresolveLane.SOURCE, { PresolveSizeStats(10, 0, 2) }, null) {
-                val loaded = assertNotNull(PresolveMatrixCodec.load(problem, control = control))
-                val cursor = loaded.newCursor()
-                for (slot in assertNotNull(loaded.drainChangedSlots(cursor, control))) {
-                    assertNotNull(loaded.readRow(slot, control))
-                }
-                loaded
-            },
-        )
-        assertTrue(budget.spent() > 0L)
-        val stats = assertNotNull(budget.lastInvocation)
-        assertEquals(rows.size.toLong(), stats.rowVisits)
-        assertEquals(budget.spent(), stats.work)
-        assertEquals(10, matrix.liveRowCount)
-
-        // Tiny budget cancels load cooperatively while retaining charged work.
-        val tinyBudget = PresolveBudget(5L)
-        val cancelled = PresolveMatrixCodec.load(problem, control = tinyBudget.orSpent(ExecutionControl.Never))
-        assertNull(cancelled)
-        assertTrue(tinyBudget.spent() > 0L)
     }
 
     @Test

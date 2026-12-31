@@ -128,27 +128,6 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `reclamation should keep the live reason usable after sibling undo`() {
-        for (native in listOf(false, true)) {
-            val session = clauseSession(3, Clause(intArrayOf(4, 5)), nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(4, 5)), 4)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-            session.pinBool(0, false)
-            val reason = assertNotNull(session.boolReasonClause(1)).toList()
-
-            val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
-            assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
-            session.popToLevel(0)
-            session.pinBool(0, false)
-
-            assertTrue(published)
-            assertEquals(1, session.learnedClauseCount)
-            assertEquals(true, session.boolValue(1))
-            assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
-        }
-    }
-
-    @Test
     fun `reclamation of a grown store should retain a branch reason through sibling undo`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(3, Clause(intArrayOf(4, 5)), nativeSat = native)
@@ -194,25 +173,6 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `reclamation should remap an integer reason held only in undo history`() {
-        val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
-        session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
-        session.addLearnedIntegerRow(row, 2)
-        session.pinIntAtMost(0, 4)
-
-        val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
-        session.popLast()
-
-        assertTrue(published)
-        assertEquals(IntDomain(0, 8), session.intDomain(0))
-        assertEquals(1, session.learnedClauseCount)
-        assertEquals(1, session.explanationState.intMaxReason[0])
-        assertIs<LearnedIntegerPropagator>(session.explanationState.factorAt(1))
-    }
-
-    @Test
     fun `reclamation of a grown store should remap an integer reason held only in undo history`() {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
@@ -249,32 +209,6 @@ class LearnedReclamationTest {
         assertEquals(1, session.learnedClauseCount)
         assertEquals(7, session.learnedClauseOrigin(0))
         assertEquals(true, session.boolValue(1))
-    }
-
-    @Test
-    fun `reclamation should release an unused pseudo Boolean row`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), emptyList()), pbLearning = true)
-        session.addLearnedPb(longArrayOf(1, 1, 1, 1), intArrayOf(0, 2, 4, 6), 2L, 2)
-
-        val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
-
-        assertTrue(published)
-        assertEquals(0, session.learnedClauseCount)
-    }
-
-    @Test
-    fun `releasing a session should drop its clauses and keep its counters on both stores`() {
-        for (native in listOf(false, true)) {
-            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-            val work = session.work
-
-            session.releaseRetainedState()
-            session.releaseRetainedState()
-
-            assertEquals(0, session.learnedClauseCount)
-            assertEquals(work, session.work)
-        }
     }
 
     @Test

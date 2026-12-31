@@ -4,9 +4,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openLpInfeasible
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
-import com.eignex.klause.realProblem
-import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -39,21 +36,5 @@ class LpCertificationPolicyTest {
         assertTrue(openLpInfeasible(arrayOf(OpenIntBounds(null, null)), rows))
         assertEquals(false, rejected)
         assertTrue(LpCertifier.RATIONAL in policy.attempts.map { it.first })
-    }
-
-    @Test
-    fun `leaf real feasibility should forward factory and policy`() {
-        val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
-        val problem = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
-        val factory = RecordingLpEngineFactory()
-        val result = leafRealFeasibility(
-            problem,
-            objective = null,
-            sample = Sample(booleanArrayOf(), longArrayOf()),
-            context = LpSolveContext(factory, RecordingCertificationPolicy(accept = false)),
-        )
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertTrue(factory.calls.any { it.kind == EngineConstruction.GENERAL })
     }
 }

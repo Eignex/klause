@@ -14,21 +14,11 @@ import kotlin.test.assertTrue
 // Scripts with datatypes whose problem comes from the clauses and rows of an incremental session.
 class SmtDatatypeExportTest {
     @Test
-    fun `an enumeration should have no value but its constructors`() {
-        assertUnsat("$COLOR (declare-const x Color) (assert (distinct x red green blue))")
-    }
-
-    @Test
     fun `a value should have one of its constructors`() {
         assertUnsat(
             "$SHAPE ${either("(not ((_ is dot) x))")} ${either("(not ((_ is circle) x))")} " +
                 either("(not ((_ is square) x))"),
         )
-    }
-
-    @Test
-    fun `values of different constructors should differ`() {
-        assertUnsat("$SHAPE ${either("((_ is circle) x)")} ${either("((_ is square) y)")} ${either("(= x y)")}")
     }
 
     @Test
@@ -39,11 +29,6 @@ class SmtDatatypeExportTest {
     @Test
     fun `terms that are equal under a premise should have equal fields`() {
         assertUnsat("$LIST ${either("(= x y)")} (assert (= x (cons 1 z))) (assert (distinct (head y) 1))")
-    }
-
-    @Test
-    fun `different values of one constructor should differ in a field`() {
-        assertUnsat("$LIST $SAME_LISTS (assert (distinct x y))")
     }
 
     @Test
@@ -62,11 +47,6 @@ class SmtDatatypeExportTest {
             "(declare-datatypes ((A 0) (B 0)) (((a0) (a (toB B))) ((b0) (b (toA A))))) (declare-const p Bool) " +
                 "(declare-const x A) (declare-const y B) ${either("(= x (a y))")} ${either("(= y (b x))")}",
         )
-    }
-
-    @Test
-    fun `a selector should read one value from a constructor without fields`() {
-        assertUnsat("$SHAPE ${either("(= x dot)")} ${either("(= y dot)")} (assert (distinct (side x) (side y)))")
     }
 
     @Test

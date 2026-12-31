@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
@@ -8,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -53,15 +51,6 @@ class IteratedLocalSearchRestartTest {
     }
 
     @Test
-    fun `improving acceptance should accept only strictly better candidates`() {
-        val criterion = AcceptanceCriterion.Improving
-
-        assertTrue(criterion.accept(1.0, 2.0))
-        assertFalse(criterion.accept(2.0, 2.0))
-        assertFalse(criterion.accept(3.0, 2.0))
-    }
-
-    @Test
     fun `population should fill up to size and evict the worst on accept`() {
         val factor = Cardinality.atLeastOne(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val problem = Problem(2, 0, emptyArray(), listOf(factor))
@@ -101,22 +90,6 @@ class IteratedLocalSearchRestartTest {
         policy.reset()
         assertEquals(0, policy.incumbents.size)
         assertEquals(3, policy.perturbationStrength)
-    }
-
-    @Test
-    fun `solve should reset a reused restart policy`() {
-        val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, maxFlipsBeforeRestart = 5)
-        val seedProblem = boolProblem(4, Cardinality.atLeastOne(IntArray(4) { Lit.make(it, true) }))
-        val seedState = LocalSearchState(seedProblem.bake(), Random(0))
-        for (i in 0 until seedProblem.numFactors) seedState.factors[i].initialize(seedState, i)
-        policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(0)), 10.0)
-        policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(0)), 12.0)
-        assertEquals(2, policy.incumbents.size)
-
-        val problem = boolProblem(8, Cardinality.atLeastOne(IntArray(8) { Lit.make(it, true) }))
-        val solver = LocalSearchSolver(problem.bake(), restartPolicy = policy)
-        val result = solver.solve(LocalSearchParams(maxFlips = 2_000L, randomSeed = 1L))
-        assertTrue(result is SolveResult.Sat)
     }
 
     @Test

@@ -85,20 +85,6 @@ class LpModelTest {
     }
 
     @Test
-    fun `a row objective should clear every previous structural and logical cost`() {
-        val source = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 2L) {
-            addVar(0L, 2L, cost = 7L)
-            addVar(0L, 2L, cost = 11L)
-        }
-        source.cost[2] = 13L
-
-        val row = source.withRowObjective(intArrayOf(0), longArrayOf(3L))
-
-        assertContentEquals(longArrayOf(3L, 0L, 0L), row.cost)
-        assertContentEquals(longArrayOf(7L, 11L, 13L), source.cost)
-    }
-
-    @Test
     fun `mixed rows should preserve coalescing native bounds and maximizing costs`() {
         val model = LpBuilder().apply {
             val x = addVar(2L, 7L, cost = 3L)

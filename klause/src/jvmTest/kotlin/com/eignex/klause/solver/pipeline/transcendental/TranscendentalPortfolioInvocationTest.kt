@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.transcendental
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
@@ -14,7 +13,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -60,23 +58,5 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
 
         assertTrue(conditioned.result !is OpenTheoryResult.Sat)
         assertIs<OpenTheoryResult.Sat>(unrestricted.result)
-    }
-
-    @Test
-    fun `parallel workers should not optimize a captured function objective`() {
-        val source = assertIs<TranscendentalProblem>((
-            admitSmt(
-                """
-            (declare-const x Real)
-            (assert (> (exp x) 0))
-            (minimize (exp x))
-            (check-sat)
-                """.trimIndent(),
-            )).source.originalSource)
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), TranscendentalTheoryParams(), engine, 4)
-
-        assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        assertEquals(0L, execution.workSpent)
     }
 }

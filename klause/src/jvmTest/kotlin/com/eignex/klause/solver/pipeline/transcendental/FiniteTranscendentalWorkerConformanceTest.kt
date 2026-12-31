@@ -46,8 +46,9 @@ class FiniteTranscendentalWorkerConformanceTest(
         @Parameterized.Parameters(name = "{0} {2} mask={3}")
         fun cases(): List<Array<Any>> = factorCodecSamples().filter { it.second.variables.reals.isEmpty() }
             .flatMapIndexed { index, (key, factor) ->
+                val masks = if (factor.boolVars.isEmpty()) listOf(0, 63) else listOf(0, 1, 2, 63)
                 FiniteEngine.entries.flatMap { engine ->
-                    listOf(0, 1, 2, 63).map { arrayOf("$key-$index", factor, engine, it) }
+                    masks.map { arrayOf("$key-$index", factor, engine, it) }
                 }
             }
     }

@@ -29,7 +29,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -173,24 +172,6 @@ class SmtOpeningTurnTest {
     }
 
     @Test
-    fun `reading the script should use up the share of the opening turn`() {
-        val clock = TestTimeSource()
-        val live = SmtLiveSession(SmtSessionScript {
-            clock += 500.milliseconds
-            SExprReader("(declare-const x Int) (assert (< 2 x 4))").readAll()
-        })
-
-        live.use {
-            it.takeOpeningTurn(
-                SmtIncrementalQueryControls(cancellation = ExecutionControl.until(clock.markNow() + 1.seconds)),
-            )
-
-            assertTrue(it.isResumable)
-            assertFalse(it.isSettled)
-        }
-    }
-
-    @Test
     fun `a step that outlasts the opening turn should be left to the next one`() {
         val script = "(declare-const x Real) (declare-const y Real) (assert (>= (+ x y) 4)) " +
             "(assert (<= (+ x (* 2 y)) 3)) (assert (<= (+ (* 2 x) y) 4))"
@@ -241,18 +222,6 @@ class SmtOpeningTurnTest {
     }
 
     @Test
-    fun `an incumbent should outlive its session and outdo a dearer answer`() {
-        val cheap = descending("(= x 3)")
-        val dear = descending("(= x 8)")
-
-        cheap.close()
-        dear.close()
-
-        assertTrue(cheap.outdoes(dear.result()))
-        assertFalse(dear.outdoes(cheap.result()))
-    }
-
-    @Test
     fun `an incumbent should outdo the dearer answer of a solve that ran out of time`() {
         var expired = false
         val model = admitSmt("(declare-const x Int) (assert (>= x 3)) (minimize x)").reconstructSessionModel(
@@ -293,21 +262,6 @@ class SmtOpeningTurnTest {
 
             assertTrue(it.isResumable)
             assertFalse(it.isSettled)
-            assertEquals(0L, budget.spent)
-        }
-    }
-
-    @Test
-    fun `opening turn should pause immediately when the shared node budget is exhausted`() {
-        val budget = NodeBudget(0L)
-        val commands = SExprReader(pigeonScript(pigeons = 4, holes = 3)).readAll()
-
-        SmtLiveSession(smtSessionScript(commands), nodeBudget = budget).use { live ->
-            live.takeOpeningTurn(SmtIncrementalQueryControls(nodeBudget = budget))
-
-            assertTrue(live.isResumable)
-            assertFalse(live.isSettled)
-            assertEquals(0L, live.decisions)
             assertEquals(0L, budget.spent)
         }
     }

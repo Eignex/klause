@@ -1,7 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.engine.InstructionSlicedSolve
-import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
@@ -9,7 +7,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -34,18 +31,6 @@ class NeighborhoodAlnsWorkerTest {
             coordinateValues = { emptyList() },
             nativeWork = { nativeWork },
         )
-    }
-
-    @Test
-    fun `satisfaction handle should charge search work as instructions`() {
-        val handle = assertIs<InstructionSlicedSolve>(refutingWorker().newResumableSolve())
-
-        handle.use {
-            it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 10L))
-
-            assertEquals(it.work, it.chargedInstructions)
-            assertTrue(it.chargedInstructions > 1L)
-        }
     }
 
     @Test

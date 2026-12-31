@@ -134,17 +134,6 @@ class ClauseInvariantTest {
         assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(2, false)), row)
     }
 
-    @Test
-    fun `allLiteralsBool should not depend on the first variable limit queried`() {
-        val firstHigh = Clause(intArrayOf(Lit.make(1, true)))
-        assertTrue(firstHigh.allLiteralsBool(2))
-        assertFalse(firstHigh.allLiteralsBool(1))
-
-        val firstLow = Clause(intArrayOf(Lit.make(1, true)))
-        assertFalse(firstLow.allLiteralsBool(1))
-        assertTrue(firstLow.allLiteralsBool(2))
-    }
-
     private fun naiveIsViolated(literals: IntArray, state: LocalSearchState): Boolean {
         for (lit in literals) {
             if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) return false

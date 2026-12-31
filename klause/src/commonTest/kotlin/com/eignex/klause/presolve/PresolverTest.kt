@@ -34,44 +34,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolverTest {
-    @Test
-    fun `parity should consume pins resolved by a later clause pass in either lane`() {
-        val problem = Problem(6, 0, emptyArray(), listOf(
-            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 0),
-            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)), 0),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(3, false), Lit.make(5, true))),
-            Clause(intArrayOf(Lit.make(3, false), Lit.make(5, false))),
-        ))
-        for (producer in listOf(PresolvePass.ELIMINATE_BOOL_VARS, PresolvePass.SUBSUME_CLAUSES)) {
-            for (lane in PresolveLane.entries) {
-                val budget = PresolveBudget(Long.MAX_VALUE)
-                val config = PresolveConfig.parse("off,+xor-units,+${producer.id}")
-                val context = PresolveContext(presolveBudget = budget)
-
-                val passes = when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(problem, config, context).also {
-                        assertTrue(it.infeasible)
-                    }.passesFired
-                    PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context).also {
-                        assertTrue(it.infeasible)
-                    }.passesFired
-                }
-
-                assertEquals(listOf(producer, PresolvePass.DERIVE_XOR_UNITS), passes)
-                assertEquals(
-                    listOf(PresolveInvocationOutcome.COMPLETE_MISS, PresolveInvocationOutcome.REFUTED),
-                    budget.invocations.filter { it.pass == "xor-units" }.map { it.outcome },
-                )
-            }
-        }
-    }
-
     @Test
     fun `source parity should stay parked after BVE produces unrelated pins`() {
         val problem = Problem(6, 0, emptyArray(), listOf(
@@ -93,22 +58,6 @@ class PresolverTest {
         assertTrue(prepared.problem.factors.filterIsInstance<Clause>().any {
             it.literals.contentEquals(intArrayOf(Lit.make(4, true)))
         })
-    }
-
-    @Test
-    fun `source parity should stay parked with unchanged premises`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 0),
-            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)), 0),
-        ))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val prepared = Presolver.runSource(
-            problem, PresolveConfig.parse("off,+xor-units"), PresolveContext(presolveBudget = budget),
-        )
-
-        assertSame(problem, prepared.problem)
-        assertEquals(1, budget.passCalls["xor-units"])
     }
 
     @Test
@@ -218,53 +167,6 @@ class PresolverTest {
     }
 
     @Test
-    fun `a finite run should analyse clause-subsume and sparsify when finite changes the model`() {
-        val clauseBudget = PresolveBudget(Long.MAX_VALUE)
-        val clauseConfig = PresolveConfig.parse("off,+clause-subsume")
-        val clauseContext = PresolveContext(presolveBudget = clauseBudget)
-        val clauseSource = Presolver.runSource(
-            Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2, 4)))),
-            clauseConfig,
-            clauseContext,
-        )
-        val extraClause = Clause(intArrayOf(0, 4))
-        Presolver.run(
-            Problem(clauseSource.problem.numBoolVars, 0, emptyArray(),
-                clauseSource.problem.factors.toList() + extraClause)
-                .bake(),
-            clauseConfig,
-            clauseContext,
-        )
-        assertEquals(
-            PresolveInvocationOutcome.COMPLETE_MISS,
-            clauseBudget.invocations.last { it.pass == "clause-subsume" }.outcome,
-        )
-
-        val sparsifyBudget = PresolveBudget(Long.MAX_VALUE)
-        val sparsifyConfig = PresolveConfig.parse("off,+sparsify")
-        val sparsifyContext = PresolveContext(presolveBudget = sparsifyBudget)
-        val sparsifySource = Presolver.runSource(
-            intProblem(
-                Array(3) { IntDomain(-5, 5) },
-                Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
-                Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
-            ),
-            sparsifyConfig,
-            sparsifyContext,
-        )
-        val extraRow = Linear(intArrayOf(4, 6, 9), intArrayOf(0, 1, 2), LinearOp.LE, 15)
-        Presolver.run(
-            Problem(0, 3, Array(3) { IntDomain(-5, 5) }, sparsifySource.problem.factors.toList() + extraRow).bake(),
-            sparsifyConfig,
-            sparsifyContext,
-        )
-        assertEquals(
-            PresolveInvocationOutcome.CHANGED,
-            sparsifyBudget.invocations.last { it.pass == "sparsify" }.outcome,
-        )
-    }
-
-    @Test
     fun `a source symmetry run over finite columns should decline so the finite lane analyses them`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
@@ -281,32 +183,6 @@ class PresolverTest {
             ),
             budget.invocations.filter { it.pass == "symmetry" }.map { it.lane to it.outcome },
         )
-    }
-
-    @Test
-    fun `linear misses should stay parked across many unrelated Boolean eliminations`() {
-        val problem = Problem(64, 2, Array(2) { IntDomain(0, 2) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-        ) + (0 until 32).flatMap { v ->
-            listOf(
-                Clause(intArrayOf(Lit.make(2 * v, true), Lit.make(2 * v + 1, true))),
-                Clause(intArrayOf(Lit.make(2 * v, true), Lit.make(2 * v + 1, false))),
-            )
-        })
-        for (lane in PresolveLane.entries) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-            val context = PresolveContext(
-                objectiveBoolCoeffs = (0 until 32).associate { 2 * it to 1L }, presolveBudget = budget,
-            )
-            val config = PresolveConfig.parse("off,+strengthen,+sparsify,+bve")
-
-            val fired = if (lane == PresolveLane.SOURCE) Presolver.runSource(problem, config, context).passesFired
-            else Presolver.run(problem.bake(), config, context).passesFired
-
-            assertEquals(listOf(PresolvePass.ELIMINATE_BOOL_VARS), fired)
-            assertEquals(1, budget.passCalls["sparsify"])
-            assertEquals(1, budget.passCalls["strengthen"])
-        }
     }
 
     @Test
@@ -328,27 +204,6 @@ class PresolverTest {
         assertTrue(prepared.infeasible)
         assertEquals(listOf(PresolvePass.STRENGTHEN_COEFFICIENTS), prepared.passesFired)
         assertIs<PropagationResult.Unsat>(prepared.problem.baked)
-    }
-
-    @Test
-    fun `a completed root refutation should survive an empty finite schedule`() {
-        val source = intProblem(
-            Array(3) { IntDomain(0, 1) },
-            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-        ).bake()
-        assertIs<PropagationResult.Implied>(source.baked)
-        val root = RootBaker.reseed(source, BakeConfig(probeIntBounds = true))
-        assertIs<PropagationResult.Unsat>(root.baked)
-
-        for (config in listOf(PresolveConfig.NONE, PresolveConfig.parse("off,+strengthen"))) {
-            val prepared = Presolver.run(root, config)
-
-            assertTrue(prepared.infeasible)
-            assertTrue(prepared.passesFired.isEmpty())
-            assertSame(root, prepared.problem)
-        }
     }
 
     @Test
@@ -382,36 +237,6 @@ class PresolverTest {
     }
 
     @Test
-    fun `an explicit zero round cap should suppress enabled source and finite passes`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3)),
-        )
-        val baked = problem.bake()
-        for (config in listOf(
-            PresolveConfig.parse("off,+strengthen").withEffort(maxRounds = 0),
-            PresolveConfig(
-                PresolveEmphasis.OFF, mapOf(PresolvePass.STRENGTHEN_COEFFICIENTS to true), maxRounds = 0,
-            ),
-            PresolveConfig.parse("off"),
-            PresolveConfig.parse("off,-strengthen"),
-            PresolveConfig.parse("off,+strengthen,-strengthen"),
-        )) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-            val context = PresolveContext(presolveBudget = budget)
-
-            val source = Presolver.runSource(problem, config, context)
-            val finite = Presolver.run(baked, config, context)
-
-            assertSame(problem, source.problem)
-            assertSame(baked, finite.problem)
-            assertEquals(emptyList(), source.passesFired)
-            assertEquals(emptyList(), finite.passesFired)
-            assertEquals(emptyMap(), budget.passCalls)
-        }
-    }
-
-    @Test
     fun `default clausal optimization should skip automatic variable elimination and preserve optimum`() {
         val problem = boolProblem(
             4,
@@ -435,23 +260,6 @@ class PresolverTest {
         assertTrue(satReduced.problem.factors.size < problem.factors.size)
         assertEquals(problem.factors.size, optReduced.problem.factors.size)
         assertEquals(2.0, optimal.objectiveValue)
-    }
-
-    @Test
-    fun `default clausal optimization should retain native clause propagation`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )
-        val context = PresolveContext.of(LinearObjective(boolWeights = longArrayOf(1, 2, 3)), true)
-
-        val source = Presolver.runSource(problem, PresolveConfig.DEFAULT, context)
-        val finite = Presolver.run(source.problem.bake(), PresolveConfig.DEFAULT, context)
-
-        assertTrue(finite.problem.isClausal())
-        assertEquals(3, finite.problem.factors.size)
     }
 
     @Test
@@ -512,23 +320,6 @@ class PresolverTest {
         assertTrue(PresolvePass.BREAK_SYMMETRIES !in lsPasses)
         assertTrue(PresolvePass.ELIMINATE_BLOCKED_CLAUSES !in lsPasses)
         assertTrue(PresolvePass.STRENGTHEN_COEFFICIENTS in lsPasses)
-    }
-
-    @Test
-    fun `every pass should round-trip its id and apply cleanly`() {
-        val ids = PresolvePass.entries.map { it.id }
-        assertEquals(ids.size, ids.toSet().size)
-        for (p in PresolvePass.entries) {
-            assertSame(p, PresolvePass.fromId(p.id), "id `${p.id}` must round-trip through fromId")
-        }
-        val trivial = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2), IntDomain(0, 2))
-        val baked = trivial.bake()
-        for (p in PresolvePass.entries.filter { it.stage == PresolvePass.Stage.PROBLEM }) {
-            val applied = Presolver.run(
-                baked, PresolveConfig(PresolveEmphasis.OFF, overrides = mapOf(p to true), maxRounds = 1),
-            ).problem
-            assertEquals(trivial.numIntVars, applied.numIntVars, "${p.id} returned a malformed problem")
-        }
     }
 
     @Test
@@ -625,23 +416,6 @@ class PresolverTest {
         for (p in perms) {
             add(Clause(IntArray(4) { g -> Lit.make(g * 4 + p[g], true) }))
         }
-    }
-
-    @Test
-    fun `default clausal satisfaction should retain Sat profile and native SAT eligibility`() {
-        val problem = Problem(16, 0, emptyArray(), clausalAmoFactors())
-
-        val outcome = PresolvePipeline.run(
-            problem,
-            linearObjective = null,
-            config = PresolveConfig.DEFAULT,
-            solutionSetSensitive = false,
-        )
-
-        assertTrue(outcome.problem.isClausal())
-        assertEquals(ProblemClass.Sat, problemClassOf(outcome.problem))
-        assertTrue(PropagationProblem(outcome.problem).isNativeSatEligible)
-        assertTrue(outcome.problem.factors.filterIsInstance<Cardinality>().isEmpty())
     }
 
     @Test

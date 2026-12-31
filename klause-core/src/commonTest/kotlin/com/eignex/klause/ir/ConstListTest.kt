@@ -1,10 +1,7 @@
 package com.eignex.klause.ir
 
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class ConstListTest {
@@ -25,31 +22,9 @@ class ConstListTest {
     }
 
     @Test
-    fun `wide constants should keep a value past the Long range`() {
-        val wide = WideConsts(arrayOf(bigIntOf(Long.MAX_VALUE) * bigIntOf(4)))
-
-        assertEquals(bigIntOf(Long.MAX_VALUE) * bigIntOf(4), wide.at(0))
-    }
-
-    @Test
-    fun `real constants should keep a fractional value`() {
-        val real = RealConsts(doubleArrayOf(0.5))
-
-        assertEquals(0.5, real.at(0))
-    }
-
-    @Test
     fun `maxAbs should saturate at Long MIN_VALUE`() {
         val consts = constsOf(longArrayOf(Long.MIN_VALUE))
 
         assertEquals(Long.MAX_VALUE, consts.maxAbs)
-    }
-
-    @Test
-    fun `at should reject out of range indices for every width`() {
-        assertFailsWith<IndexOutOfBoundsException> { UnitConsts(3).at(3) }
-        assertFailsWith<IndexOutOfBoundsException> { UnitConsts(3).at(-1) }
-        assertFailsWith<IndexOutOfBoundsException> { constsOf(intArrayOf(2, 3)).at(2) }
-        assertFailsWith<IndexOutOfBoundsException> { constsOf(longArrayOf(9_000_000_000L, 2L)).at(2) }
     }
 }

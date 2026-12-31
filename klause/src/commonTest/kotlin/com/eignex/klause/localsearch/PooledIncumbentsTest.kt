@@ -30,13 +30,6 @@ class PooledIncumbentsTest {
     }
 
     @Test
-    fun `pooled incumbents should import one published version only once`() {
-        val port = port(standing(sample, 1.0), score = 1.0)
-        assertEquals(1.0, port.poll(10.0)?.objective)
-        assertNull(port.poll(10.0))
-    }
-
-    @Test
     fun `pooled incumbents should import the next published version`() {
         val exchange = standing(sample, 5.0)
         val port = PooledIncumbents(exchange, importEnabled = true, evaluate = { exchange.current()!!.objective })

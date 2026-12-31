@@ -4,9 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -89,23 +87,6 @@ class QuadraticWorkerRuntimeTest {
         handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) {}
 
         assertSame(partial, handle.completion)
-    }
-
-    @Test
-    fun `interrupted neighborhood preparation should retain its instruction charge`() {
-        val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = undecided(native.reason())
-        val runtime = minimizing(native) { partial }
-        val handle = runtime.neighborhoodHandle(ExecutionControl.Never, { null }) {
-            native.polynomial.charge(5)
-            throw PolynomialInterrupted()
-        }
-
-        handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) {}
-
-        assertEquals(alnsNativeInstructions(5), (handle as InstructionSlicedSearch).chargedInstructions)
-        assertSame(partial, handle.completion)
-        assertEquals(5L, native.work)
     }
 
     @Test

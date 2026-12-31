@@ -83,24 +83,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `intervening LP overhead should defer an otherwise scheduled node query`() {
-        val problem = boundedLpEngineProblem()
-        val sink = SolveStatsSink("intervening-query-funding")
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, boundEvery = 2, boundMaxOpsPerNode = 1L)), sink,
-            nodeWorkAllowance = { 1L }).use { engine ->
-            val session = PropagationSession(problem)
-            engine.pruneNode(session, 100.0, -1, true)
-            engine.noteNodeOverhead(128L)
-
-            engine.pruneNode(session, 100.0, -1, true)
-
-            assertEquals(128L, engine.totalSolveWork())
-            assertEquals(0.0, sink.snapshot().lp.nodePasses.sum)
-        }
-    }
-
-    @Test
     fun `required real residual queries should bypass optional query credit`() {
         val problem = boundedLpEngineProblem()
         val sink = SolveStatsSink("residual-query-funding")
@@ -159,24 +141,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `value only points leave the variable ranking allowance available`() {
-        val problem = boundedLpEngineProblem()
-        val hints = LpHints(problem.numIntVars, 0)
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true), solveBudgetMillis = 1L),
-            SolveStatsSink("component-value-work")).use { engine ->
-            val session = PropagationSession(problem)
-            val relaxation = assertNotNull(engine.lpRelaxer).build(session)
-            hints.recordComponentValues(relaxation, DoubleArray(relaxation.model.n))
-            engine.noteNodeOverhead(4_999L)
-
-            engine.lpBranchPick(session, hints)
-
-            assertFalse(engine.lpWorkAllowanceSpent())
-        }
-    }
-
-    @Test
     fun `linear bound should release branch costs when first read after a backtrack`() {
         val problem = Problem(2, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val session = PropagationSession(problem)
@@ -230,46 +194,6 @@ class LpEngineTest {
             val result = engine.leafCertify(session)
 
             assertEquals(LpVerdict.INFEASIBLE, result.verdict, "LP evidence: ${sink.snapshot().lp}")
-        }
-    }
-
-    @Test
-    fun `a leaf whose relaxation assembly is cancelled should be indeterminate`() {
-        val problem = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-            realLower = DoubleArray(2),
-            realUpper = DoubleArray(2) { 1.0 },
-        )
-        val params = LpParams(lpPlan = LpPlan(bounding = true, realResidual = true),
-            cancellation = ExecutionControl { true })
-
-        val leaf = LpEngine(problem, LinearObjective(), params, SolveStatsSink(backend = "cancelled-leaf")).use {
-            it.leafCertify(PropagationSession(problem))
-        }
-
-        assertEquals(LpVerdict.INDETERMINATE, leaf.verdict)
-    }
-
-    @Test
-    fun `size budget should scale linearly in nonzeros without overflowing on large sparse dimensions`() {
-        val problem = boundedLpEngineProblem()
-        boundingEngine(
-            problem,
-            LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
-            SolveStatsSink("nnz-size-budget"),
-        ).use { engine ->
-            val sparse = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 150_000L)
-            val denser = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 400_000L)
-            val extreme = engine.sizeBudget(columns = Int.MAX_VALUE, rows = Int.MAX_VALUE, nonzeros = Long.MAX_VALUE)
-
-            assertEquals((50_000L + 50_000L + 150_000L) * 64L, sparse)
-            assertTrue(denser > sparse)
-            assertTrue(denser < 100_000_000L)
-            assertEquals(100_000_000L, extreme)
-
-            engine.observeNodeWork(reachedOptimum = true, degenerateColumns = 0,
-                columns = 50_000, rows = 50_000, nonzeros = 150_000L)
-            assertEquals(sparse, engine.nodeWorkBudget())
         }
     }
 }

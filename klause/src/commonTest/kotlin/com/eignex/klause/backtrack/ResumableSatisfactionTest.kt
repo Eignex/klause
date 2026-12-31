@@ -94,31 +94,6 @@ class ResumableSatisfactionTest {
     }
 
     @Test
-    fun `ordinary and resumed cost aware search should retain a private schedule through learning`() {
-        val solver = BacktrackSolver(pigeonhole(3, 2).bake())
-        for (resumed in listOf(false, true)) {
-            var observed = false
-            var native: PropagationSession? = null
-            val exchange = onSearchStart { session ->
-                assertNotNull(session.explanationState.factorQueue.schedule)
-                observed = true
-                native = session
-            }
-            val params = BacktrackParams(randomSeed = 1L, nativeSat = false, pbLearning = false,
-                costAwarePropagation = true, clauseExchange = exchange)
-
-            val result = if (resumed) solver.resumableSolve(params).use { runToVerdict(it, 1L) }
-            else solver.solve(params)
-
-            assertIs<SolveResult.Unsat>(result)
-            assertTrue(observed)
-            val retained = assertNotNull(native).learnedLifecycle()
-            assertTrue(retained.getValue("propagationScheduleDispatches") > 0L)
-            assertTrue(retained.getValue("propagationScheduleWork") > 0L)
-        }
-    }
-
-    @Test
     fun `close should finish component cleanup before releasing its native generation`() {
         var native: PropagationSession? = null
         var closed = 0

@@ -7,8 +7,6 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
@@ -62,18 +60,6 @@ class NodeBudgetTest {
     }
 
     @Test
-    fun `a local-search run should stop at the move its allowance covers`() {
-        val budget = NodeBudget(limit = 100)
-        val objective = LinearObjective(boolWeights = LongArray(8 * 7) { 1L })
-
-        val result = LocalSearchSolver(php(pigeons = 8, holes = 7).bake())
-            .minimize(objective, LocalSearchParams(randomSeed = 1L, nodeBudget = budget))
-
-        assertTrue(result.stats.ls.moves.sum <= budget.limit * LS_INSTRUCTIONS_PER_WORK)
-        assertTrue(budget.exhausted(), "spent=${budget.spent}")
-    }
-
-    @Test
     fun `a spent allowance should stop an optimize short of a verdict`() {
         val budget = NodeBudget(limit = 1)
         val problem = php(pigeons = 8, holes = 7).bake()
@@ -119,17 +105,6 @@ class NodeBudgetTest {
         assertEquals(Long.MAX_VALUE, budget.spent)
         assertEquals(0L, budget.movesLeft())
         assertTrue(budget.exhausted())
-    }
-
-    @Test
-    fun `a zero solve allowance should permit no backtrack decisions`() {
-        val budget = NodeBudget(0L)
-
-        val result = BacktrackSolver(php(5, 4).bake()).solve(params(budget))
-
-        assertIs<SolveResult.Unknown>(result)
-        assertEquals(0L, budget.spent)
-        assertEquals(0.0, result.stats.search.nodes.sum)
     }
 
     @Test

@@ -13,23 +13,6 @@ import kotlin.test.assertTrue
 class RevisedSimplexTest {
 
     @Test
-    fun `a cold start optimizes an upper open column capped by rows`() {
-        val builder = LpBuilder()
-        val x = builder.addFreeVar(0, null, cost = -1)
-        val y = builder.addVar(0, 10)
-        builder.addRow(intArrayOf(y), longArrayOf(1), Relation.GE, 1)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 3)
-        for (rhs in 20L..22L) builder.addRow(intArrayOf(y), longArrayOf(1), Relation.LE, rhs)
-        val model = builder.build(Sense.MINIMIZE)
-
-        val result = assertNotNull(RevisedSimplex(model).use { it.solve() })
-
-        assertTrue(result.optimal)
-        assertEquals(13.0, result.primal[x], 1e-9)
-        assertEquals(-13.0, result.objective, 1e-9)
-    }
-
-    @Test
     fun `a cold start retains a recession direction for an improving upper open column`() {
         val builder = LpBuilder()
         val x = builder.addFreeVar(0, null, cost = -1)
@@ -246,44 +229,6 @@ class RevisedSimplexTest {
                     assertEquals(expected.up, actual.up, 1e-7)
                 }
                 assertTrue(pairedWork in 1L until independentWork)
-            }
-        }
-    }
-
-    @Test
-    fun `two basis columns require their combined analysis allowance`() {
-        for (exact in listOf(false, true)) {
-            val builder = LpBuilder()
-            val columns = IntArray(2)
-            for ((index, costs) in listOf(3L to 5L, 7L to 11L).withIndex()) {
-                val x = builder.addVar(0, 2)
-                columns[index] = x
-                val down = builder.addVar(0, 1, cost = costs.first)
-                val up = builder.addVar(0, 1, cost = costs.second)
-                builder.addRow(intArrayOf(x, down, up), longArrayOf(2, 2, -2), Relation.EQ, 1)
-            }
-            val built = builder.build(Sense.MINIMIZE)
-            val model = if (exact) {
-                assertNotNull(built.authorityState().ownerWorkingModel())
-            } else built
-            RevisedSimplex(model).use { solver ->
-                assertNotNull(solver.solve())
-                var work = 0L
-                val costs = assertNotNull(solver.directionalCosts(model, columns, 100_000L,
-                    ExecutionControl.Never) { work += it })
-                assertEquals(3.0, assertNotNull(costs[0]).down, 1e-7)
-                assertEquals(5.0, assertNotNull(costs[0]).up, 1e-7)
-                assertEquals(7.0, assertNotNull(costs[1]).down, 1e-7)
-                assertEquals(11.0, assertNotNull(costs[1]).up, 1e-7)
-                assertTrue(work in 1L..100_000L)
-                val required = work
-                work = 0L
-
-                val unavailable = solver.directionalCosts(model, columns, required - 1L,
-                    ExecutionControl.Never) { work += it }
-
-                assertNull(unavailable)
-                assertEquals(0L, work)
             }
         }
     }

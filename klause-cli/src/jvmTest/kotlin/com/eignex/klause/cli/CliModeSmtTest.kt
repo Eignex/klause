@@ -28,33 +28,6 @@ class CliModeSmtTest {
     }
 
     @Test
-    fun `SMT inconsistent integer scalar equations should print unsat from the refuted route`() {
-        val output = solveSource(
-            ".smt2",
-            """
-            (set-info :smt-lib-version 2.6)
-            (set-logic QF_LIA)
-            (set-info :source | Leonardo de Moura |)
-            (set-info :category "check")
-            (set-info :status unsat)
-            (set-info :notes |This benchmark is designed to check if the integer DP is complete.|)
-            (declare-fun x1 () Int)
-            (declare-fun x2 () Int)
-            (declare-fun x3 () Int)
-            (declare-fun x4 () Int)
-            (assert (and (= (+ x1 x2) 8) (= x1 (* 3 x3)) (= x2 (* 6 x4))))
-            (check-sat)
-            (exit)
-            """.trimIndent(),
-            "-e", "cp", "-s",
-        )
-
-        assertEquals("unsat", output.lineSequence().first())
-        assertTrue("; frontendRoutingOutcome=refuted" in output.lines(), output)
-        assertFalse("incomplete_nia" in output, output)
-    }
-
-    @Test
     fun `SMT function witness should use exact closed value constructors`() {
         val output = solveSource(
             ".smt2",
@@ -153,36 +126,6 @@ class CliModeSmtTest {
     }
 
     @Test
-    fun `SMT nonlinear integer witnesses should retain wide exact values on local search`() {
-        val output = solveSource(
-            ".smt2",
-            "(set-option :produce-models true) (declare-const |source n| Int) " +
-                "(declare-const q Int) (assert (= (* q q) 1)) " +
-                "(assert (= |source n| 100000000000000000000)) " +
-                "(assert (= (* |source n| |source n|) 10000000000000000000000000000000000000000)) " +
-                "(check-sat) (get-model)",
-            "-e", "ls", "-s",
-        )
-
-        assertTrue(output.startsWith("sat\n"), output)
-        assertTrue("(define-fun |source n| () Int 100000000000000000000)" in output, output)
-        assertTrue("; lsMoves=" in output, output)
-        assertTrue("; solvePipeline=nonlinear-integer-theory" in output, output)
-    }
-
-    @Test
-    fun `SMT incomplete integer candidate exhaustion should publish unknown`() {
-        val output = solveSource(
-            ".smt2",
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y))))) (check-sat)",
-            "-e", "cp", "--param", "nia-candidates=2",
-        )
-
-        assertEquals(listOf("unknown", "; fixed work exhausted"), output.trim().lines())
-    }
-
-    @Test
     fun `compressed polynomial sources should reopen after rejected linear admission`() {
         val source = File.createTempFile("nra-compressed", ".smt2.gz").apply {
             GZIPOutputStream(outputStream()).writer().use {
@@ -194,17 +137,6 @@ class CliModeSmtTest {
         val output = acceptedCli("-e", "cp", source.absolutePath)
 
         assertTrue(output.startsWith("sat\n"), output)
-    }
-
-    @Test
-    fun `SMT polynomial strict boundaries should be provable unsatisfiable`() {
-        val output = solveSource(
-            ".smt2",
-            "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 2)) (check-sat)",
-            "-e", "cp",
-        )
-
-        assertEquals("unsat", output.trim())
     }
 
     @Test
