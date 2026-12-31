@@ -32,24 +32,23 @@ internal class UnscoredCandidateCheck(
             for (id in problem.factors.indices) {
                 val peer = problem.factors[id] as? Xor ?: continue
                 val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: peer.scoringAssignmentCheck()
-                if (id in enforcingPeers || assignmentCheck == AssignmentCheckCapability.EXACT) {
+                if (assignmentCheck == AssignmentCheckCapability.EXACT || id in enforcingPeers) {
                     rows.add(parityRowKey(peer))
                 }
             }
             rows
         }
         problem.factors.indices.filter { id ->
-            if (id in enforcingPeers) return@filter false
             val factor = problem.factors[id]
             val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: factor.scoringAssignmentCheck()
-            if (factor is GaussianXor && assignmentCheck != AssignmentCheckCapability.EXACT) {
-                return@filter factor.constraints.any { row ->
+            val needsCheck = if (factor is GaussianXor && assignmentCheck != AssignmentCheckCapability.EXACT) {
+                factor.constraints.any { row ->
                     val key = parityRowKey(row)
                     !(key.vars.isEmpty() && key.parity == 0) && key !in enforcedParityRows
                 }
-            }
-            assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
+            } else assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
                 selection?.requiresOriginalScoringCheck(id) == true
+            needsCheck && id !in enforcingPeers
         }.toIntArray()
     }
     private val unchecked = if (factorIds.isEmpty()) null else
