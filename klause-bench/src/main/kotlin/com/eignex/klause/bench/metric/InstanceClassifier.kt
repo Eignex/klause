@@ -3,14 +3,14 @@ package com.eignex.klause.bench.metric
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.lab.LabInputs
 import com.eignex.klause.bench.source.CommittedCorpusFeatures
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.mpsFields
 import com.eignex.klause.bench.source.mpsIntegerMarker
+import com.eignex.klause.bench.source.readMinizincWithIncludes
+import com.eignex.klause.bench.source.stripMinizincComments
 import java.io.File
-import java.nio.file.Path
 
 // Read from the raw source without compiling, so a whole-corpus pass stays flat in memory.
 internal data class InstanceFeatures(
@@ -243,63 +243,6 @@ internal object InstanceClassifier {
         if (SMT_STRING_REGEX.containsMatchIn(code)) add("smt-strings")
         if (SMT_QUANTIFIER_REGEX.containsMatchIn(code)) add("smt-quantifiers")
         if (isEmpty()) add("bool-sat")
-    }
-
-    // Follows local relative `include "..."` model files beside the model or in includeDirs, skipping stdlib includes.
-    fun readMinizincWithIncludes(file: File, includeDirs: List<File>): String {
-        val directories = (listOfNotNull(file.parentFile) + includeDirs).distinct()
-        val visited = HashSet<Path>()
-        val combined = StringBuilder()
-        fun append(current: File) {
-            val real = runCatching { current.toPath().toRealPath() }.getOrElse { current.toPath().normalize() }
-            if (!visited.add(real)) return
-            val text = CorpusFiles.readText(current)
-            if (combined.isNotEmpty()) combined.append('\n')
-            combined.append(text)
-            val searchDirs = (listOfNotNull(current.parentFile) + directories).distinct()
-            for (included in LabInputs.includeNames(text)) {
-                val rel = Path.of(included)
-                if (rel.isAbsolute) continue
-                val target = searchDirs.map { it.toPath().resolve(rel).toFile() }.firstOrNull { it.isFile }
-                if (target != null) append(target)
-            }
-        }
-        append(file)
-        return combined.toString()
-    }
-
-    private fun stripMinizincComments(text: String): String {
-        val out = StringBuilder(text.length)
-        var i = 0
-        while (i < text.length) {
-            val c = text[i]
-            when {
-                c == '%' -> {
-                    while (i < text.length && text[i] != '\n') i++
-                }
-                c == '/' && i + 1 < text.length && text[i + 1] == '*' -> {
-                    i += 2
-                    while (i + 1 < text.length && !(text[i] == '*' && text[i + 1] == '/')) i++
-                    i = (i + 2).coerceAtMost(text.length)
-                    out.append(' ')
-                }
-                c == '"' -> {
-                    out.append(c)
-                    i++
-                    while (i < text.length) {
-                        val ch = text[i++]
-                        out.append(ch)
-                        if (ch == '\\' && i < text.length) out.append(text[i++])
-                        else if (ch == '"') break
-                    }
-                }
-                else -> {
-                    out.append(c)
-                    i++
-                }
-            }
-        }
-        return out.toString()
     }
 
     // Streams MPS line by line in constant memory so multi-GB LP/MIPLIB instances scan quickly.

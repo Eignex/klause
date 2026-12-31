@@ -8,6 +8,7 @@ import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.CorpusIndex
 import com.eignex.klause.bench.source.sha256Digest
+import com.eignex.klause.bench.source.visitMiniZincSources
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
@@ -69,7 +70,7 @@ internal object LabInputs {
         val modelEntry = knownEntry(modelSource) ?: return null
         val modelPath = "${modelSource.collection.id}/${modelEntry.path}"
         if (!portable(modelPath)) return null
-        val data = ref.data?.let { declaredMiniZincData(it) ?: return null }
+        val data = ref.data?.let { declared(it, "data", allowRename = false) ?: return null }
         val modelDir = modelEntry.path.substringBeforeLast('/', "")
         if (modelDir.isEmpty()) return null
         val modelIndex = CorpusFetcher.knownIndex(modelSource.collection) ?: return null
@@ -87,22 +88,18 @@ internal object LabInputs {
                 }
             }
             if (!inputOnly) {
-                val runtime = CorpusFetcher.workspaceRoot().toPath().resolve(RUNTIME)
-                require(Files.isExecutable(runtime.resolve("bin/minizinc"))) { "Run :klause-bench:prepareLabRuntime" }
+                compilerRuntime()
                 add(BenchInput(RUNTIME, BenchInputRoot.SOURCE, "compiler"))
             }
         }
     }
 
+    private fun compilerRuntime(): Path = CorpusFetcher.workspaceRoot().toPath().resolve(RUNTIME).also {
+        require(Files.isExecutable(it.resolve("bin/minizinc"))) { "Run :klause-bench:prepareLabRuntime" }
+    }
+
     private fun knownEntry(source: ProblemSource.External): CorpusIndex.Entry? =
         CorpusFetcher.knownIndex(source.collection)?.entry(CorpusFiles.plainPath(source.relPath))
-
-    private fun declaredMiniZincData(source: ProblemSource): BenchInput? {
-        val external = source as? ProblemSource.External ?: return null
-        val entry = knownEntry(external) ?: return null
-        val path = "${external.collection.id}/${entry.path}"
-        return if (portable(path)) BenchInput(path, BenchInputRoot.CORPUS, "data", entry.sha256) else null
-    }
 
     private fun declaredIncludeTrees(
         modelSource: ProblemSource.External,
@@ -136,14 +133,14 @@ internal object LabInputs {
     private fun isMaterialized(source: ProblemSource): Boolean =
         source !is ProblemSource.External || CorpusFetcher.materialized(source.collection, source.relPath) != null
 
-    private fun declared(source: ProblemSource, role: String): BenchInput? {
+    private fun declared(source: ProblemSource, role: String, allowRename: Boolean = true): BenchInput? {
         if (source !is ProblemSource.External) return null
         val entry = knownEntry(source) ?: return null
         val path = "${source.collection.id}/${entry.path}"
-        val declaredPath = if (portable(path)) {
-            path
-        } else {
-            portableCorpusPath(entry.path.substringAfterLast('/'), entry.sha256)
+        val declaredPath = when {
+            portable(path) -> path
+            allowRename -> portableCorpusPath(entry.path.substringAfterLast('/'), entry.sha256)
+            else -> return null
         }
         return BenchInput(declaredPath, BenchInputRoot.CORPUS, role, entry.sha256)
     }
@@ -171,24 +168,12 @@ internal object LabInputs {
             for (directory in directories) {
                 add(input(directory, "include", accounting = accounting))
             }
-            val visited = HashSet<Path>()
-            fun dependencies(file: Path) {
-                val actual = file.toRealPath()
-                if (!visited.add(actual)) return
-                add(input(actual, "dependency", accounting = accounting))
-                for (included in includeNames(Files.readString(actual))) {
-                    val name = Path.of(included)
-                    require(!name.isAbsolute) { "MiniZinc includes must be relative: $name" }
-                    val dependency = (listOf(actual.parent) + directories).map { it.resolve(name) }
-                        .firstOrNull(Files::isRegularFile)
-                    dependency?.let(::dependencies)
-                }
+            visitMiniZincSources(model, directories, staging = true) { path ->
+                add(input(path, "dependency", accounting = accounting))
+                Files.readString(path)
             }
-            dependencies(model)
             if (!inputOnly) {
-                val runtime = CorpusFetcher.workspaceRoot().toPath().resolve(RUNTIME)
-                require(Files.isExecutable(runtime.resolve("bin/minizinc"))) { "Run :klause-bench:prepareLabRuntime" }
-                add(input(runtime, "compiler", accounting = accounting))
+                add(input(compilerRuntime(), "compiler", accounting = accounting))
             }
         }
     }.distinct()
@@ -203,44 +188,6 @@ internal object LabInputs {
         val index = CorpusFetcher.knownIndex(collection) ?: return null
         val relative = file.relativeTo(File(CorpusFetcher.cacheRoot, collection.id)).invariantSeparatorsPath
         return index.entry(CorpusFiles.plainPath(relative))
-    }
-
-    internal fun includeNames(source: String): List<String> = buildList {
-        var index = 0
-        var include = false
-        while (index < source.length) {
-            when {
-                source[index].isWhitespace() -> index++
-
-                source[index] == '%' -> index = source.indexOf('\n', index).takeIf { it >= 0 } ?: source.length
-
-                source.startsWith("/*", index) ->
-                    index = source.indexOf("*/", index + 2).takeIf { it >= 0 }?.plus(2) ?: source.length
-
-                source[index] == '"' -> {
-                    index++
-                    val value = StringBuilder()
-                    while (index < source.length && source[index] != '"') {
-                        if (source[index] == '\\' && index + 1 < source.length) index++
-                        value.append(source[index++])
-                    }
-                    if (index < source.length && include) add(value.toString())
-                    if (index < source.length) index++
-                    include = false
-                }
-
-                source[index].isLetter() || source[index] == '_' -> {
-                    val start = index++
-                    while (index < source.length && (source[index].isLetterOrDigit() || source[index] == '_')) index++
-                    include = source.substring(start, index) == "include"
-                }
-
-                else -> {
-                    include = false
-                    index++
-                }
-            }
-        }
     }
 
     private fun portable(path: String): Boolean = path.none { it == ':' || it == '\\' || it.isISOControl() }
