@@ -117,7 +117,7 @@ internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
 // whose root bound is vacuous (0.0) or whose node LP template preparation declined without preparing a template;
 // exceeding it retires the unproductive arm one segment earlier than LP_UNPRODUCTIVE_SEGMENTS while preserving its
 // opening probe and one full post-probe segment to produce pruning or bound progress.
-internal const val LP_VACUOUS_UNPRODUCTIVE_SEGMENTS: Int = 2
+internal const val LP_VACUOUS_UNPRODUCTIVE_SEGMENTS: Int = LP_UNPRODUCTIVE_SEGMENTS - 1
 
 // Consecutive non-improving, zero-reward completed segments before retiring a reserved LP-bounding arm
 // (minShares > 0.0, without real columns) alongside an active non-LP complete peer, and consecutive
