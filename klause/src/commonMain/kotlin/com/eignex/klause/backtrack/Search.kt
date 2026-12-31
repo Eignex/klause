@@ -249,6 +249,7 @@ internal class CpSatisfactionTraversal(
             } else params.cancellation
             executionControls = SearchExecutionControlAdapter(sharedCancellation, traversal.executionAccounting)
             val session = finite.open(components, traversal.brancher, rebindable, executionControls)
+            check(params.componentFactory != null || !finite.hasMeteredComponents)
             val seed = preparedSeed ?: cp.session.seed(params.assumptions)
             finite.settleSeed(seed)
             if (coreProjection != null) seedConflict = seed as? PropagationResult.Unsat

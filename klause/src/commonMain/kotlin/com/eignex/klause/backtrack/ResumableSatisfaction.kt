@@ -50,7 +50,7 @@ internal class ResumableSatisfaction(
         { traversal.lpWork() },
         { traversal.propagationWork() },
         ownsWorkDebt = ownsWorkDebt,
-        theoryWork = { traversal.componentWork() },
+        theoryWork = if (params0.componentFactory == null) null else ({ traversal.componentWork() }),
     )
     private val params = params0.copy(
         cancellation = object : ExecutionControl() {

@@ -35,15 +35,13 @@ internal class FiniteTraversal(
         branching = CpBranching.None,
     )
     private var opened: SearchSession? = null
-    private var meteredComponents: List<MeteredSearchComponent> = emptyList()
+    private var meteredComponents: Array<MeteredSearchComponent>? = null
     val session: SearchSession get() = checkNotNull(opened) { "the finite session is not open" }
+    val hasMeteredComponents: Boolean get() = meteredComponents != null
 
     fun componentWork(): Long {
-        var total = 0L
-        for (component in meteredComponents) {
-            total = saturatedAdd(total, component.nativeWork)
-        }
-        return total
+        val components = meteredComponents ?: return 0L
+        return sumComponentWork(components)
     }
 
     // The verdict the root reached before any search, null while search may go on. The base verdict is the one from
@@ -78,7 +76,7 @@ internal class FiniteTraversal(
         controls: SearchExecutionControls = SearchExecutionControlAdapter(params.cancellation),
     ): SearchSession {
         val enforcers = components.filterIsInstance<FiniteFactorEnforcer>()
-        meteredComponents = components.filterIsInstance<MeteredSearchComponent>()
+        meteredComponents = collectMeteredComponents(components)
         cp.useEnforcingPeers(enforcers.flatMap { it.enforcingFiniteFactors(problem) }.toSet())
         val atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
             SearchAtomRegistry(problem.numBoolVars)
@@ -131,6 +129,27 @@ internal class FiniteTraversal(
         opened?.releaseLearning()
         opened = null
     }
+}
+
+private fun collectMeteredComponents(components: List<SearchComponent>): Array<MeteredSearchComponent>? {
+    var metered: ArrayList<MeteredSearchComponent>? = null
+    for (i in components.indices) {
+        val component = components[i]
+        if (component is MeteredSearchComponent) {
+            val list = metered ?: ArrayList<MeteredSearchComponent>(1).also { metered = it }
+            list.add(component)
+        }
+    }
+    return metered?.toTypedArray()
+}
+
+private fun sumComponentWork(components: Array<MeteredSearchComponent>): Long {
+    if (components.size == 1) return components[0].nativeWork
+    var total = 0L
+    for (i in components.indices) {
+        total = saturatedAdd(total, components[i].nativeWork)
+    }
+    return total
 }
 
 private fun deltaValueOrdering(current: ValueOrderingStats, base: ValueOrderingStats): ValueOrderingStats =

@@ -217,4 +217,16 @@ class SliceBudgetTest {
         assertFalse(slice.expired())
         assertEquals(Long.MAX_VALUE - 1L, slice.remainingNodes())
     }
+
+    @Test
+    fun `theory work should charge slice budgets when supplied`() {
+        var work = 0L
+        val slice = SliceBudget({ 0L }, { 0L }, theoryWork = { work })
+        slice.begin(Long.MAX_VALUE, 1L)
+        assertFalse(slice.expired())
+
+        work = THEORY_WORK_PER_NODE
+
+        assertTrue(slice.expired())
+    }
 }

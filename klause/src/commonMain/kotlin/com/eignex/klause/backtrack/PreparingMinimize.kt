@@ -57,7 +57,12 @@ internal class PreparingMinimize(
         it.search.propagationNanos = { propagationNanos }
         it.search.rootPropagationNanos = { propagationNanos }
     }
-    private val budget = SliceBudget({ 0L }, { 0L }, { propagationWork }, theoryWork = { componentWork })
+    private val budget = SliceBudget(
+        { 0L },
+        { 0L },
+        { propagationWork },
+        theoryWork = if (params.componentFactory == null) null else ({ componentWork }),
+    )
 
     override val canReseed: Boolean get() = !preparationPending && search?.canReseed != false
     override val canContinuePreparation: Boolean get() = search?.canContinuePreparation == true
