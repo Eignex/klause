@@ -50,8 +50,21 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     private var clauseIntBound = LongArray(0)
     private var binDropped = BooleanArray(0)
 
-    fun reduce(learned: IntArrayList, currentLevel: Int): IntArrayList =
-        binaryMinimize(minimize(learned, currentLevel), currentLevel)
+    // Both passes consume the resolvent's scratch list. Only the published clause escapes.
+    fun reduce(learned: IntArrayList, currentLevel: Int): IntArray {
+        minimize(learned, currentLevel)
+        binaryMinimize(learned, currentLevel)
+        return learned.toIntArray()
+    }
+
+    private inline fun IntArrayList.retainLiterals(keep: (index: Int, lit: Int, variable: Int) -> Boolean) {
+        var end = 0
+        for (i in 0 until size) {
+            val lit = this[i]
+            if (keep(i, lit, Lit.variable(lit))) this[end++] = lit
+        }
+        truncateTo(end)
+    }
 
     private fun ensureIntClauseScratch(size: Int) {
         if (clauseIntNext.size >= size) return
@@ -88,8 +101,8 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     // Recursive self-subsuming minimization (N. Sörensson, A. Biere, "Minimizing Learned Clauses", SAT 2009,
     // https://doi.org/10.1007/978-3-642-02777-2_23). The UIP literal is never dropped: the engine asserts it at
     // the backjump level.
-    private fun minimize(learned: IntArrayList, currentLevel: Int): IntArrayList {
-        if (learned.size <= 1) return learned
+    private fun minimize(learned: IntArrayList, currentLevel: Int) {
+        if (learned.size <= 1) return
         val universeSize = graph.universeSize()
         val m = scratch.ensureMarks(universeSize)
         val denseLevels = graph.denseLevels
@@ -112,7 +125,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 if (lvl > bindingTop) abstractLevels = abstractLevels or (1L shl (lvl and 63))
             }
         }
-        var dropped = 0
+        var dropped = false
         try {
             for (i in 0 until learned.size) {
                 val lit = learned[i]
@@ -129,17 +142,12 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     // Clearing MARK_IN_CLAUSE ensures subsequent roots cannot rely on a literal already dropped.
                     val base = if (hasIntVars) m[v].toInt() and MARK_IN_CLAUSE.inv() else m[v].toInt()
                     m[v] = (base or MARK_DROP).toByte()
-                    dropped++
+                    dropped = true
                 }
             }
-            if (dropped == 0) return learned
-            val out = IntArrayList(learned.size - dropped)
-            for (i in 0 until learned.size) {
-                val lit = learned[i]
-                val v = Lit.variable(lit)
-                if (v >= universeSize || (m[v].toInt() and MARK_DROP) == 0) out.add(lit)
+            if (dropped) learned.retainLiterals { _, _, v ->
+                v >= universeSize || (m[v].toInt() and MARK_DROP) == 0
             }
-            return out
         } finally {
             scratch.clearMarks()
             if (!intClauseGroupHead.isEmpty()) intClauseGroupHead.clear()
@@ -150,9 +158,8 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     // integer literal implying `¬x`) by one resolution step: `C ⊗ (u ∨ x)` removes the literal since `u ∈ C`.
     // Every removal is justified by the never-removed UIP literal, so removals cannot interact and the clause
     // stays asserting.
-    @Suppress("ReturnCount")
-    private fun binaryMinimize(clause: IntArrayList, currentLevel: Int): IntArrayList {
-        if (clause.size <= 2 || !state.hasBinaryClauses) return clause
+    private fun binaryMinimize(clause: IntArrayList, currentLevel: Int) {
+        if (clause.size <= 2 || !state.hasBinaryClauses) return
         val denseLevels = graph.denseLevels
         var uip = 0
         var uipCount = 0
@@ -165,7 +172,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 uipCount++
             }
         }
-        if (uipCount != 1) return clause
+        if (uipCount != 1) return
         val universeSize = graph.universeSize()
         val numBoolVars = state.numBoolVars
         val atoms = state.atoms
@@ -175,9 +182,11 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         for (i in 0 until clause.size) {
             val lit = clause[i]
             val v = Lit.variable(lit)
-            if (v < numBoolVars && v < universeSize) m[v] = if (Lit.isPositive(lit)) BIN_POS else BIN_NEG
+            if (v >= numBoolVars || v >= universeSize) continue
+            scratch.touched.add(v)
+            m[v] = if (Lit.isPositive(lit)) BIN_POS else BIN_NEG
         }
-        var dropped = 0
+        var dropped = false
         fun applyPartner(x: Int) {
             val neg = x xor 1 // ¬x
             if (neg == uip) return
@@ -187,7 +196,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     val expected = if (Lit.isPositive(neg)) BIN_POS else BIN_NEG
                     if (m[v] == expected) {
                         m[v] = BIN_DROP
-                        dropped++
+                        dropped = true
                     }
                 }
                 return
@@ -207,7 +216,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     intLitImplies(clauseIntKind[idx], clauseIntBound[idx], negKind, negBound)
                 ) {
                     binDropped[idx] = true
-                    dropped++
+                    dropped = true
                 }
                 idx = clauseIntNext[idx]
             }
@@ -218,24 +227,15 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 val dual = state.findDualBoundAtomLit(uip)
                 if (dual != Lit.NONE) state.forEachBinaryPartner(dual, ::applyPartner)
             }
-            if (dropped == 0) return clause
-            val out = IntArrayList(clause.size - dropped)
-            for (i in 0 until clause.size) {
-                val lit = clause[i]
-                val v = Lit.variable(lit)
-                val kept = when {
+            if (dropped) clause.retainLiterals { i, lit, v ->
+                when {
                     lit == uip -> true
                     v < numBoolVars -> v >= universeSize || m[v] != BIN_DROP
                     else -> !binDropped[i]
                 }
-                if (kept) out.add(lit)
             }
-            return out
         } finally {
-            for (i in 0 until clause.size) {
-                val v = Lit.variable(clause[i])
-                if (v < numBoolVars && v < universeSize) m[v] = 0
-            }
+            scratch.clearMarks()
             if (!intClauseGroupHead.isEmpty()) intClauseGroupHead.clear()
         }
     }
