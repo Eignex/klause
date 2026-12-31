@@ -190,13 +190,14 @@ internal class FlatZincCompiler(
             params[d.name] = evaluateParam(d.name, value, d.type)
             return
         }
-        // Keep scalar aliases attached to the source var id.
-        if (d.value != null && d.type !is FznType.SetOfInt) {
-            aliasScalarVar(d.name, d.type, d.value)
-        } else if (d.type is FznType.SetOfInt) {
-            allocSetVar(d.name, d.type, d.value)
-        } else {
-            allocScalar(d.name, d.type)
+        when {
+            d.type is FznType.SetOfInt -> allocSetVar(d.name, d.type, d.value)
+            d.value == null -> allocScalar(d.name, d.type)
+            d.type.isFloat() -> floatVars[d.name] = resolveFloatAlias(d.value, d.type)
+            else -> {
+                val names = if (d.type == FznType.Bool) boolVars else intVars
+                names[d.name] = resolveDiscreteAlias(d.value, d.type)
+            }
         }
         recordEnumLabels(d)
     }
@@ -211,50 +212,36 @@ internal class FlatZincCompiler(
         is FznType.SetOfInt, is FznType.Array -> failHere("`$name`: unexpected scalar type ${type::class.simpleName}")
     }
 
-    internal fun aliasScalarVar(name: String, type: FznType, rhs: FznExpr) {
-        when (type) {
-            FznType.Bool -> boolVars[name] = Lit.variable(resolveBoolLit(rhs))
-
-            FznType.IntAny -> intVars[name] = resolveIntVar(rhs)
-
-            is FznType.IntSet, is FznType.IntRange -> {
-                val id = resolveIntVar(rhs)
-                restrictIntDomain(id, type)
-                intVars[name] = id
-            }
-
-            is FznType.FloatRange, FznType.FloatAny -> floatVars[name] = resolveFloatAlias(rhs, type)
-
-            is FznType.SetOfInt, is FznType.Array -> failHere(
-                "`$name`: unexpected aliased type ${type::class.simpleName}",
-            )
-        }
+    private fun resolveDiscreteAlias(rhs: FznExpr, type: FznType): Int = when (type) {
+        FznType.Bool -> Lit.variable(resolveBoolLit(rhs))
+        FznType.IntAny -> resolveIntVar(rhs)
+        is FznType.IntRange, is FznType.IntSet -> resolveIntVar(rhs).also { restrictIntDomain(it, type) }
+        else -> failHere("expected an integer or Boolean alias")
     }
 
     private fun resolveFloatAlias(rhs: FznExpr, type: FznType): FloatCoordinate {
-        if (type is FznType.FloatRange) {
-            val ref = resolveFloatVarOrConst(rhs)
-            if (ref is FloatRef.Const) {
-                if (ref.value >= type.lo && ref.value <= type.hi) return constFloat(ref.value)
-                // Out-of-range alias posts disjoint tolerance rows; keep a dedicated column off the constant cache.
-                val fresh = newFloat(ref.value)
-                postFloatBound(fresh.varId, LinearOp.GE, type.lo)
-                postFloatBound(fresh.varId, LinearOp.LE, type.hi)
-                return fresh
+        val ref = resolveFloatVarOrConst(rhs)
+        if (type !is FznType.FloatRange) return coordinate(ref)
+        val coordinate = when (ref) {
+            is FloatRef.Const -> {
+                if (ref.value in type.lo..type.hi) return constFloat(ref.value)
+                // Keep a disjoint alias off the constant cache.
+                newFloat(ref.value)
+            }
+            is FloatRef.Var -> {
+                val current = ref.bk
+                val narrowed = builder.narrowReal(current.varId, type.lo, type.hi)
+                if (narrowed != null) {
+                    if (narrowed.lo != current.lo || narrowed.hi != current.hi) narrowedFloats[current.varId] = narrowed
+                    return narrowed
+                }
+                current
             }
         }
-        val coordinate = resolveFloatElement(rhs)
-        if (type !is FznType.FloatRange) return coordinate
-        val id = coordinate.varId
-        val narrowed = builder.narrowReal(id, type.lo, type.hi)
-        if (narrowed == null) {
-            // Disjoint intervals can still overlap within tolerance. Keep the column valid for the LP.
-            postFloatBound(id, LinearOp.GE, type.lo)
-            postFloatBound(id, LinearOp.LE, type.hi)
-        } else if (narrowed.lo != coordinate.lo || narrowed.hi != coordinate.hi) {
-            narrowedFloats[id] = narrowed
-        }
-        return narrowed ?: coordinate
+        // Disjoint intervals can still overlap within tolerance. Keep the column valid for the LP.
+        postFloatBound(coordinate.varId, LinearOp.GE, type.lo)
+        postFloatBound(coordinate.varId, LinearOp.LE, type.hi)
+        return coordinate
     }
 
     internal fun recordEnumLabels(d: FznVarDecl) {
@@ -338,33 +325,26 @@ internal class FlatZincCompiler(
             arrays[name] = FlatZincArray.SetVars(name, layouts)
             return
         }
-        val length = type.length
-        val varIds = IntArray(length)
-        val coordinates = if (type.element is FznType.FloatRange ||
-            type.element == FznType.FloatAny
-        ) {
-            ArrayList<FloatCoordinate>()
-        } else {
-            null
-        }
-        if (value != null) {
-            for ((i, e) in value.elements.withIndex()) {
-                if (coordinates != null) {
-                    val fb = resolveFloatAlias(e, type.element)
-                    varIds[i] = fb.varId
-                    coordinates.add(fb)
-                } else {
-                    varIds[i] = resolveVarRef(e, type.element)
+        val kind = arrayElementKind(type.element)
+        val coordinates = if (type.element.isFloat()) ArrayList<FloatCoordinate>(type.length) else null
+        val ids = IntArray(type.length) { i ->
+            val rhs = value?.elements?.get(i)
+            when {
+                rhs == null -> {
+                    val elementName = "$name[${i + 1}]"
+                    val id = allocScalar(elementName, type.element)
+                    coordinates?.add(floatVars.getValue(elementName))
+                    id
                 }
-            }
-        } else {
-            for (i in 0 until length) {
-                val elemName = "$name[${i + 1}]"
-                varIds[i] = allocScalar(elemName, type.element)
-                coordinates?.add(floatVars.getValue(elemName))
+                coordinates != null -> {
+                    val coordinate = resolveFloatAlias(rhs, type.element)
+                    coordinates.add(coordinate)
+                    coordinate.varId
+                }
+                else -> resolveDiscreteAlias(rhs, type.element)
             }
         }
-        arrays[name] = FlatZincArray.Vars(name, varIds, arrayElementKind(type.element), coordinates?.toList())
+        arrays[name] = FlatZincArray.Vars(name, ids, kind, coordinates)
     }
 
     private fun validateParameterArray(name: String, element: FznType, array: FlatZincArray) {
@@ -447,21 +427,18 @@ internal class FlatZincCompiler(
         return newInt(value, value).also { constIntVars.put(value, it) }
     }
 
-    internal fun allocInt(name: String, lo: Long, hi: Long): Int {
-        if (lo > hi) {
-            postFalseFactor()
-            return builder.newInt(IntDomain(0L, 0L, settings.storage), name)
-        }
-        return builder.newInt(IntDomain(lo, hi, settings.storage), name)
-    }
+    internal fun allocInt(name: String, lo: Long, hi: Long): Int =
+        if (lo > hi) emptyInt(name) else builder.newInt(IntDomain(lo, hi, settings.storage), name)
 
     internal fun allocIntSet(name: String, t: FznType.IntSet): Int {
         val sorted = t.values.distinct().sorted().toLongArray()
-        if (sorted.isEmpty()) {
-            postFalseFactor()
-            return builder.newInt(IntDomain(0L, 0L, settings.storage), name)
-        }
+        if (sorted.isEmpty()) return emptyInt(name)
         return builder.newInt(intDomainFromSurvivors(sorted, settings.storage), name)
+    }
+
+    private fun emptyInt(name: String): Int {
+        postFalseFactor()
+        return builder.newInt(IntDomain(0L, 0L, settings.storage), name)
     }
 
     // One indicator Boolean per universe element.
