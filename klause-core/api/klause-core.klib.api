@@ -380,6 +380,18 @@ final enum class com.eignex.klause.util/ExactRealFunction : kotlin/Enum<com.eign
     final fun values(): kotlin/Array<com.eignex.klause.util/ExactRealFunction> // com.eignex.klause.util/ExactRealFunction.values|values#static(){}[0]
 }
 
+abstract fun interface <#A: kotlin/Any?, #B: kotlin/Any?> com.eignex.klause.solver.incumbent/CandidateVerifier { // com.eignex.klause.solver.incumbent/CandidateVerifier|null[0]
+    abstract fun verify(com.eignex.klause.solver.incumbent/Candidate<#A, #B>): com.eignex.klause.solver.incumbent/Verification<#A, #B> // com.eignex.klause.solver.incumbent/CandidateVerifier.verify|verify(com.eignex.klause.solver.incumbent.Candidate<1:0,1:1>){}[0]
+
+    final object Companion { // com.eignex.klause.solver.incumbent/CandidateVerifier.Companion|null[0]
+        final fun <#A2: kotlin/Any?, #B2: kotlin/Any?> trusting(): com.eignex.klause.solver.incumbent/CandidateVerifier<#A2, #B2> // com.eignex.klause.solver.incumbent/CandidateVerifier.Companion.trusting|trusting(){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
+    }
+}
+
+abstract fun interface <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.incumbent/IncumbentSource { // com.eignex.klause.solver.incumbent/IncumbentSource|null[0]
+    abstract fun current(): com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A, #B>? // com.eignex.klause.solver.incumbent/IncumbentSource.current|current(){}[0]
+}
+
 abstract fun interface com.eignex.klause.ir/IntConsumer { // com.eignex.klause.ir/IntConsumer|null[0]
     abstract fun accept(kotlin/Long) // com.eignex.klause.ir/IntConsumer.accept|accept(kotlin.Long){}[0]
 }
@@ -960,6 +972,94 @@ abstract interface com.eignex.klause.solver.search/SearchValueKey // com.eignex.
 abstract interface com.eignex.klause.solver.search/SourceBoundPredicate : com.eignex.klause.solver.search/SearchTheoryDecision { // com.eignex.klause.solver.search/SourceBoundPredicate|null[0]
     abstract val sourceBound // com.eignex.klause.solver.search/SourceBoundPredicate.sourceBound|{}sourceBound[0]
         abstract fun <get-sourceBound>(): com.eignex.klause.solver.search/SourceBoundAtom // com.eignex.klause.solver.search/SourceBoundPredicate.sourceBound.<get-sourceBound>|<get-sourceBound>(){}[0]
+}
+
+sealed interface <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.incumbent/Publication { // com.eignex.klause.solver.incumbent/Publication|null[0]
+    final class <#A1: out kotlin/Any?, #B1: out kotlin/Any?> Installed : com.eignex.klause.solver.incumbent/Publication<#A1, #B1> { // com.eignex.klause.solver.incumbent/Publication.Installed|null[0]
+        constructor <init>(com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A1, #B1>) // com.eignex.klause.solver.incumbent/Publication.Installed.<init>|<init>(com.eignex.klause.solver.incumbent.VerifiedIncumbent<1:0,1:1>){}[0]
+
+        final val incumbent // com.eignex.klause.solver.incumbent/Publication.Installed.incumbent|{}incumbent[0]
+            final fun <get-incumbent>(): com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A1, #B1> // com.eignex.klause.solver.incumbent/Publication.Installed.incumbent.<get-incumbent>|<get-incumbent>(){}[0]
+
+        final fun component1(): com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A1, #B1> // com.eignex.klause.solver.incumbent/Publication.Installed.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A1, #B1> = ...): com.eignex.klause.solver.incumbent/Publication.Installed<#A1, #B1> // com.eignex.klause.solver.incumbent/Publication.Installed.copy|copy(com.eignex.klause.solver.incumbent.VerifiedIncumbent<1:0,1:1>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Publication.Installed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Publication.Installed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Installed.toString|toString(){}[0]
+    }
+
+    final class Indeterminate : com.eignex.klause.solver.incumbent/Publication<kotlin/Nothing, kotlin/Nothing> { // com.eignex.klause.solver.incumbent/Publication.Indeterminate|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.solver.incumbent/Publication.Indeterminate.<init>|<init>(kotlin.String){}[0]
+
+        final val reason // com.eignex.klause.solver.incumbent/Publication.Indeterminate.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Indeterminate.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Indeterminate.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.solver.incumbent/Publication.Indeterminate // com.eignex.klause.solver.incumbent/Publication.Indeterminate.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Publication.Indeterminate.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Publication.Indeterminate.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Indeterminate.toString|toString(){}[0]
+    }
+
+    final class Rejected : com.eignex.klause.solver.incumbent/Publication<kotlin/Nothing, kotlin/Nothing> { // com.eignex.klause.solver.incumbent/Publication.Rejected|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.solver.incumbent/Publication.Rejected.<init>|<init>(kotlin.String){}[0]
+
+        final val reason // com.eignex.klause.solver.incumbent/Publication.Rejected.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Rejected.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Rejected.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.solver.incumbent/Publication.Rejected // com.eignex.klause.solver.incumbent/Publication.Rejected.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Publication.Rejected.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Publication.Rejected.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.Rejected.toString|toString(){}[0]
+    }
+
+    final object NotImproving : com.eignex.klause.solver.incumbent/Publication<kotlin/Nothing, kotlin/Nothing> { // com.eignex.klause.solver.incumbent/Publication.NotImproving|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Publication.NotImproving.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Publication.NotImproving.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Publication.NotImproving.toString|toString(){}[0]
+    }
+}
+
+sealed interface <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.incumbent/Verification { // com.eignex.klause.solver.incumbent/Verification|null[0]
+    final class <#A1: out kotlin/Any?, #B1: out kotlin/Any?> Accepted : com.eignex.klause.solver.incumbent/Verification<#A1, #B1> { // com.eignex.klause.solver.incumbent/Verification.Accepted|null[0]
+        constructor <init>(com.eignex.klause.solver.incumbent/Candidate<#A1, #B1>) // com.eignex.klause.solver.incumbent/Verification.Accepted.<init>|<init>(com.eignex.klause.solver.incumbent.Candidate<1:0,1:1>){}[0]
+
+        final val candidate // com.eignex.klause.solver.incumbent/Verification.Accepted.candidate|{}candidate[0]
+            final fun <get-candidate>(): com.eignex.klause.solver.incumbent/Candidate<#A1, #B1> // com.eignex.klause.solver.incumbent/Verification.Accepted.candidate.<get-candidate>|<get-candidate>(){}[0]
+
+        final fun component1(): com.eignex.klause.solver.incumbent/Candidate<#A1, #B1> // com.eignex.klause.solver.incumbent/Verification.Accepted.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.solver.incumbent/Candidate<#A1, #B1> = ...): com.eignex.klause.solver.incumbent/Verification.Accepted<#A1, #B1> // com.eignex.klause.solver.incumbent/Verification.Accepted.copy|copy(com.eignex.klause.solver.incumbent.Candidate<1:0,1:1>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Verification.Accepted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Verification.Accepted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Accepted.toString|toString(){}[0]
+    }
+
+    final class Indeterminate : com.eignex.klause.solver.incumbent/Verification<kotlin/Nothing, kotlin/Nothing> { // com.eignex.klause.solver.incumbent/Verification.Indeterminate|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.solver.incumbent/Verification.Indeterminate.<init>|<init>(kotlin.String){}[0]
+
+        final val reason // com.eignex.klause.solver.incumbent/Verification.Indeterminate.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Indeterminate.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Indeterminate.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.solver.incumbent/Verification.Indeterminate // com.eignex.klause.solver.incumbent/Verification.Indeterminate.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Verification.Indeterminate.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Verification.Indeterminate.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Indeterminate.toString|toString(){}[0]
+    }
+
+    final class Rejected : com.eignex.klause.solver.incumbent/Verification<kotlin/Nothing, kotlin/Nothing> { // com.eignex.klause.solver.incumbent/Verification.Rejected|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.solver.incumbent/Verification.Rejected.<init>|<init>(kotlin.String){}[0]
+
+        final val reason // com.eignex.klause.solver.incumbent/Verification.Rejected.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Rejected.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Rejected.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.solver.incumbent/Verification.Rejected // com.eignex.klause.solver.incumbent/Verification.Rejected.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Verification.Rejected.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Verification.Rejected.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Verification.Rejected.toString|toString(){}[0]
+    }
 }
 
 sealed interface <#A: out kotlin/Any?> com.eignex.klause.ir/BoundOverride { // com.eignex.klause.ir/BoundOverride|null[0]
@@ -3334,6 +3434,18 @@ final class <#A: kotlin/Any> com.eignex.klause.solver.search/SearchModelKey : co
     final fun snapshot(#A): #A // com.eignex.klause.solver.search/SearchModelKey.snapshot|snapshot(1:0){}[0]
 }
 
+final class <#A: kotlin/Any?, #B: kotlin/Any?> com.eignex.klause.solver.incumbent/IncumbentExchange : com.eignex.klause.solver.incumbent/IncumbentSource<#A, #B> { // com.eignex.klause.solver.incumbent/IncumbentExchange|null[0]
+    constructor <init>(kotlin/Function2<#B, #B, kotlin/Boolean>, com.eignex.klause.solver.incumbent/CandidateVerifier<#A, #B> = ...) // com.eignex.klause.solver.incumbent/IncumbentExchange.<init>|<init>(kotlin.Function2<1:1,1:1,kotlin.Boolean>;com.eignex.klause.solver.incumbent.CandidateVerifier<1:0,1:1>){}[0]
+
+    final fun current(): com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A, #B>? // com.eignex.klause.solver.incumbent/IncumbentExchange.current|current(){}[0]
+    final fun offer(#A, #B): com.eignex.klause.solver.incumbent/Publication<#A, #B> // com.eignex.klause.solver.incumbent/IncumbentExchange.offer|offer(1:0;1:1){}[0]
+    final fun subscribe(): com.eignex.klause.solver.incumbent/IncumbentSubscription<#A, #B> // com.eignex.klause.solver.incumbent/IncumbentExchange.subscribe|subscribe(){}[0]
+
+    final object Companion { // com.eignex.klause.solver.incumbent/IncumbentExchange.Companion|null[0]
+        final fun <#A2: kotlin/Any?> minimizing(): com.eignex.klause.solver.incumbent/IncumbentExchange<#A2, kotlin/Double> // com.eignex.klause.solver.incumbent/IncumbentExchange.Companion.minimizing|minimizing(){0§<kotlin.Any?>}[0]
+    }
+}
+
 final class <#A: kotlin/Any?> com.eignex.klause.ir/BoundsOverride { // com.eignex.klause.ir/BoundsOverride|null[0]
     constructor <init>(com.eignex.klause.ir/BoundOverride<#A>? = ..., com.eignex.klause.ir/BoundOverride<#A>? = ...) // com.eignex.klause.ir/BoundsOverride.<init>|<init>(com.eignex.klause.ir.BoundOverride<1:0>?;com.eignex.klause.ir.BoundOverride<1:0>?){}[0]
 
@@ -3348,6 +3460,74 @@ final class <#A: kotlin/Any?> com.eignex.klause.ir/BoundsOverride { // com.eigne
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/BoundsOverride.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.ir/BoundsOverride.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.ir/BoundsOverride.toString|toString(){}[0]
+}
+
+final class <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.incumbent/Candidate { // com.eignex.klause.solver.incumbent/Candidate|null[0]
+    constructor <init>(#A, #B) // com.eignex.klause.solver.incumbent/Candidate.<init>|<init>(1:0;1:1){}[0]
+
+    final val assignment // com.eignex.klause.solver.incumbent/Candidate.assignment|{}assignment[0]
+        final fun <get-assignment>(): #A // com.eignex.klause.solver.incumbent/Candidate.assignment.<get-assignment>|<get-assignment>(){}[0]
+    final val objective // com.eignex.klause.solver.incumbent/Candidate.objective|{}objective[0]
+        final fun <get-objective>(): #B // com.eignex.klause.solver.incumbent/Candidate.objective.<get-objective>|<get-objective>(){}[0]
+
+    final fun component1(): #A // com.eignex.klause.solver.incumbent/Candidate.component1|component1(){}[0]
+    final fun component2(): #B // com.eignex.klause.solver.incumbent/Candidate.component2|component2(){}[0]
+    final fun copy(#A = ..., #B = ...): com.eignex.klause.solver.incumbent/Candidate<#A, #B> // com.eignex.klause.solver.incumbent/Candidate.copy|copy(1:0;1:1){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.incumbent/Candidate.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.incumbent/Candidate.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.incumbent/Candidate.toString|toString(){}[0]
+}
+
+final class <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.incumbent/IncumbentSubscription { // com.eignex.klause.solver.incumbent/IncumbentSubscription|null[0]
+    constructor <init>(com.eignex.klause.solver.incumbent/IncumbentSource<#A, #B>) // com.eignex.klause.solver.incumbent/IncumbentSubscription.<init>|<init>(com.eignex.klause.solver.incumbent.IncumbentSource<1:0,1:1>){}[0]
+
+    final fun poll(): com.eignex.klause.solver.incumbent/VerifiedIncumbent<#A, #B>? // com.eignex.klause.solver.incumbent/IncumbentSubscription.poll|poll(){}[0]
+}
+
+final class <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.incumbent/VerifiedIncumbent { // com.eignex.klause.solver.incumbent/VerifiedIncumbent|null[0]
+    constructor <init>(#A, #B, kotlin/Long) // com.eignex.klause.solver.incumbent/VerifiedIncumbent.<init>|<init>(1:0;1:1;kotlin.Long){}[0]
+
+    final val assignment // com.eignex.klause.solver.incumbent/VerifiedIncumbent.assignment|{}assignment[0]
+        final fun <get-assignment>(): #A // com.eignex.klause.solver.incumbent/VerifiedIncumbent.assignment.<get-assignment>|<get-assignment>(){}[0]
+    final val objective // com.eignex.klause.solver.incumbent/VerifiedIncumbent.objective|{}objective[0]
+        final fun <get-objective>(): #B // com.eignex.klause.solver.incumbent/VerifiedIncumbent.objective.<get-objective>|<get-objective>(){}[0]
+    final val version // com.eignex.klause.solver.incumbent/VerifiedIncumbent.version|{}version[0]
+        final fun <get-version>(): kotlin/Long // com.eignex.klause.solver.incumbent/VerifiedIncumbent.version.<get-version>|<get-version>(){}[0]
+}
+
+final class com.eignex.klause.config/KlauseConfig { // com.eignex.klause.config/KlauseConfig|null[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ...) // com.eignex.klause.config/KlauseConfig.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Int){}[0]
+
+    final val bitsetThreshold // com.eignex.klause.config/KlauseConfig.bitsetThreshold|{}bitsetThreshold[0]
+        final fun <get-bitsetThreshold>(): kotlin/Int // com.eignex.klause.config/KlauseConfig.bitsetThreshold.<get-bitsetThreshold>|<get-bitsetThreshold>(){}[0]
+    final val largeSpanThreshold // com.eignex.klause.config/KlauseConfig.largeSpanThreshold|{}largeSpanThreshold[0]
+        final fun <get-largeSpanThreshold>(): kotlin/Long // com.eignex.klause.config/KlauseConfig.largeSpanThreshold.<get-largeSpanThreshold>|<get-largeSpanThreshold>(){}[0]
+    final val lpMaxTableauCells // com.eignex.klause.config/KlauseConfig.lpMaxTableauCells|{}lpMaxTableauCells[0]
+        final fun <get-lpMaxTableauCells>(): kotlin/Long // com.eignex.klause.config/KlauseConfig.lpMaxTableauCells.<get-lpMaxTableauCells>|<get-lpMaxTableauCells>(){}[0]
+
+    final fun component1(): kotlin/Long // com.eignex.klause.config/KlauseConfig.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.eignex.klause.config/KlauseConfig.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.eignex.klause.config/KlauseConfig.component3|component3(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ...): com.eignex.klause.config/KlauseConfig // com.eignex.klause.config/KlauseConfig.copy|copy(kotlin.Long;kotlin.Long;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.config/KlauseConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.config/KlauseConfig.hashCode|hashCode(){}[0]
+    final fun problemSettings(): com.eignex.klause.ir/ProblemSettings // com.eignex.klause.config/KlauseConfig.problemSettings|problemSettings(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.config/KlauseConfig.toString|toString(){}[0]
+
+    final object Companion { // com.eignex.klause.config/KlauseConfig.Companion|null[0]
+        final val DEFAULT // com.eignex.klause.config/KlauseConfig.Companion.DEFAULT|{}DEFAULT[0]
+            final fun <get-DEFAULT>(): com.eignex.klause.config/KlauseConfig // com.eignex.klause.config/KlauseConfig.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+
+        final var current // com.eignex.klause.config/KlauseConfig.Companion.current|{}current[0]
+            final fun <get-current>(): com.eignex.klause.config/KlauseConfig // com.eignex.klause.config/KlauseConfig.Companion.current.<get-current>|<get-current>(){}[0]
+            final fun <set-current>(com.eignex.klause.config/KlauseConfig) // com.eignex.klause.config/KlauseConfig.Companion.current.<set-current>|<set-current>(com.eignex.klause.config.KlauseConfig){}[0]
+
+        final fun fromProps(com.eignex.klause.config/KlauseConfig = ..., kotlin/Function1<kotlin/String, kotlin/String?>): com.eignex.klause.config/KlauseConfig // com.eignex.klause.config/KlauseConfig.Companion.fromProps|fromProps(com.eignex.klause.config.KlauseConfig;kotlin.Function1<kotlin.String,kotlin.String?>){}[0]
+    }
+}
+
+final class com.eignex.klause.config/PipelineConfigException : kotlin/RuntimeException { // com.eignex.klause.config/PipelineConfigException|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.config/PipelineConfigException.<init>|<init>(kotlin.String){}[0]
 }
 
 final class com.eignex.klause.count/ApproxCountConfig { // com.eignex.klause.count/ApproxCountConfig|null[0]
@@ -7894,6 +8074,21 @@ final object com.eignex.klause.util/PermutationGroup { // com.eignex.klause.util
     final fun strongGenerators(kotlin.collections/List<kotlin/IntArray>, kotlin/Int, kotlin/Int, kotlin/IntArray = ...): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.util/PermutationGroup.strongGenerators|strongGenerators(kotlin.collections.List<kotlin.IntArray>;kotlin.Int;kotlin.Int;kotlin.IntArray){}[0]
 }
 
+final const val com.eignex.klause.config/DEFAULT_BITSET_THRESHOLD // com.eignex.klause.config/DEFAULT_BITSET_THRESHOLD|{}DEFAULT_BITSET_THRESHOLD[0]
+    final fun <get-DEFAULT_BITSET_THRESHOLD>(): kotlin/Int // com.eignex.klause.config/DEFAULT_BITSET_THRESHOLD.<get-DEFAULT_BITSET_THRESHOLD>|<get-DEFAULT_BITSET_THRESHOLD>(){}[0]
+final const val com.eignex.klause.config/DEFAULT_DOMAIN_WALK_CAP // com.eignex.klause.config/DEFAULT_DOMAIN_WALK_CAP|{}DEFAULT_DOMAIN_WALK_CAP[0]
+    final fun <get-DEFAULT_DOMAIN_WALK_CAP>(): kotlin/Long // com.eignex.klause.config/DEFAULT_DOMAIN_WALK_CAP.<get-DEFAULT_DOMAIN_WALK_CAP>|<get-DEFAULT_DOMAIN_WALK_CAP>(){}[0]
+final const val com.eignex.klause.config/DEFAULT_LARGE_SPAN_THRESHOLD // com.eignex.klause.config/DEFAULT_LARGE_SPAN_THRESHOLD|{}DEFAULT_LARGE_SPAN_THRESHOLD[0]
+    final fun <get-DEFAULT_LARGE_SPAN_THRESHOLD>(): kotlin/Long // com.eignex.klause.config/DEFAULT_LARGE_SPAN_THRESHOLD.<get-DEFAULT_LARGE_SPAN_THRESHOLD>|<get-DEFAULT_LARGE_SPAN_THRESHOLD>(){}[0]
+final const val com.eignex.klause.config/DEFAULT_LP_MAX_TABLEAU_CELLS // com.eignex.klause.config/DEFAULT_LP_MAX_TABLEAU_CELLS|{}DEFAULT_LP_MAX_TABLEAU_CELLS[0]
+    final fun <get-DEFAULT_LP_MAX_TABLEAU_CELLS>(): kotlin/Long // com.eignex.klause.config/DEFAULT_LP_MAX_TABLEAU_CELLS.<get-DEFAULT_LP_MAX_TABLEAU_CELLS>|<get-DEFAULT_LP_MAX_TABLEAU_CELLS>(){}[0]
+final const val com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_HI // com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_HI|{}DEFAULT_UNBOUNDED_INT_HI[0]
+    final fun <get-DEFAULT_UNBOUNDED_INT_HI>(): kotlin/Long // com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_HI.<get-DEFAULT_UNBOUNDED_INT_HI>|<get-DEFAULT_UNBOUNDED_INT_HI>(){}[0]
+final const val com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_LO // com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_LO|{}DEFAULT_UNBOUNDED_INT_LO[0]
+    final fun <get-DEFAULT_UNBOUNDED_INT_LO>(): kotlin/Long // com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_LO.<get-DEFAULT_UNBOUNDED_INT_LO>|<get-DEFAULT_UNBOUNDED_INT_LO>(){}[0]
+final const val com.eignex.klause.config/MINIZINC_UNBOUNDED_DEFAULT // com.eignex.klause.config/MINIZINC_UNBOUNDED_DEFAULT|{}MINIZINC_UNBOUNDED_DEFAULT[0]
+    final fun <get-MINIZINC_UNBOUNDED_DEFAULT>(): kotlin/Long // com.eignex.klause.config/MINIZINC_UNBOUNDED_DEFAULT.<get-MINIZINC_UNBOUNDED_DEFAULT>|<get-MINIZINC_UNBOUNDED_DEFAULT>(){}[0]
+
 final val com.eignex.klause.ir/impliedLinearRows // com.eignex.klause.ir/impliedLinearRows|@com.eignex.klause.ir.Factor{}impliedLinearRows[0]
     final fun (com.eignex.klause.ir/Factor).<get-impliedLinearRows>(): kotlin.collections/List<com.eignex.klause.ir/LinearRow> // com.eignex.klause.ir/impliedLinearRows.<get-impliedLinearRows>|<get-impliedLinearRows>@com.eignex.klause.ir.Factor(){}[0]
 final val com.eignex.klause.ir/indices // com.eignex.klause.ir/indices|@com.eignex.klause.ir.ConstList{}indices[0]
@@ -7911,10 +8106,12 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.factor.bool/isClausal
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.objective/maximizeInt(kotlin/Int): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/maximizeInt|maximizeInt@com.eignex.klause.ir.Problem(kotlin.Int){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.objective/minimizeInt(kotlin/Int): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/minimizeInt|minimizeInt@com.eignex.klause.ir.Problem(kotlin.Int){}[0]
 final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solution.Sample){}[0]
+final fun (com.eignex.klause.solver.incumbent/IncumbentSource<*, kotlin/Double>).com.eignex.klause.solver.incumbent/bound(): kotlin/Double // com.eignex.klause.solver.incumbent/bound|bound@com.eignex.klause.solver.incumbent.IncumbentSource<*,kotlin.Double>(){}[0]
 final fun (com.eignex.klause.solver.objective/LinearObjective).com.eignex.klause.solver.objective/toQuadraticObjectiveSpec(): com.eignex.klause.ir/QuadraticObjectiveSpec // com.eignex.klause.solver.objective/toQuadraticObjectiveSpec|toQuadraticObjectiveSpec@com.eignex.klause.solver.objective.LinearObjective(){}[0]
 final fun (com.eignex.klause.solver.search/SearchContext).com.eignex.klause.solver.search/explainAtoms(com.eignex.klause.solver.search/SearchAtomPremise, com.eignex.klause.solver.search/SearchDecision? = ..., kotlin/Int = ...): com.eignex.klause.solver.search/SearchExplanation? // com.eignex.klause.solver.search/explainAtoms|explainAtoms@com.eignex.klause.solver.search.SearchContext(com.eignex.klause.solver.search.SearchAtomPremise;com.eignex.klause.solver.search.SearchDecision?;kotlin.Int){}[0]
 final fun (com.eignex.klause.util/ExecutionControl).com.eignex.klause.util/withBoundedPolling(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/withBoundedPolling|withBoundedPolling@com.eignex.klause.util.ExecutionControl(){}[0]
 final fun <#A: com.eignex.klause.engine/SolverParams> (com.eignex.klause.engine/Solver<#A>).com.eignex.klause.engine/satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.result/SatisfyResult // com.eignex.klause.engine/satisfyUnderAssumptions|satisfyUnderAssumptions@com.eignex.klause.engine.Solver<0:0>(com.eignex.klause.solution.Assumptions;0:0;kotlin.Boolean){0§<com.eignex.klause.engine.SolverParams>}[0]
+final fun com.eignex.klause.config/pipelineConfigError(kotlin/String): kotlin/Nothing // com.eignex.klause.config/pipelineConfigError|pipelineConfigError(kotlin.String){}[0]
 final fun com.eignex.klause.ir/constsOf(kotlin/IntArray): com.eignex.klause.ir/LongConstList // com.eignex.klause.ir/constsOf|constsOf(kotlin.IntArray){}[0]
 final fun com.eignex.klause.ir/constsOf(kotlin/LongArray): com.eignex.klause.ir/LongConstList // com.eignex.klause.ir/constsOf|constsOf(kotlin.LongArray){}[0]
 final fun com.eignex.klause.util/ExecutionControl(kotlin/Function0<kotlin/Boolean>): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl|ExecutionControl(kotlin.Function0<kotlin.Boolean>){}[0]

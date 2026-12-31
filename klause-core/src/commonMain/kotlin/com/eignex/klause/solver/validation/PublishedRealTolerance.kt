@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solution.Sample
@@ -12,7 +13,8 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 // Consumers can read the displayed coordinates as binary64 values or as exact decimal text.
-internal fun RealToleranceScope.acceptsPublished(
+@InternalKlauseApi
+fun RealToleranceScope.acceptsPublished(
     source: Problem,
     sample: Sample,
     policy: SourceTolerance,
@@ -34,7 +36,8 @@ internal fun RealToleranceScope.acceptsPublished(
     return accepts(decimals)
 }
 
-internal fun adjacentPublishedReals(
+@InternalKlauseApi
+fun adjacentPublishedReals(
     original: DoubleArray,
     control: ExecutionControl,
     accepts: (DoubleArray) -> Boolean,
@@ -43,9 +46,11 @@ internal fun adjacentPublishedReals(
     while (true) pending.next()?.let { return it.values }
 }
 
-internal class AdjacentPublishedPoint(val values: DoubleArray?)
+@InternalKlauseApi
+class AdjacentPublishedPoint(val values: DoubleArray?)
 
-internal fun prepareAdjacentPublishedReals(
+@InternalKlauseApi
+fun prepareAdjacentPublishedReals(
     original: DoubleArray,
     control: ExecutionControl,
     accepts: (DoubleArray) -> Boolean,
@@ -104,7 +109,8 @@ internal fun prepareAdjacentPublishedReals(
 private fun adjacent(value: Double, direction: Int): Double = if (direction == 1) value.nextUp() else value.nextDown()
 
 // Double.toString emits at most seventeen significant digits and a bounded decimal exponent.
-internal fun decimalValue(value: Double): BigFraction {
+@InternalKlauseApi
+fun decimalValue(value: Double): BigFraction {
     val parts = value.toString().lowercase().split('e')
     val mantissa = parts[0]
     val point = mantissa.indexOf('.')

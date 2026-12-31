@@ -1,12 +1,15 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
-internal interface LeafLinearEncoding {
+@InternalKlauseApi
+interface LeafLinearEncoding {
     fun verify(point: Sample, cancellation: ExecutionControl): Boolean
 }
 
-internal fun interface LeafLinearEncodingProvider {
+@InternalKlauseApi
+fun interface LeafLinearEncodingProvider {
     fun resolve(sample: Sample, cancellation: ExecutionControl): LeafLinearEncoding?
 }

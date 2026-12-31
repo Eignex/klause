@@ -41,7 +41,7 @@ const val DEFAULT_DOMAIN_WALK_CAP: Long = DEFAULT_BITSET_THRESHOLD.toLong()
  * Two usage modes:
  *  - **Ambient:** set [current] once at startup (e.g. a CLI entry point translating env vars
  *    via [fromProps]) and let APIs that don't take an explicit config capture it at entry.
- *  - **Explicit:** pass a [KlauseConfig] straight to [com.eignex.klause.compile.Compiler] or
+ *  - **Explicit:** pass a [KlauseConfig] straight to `Compiler` or
  *    `VariableSchema.compile(config)` when you need per-call control (tests, embedding).
  *    Source models retain [problemSettings] through preparation and solving.
  *
@@ -79,24 +79,36 @@ data class KlauseConfig(
         var current: KlauseConfig = DEFAULT
 
         /**
-         * Layer property/env/file overrides onto [base], reading each knob of [KlauseConfigSchema] through
-         * [lookup], which maps a [ConfigKey.propertyKey] such as `klause.bitset.threshold` to its raw value or
+         * Layer property/env/file overrides onto [base], reading each knob of `KlauseConfigSchema` through
+         * [lookup], which maps a property key such as `klause.bitset.threshold` to its raw value or
          * `null`. Unset or unparseable values leave [base] untouched. Source-semantic keys are rejected; pass
          * [com.eignex.klause.ir.SemanticOverrides] to the source entry.
          */
         fun fromProps(base: KlauseConfig = current, lookup: (String) -> String?): KlauseConfig {
-            for (name in retiredSourceKnobs) {
-                val key = klausePropertyKey(name)
+            for (key in retiredSourceKeys) {
                 require(lookup(key) == null) { "$key is source semantics; pass SemanticOverrides at the source entry" }
             }
-            return KlauseConfigSchema.keys.fold(base) { config, key ->
-                lookup(key.propertyKey)?.let { key.applyRaw(config, it) } ?: config
+            var config = base
+            lookup("klause.large.span.threshold")?.trim()?.toLongOrNull()?.let {
+                config = config.copy(largeSpanThreshold = it)
             }
+            lookup("klause.lp.max.tableau.cells")?.trim()?.toLongOrNull()?.let {
+                config = config.copy(lpMaxTableauCells = it)
+            }
+            lookup("klause.bitset.threshold")?.trim()?.toIntOrNull()?.let {
+                config = config.copy(bitsetThreshold = it)
+            }
+            return config
         }
 
-        private val retiredSourceKnobs = listOf(
-            "pinAbsentOptVars", "unboundedIntLo", "unboundedIntHi", "floatBuckets", "floatScale",
-            "unboundedFloatLo", "unboundedFloatHi",
+        private val retiredSourceKeys = listOf(
+            "klause.pin.absent.opt.vars",
+            "klause.unbounded.int.lo",
+            "klause.unbounded.int.hi",
+            "klause.float.buckets",
+            "klause.float.scale",
+            "klause.unbounded.float.lo",
+            "klause.unbounded.float.hi",
         )
     }
 }

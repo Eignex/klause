@@ -1,6 +1,51 @@
 public abstract interface annotation class com/eignex/klause/InternalKlauseApi : java/lang/annotation/Annotation {
 }
 
+public final class com/eignex/klause/config/KlauseConfig {
+	public static final field Companion Lcom/eignex/klause/config/KlauseConfig$Companion;
+	public fun <init> ()V
+	public fun <init> (JJI)V
+	public synthetic fun <init> (JJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun component3 ()I
+	public final fun copy (JJI)Lcom/eignex/klause/config/KlauseConfig;
+	public static synthetic fun copy$default (Lcom/eignex/klause/config/KlauseConfig;JJIILjava/lang/Object;)Lcom/eignex/klause/config/KlauseConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBitsetThreshold ()I
+	public final fun getLargeSpanThreshold ()J
+	public final fun getLpMaxTableauCells ()J
+	public fun hashCode ()I
+	public final fun problemSettings ()Lcom/eignex/klause/ir/ProblemSettings;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/config/KlauseConfig$Companion {
+	public final fun fromProps (Lcom/eignex/klause/config/KlauseConfig;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/config/KlauseConfig;
+	public static synthetic fun fromProps$default (Lcom/eignex/klause/config/KlauseConfig$Companion;Lcom/eignex/klause/config/KlauseConfig;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/config/KlauseConfig;
+	public final fun getCurrent ()Lcom/eignex/klause/config/KlauseConfig;
+	public final fun getDEFAULT ()Lcom/eignex/klause/config/KlauseConfig;
+	public final fun setCurrent (Lcom/eignex/klause/config/KlauseConfig;)V
+}
+
+public final class com/eignex/klause/config/KlauseConfigKt {
+	public static final field DEFAULT_BITSET_THRESHOLD I
+	public static final field DEFAULT_DOMAIN_WALK_CAP J
+	public static final field DEFAULT_LARGE_SPAN_THRESHOLD J
+	public static final field DEFAULT_LP_MAX_TABLEAU_CELLS J
+	public static final field DEFAULT_UNBOUNDED_INT_HI J
+	public static final field DEFAULT_UNBOUNDED_INT_LO J
+	public static final field MINIZINC_UNBOUNDED_DEFAULT J
+}
+
+public final class com/eignex/klause/config/PipelineConfigException : java/lang/RuntimeException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/config/PipelineConfigExceptionKt {
+	public static final fun pipelineConfigError (Ljava/lang/String;)Ljava/lang/Void;
+}
+
 public final class com/eignex/klause/count/ApproxCountConfig {
 	public fun <init> ()V
 	public fun <init> (DD[I[ILjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;)V
@@ -4121,6 +4166,140 @@ public abstract class com/eignex/klause/solution/VariablePins {
 	public final fun getNumInts ()I
 	public final fun intValueOrNull (I)Ljava/lang/Long;
 	public final fun isEmpty ()Z
+}
+
+public final class com/eignex/klause/solver/incumbent/Candidate {
+	public fun <init> (Ljava/lang/Object;Ljava/lang/Object;)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun component2 ()Ljava/lang/Object;
+	public final fun copy (Ljava/lang/Object;Ljava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Candidate;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Candidate;Ljava/lang/Object;Ljava/lang/Object;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Candidate;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAssignment ()Ljava/lang/Object;
+	public final fun getObjective ()Ljava/lang/Object;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/solver/incumbent/CandidateVerifier {
+	public static final field Companion Lcom/eignex/klause/solver/incumbent/CandidateVerifier$Companion;
+	public abstract fun verify (Lcom/eignex/klause/solver/incumbent/Candidate;)Lcom/eignex/klause/solver/incumbent/Verification;
+}
+
+public final class com/eignex/klause/solver/incumbent/CandidateVerifier$Companion {
+	public final fun trusting ()Lcom/eignex/klause/solver/incumbent/CandidateVerifier;
+}
+
+public final class com/eignex/klause/solver/incumbent/IncumbentExchange : com/eignex/klause/solver/incumbent/IncumbentSource {
+	public static final field Companion Lcom/eignex/klause/solver/incumbent/IncumbentExchange$Companion;
+	public fun <init> (Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/CandidateVerifier;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/CandidateVerifier;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun current ()Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;
+	public final fun offer (Ljava/lang/Object;Ljava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Publication;
+	public final fun subscribe ()Lcom/eignex/klause/solver/incumbent/IncumbentSubscription;
+}
+
+public final class com/eignex/klause/solver/incumbent/IncumbentExchange$Companion {
+	public final fun minimizing ()Lcom/eignex/klause/solver/incumbent/IncumbentExchange;
+}
+
+public final class com/eignex/klause/solver/incumbent/IncumbentExchangeKt {
+	public static final fun bound (Lcom/eignex/klause/solver/incumbent/IncumbentSource;)D
+}
+
+public abstract interface class com/eignex/klause/solver/incumbent/IncumbentSource {
+	public abstract fun current ()Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;
+}
+
+public final class com/eignex/klause/solver/incumbent/IncumbentSubscription {
+	public fun <init> (Lcom/eignex/klause/solver/incumbent/IncumbentSource;)V
+	public final fun poll ()Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;
+}
+
+public abstract interface class com/eignex/klause/solver/incumbent/Publication {
+}
+
+public final class com/eignex/klause/solver/incumbent/Publication$Indeterminate : com/eignex/klause/solver/incumbent/Publication {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/incumbent/Publication$Indeterminate;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Publication$Indeterminate;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Publication$Indeterminate;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/incumbent/Publication$Installed : com/eignex/klause/solver/incumbent/Publication {
+	public fun <init> (Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;)V
+	public final fun component1 ()Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;
+	public final fun copy (Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;)Lcom/eignex/klause/solver/incumbent/Publication$Installed;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Publication$Installed;Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Publication$Installed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIncumbent ()Lcom/eignex/klause/solver/incumbent/VerifiedIncumbent;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/incumbent/Publication$NotImproving : com/eignex/klause/solver/incumbent/Publication {
+	public static final field INSTANCE Lcom/eignex/klause/solver/incumbent/Publication$NotImproving;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/incumbent/Publication$Rejected : com/eignex/klause/solver/incumbent/Publication {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/incumbent/Publication$Rejected;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Publication$Rejected;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Publication$Rejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/solver/incumbent/Verification {
+}
+
+public final class com/eignex/klause/solver/incumbent/Verification$Accepted : com/eignex/klause/solver/incumbent/Verification {
+	public fun <init> (Lcom/eignex/klause/solver/incumbent/Candidate;)V
+	public final fun component1 ()Lcom/eignex/klause/solver/incumbent/Candidate;
+	public final fun copy (Lcom/eignex/klause/solver/incumbent/Candidate;)Lcom/eignex/klause/solver/incumbent/Verification$Accepted;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Verification$Accepted;Lcom/eignex/klause/solver/incumbent/Candidate;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Verification$Accepted;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCandidate ()Lcom/eignex/klause/solver/incumbent/Candidate;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/incumbent/Verification$Indeterminate : com/eignex/klause/solver/incumbent/Verification {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/incumbent/Verification$Indeterminate;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Verification$Indeterminate;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Verification$Indeterminate;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/incumbent/Verification$Rejected : com/eignex/klause/solver/incumbent/Verification {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/incumbent/Verification$Rejected;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/incumbent/Verification$Rejected;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/incumbent/Verification$Rejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/incumbent/VerifiedIncumbent {
+	public fun <init> (Ljava/lang/Object;Ljava/lang/Object;J)V
+	public final fun getAssignment ()Ljava/lang/Object;
+	public final fun getObjective ()Ljava/lang/Object;
+	public final fun getVersion ()J
 }
 
 public final class com/eignex/klause/solver/objective/AffineQuadraticObjectiveKt {

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.evidence.SourceEvidenceCheck
 
 /**
@@ -28,14 +29,16 @@ sealed interface Verification<out A, out V> {
 }
 
 // The verdict when it withholds acceptance, or null when it accepts.
-internal fun Verification<*, *>.refusal(): Verification<Nothing, Nothing>? = when (this) {
+@InternalKlauseApi
+fun Verification<*, *>.refusal(): Verification<Nothing, Nothing>? = when (this) {
     is Verification.Accepted -> null
     is Verification.Rejected -> this
     is Verification.Indeterminate -> this
 }
 
 // The verdict a failed evidence check gives a candidate, or null when the check succeeded.
-internal fun SourceEvidenceCheck.refusal(): Verification<Nothing, Nothing>? = when (this) {
+@InternalKlauseApi
+fun SourceEvidenceCheck.refusal(): Verification<Nothing, Nothing>? = when (this) {
     SourceEvidenceCheck.Checked -> null
     is SourceEvidenceCheck.Rejected -> Verification.Rejected(reason)
     is SourceEvidenceCheck.Unavailable -> Verification.Indeterminate(reason)

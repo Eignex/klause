@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.AbsStorage
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -23,12 +24,14 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 import kotlin.math.round
 
-internal fun Problem.requiresDecimalPublication(policy: SourceTolerance): Boolean =
+@InternalKlauseApi
+fun Problem.requiresDecimalPublication(policy: SourceTolerance): Boolean =
     semantics.effective.format == SourceFormat.FLATZINC && !policy.isExact && numRealVars > 0
 
 // Returns `sample` or a nearby binary64 repair that passes both binary64 and printed decimal checks for a FlatZinc
 // numerical source, or null when no printable point is found before `control` stops.
-internal fun RealToleranceScope.publishableSample(
+@InternalKlauseApi
+fun RealToleranceScope.publishableSample(
     source: Problem,
     sample: Sample,
     policy: SourceTolerance,
