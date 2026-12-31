@@ -1555,25 +1555,20 @@ private fun tightenLinearTerms(
         val hiTerm = if (a <= b) b else a
         if (hasUpper && !subOverflows(sumLo, loTerm) && !subOverflows(upper, sumLo - loTerm)) {
             val slack0 = upper - (sumLo - loTerm)
-            if (c > 0) {
-                val t = slack0.floorDiv(c)
-                if (!tightenLinearMax(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
-            } else {
-                val t = ceilDivLong(slack0, c)
-                if (!tightenLinearMin(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
+            if (slack0 < hiTerm) {
+                val t = if (c > 0) slack0.floorDiv(c) else ceilDivLong(slack0, c)
+                val cause = loReason(i, liftBudget(c, t, -slack0))
+                val ok = if (c > 0) state.tightenIntMax(v, t, cause) else state.tightenIntMin(v, t, cause)
+                if (!ok) return false
             }
         }
         if (hasLower && !subOverflows(sumHi, hiTerm) && !subOverflows(lower, sumHi - hiTerm)) {
             val needed = lower - (sumHi - hiTerm)
-            // MIN_VALUE / -1 gives an upper bound above every Long value.
-            if (c == -1L && needed == Long.MIN_VALUE) continue
-            if (c > 0) {
-                val t = ceilDivLong(needed, c)
-                if (!tightenLinearMin(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
-            } else {
-                val t = needed.floorDiv(c)
-                if (!tightenLinearMax(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
-            }
+            if (needed <= loTerm) continue
+            val t = if (c > 0) ceilDivLong(needed, c) else needed.floorDiv(c)
+            val cause = hiReason(i, liftBudget(-c, t, needed))
+            val ok = if (c > 0) state.tightenIntMin(v, t, cause) else state.tightenIntMax(v, t, cause)
+            if (!ok) return false
         }
     }
     return true
@@ -1606,12 +1601,6 @@ internal inline fun <T> linearSumRange(
     },
     finish = finish,
 )
-
-private inline fun tightenLinearMin(state: PropagationState, v: Int, newMin: Long, reason: () -> IntArray?): Boolean =
-    newMin <= state.intDomains[v].min || state.tightenIntMin(v, newMin, reason())
-
-private inline fun tightenLinearMax(state: PropagationState, v: Int, newMax: Long, reason: () -> IntArray?): Boolean =
-    newMax >= state.intDomains[v].max || state.tightenIntMax(v, newMax, reason())
 
 internal fun unreachableEqualityReason(
     state: PropagationState,
