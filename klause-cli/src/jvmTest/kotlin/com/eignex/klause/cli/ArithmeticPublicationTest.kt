@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.evidence.SourceValue
@@ -16,7 +16,7 @@ import kotlin.test.assertFalse
 class ArithmeticPublicationTest {
     @Test
     fun `an interrupted rendering should keep the earlier publication`() {
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
         val publication = ArithmeticPublication(output)
         publication.publish(SourceValue.Rational(BigFraction.ofLong(2)), acceptedVersion = 1L) { "x=2" }
 
@@ -31,7 +31,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `a failed stdout stream should abort protocol publication`() {
-        val output = SmtLibOutput()
+        val output = LinearSourceOutput()
         val publication = ArithmeticPublication(output)
         val previous = System.out
         val failed = PrintStream(object : OutputStream() {
@@ -53,7 +53,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `two accepted incumbents should reach the consumer before terminal return`() {
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
         val publication = ArithmeticPublication(output)
         val first: SourceValue = SourceValue.Rational(BigFraction.ofLong(3))
         val second: SourceValue = SourceValue.Rational(BigFraction.ofLong(2))
@@ -68,7 +68,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `repeating the final assignment and objective should emit no duplicate`() {
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
         val publication = ArithmeticPublication(output)
 
         publication.publish("x=2", SourceValue.Rational(BigFraction.ofLong(2)))
@@ -80,7 +80,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `consumer failure should propagate without recording successful publication`() {
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : OutputProtocol by LinearSourceOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 error("closed output")
             }
@@ -98,7 +98,7 @@ class ArithmeticPublicationTest {
     fun `a source renderer veto should not be counted or retained as a publication`() {
         var permitted = false
         var emitted = 0
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : OutputProtocol by LinearSourceOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 if (!permitted) return false
                 emitted++

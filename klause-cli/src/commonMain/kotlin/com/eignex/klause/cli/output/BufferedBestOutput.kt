@@ -4,45 +4,35 @@ import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.lpStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.solveStatPairs
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.flushStandardOutput
 
 // Terminal status and proof metadata stay separate from incumbent output.
-internal abstract class BufferedBestOutput(
-    private val streamEnumeratedWitness: Boolean = false,
+internal open class BufferedBestOutput(
+    private val streamEnumeratedWitness: Boolean,
+    private val supportsOptimization: Boolean = false,
+    private val streamFiniteWitness: Boolean = false,
 ) : OutputProtocol {
     protected var best: String? = null
+        private set
     private var emittedWitness: String? = null
+    private var context = VerdictContext()
 
-    protected open val commentPrefix: String get() = "c"
-
-    protected open val streamObjective: Boolean = false
-
-    protected open val streamFiniteWitness: Boolean = false
-
-    protected open val objectivePrefix: String = "o "
+    protected open fun statusLine(verdict: Verdict): String = when (verdict) {
+        Verdict.OPTIMAL -> if (supportsOptimization) "s OPTIMUM FOUND" else "s SATISFIABLE"
+        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "s SATISFIABLE"
+        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
+        Verdict.UNKNOWN -> "s UNKNOWN"
+    }
 
     protected open fun completionMetadata(verdict: Verdict): List<String> = emptyList()
-
-    protected open fun formatObjective(objective: Long): String = objective.toString()
-
+    protected open fun witnessPreamble(): List<String> = emptyList()
     protected open fun formatContinuousObjective(objective: Double): String = objective.toString()
-
-    protected open fun formatExactObjective(objective: BigFraction): String =
-        objective.toString()
-
-    protected abstract fun statusLine(verdict: Verdict): String
-
+    protected open fun formatExactObjective(objective: BigFraction): String = objective.toString()
     protected open fun keepStat(key: String): Boolean = true
-
     protected open fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> = lpStatPairs(stats)
 
-    protected var context: VerdictContext = VerdictContext()
-        private set
-
-    // Carries only what the status line does not already say.
     protected open fun verdictReason(verdict: Verdict): String? =
         if (verdict == Verdict.UNKNOWN) context.softVerdictCause() else null
 
@@ -54,74 +44,43 @@ internal abstract class BufferedBestOutput(
         if (objective == null && continuousObjective == null) {
             best = rendered
             if (streamEnumeratedWitness) emitWitness(rendered)
-            return
-        }
-        // A continuous contribution is the whole value.
-        finiteIncumbent(rendered) {
-            if (continuousObjective != null) formatContinuousObjective(continuousObjective)
-            else formatObjective(requireNotNull(objective))
+        } else {
+            // A continuous contribution is the whole value.
+            val value = continuousObjective?.let(::formatContinuousObjective) ?: requireNotNull(objective).toString()
+            incumbent(rendered, value)
         }
     }
 
     final override fun onExactSolution(rendered: String, objective: BigFraction) =
-        finiteIncumbent(rendered) { formatExactObjective(objective) }
+        incumbent(rendered, formatExactObjective(objective))
 
-    private inline fun finiteIncumbent(rendered: String, objective: () -> String) {
+    protected fun incumbent(rendered: String, value: String, stream: Boolean = streamFiniteWitness) {
         best = rendered
-        if (!streamObjective) return
-        println("$objectivePrefix${objective()}")
-        if (streamFiniteWitness) emitWitness(rendered)
+        if (supportsOptimization) println("o $value")
+        if (stream) emitWitness(rendered)
     }
 
-    // Lines printed before each arithmetic witness, in order.
-    protected open fun arithmeticWitnessPreamble(): List<String> = emptyList()
-
-    // Lines printed before a best point the run completes without having streamed, in order.
-    protected open fun completionWitnessPreamble(): List<String> = emptyList()
-
-    protected fun emitWitness(rendered: String) {
-        arithmeticWitnessPreamble().forEach(::println)
-        println(rendered)
+    private fun emitWitness(rendered: String) {
+        printWitness(rendered)
         flushStandardOutput()
         emittedWitness = rendered
     }
 
+    private fun printWitness(rendered: String) {
+        witnessPreamble().forEach(::println)
+        println(rendered)
+    }
+
     final override fun onComplete(verdict: Verdict) {
         println(statusLine(verdict))
-        completionMetadata(verdict).forEach { println("$commentPrefix $it") }
-        // A comment line, so it leaves what either protocol promises untouched.
-        verdictReason(verdict)?.let { println("$commentPrefix $it") }
-        // A terminal status does not republish an incumbent already streamed with its objective.
-        if (verdict.hasWitness) {
-            best?.takeUnless { it == emittedWitness }?.let {
-                completionWitnessPreamble().forEach(::println)
-                println(it)
-            }
-        }
+        completionMetadata(verdict).forEach { println("c $it") }
+        verdictReason(verdict)?.let { println("c $it") }
+        if (verdict.hasWitness) best?.takeUnless { it == emittedWitness }?.let(::printWitness)
     }
 
-    final override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
-        printStatPairs(commentPrefix, pairs)
-    }
+    final override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) = printStatPairs("c", pairs)
 
-    final override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
-        val pairs = solveStatPairs(
-            stats, times, solutions, keepStat = ::keepStat, lpStatistics = ::lpStatisticPairs,
-        )
-        printStatPairs(commentPrefix, pairs)
-    }
-}
-
-internal abstract class BufferedArithmeticOutput(
-    streamEnumeratedWitness: Boolean = false,
-) : BufferedBestOutput(streamEnumeratedWitness) {
-    protected open fun formatArithmeticObjective(objective: SourceValue): String = arithmeticObjectiveText(objective)
-
-    final override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-        val value = formatArithmeticObjective(objective)
-        best = rendered
-        if (streamObjective) println("$objectivePrefix$value")
-        emitWitness(rendered)
-        return true
-    }
+    final override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) =
+        onAllowanceStatistics(solveStatPairs(stats, times, solutions, keepStat = ::keepStat,
+            lpStatistics = ::lpStatisticPairs))
 }

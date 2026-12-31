@@ -7,10 +7,11 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.exactSourceStatement
 import com.eignex.klause.cli.driver.reportResult
+import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MiniZincOutput
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.SmtSessionOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
@@ -23,14 +24,12 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.ExecutionControl
@@ -81,7 +80,7 @@ class CliModePublicationTest {
                 sourceOptions = SourceOptions(linearToleranceEnvelope = true),
             ),
         )
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
 
         SolveCore.solve(MpsMode.newSession().load(source.absolutePath, context), context, output)
 
@@ -216,7 +215,7 @@ class CliModePublicationTest {
 
     @Test
     fun `linear callbacks should publish source improvements before cancellation`() {
-        val protocol = SmtLibOutput()
+        val protocol = SmtSessionOutput()
         val values = mutableListOf<BigFraction>()
         var returned = false
         val output = object : OutputProtocol by protocol {
@@ -232,49 +231,42 @@ class CliModePublicationTest {
                 "(minimize (- 7 (+ (ite a 2 0) (ite b 1 0))))",
         )
         val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
-        lateinit var execution: SourceExecutionResult
-
-        val text = captureStdout {
-            output.begin(optimize = true, maximize = false)
-            execution = solvable.executePublishing(publication, ExecutionControl { values.size == 2 })
-            returned = true
-            reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
-        }
+        output.begin(optimize = true, maximize = false)
+        val execution = solvable.executePublishing(publication, ExecutionControl { values.size == 2 })
+        returned = true
+        reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
         assertEquals(TerminationReason.Cancelled, execution.reason)
-        assertEquals(2, text.lines().count { it.startsWith("; objective=") })
-        assertTrue("; optimizationStatus=best-found" in text.lines(), text)
+        val result = protocol.result()
+        assertEquals(listOf("objective=7", "objective=6"), result.observations.filter { it.startsWith("objective=") })
+        assertTrue("optimizationStatus=best-found" in result.observations)
     }
 
     @Test
     fun `linear nonattainment metadata should not republish its feasible witness`() {
         val solvable = openSource("(declare-const x Real) (assert (> x 0)) (minimize x)")
         val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
-        val output = SmtLibOutput()
+        val output = SmtSessionOutput()
         val publication = ArithmeticPublication(output)
-        lateinit var execution: SourceExecutionResult
+        output.begin(optimize = true, maximize = false)
+        val execution = solvable.executePublishing(publication)
+        val published = publication.solutions
 
-        val progress = captureStdout {
-            output.begin(optimize = true, maximize = false)
-            execution = solvable.executePublishing(publication)
-        }
-        val terminal = captureStdout {
-            reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
-        }
+        reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
 
-        assertTrue("define-fun x" in progress, progress)
-        assertFalse("; objective=0\n" in progress, progress)
-        assertFalse("define-fun" in terminal, terminal)
-        assertFalse("; objective=" in terminal, terminal)
-        assertPrints(
-            terminal, "; objectiveBound=0", "; objectiveBoundStrict=true", "; optimizationStatus=unattained-infimum",
-        )
+        assertTrue(published > 0)
+        assertEquals(published, publication.solutions)
+        val observations = output.result().observations
+        assertFalse("objective=0" in observations)
+        assertTrue("objectiveBound=0" in observations)
+        assertTrue("objectiveBoundStrict=true" in observations)
+        assertTrue("optimizationStatus=unattained-infimum" in observations)
     }
 
     @Test
     fun `a published incumbent should be reported after the stop interrupts rendering`() {
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
         val publication = ArithmeticPublication(output)
         val solvable = openSource("(declare-const x Real) (assert (>= x 0)) (minimize x)")
 
@@ -295,7 +287,7 @@ class CliModePublicationTest {
         val execution = SourceSetup.execute(
             SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
         )
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
 
         reportResult(
             exactSourceStatement(execution) { throw CancellationException("interrupted") },
@@ -308,110 +300,89 @@ class CliModePublicationTest {
     }
 
     @Test
-    fun `cancelled linear admission should print unknown without an assignment`() {
-        val output = SmtLibOutput()
+    fun `cancelled linear admission should return unknown without an assignment`() {
+        val output = SmtSessionOutput()
         val publication = ArithmeticPublication(output)
         val solvable = openSource("(declare-const x Real) (minimize x)")
 
-        val text = captureStdout {
-            output.begin(optimize = true, maximize = false)
-            val execution = solvable.executePublishing(publication, ExecutionControl { true })
-            reportResult(
-                exactSourceStatement(execution) { error("no source witness") }, output, publication, clock,
-            )
-        }
+        output.begin(optimize = true, maximize = false)
+        val execution = solvable.executePublishing(publication, ExecutionControl { true })
+        reportResult(exactSourceStatement(execution) { error("no source witness") }, output, publication, clock)
 
-        assertEquals("unknown\n; optimizationStatus=unknown\n; cancelled\n", text)
+        val result = output.result()
+        assertEquals("unknown", result.status)
+        assertEquals("cancelled", result.reasonUnknown)
+        assertEquals(listOf("optimizationStatus=unknown", "cancelled"), result.observations)
         assertEquals(0L, publication.solutions)
     }
 
     @Test
-    fun `linear unbounded completion should retain the emitted witness without a duplicate objective`() {
-        val output = SmtLibOutput()
+    fun `linear unbounded completion should retain the witness without a duplicate objective`() {
+        val output = SmtSessionOutput()
         val publication = ArithmeticPublication(output)
         val solvable = openSource("(declare-const x Real) (minimize x)")
         val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
-        lateinit var execution: SourceExecutionResult
+        output.begin(optimize = true, maximize = false)
+        val execution = solvable.executePublishing(publication)
+        val progress = output.result().observations.toList()
 
-        val progress = captureStdout {
-            output.begin(optimize = true, maximize = false)
-            execution = solvable.executePublishing(publication)
-        }
-        val terminal = captureStdout {
-            reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
-        }
+        reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
 
-        assertTrue("define-fun x" in progress, progress)
-        assertFalse("optimizationStatus" in progress, progress)
-        assertEquals("sat\n; optimizationStatus=unbounded\n", terminal)
+        val result = output.result()
+        assertEquals("sat", result.status)
+        assertEquals("(- oo)", result.objectiveValue)
+        assertEquals(1, progress.count { it.startsWith("objective=") })
+        assertEquals(progress + "optimizationStatus=unbounded", result.observations)
         assertEquals(1L, publication.solutions)
     }
 
     @Test
-    fun `finite SMT improvements should each stream a complete model before completion`() {
-        val output = SmtLibOutput()
-        val first = "(\n  (define-fun i () Int 0)\n)"
-        val second = "(\n  (define-fun i () Int 1)\n)"
+    fun `finite SMT improvements should keep their order in one check result`() {
+        val output = SmtSessionOutput()
+        output.begin(optimize = true, maximize = true)
+        output.onSolution("(model)", 7L)
+        output.onSolution("(model)", 9L)
 
-        val progress = captureStdout {
-            output.begin(optimize = true, maximize = true)
-            output.onSolution(first, 7L)
-            output.onSolution(second, 9L)
-        }
-        val terminal = captureStdout { output.onComplete(Verdict.OPTIMAL) }
+        output.onComplete(Verdict.OPTIMAL)
 
-        assertEquals("; objective=7\nsat\n$first\n; objective=9\nsat\n$second\n", progress)
-        assertEquals("sat\n; optimizationStatus=optimal\n", terminal)
+        val result = output.result()
+        assertEquals("sat", result.status)
+        assertEquals(listOf("objective=7", "objective=9", "optimizationStatus=optimal"), result.observations)
     }
 
     @Test
-    fun `arithmetic SMT witnesses should stream before terminal proof status`() {
-        val output = SmtLibOutput()
+    fun `arithmetic witnesses should stream once before the terminal status`() {
+        val output = LinearSourceOutput()
         val publication = ArithmeticPublication(output)
-        val model = "(\n  (define-fun x () Real (/ 1.0 3.0))\n)"
+        val objective = SourceValue.Rational(BigFraction.ofLong(3).reciprocal())
 
         val progress = captureStdout {
             output.begin(optimize = true, maximize = false)
-            publication.publish(model, SourceValue.Rational(BigFraction.ONE * BigFraction.ofLong(3).reciprocal()))
+            publication.publish("v x=1/3", objective)
         }
         val terminal = captureStdout {
-            publication.publish(model, SourceValue.Rational(BigFraction.ONE * BigFraction.ofLong(3).reciprocal()))
+            publication.publish("v x=1/3", objective)
             output.onComplete(Verdict.OPTIMAL)
         }
 
-        assertEquals("; objective=1/3\nsat\n$model\n", progress)
-        assertEquals("sat\n; optimizationStatus=optimal\n", terminal)
+        assertEquals("o 1/3\nv x=1/3\n", progress)
+        assertEquals("s OPTIMUM FOUND\n", terminal)
     }
 
     @Test
     fun `arithmetic algebraic publication should separate a source optimum from its witness`() {
-        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
-        val solvable = SmtLibMode.newSession().load(source.absolutePath, RunContext(CliOptions(engine = "cp")))
-        val pipeline = assertIs<SourceRendering.ExactSource>(solvable.rendering)
-        val execution = SourceSetup.execute(
-            SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
+        val text = solveSource(
+            ".smt2",
+            "(set-option :produce-models true) (declare-const x Real) (assert (= (* x x) 2)) " +
+                "(assert (> x 0)) (minimize x) (check-sat) (get-model)",
+            "-e", "cp",
         )
-        val result = assertIs<NativeEvidence.Quadratic>(execution.evidence).execution.result
-        val point = assertIs<QuadraticOptimizationResult.Optimal>(result).incumbent
-        val model = pipeline.render(OpenTheoryAssignment.Sampled(point.sample))
-        val output = SmtLibOutput()
-        val publication = ArithmeticPublication(output)
 
-        val progress = captureStdout {
-            output.begin(optimize = true, maximize = false)
-            publication.publish(model, SourceValue.Algebraic(point.value))
-        }
-        val terminal = captureStdout {
-            reportResult(exactSourceStatement(execution, pipeline.render), output, publication, clock)
-        }
-
-        assertPrints(progress, "; objective=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "sat")
-        assertTrue(progress.indexOf("sat\n") < progress.indexOf(model), progress)
-        assertTrue(model in progress, progress)
-        assertFalse("optimizationStatus" in progress, progress)
-        assertFalse("; objective=" in terminal, terminal)
-        assertFalse("define-fun" in terminal, terminal)
-        assertPrints(terminal, "; objectiveBound=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "; optimizationStatus=optimal")
+        val value = "(root-obj (+ (- 2) (* 1 (^ x 2))) 2)"
+        assertPrints(text, "sat", "; objective=$value", "; objectiveBound=$value", "; optimizationStatus=optimal")
+        assertEquals(1, text.lines().count { it == "sat" })
+        assertEquals(1, text.lines().count { it.startsWith("; objective=") })
+        assertTrue(text.indexOf("define-fun") > text.indexOf("; optimizationStatus=optimal"), text)
     }
 
     @Test

@@ -3,7 +3,6 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MpsMode
-import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -51,7 +50,7 @@ class LinearSourceSolvingTest(private val engine: String) {
             ),
         )
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
 
         SolveCore.solve(solvable, context, output)
 

@@ -4,7 +4,6 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MODES
-import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.result.TerminationReason
@@ -61,7 +60,7 @@ class RunTimeLimitTest(private val extension: String) {
             presolveTimeCancellationOverride = ExecutionControl.Never,
         )
         var points = 0
-        val output = object : RecordingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput() {
             override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
                 points++
             }
