@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -100,7 +101,7 @@ class SmtLibLinearTest {
             $assertion
             (check-sat)
         """.trimIndent()
-        val r = BacktrackSolver(admitSmt(text).bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = BacktrackSolver.withLp(admitSmt(text).bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         val n = r.assignment.ints[0]
         val x = r.assignment.reals[0]

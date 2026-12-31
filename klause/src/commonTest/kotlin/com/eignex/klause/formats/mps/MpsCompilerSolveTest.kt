@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -40,7 +41,7 @@ class MpsCompilerSolveTest {
         val compiled = model.toProblem()
 
         val best = assertIs<MinimizeResult.Optimal>(
-            BacktrackSolver(compiled.problem.bake()).minimize(
+            BacktrackSolver.withLp(compiled.problem.bake()).minimize(
                 compiled.objective!!.toLinearObjective(),
                 BacktrackParams(randomSeed = 0L),
             ),
@@ -69,7 +70,7 @@ class MpsCompilerSolveTest {
             listOf(MpsVar("x", integer = false, lower = 0.0, upper = 1.0)),
             MpsConstraint("C1", intArrayOf(0), doubleArrayOf(1.0), lower = 5.0, upper = null),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(
+        assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(model.toProblem().problem.bake()).solve(
             BacktrackParams(randomSeed = 0L)))
     }
 

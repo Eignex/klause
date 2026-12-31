@@ -1,6 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackPresets
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.BakedProblem
@@ -79,13 +80,17 @@ internal object AnytimeCounter {
         }
     }
 
-    fun run(problem: BakedProblem, config: ExactCountConfig): Sequence<Count> = sequence {
+    fun run(
+        problem: BakedProblem,
+        config: ExactCountConfig,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Sequence<Count> = sequence {
         val budget = CountCheckBudget(config.maxChecks)
         val intervals = if (config.cancellation()) {
-            traverse(problem, config, budget)
+            traverse(problem, config, budget, relaxation)
         } else {
             val components = BooleanCountComponents.partition(problem, config)
-            components?.run(config, budget) ?: traverse(problem, config, budget)
+            components?.run(config, budget, relaxation) ?: traverse(problem, config, budget, relaxation)
         }
         for (interval in intervals) yield(interval.snapshot(problem))
     }
@@ -94,6 +99,7 @@ internal object AnytimeCounter {
         problem: BakedProblem,
         config: ExactCountConfig,
         budget: CountCheckBudget,
+        relaxation: BacktrackRelaxationProvider? = null,
     ): Sequence<ExactCountInterval> = sequence {
         val (boolVars, intVars) = problem.countedVars(config.samplingSet, config.intSamplingSet)
         val depth = boolVars.size + intVars.size
@@ -106,7 +112,7 @@ internal object AnytimeCounter {
             return@sequence
         }
 
-        val solver = BacktrackSolver(problem)
+        val solver = BacktrackSolver(problem, relaxation = relaxation)
         val mass = MassTracker(exactFromDepth, suffixTail)
         val stack = ArrayDeque<Frame>()
 

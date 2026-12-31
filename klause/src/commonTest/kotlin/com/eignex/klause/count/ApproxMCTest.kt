@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
@@ -70,7 +71,7 @@ class ApproxMCTest {
                 realUpper = doubleArrayOf(3.0, Double.POSITIVE_INFINITY),
             )
 
-            val count = BacktrackSolver(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
+            val count = BacktrackSolver.withLp(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
 
             assertTrue(count.exact)
             assertEquals(2 * max, count.estimate)
@@ -82,7 +83,7 @@ class ApproxMCTest {
         for (max in listOf(1L, 2L)) {
             val model = tripledRealProblem(IntDomain(1, max))
 
-            val count = BacktrackSolver(model.bake()).approximateCount(
+            val count = BacktrackSolver.withLp(model.bake()).approximateCount(
                 ApproxCountConfig(samplingSet = intArrayOf(), intSamplingSet = intArrayOf(0), seed = 0L),
             )
 
@@ -100,7 +101,7 @@ class ApproxMCTest {
                 realUpper = doubleArrayOf(1.0),
             )
 
-            val count = BacktrackSolver(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
+            val count = BacktrackSolver.withLp(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
 
             assertTrue(count.exact)
             assertEquals(0L, count.estimate)
@@ -116,7 +117,7 @@ class ApproxMCTest {
             realUpper = doubleArrayOf(3.0),
         ).bake()
         val config = ApproxCountConfig(seed = 0L)
-        BacktrackSolver(model).session().use { session ->
+        BacktrackSolver.withLp(model).session().use { session ->
             session.push(Assumptions(bools = mapOf(0 to true)).withIntHole(0, 1L))
             assertEquals(2L, session.approximateCount(config).estimate)
             session.push(Assumptions(ints = mapOf(0 to 2L)))

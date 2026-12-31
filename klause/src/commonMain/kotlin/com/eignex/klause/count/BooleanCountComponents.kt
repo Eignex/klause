@@ -1,5 +1,6 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -23,7 +24,11 @@ internal class BooleanCountComponents private constructor(
 ) {
     private class Component(val size: Int, val clauses: List<Clause>, val projection: IntArray)
 
-    fun run(config: ExactCountConfig, budget: CountCheckBudget): Sequence<ExactCountInterval> = sequence {
+    fun run(
+        config: ExactCountConfig,
+        budget: CountCheckBudget,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Sequence<ExactCountInterval> = sequence {
         val suffix = Array(components.size + 1) { BIG_ONE }
         for (i in components.indices.reversed()) {
             val product = booleanMass(components[i].projection.size) * suffix[i + 1]
@@ -44,7 +49,7 @@ internal class BooleanCountComponents private constructor(
             if (config.cancellation()) break
             val localConfig = config.copy(samplingSet = component.projection, intSamplingSet = null)
             var local = ExactCountInterval(BIG_ZERO, booleanMass(component.projection.size))
-            for (interval in AnytimeCounter.traverse(problem, localConfig, budget)) {
+            for (interval in AnytimeCounter.traverse(problem, localConfig, budget, relaxation)) {
                 local = interval
                 val product = completed * interval
                 // Unvisited components are existentially unknown, even with an empty projection.

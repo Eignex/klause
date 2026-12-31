@@ -20,6 +20,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_DEAREST
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_WEIGHTS
@@ -248,7 +249,7 @@ class AlnsTest {
             val exchange = IncumbentExchange.minimizing<Sample>().apply { offer(seed, 10.0) }
             val alns = Alns(
                 inner = NoFeasibleLs(problem),
-                backtrack = BacktrackSolver(problem),
+                backtrack = BacktrackSolver.withLp(problem),
                 backtrackParams = BacktrackParams(randomSeed = 3),
                 pooledIncumbents = exchange.takeIf { shared },
                 repairOperators = listOf(BacktrackRepair(maxDecisions = 8)),

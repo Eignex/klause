@@ -20,6 +20,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -56,7 +57,7 @@ class ResumableMinimizeTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val params = BacktrackParams(randomSeed = 0L, toleranceCheck = FiniteSourceAcceptance({ false }, true))
 
-        val result = BacktrackSolver(problem).resumable(objective, params).use { search ->
+        val result = BacktrackSolver.withLp(problem).resumable(objective, params).use { search ->
             search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 50_000L) { }
         }
 
@@ -331,7 +332,7 @@ class ResumableMinimizeTest {
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
 
-        val result = BacktrackSolver(problem).minimize(
+        val result = BacktrackSolver.withLp(problem).minimize(
             objective,
             BacktrackParams(randomSeed = 0L, maxDecisions = 500L),
         )
@@ -352,7 +353,7 @@ class ResumableMinimizeTest {
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
-        val result = BacktrackSolver(problem).minimize(
+        val result = BacktrackSolver.withLp(problem).minimize(
             objective,
             BacktrackParams(randomSeed = 0L, maxDecisions = 500L),
         )

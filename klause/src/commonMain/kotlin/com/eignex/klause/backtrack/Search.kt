@@ -142,7 +142,7 @@ internal class CpSatisfactionTraversal(
     private val problem: BakedProblem,
     private val params: BacktrackParams,
     private val sink: SolveStatsSink?,
-    relaxation: BacktrackRelaxationProvider? = null,
+    relaxationProvider: BacktrackRelaxationProvider? = null,
     propagationCancellation: ExecutionControl = params.cancellation,
     private val slice: TraversalSlice? = null,
     projection: PropagationProblem = PropagationProblem(problem),
@@ -157,7 +157,8 @@ internal class CpSatisfactionTraversal(
     scored: ScoredModelRules? = null,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : AutoCloseable {
-    private val relaxation: BacktrackRelaxationProvider? = relaxation ?: params.relaxation?.runtimeHandle()?.provider
+    private val relaxation: BacktrackRelaxationProvider? =
+        relaxationProvider ?: params.relaxation?.runtimeHandle()?.provider
     private val resources = SearchInvocationResources()
     private val relaxationResources = ArrayList<BacktrackSearchResource>()
     private var activeSink: SolveStatsSink? = sink

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
@@ -80,7 +81,7 @@ class ResumableMinimizeNodeSliceTest {
             intCoefficients = longArrayOf(2L, 3L, 1L),
             realCoefficients = doubleArrayOf(1.5),
         )
-        val search = BacktrackSolver(problem).resumable(objective, BacktrackParams(randomSeed = 0L))
+        val search = BacktrackSolver.withLp(problem).resumable(objective, BacktrackParams(randomSeed = 0L))
 
         var terminal: MinimizeResult? = null
         var slices = 0

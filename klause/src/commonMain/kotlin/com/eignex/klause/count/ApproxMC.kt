@@ -1,5 +1,6 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntObjectMap
@@ -20,18 +21,29 @@ internal object ApproxMC {
 
     internal data class Estimate(val count: Count, val log2Estimate: Double)
 
-    fun run(problem: BakedProblem, config: ApproxCountConfig): Count =
-        estimate(problem, config).count
+    fun run(
+        problem: BakedProblem,
+        config: ApproxCountConfig,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Count = estimate(problem, config, relaxation).count
 
-    internal fun estimate(problem: BakedProblem, config: ApproxCountConfig): Estimate {
-        val result = count(problem, config)
+    internal fun estimate(
+        problem: BakedProblem,
+        config: ApproxCountConfig,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Estimate {
+        val result = count(problem, config, relaxation)
         return result.copy(count = result.count.copy(semantics = problem.semantics))
     }
 
-    private fun count(problem: BakedProblem, config: ApproxCountConfig): Estimate {
+    private fun count(
+        problem: BakedProblem,
+        config: ApproxCountConfig,
+        relaxation: BacktrackRelaxationProvider?,
+    ): Estimate {
         val cancellation = config.cancellation
         if (cancellation()) return undecided(0L)
-        val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation)
+        val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation, relaxation)
         if (cancellation()) return undecided(0L)
         val eps = config.epsilon
         val thresh = threshold(eps)

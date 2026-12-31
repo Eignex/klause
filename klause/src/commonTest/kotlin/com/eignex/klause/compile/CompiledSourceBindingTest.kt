@@ -8,6 +8,7 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.model.FloatLinearConstraint
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.IntCmpOp
@@ -131,7 +132,8 @@ class CompiledSourceBindingTest {
         }
         val compiled = schema.compile(semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous))
 
-        val point = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+        val point = BacktrackSolver.withLp(compiled.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).single()
 
         assertNull(compiled.decode(schema.x, point))
         assertEquals(0.0, compiled.decode(schema.x.value, point))
