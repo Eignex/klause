@@ -20,7 +20,7 @@ internal fun corpusMirrorPublication(id: String, sha: ByteArray, fallback: URI):
     require(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1") && uri.userInfo == null)
     val checksum = HexFormat.of().formatHex(sha)
     val signature = MirrorSignature("PUT", "corpus-packs/$id.tar", checksum)
-    val body = Json.encodeToString(MirrorSignature.serializer(), signature).toByteArray()
+    val body = Json.encodeToString(signature).toByteArray()
     val connection = uri.toURL().openConnection() as HttpURLConnection
     try {
         connection.requestMethod = "POST"

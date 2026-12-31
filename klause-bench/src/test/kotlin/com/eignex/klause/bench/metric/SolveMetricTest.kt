@@ -8,7 +8,6 @@ import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.catalog.corpus
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.ResolvedProblem
-import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
@@ -17,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -26,13 +26,13 @@ class SolveMetricTest {
     @Test
     fun `a source solve should record the direction reported by the CLI`() {
         val source = ProblemRef("simple", Format.AMPL_NL, corpus("nl/simple.nl"), Category.CSP, Expected.Sat)
-        val resolved = ResolvedProblem(source, lazy { error("the CLI owns source parsing") })
+        val resolved = ResolvedProblem(source)
         val invocation = SolverInvocation.Result(
             true, 2.0, null, proven = true, stats = mapOf("sourceObjectiveSense" to "MAXIMIZE"),
             stdout = SolverOutput.Text("v x0=2 x1=0\n"), command = "cli",
         )
 
-        val (record, _) = solve(resolved) { invocation }
+        val record = solve(resolved) { invocation }
 
         assertEquals("optimize" to true, record.kind to record.maximize)
     }
@@ -44,7 +44,7 @@ class SolveMetricTest {
             null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""), command = "cli",
         )
 
-        val (record, _) = solve(ResolvedProblem(source, lazy { error("the CLI owns source parsing") })) {
+        val record = solve(ResolvedProblem(source)) {
             throw SolverInvocation.Failure(invocation, "invalid NL input")
         }
 
@@ -59,7 +59,7 @@ class SolveMetricTest {
             exactObjective = "2",
         )
 
-        val (record, _) = solve { invocation }
+        val record = solve { invocation }
 
         assertEquals(true, record.feasible)
         assertEquals("2", record.exactObjective)
@@ -76,8 +76,8 @@ class SolveMetricTest {
     ) {
         val source = root.resolve("input.smt2").apply { writeText("(check-sat)\n") }
         val ref = ProblemRef("smt", Format.SMTLIB, ProblemSource.Prepared(source), Category.CSP, Expected.Unknown)
-        val entry = ResolvedProblem(ref, lazy { error("source parsing must stay lazy") }, optimizes = false)
-        val (record, _) = SolveMetric.solve(entry, SolverInvocation.Settings(completeAssignment = true),
+        val entry = ResolvedProblem(ref)
+        val record = SolveMetric.solve(entry, SolverInvocation.Settings(completeAssignment = true),
             Budget(1000), "now", "fixture", installedBuild = { null }, invoke = { _, _, _, _ ->
                 SolverInvocation.Result(true, null, null, proven = false,
                     stats = if (kind == "unsupported")
@@ -97,7 +97,7 @@ class SolveMetricTest {
     fun `a solve should retain the emitted numerical policy without inventing absent declarations`(declared: Boolean) {
         val text = "{\"schema\":\"mps-decimal-semantics-v1\",\"effective\":{\"objective\":\"exact\"}}"
             .takeIf { declared }
-        val (record, _) = solve {
+        val record = solve {
             SolverInvocation.Result(
                 true, null, null, proven = false,
                 stats = text?.let { mapOf("numericalSemantics" to it) }.orEmpty(),
@@ -113,7 +113,7 @@ class SolveMetricTest {
     fun `a proved optimum should carry its bound only when it holds within the optimality gap`(gap: Boolean) {
         val tolerance = "{\"declared\":{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"},\"effective\":null}"
         val status = if (gap) "gap-optimum" else "attained-optimum"
-        val (record, _) = solve {
+        val record = solve {
             SolverInvocation.Result(
                 true, 10.0, null, proven = true,
                 stats = mapOf("optimalityTolerance" to tolerance, "optimizationStatus" to status,
@@ -165,24 +165,16 @@ class SolveMetricTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
-    fun `solver stdout is kept in one file with or without a capture directory`(captured: Boolean) {
-        val out = File("out")
-        val capture = out.resolve("report")
+    fun `solver stdout starts clean with or without a capture directory`(captured: Boolean, @TempDir out: File) {
+        val capture = out.resolve("report").apply { mkdirs() }
         val settings = SolverInvocation.Settings(captureDirectory = capture.takeIf { captured })
+        val previous = if (captured) capture.resolve("cli.stdout") else out.resolve("fam_inst.out")
+        previous.writeText("previous result")
 
-        val stdout = SolveMetric.stdoutFile(settings, out, "fam_inst")
+        val stdout = SolveMetric.prepareStdout(settings, out, "fam_inst")
 
-        assertEquals(if (captured) capture.resolve("cli.stdout") else out.resolve("fam_inst.out"), stdout)
-    }
-
-    @Test
-    fun `a declined model should be recorded as unsupported with its reason`() {
-        val failure = IllegalStateException(
-            "load failed",
-            UnsupportedFlatZincException("unbounded `float` not supported", 3, 1),
-        )
-
-        assertEquals(setOf("unsupported"), failureRecord(failure).stats.keys)
+        assertEquals(previous, stdout)
+        assertFalse(stdout.exists())
     }
 
     @Test
@@ -206,7 +198,7 @@ class SolveMetricTest {
 
     @Test
     fun `a solve should retain complete subprocess diagnostics`() {
-        val (result, _) = solve {
+        val result = solve {
             SolverInvocation.Result(
                 null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""),
                 command = "cli", stderr = DIAGNOSTICS, stderrComplete = true,
@@ -227,14 +219,13 @@ class SolveMetricTest {
             compiledInputHashes = mapOf("flatzinc" to "retained-input"),
         )
 
-        val (result, raw) = solve { throw SolverInvocation.Failure(invocation, "failed") }
+        val result = solve { throw SolverInvocation.Failure(invocation, "failed") }
 
         assertEquals("7", result.stats["exit"])
         assertNotNull(result.stats["errorClass"])
         assertEquals(invocation.stderrCapture, result.stderrCapture)
         assertEquals(invocation.compiledInputHashes, result.compiledInputHashes)
         assertEquals(invocation.stderr, result.stderr)
-        assertEquals(SolverOutput.Text("partial\n"), raw)
     }
 
     @ParameterizedTest
@@ -249,7 +240,7 @@ class SolveMetricTest {
             stdout = SolverOutput.Text("v X=1\n"), command = "cli", elapsedMs = 7,
         )
 
-        val (record, raw) = SolveMetric.solve(
+        val record = SolveMetric.solve(
             entry(), settings, budget, "now", "fixture",
             installedBuild = {
                 nanos += 30_000_000
@@ -271,7 +262,6 @@ class SolveMetricTest {
         assertEquals("7", record.stats["sourceInvocationMs"])
         assertEquals(7L, record.elapsedMs)
         assertEquals(10000L, record.budgetMs)
-        assertEquals(invocation.stdout, raw)
         assertEquals(fails, "errorClass" in record.stats)
     }
 
@@ -288,7 +278,7 @@ class SolveMetricTest {
             Category.OPTIMIZATION,
             Expected.Unknown,
         )
-        return ResolvedProblem(mps, lazy { error("source parsing must stay lazy") })
+        return ResolvedProblem(mps)
     }
 
     private companion object {

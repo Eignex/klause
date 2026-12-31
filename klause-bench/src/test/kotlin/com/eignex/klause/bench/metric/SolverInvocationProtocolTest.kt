@@ -316,23 +316,4 @@ class SolverInvocationProtocolTest {
         assertEquals(SolverOutput.Text("sat\n$model\n"), result.stdout)
         assertEquals(model, SolveEvidence.finalWitness(Format.SMTLIB, result.stdout))
     }
-
-    @Test
-    fun `competition objectives should parse decimal exponent and large finite fractions`() {
-        val huge = "1" + "0".repeat(400)
-        val cases = listOf("-2.5" to -2.5, "1e2" to 100.0, "+1/-4" to -0.25, "$huge/$huge" to 1.0)
-
-        cases.forEach { (source, expected) ->
-            assertEquals(expected, SolverInvocation.parsePbObjective(source), source)
-        }
-    }
-
-    @Test
-    fun `competition objectives should reject malformed and nonfinite fractions`() {
-        val cases = listOf("1/0", "1//2", "1.0/2", "NaN", "Infinity", "1e999", "1${"0".repeat(400)}/1")
-
-        cases.forEach { source ->
-            assertNull(SolverInvocation.parsePbObjective(source), source)
-        }
-    }
 }

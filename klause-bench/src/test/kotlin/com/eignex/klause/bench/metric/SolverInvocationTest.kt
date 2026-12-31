@@ -1,12 +1,7 @@
 package com.eignex.klause.bench.metric
 
-import com.eignex.klause.bench.catalog.Category
-import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
-import com.eignex.klause.bench.catalog.ProblemRef
-import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
@@ -80,10 +75,7 @@ class SolverInvocationTest {
                 setExecutable(true)
             }
             val source = root.resolve("source.cnf")
-            val ref = ProblemRef("source", Format.DIMACS, ProblemSource.Prepared(source), Category.CSP,
-                Expected.Unknown)
-            val entry = ResolvedProblem(ref, lazy { error("command construction must not parse the source") })
-            return SolverInvocation.klauseCommand(entry, settings, Budget(1000), false, source, executable)
+            return SolverInvocation.klauseCommand(Format.DIMACS, settings, Budget(1000), false, source, executable)
         } finally {
             root.deleteRecursively()
         }

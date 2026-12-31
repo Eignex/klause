@@ -4,15 +4,11 @@ import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.ProblemSets
 import com.eignex.klause.bench.lab.LabSettings
-import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.klause.bench.metric.SolveMetric
-import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.MZN_COMPATIBILITY_POLICY
-import com.eignex.klause.bench.runner.MiniZincCompatibility
 import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
@@ -21,7 +17,6 @@ import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.solver.plan.FiniteEngine
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
@@ -29,7 +24,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlin.system.exitProcess
 
-/** Bench commands klause-lab runs: `select`, `solve-one`, `provenance` and `corpus`. */
+/** Bench commands klause-lab runs: `select`, `solve-one` and `corpus`. */
 object BenchCli {
     private const val MIB = 1024L * 1024
 
@@ -54,18 +49,12 @@ object BenchCli {
 
             "solve-one" -> solveOne(args.drop(1))
 
-            "provenance" -> {
-                val output = args.drop(1).singleOrNull()?.takeIf { it.startsWith("out=") }?.substringAfter('=')
-                require(!output.isNullOrBlank()) { "Use provenance out=<file>" }
-                InstalledBuild.writeManifest(File(output))
-            }
-
             "corpus" -> corpus(args.drop(1))
 
             else ->
                 error(
                     "unknown command '$cmd' " +
-                        "(commands: select, solve-one, provenance, corpus, list)",
+                        "(commands: select, solve-one, corpus, list)",
                 )
         }
     }
@@ -111,7 +100,7 @@ object BenchCli {
 
     private fun mibColumn(bytes: Long): String = "${bytes / MIB} MiB".padStart(MIB_COLUMN_WIDTH)
 
-    // Resolving a dynamic suite fetches its collection. `files=true` materializes plain model and data files and
+    // `files=true` materializes plain model and data files and
     // MiniZinc includeDirs, so a runner outside the bench can solve the instance.
     private fun printSelection(filterArgs: List<String>) {
         val f = filterArgs.filter { "=" in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
@@ -126,10 +115,6 @@ object BenchCli {
                 put("family", selected.family.substringAfter(':'))
                 put("format", selected.ref.format.name)
                 put("category", selected.ref.category.name)
-                if (selected.suite == "mzn-bench-compatible-v1" && f["set"] == null) {
-                    put("selectionPolicy", MZN_COMPATIBILITY_POLICY)
-                    put("compilerIdentity", Reports.json.encodeToJsonElement(MiniZincCompatibility.compiler))
-                }
                 if (files) {
                     val model = CorpusFetcher.resolve(selected.ref.source)
                     val data = selected.ref.data?.let(CorpusFetcher::resolve)
@@ -143,7 +128,7 @@ object BenchCli {
                     }
                 }
                 if (features) {
-                    InstanceClassifier.classify(selected.ref)?.let { feat ->
+                    InstanceClassifier.classify(selected.ref, collectionOf(selected.ref))?.let { feat ->
                         put("structure", feat.structure)
                         put("logic", feat.logic)
                         putJsonArray("themes") { feat.themes.sorted().forEach { add(it) } }
@@ -182,7 +167,7 @@ object BenchCli {
         val budget = f["timeout"]?.toLongOrNull()?.let { Budget(it) } ?: Budget()
         val record = SolveMetric.solveOne(ref, budget, settings, File(out))
         File(out, "${Reports.fileStem(ref.name)}.json")
-            .writeText(Reports.json.encodeToString(SolveRecord.serializer(), record))
+            .writeText(Reports.json.encodeToString(record))
         println("${record.problem}: feasible=${record.feasible} objective=${record.objective} proven=${record.proven}")
     }
 
@@ -229,18 +214,12 @@ object BenchCli {
             seed = f["seed"]?.toLongOrNull(),
             maxInstances = f["max"]?.toIntOrNull(),
             balanceFormats = balanceFormats,
-            compatible = { candidate ->
-                f["set"] != null || candidate.suite != "mzn-bench-compatible-v1" || compatible(candidate)
-            },
             accept = { wantCop == null || ProblemKind.isCop(it) == wantCop },
         )
         val shard = f["shard"]?.let(LabSettings::parseShard) ?: return selected
         val (shardIndex, shardCount) = shard
         return selected.filterIndexed { index, _ -> index % shardCount == shardIndex - 1 }
     }
-
-    private fun compatible(candidate: SelectedProblem): Boolean =
-        MiniZincCompatibility.admit(candidate.suite, candidate.ref)
 
     // A set is selected whole: no suite's default per-family cap applies, only an explicit `per-family`.
     private fun setProblems(names: List<String>, suites: Set<String>?): List<SelectedProblem> {
@@ -264,7 +243,7 @@ object BenchCli {
     }
 
     private fun expandSuiteIds(token: String): List<String> = when (token) {
-        "core" -> Targets.IN_PROCESS_CORE
+        "core" -> listOf("dimacs-core", "opb-core", "schema-core")
         else -> listOf(token)
     }
 
@@ -292,12 +271,11 @@ object BenchCli {
             |Usage:
             |  bench select [filters…]               the selection as JSON lines (suite, problem, collection, …)
             |  bench solve-one suite= problem= out=<dir> […]   solve one instance with klause-cli, writing its record
-            |  bench provenance out=<file>           capture installed build/runtime once for immutable campaigns
             |  bench corpus compress [<dir>]         zstd-compress the plain instances in the corpus cache, in place
             |  bench corpus gc | corpus status       apply the corpus cache cap, or list the cached collections
             |  bench list [<suite>]                  list suites, or problems in a suite
             |
-            |select:    suite=a,b (suite=core = in-process core) set=a,b kind=cop|csp category=SAT,OPTIMIZATION
+            |select:    suite=a,b (core = DIMACS, OPB, schema) set=a,b kind=cop|csp category=SAT,OPTIMIZATION
             |           tag=… name=<glob>[,…] (comma=OR) per-family=N max=N seed=N balance=format
             |           files=true (model/data/includeDirs) features=true (structure/logic/themes)
             |solve-one: engine=${engineLabels()} processors=N solver-seed=N timeout=<ms>

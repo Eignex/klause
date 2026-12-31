@@ -29,19 +29,6 @@ internal class CorpusMirror(private val root: URI, private val downloads: Corpus
             upload(id, archive)
         }
 
-    // Stored as `<id>.index.tar` (a tar holding one `index.json`) so it shares the pack key space the signer already
-    // grants, and is read without the pack.
-    fun index(id: String, scratch: File): CorpusIndex? = withArchive(scratch, ".mirror-index-") { archive ->
-        if (!fetched(indexId(id), archive)) return null
-        TarArchiveInputStream(Files.newInputStream(archive)).use { tar ->
-            val entry = requireNotNull(tar.nextEntry) { "empty corpus index pack" }
-            require(entry.isFile && entry.name == INDEX_ENTRY && entry.size in 0..MAX_INDEX_BYTES)
-            val text = String(tar.readNBytes(entry.size.toInt()))
-            require(tar.nextEntry == null) { "corpus index pack holds more than its index" }
-            CorpusIndex.decode(text).also { require(it.collection == id) { "corpus index names another collection" } }
-        }
-    }
-
     // The index must describe the pack stored for its collection.
     fun publishIndex(index: CorpusIndex, scratch: File): Boolean =
         withArchive(scratch, ".mirror-index-") { archive ->
@@ -164,7 +151,6 @@ internal class CorpusMirror(private val root: URI, private val downloads: Corpus
 
     private companion object {
         const val MAX_BYTES = 32L * 1024 * 1024 * 1024
-        const val MAX_INDEX_BYTES = 256L * 1024 * 1024
         const val INDEX_ENTRY = "index.json"
     }
 }

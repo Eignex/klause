@@ -4,6 +4,7 @@ import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
@@ -28,6 +29,18 @@ class LabRuntimeTest {
         val expected = if (tier.isEmpty()) preflight else preflight + "\"-XX:TieredStopAtLevel=$tier\""
         assertEquals(expected, cli)
         assertTrue(preflight.none { "TieredStopAtLevel" in it })
+    }
+
+    @ParameterizedTest
+    @CsvSource("none,false", "resources,false", "jfr,true", "compilation,true", "compilation+log,true")
+    fun `CLI recording is requested only for profiling measurements`(measurement: String, recording: Boolean) {
+        val settings = LabSettings(mapOf("measurement" to measurement))
+        val case = BenchCase("case", settings.caseParameters("cp", 7), settings.resources())
+
+        LabRuntime.environment(case, BenchContext(worktree, worktree = worktree))
+
+        val args = Files.readString(worktree.resolve("cli.args"))
+        assertEquals(recording, "StartFlightRecording=filename=$worktree/report/cli.jfr," in args)
     }
 
     @ParameterizedTest

@@ -13,7 +13,7 @@ import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.Runners
+import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.lab.bench.*
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -28,9 +28,6 @@ internal object NativeLpSuite : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> = KlauseLabSuite.plan(request).map { case ->
         require(Format.valueOf(case.attributes.getValue("format")) in setOf(Format.MPS, Format.SMTLIB)) {
-            "Native LP qualification requires original MPS or SMT-LIB"
-        }
-        require("mpsTransform" !in case.attributes) {
             "Native LP qualification requires original MPS or SMT-LIB"
         }
         require(case.parameters["input-only"] != "true") { "Native LP qualification executes the original source" }
@@ -102,13 +99,13 @@ internal object NativeLpSuite : BenchSuite {
             identity = NativeCliBuild.capture(harness = NativeCliBuild.harnessIdentity(),
                 environment = System.getenv() + ("KLAUSE_DEBUG" to p.getValue("debug")))
             SolverInvocation.klauseCliDefect(executable)?.let { error(it) }
-            val entry = Runners.resolve(ref, settings.exact)
+            val entry = ResolvedProblem(ref)
             SolveMetric.solve(entry, settings, budget, timestamp, sha, installedBuild = { identity },
                 invoke = { current, options, allowance, optimize ->
                     SolverInvocation.runCli(current, options, allowance, optimize, executable) { argv ->
                         ProcessBuilder(argv).apply { environment()["KLAUSE_DEBUG"] = p.getValue("debug") }.start()
                     }.copy(buildProvenance = identity)
-                }).first
+                })
         }.getOrElse { failure ->
             SolveMetric.loadFailureRecord(ref, settings, budget, timestamp, sha, failure).copy(
                 buildProvenance = identity,
