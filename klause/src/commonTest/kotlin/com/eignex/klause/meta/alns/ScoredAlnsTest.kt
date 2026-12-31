@@ -26,6 +26,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.pipeline.withContinuousSupport
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -283,7 +284,8 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     private fun repairing(problem: BakedProblem, objective: Objective): Alns {
         val scored = ScoredAlns(objective, problem)
         return Alns(
-            LocalSearchSolver(problem), scored.destroyOperators, listOf(BacktrackRepair()), minDestroyFraction = 1.0,
+            LocalSearchSolver(problem).withContinuousSupport(),
+            scored.destroyOperators, listOf(BacktrackRepair()), minDestroyFraction = 1.0,
             maxDestroyFraction = 1.0, maxIterations = 3, flipsPerIteration = 100L, rng = Random(1),
             backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 1L), scored = scored,
         )
