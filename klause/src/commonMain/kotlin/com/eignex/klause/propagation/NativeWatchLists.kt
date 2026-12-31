@@ -338,7 +338,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             materializationWork += work
             flat = promotedFlat(lit)
         }
-        val hadTail = index > capacity || learnedPrefixSize(lit) > 0
         var overflowEntries: LongArray? = null
         if (index < capacity) {
             if (flat == null) {
@@ -348,29 +347,27 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 flat[index] = entry
             }
             if (isLearned(entry)) {
-                if (!hadTail) work += noteTailAdded(lit)
+                if (learnedPrefixSize(lit) == 0) work += noteTailAdded(lit)
                 adjustLearnedPrefix(lit, 1)
                 work += 2L
             }
             work++
-        } else if (flat != null) {
-            val overflowIndex = index - capacity
-            if (!hadTail) work += noteTailAdded(lit)
-            updatePromotedTailCredit(flat.size, overflowIndex, overflowIndex + 1)
-            flat[index] = entry
-            work += logicalOverflowAppendWork(lit, overflowIndex, capacity)
         } else {
             val overflowIndex = index - capacity
-            val entries = ensureOverflowSlot(lit, overflowIndex)
-            if (!hadTail) work += noteTailAdded(lit)
+            if (overflowIndex == 0 && learnedPrefixSize(lit) == 0) work += noteTailAdded(lit)
             work += logicalOverflowAppendWork(lit, overflowIndex, capacity)
-            entries[overflowIndex] = entry
-            overflowEntries = entries
+            if (flat != null) {
+                updatePromotedTailCredit(flat.size, overflowIndex, overflowIndex + 1)
+                flat[index] = entry
+            } else {
+                overflowEntries = ensureOverflowSlot(lit, overflowIndex)
+                overflowEntries[overflowIndex] = entry
+            }
         }
         resize(lit, index + 1, capacity, previousSizeAndFlags)
         // Charge the bounded copy on append, outside funded reclamation.
         if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
-        if (flat == null && capacity > 0 && overflowEntries != null) {
+        if (capacity > 0 && overflowEntries != null) {
             val promoted = promoteIfMutated(lit, index + 1, capacity, overflowEntries, availableWork - work)
             materializationWork += promoted
             work += promoted
