@@ -326,7 +326,7 @@ class SpatialBnbNodeLpRetryTest {
             val rootBasis = assertNotNull(rootRes.basis)
             val left = childNode(1L, root, upper = false, ExactLpNumber.of(2L), rootBasis, rootRes)
             val right = childNode(
-                2L, root, upper = false, ExactLpNumber.of(BigFraction.of(9L, 4L)), rootBasis, rootRes,
+                2L, root, upper = false, ExactLpNumber.of(BigFraction.of(201L, 100L)), rootBasis, rootRes,
             )
 
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(left, ExecutionControl.Never))
