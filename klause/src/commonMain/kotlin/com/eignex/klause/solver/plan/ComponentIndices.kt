@@ -44,7 +44,7 @@ internal class ComponentIndices private constructor(
         val backing = backingValues
         return when {
             backing == null -> value >= rangeStart && value - rangeStart < size
-            sorted -> backing.binarySearch(value) >= 0
+            sorted -> binaryContains(backing, value)
             else -> linearContains(backing, value)
         }
     }
@@ -86,6 +86,21 @@ internal class ComponentIndices private constructor(
                 if (value < 0 || value >= count) return false
             }
             return true
+        }
+
+        private fun binaryContains(values: IntArray, target: Int): Boolean {
+            var low = 0
+            var high = values.size - 1
+            while (low <= high) {
+                val mid = (low + high) ushr 1
+                val value = values[mid]
+                when {
+                    value < target -> low = mid + 1
+                    value > target -> high = mid - 1
+                    else -> return true
+                }
+            }
+            return false
         }
 
         private fun linearContains(values: IntArray, target: Int): Boolean {
