@@ -228,19 +228,15 @@ internal class LpScalingView private constructor(
         } else {
             if ((!numericalMode && projectionLostNonzero(next)) || !next.objConstantD.isFinite()) return null
             for (i in rhs.indices) {
-                val value = checkedScale(next.rhsD(i), rowExponents[i], flushUnderflow = numericalMode)
+                val value = checkedScale(next.rhsD(i), rowExponents[i])
                 if (value.isNaN()) return null
                 nextRhs = refreshedRhsValue(rhs, nextRhs, i, value) { copied += it }
             }
             nextCost = cost.mapChangedOrNull(onCopy) {
-                checkedScale(next.costD(it), columnExponents[it] + costExponent, flushUnderflow = numericalMode)
+                checkedScale(next.costD(it), columnExponents[it] + costExponent)
             } ?: return null
-            nextLower = lower.mapChangedOrNull(onCopy) {
-                scaledLower(next, it, columnExponents, flushUnderflow = numericalMode)
-            } ?: return null
-            nextUpper = upper.mapChangedOrNull(onCopy) {
-                scaledUpper(next, it, columnExponents, flushUnderflow = numericalMode)
-            } ?: return null
+            nextLower = lower.mapChangedOrNull(onCopy) { scaledLower(next, it, columnExponents) } ?: return null
+            nextUpper = upper.mapChangedOrNull(onCopy) { scaledUpper(next, it, columnExponents) } ?: return null
         }
         return refreshedView(
             next,
@@ -318,18 +314,15 @@ internal class LpScalingView private constructor(
         val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
         if (!numericalMode && boundColumns.any { exactBoundLostNonzero(next, it) }) return null
         val nextLower = lower.withColumns(boundColumns, onCopy) { column ->
-            scaledLower(next, column, columnExponents, flushUnderflow = numericalMode).also {
-                if (it.isNaN()) return null
-            }
+            scaledLower(next, column, columnExponents).also { if (it.isNaN()) return null }
         }
         val nextUpper = upper.withColumns(boundColumns, onCopy) { column ->
-            scaledUpper(next, column, columnExponents, flushUnderflow = numericalMode).also {
-                if (it.isNaN()) return null
-            }
+            scaledUpper(next, column, columnExponents).also { if (it.isNaN()) return null }
         }
         val nextCost = cost.withColumns(costColumns, onCopy) { column ->
-            checkedScale(next.costD(column), columnExponents[column] + costExponent, flushUnderflow = numericalMode)
-                .also { if (it.isNaN()) return null }
+            checkedScale(next.costD(column), columnExponents[column] + costExponent).also {
+                if (it.isNaN()) return null
+            }
         }
         return TrackedRefreshResult(NumericalVectors(rhs, nextCost, nextLower, nextUpper), copied)
     }
@@ -356,9 +349,8 @@ internal class LpScalingView private constructor(
             val columnExponents = IntArray(model.numVars)
             if (costOnly) {
                 work += vectorWork(model)
-                val vectors = scaledVectors(
-                    model, rowExponents, columnExponents, preCostExp, flushUnderflow = numericalMode,
-                ) ?: return declined(LpScalingDecline.UNSAFE_TRANSFORM, work = work)
+                val vectors = scaledVectors(model, rowExponents, columnExponents, preCostExp)
+                    ?: return declined(LpScalingDecline.UNSAFE_TRANSFORM, work = work)
                 return buildCostOnlyView(
                     model, conditioning, sourceValues, rowExponents, columnExponents, vectors,
                     preCostExp, numericalMode, work,
@@ -391,9 +383,8 @@ internal class LpScalingView private constructor(
             }
             val costExp = objectiveCostExponent(model, columnExponents)
             work += costScanWork(model) + vectorWork(model)
-            val vectors = scaledVectors(
-                model, rowExponents, columnExponents, costExp, flushUnderflow = numericalMode,
-            ) ?: return declined(LpScalingDecline.UNSAFE_TRANSFORM, work = work)
+            val vectors = scaledVectors(model, rowExponents, columnExponents, costExp)
+                ?: return declined(LpScalingDecline.UNSAFE_TRANSFORM, work = work)
             val after = scaledConditioning.result()
             return LpScalingView(
                 model,
@@ -652,23 +643,18 @@ private fun scaledVectors(
     rowExponents: IntArray,
     columnExponents: IntArray,
     costExponent: Int = 0,
-    flushUnderflow: Boolean = false,
 ): NumericalVectors? {
     if (!model.objConstantD.isFinite()) return null
     val rhs = DoubleArray(model.m)
     for (i in rhs.indices) {
-        rhs[i] = checkedScale(model.rhsD(i), rowExponents[i], flushUnderflow)
+        rhs[i] = checkedScale(model.rhsD(i), rowExponents[i])
         if (rhs[i].isNaN()) return null
     }
     val cost = LpDoubleVector.buildOrNull(model.numVars) {
-        checkedScale(model.costD(it), columnExponents[it] + costExponent, flushUnderflow)
+        checkedScale(model.costD(it), columnExponents[it] + costExponent)
     } ?: return null
-    val lower = LpDoubleVector.buildOrNull(model.numVars) {
-        scaledLower(model, it, columnExponents, flushUnderflow)
-    } ?: return null
-    val upper = LpDoubleVector.buildOrNull(model.numVars) {
-        scaledUpper(model, it, columnExponents, flushUnderflow)
-    } ?: return null
+    val lower = LpDoubleVector.buildOrNull(model.numVars) { scaledLower(model, it, columnExponents) } ?: return null
+    val upper = LpDoubleVector.buildOrNull(model.numVars) { scaledUpper(model, it, columnExponents) } ?: return null
     return NumericalVectors(rhs, cost, lower, upper)
 }
 
@@ -687,27 +673,11 @@ private fun projectionLostNonzero(model: LpModel): Boolean {
 }
 
 // A bound scales inversely to its column; an infinite one is stored as 0.
-private fun scaledLower(
-    model: LpModel,
-    column: Int,
-    columnExponents: IntArray,
-    flushUnderflow: Boolean = false,
-): Double = if (model.hasFiniteLower(column)) {
-    checkedScale(model.lowerD(column), -columnExponents[column], flushUnderflow)
-} else {
-    0.0
-}
+private fun scaledLower(model: LpModel, column: Int, columnExponents: IntArray): Double =
+    if (model.hasFiniteLower(column)) checkedScale(model.lowerD(column), -columnExponents[column]) else 0.0
 
-private fun scaledUpper(
-    model: LpModel,
-    column: Int,
-    columnExponents: IntArray,
-    flushUnderflow: Boolean = false,
-): Double = if (model.hasFiniteUpper(column)) {
-    checkedScale(model.upperD(column), -columnExponents[column], flushUnderflow)
-} else {
-    0.0
-}
+private fun scaledUpper(model: LpModel, column: Int, columnExponents: IntArray): Double =
+    if (model.hasFiniteUpper(column)) checkedScale(model.upperD(column), -columnExponents[column]) else 0.0
 
 private fun requireMapped(value: Double, exponent: Int): Double {
     val mapped = checkedScale(value, exponent)
@@ -715,15 +685,13 @@ private fun requireMapped(value: Double, exponent: Int): Double {
     return mapped
 }
 
-// A valid transform is finite; NaN carries a decline without boxing every mapped entry.
-// In numerical mode, vector entries (RHS, costs, bounds) that underflow to zero or subnormal under
-// equilibration are flushed to 0.0 instead of declining scaling for the whole matrix.
-private fun checkedScale(value: Double, exponent: Int, flushUnderflow: Boolean = false): Double {
+// A valid transform is finite and normal; NaN carries a decline without boxing every mapped entry,
+// avoiding silent flushing of outward-rounded spatial bounds or subnormal vector entries to zero.
+private fun checkedScale(value: Double, exponent: Int): Double {
     if (!value.isFinite()) return Double.NaN
     if (value == 0.0 || exponent == 0) return value
     val scaled = scalePowerOfTwo(value, exponent)
-    if (!scaled.isFinite()) return Double.NaN
-    if (scaled == 0.0 || scaled.isSubnormal()) return if (flushUnderflow) 0.0 else Double.NaN
+    if (!scaled.isFinite() || scaled == 0.0 || scaled.isSubnormal()) return Double.NaN
     return if (scalePowerOfTwo(scaled, -exponent).toRawBits() == value.toRawBits()) scaled else Double.NaN
 }
 

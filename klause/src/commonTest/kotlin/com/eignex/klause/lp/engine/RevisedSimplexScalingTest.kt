@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
+import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
@@ -262,6 +263,95 @@ class RevisedSimplexScalingTest {
             assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 0)
             assertEquals(34.0 / 57.0, result.primal[0], 1e-7)
             assertEquals(23.0 / 57.0, result.primal[1], 1e-7)
+        }
+    }
+
+    @Test
+    fun `exact mode optimal residual check recovers from unscaled primal drift on scaled rows`() {
+        val scale = 1L shl 20
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 10L, cost = 1L)
+        val y = builder.addVar(0L, 10L, cost = 2L)
+        builder.addRow(intArrayOf(x, y), longArrayOf(scale, scale), Relation.GE, 3L * scale)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 2L), Relation.GE, 4L)
+        val model = builder.build(Sense.MINIMIZE)
+        var injected = false
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(numericalMode = false),
+            numericalMode = false,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun solveQuality(
+                        rhs: DoubleArray,
+                        solution: IndexedVector,
+                        transpose: Boolean,
+                    ): BasisSolveQuality = BasisSolveQuality(0.0, 0.0)
+
+                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.ftran(x, expectedDensity)
+                        if (delegate.updateCount > 0 && !x.retainForUpdate && x.count > 0) {
+                            injected = true
+                            val dense = x.toDoubleArray()
+                            dense[0] += 1e-9
+                            x.scatter(dense)
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(injected)
+            assertTrue(result.optimal)
+            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 0)
+            assertEquals(2.0, result.primal[0], 1e-12)
+            assertEquals(1.0, result.primal[1], 1e-12)
+        }
+    }
+
+    @Test
+    fun `numerical equilibrated optimal residual check does not amplify small row rounding`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 10.0, cost = 1.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(1e-12), Relation.GE, 0.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+        var injected = false
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(numericalMode = true),
+            numericalMode = true,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun solveQuality(
+                        rhs: DoubleArray,
+                        solution: IndexedVector,
+                        transpose: Boolean,
+                    ): BasisSolveQuality = BasisSolveQuality(0.0, 0.0)
+
+                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.ftran(x, expectedDensity)
+                        if (delegate.updateCount > 0 && !x.retainForUpdate && x.count > 0) {
+                            injected = true
+                            val dense = x.toDoubleArray()
+                            dense[0] += 1e-6
+                            x.scatter(dense)
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(injected)
+            assertTrue(result.optimal)
+            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingMetrics.sourcePrimalResidual <= 1e-7)
+            assertEquals(0, solver.lastMetrics.numericalRecoveryRefactorizations)
         }
     }
 
