@@ -38,8 +38,8 @@ internal class UnscoredCandidateCheck(
             }
             rows
         }
-        problem.factors.indices.filter { id ->
-            val factor = problem.factors[id]
+        val ids = IntArrayList()
+        for ((id, factor) in problem.factors.withIndex()) {
             val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: factor.scoringAssignmentCheck()
             val needsCheck = if (factor is GaussianXor && assignmentCheck != AssignmentCheckCapability.EXACT) {
                 factor.constraints.any { row ->
@@ -48,8 +48,9 @@ internal class UnscoredCandidateCheck(
                 }
             } else assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
                 selection?.requiresOriginalScoringCheck(id) == true
-            needsCheck && id !in enforcingPeers
-        }.toIntArray()
+            if (needsCheck && id !in enforcingPeers) ids.add(id)
+        }
+        ids.toIntArray()
     }
     private val unchecked = if (factorIds.isEmpty()) null else
         problem.withFactors(Array(factorIds.size) { problem.factors[factorIds[it]] })
