@@ -11,23 +11,23 @@ import com.eignex.util.collections.IntIntMap
 
 internal class ClauseInvariant private constructor(private val clause: Clause? = null) : Invariant {
 
-    private val litIndexByVar: IntIntMap? = clause?.takeIf {
+    private val literalByVar: IntIntMap? = clause?.takeIf {
         !it.tautological && it.literals.size > CLAUSE_LINEAR_SCAN_LIMIT
     }?.literals?.let { literals ->
         IntIntMap.build(
             keys = IntArray(literals.size) { Lit.variable(literals[it]) },
-            values = IntArray(literals.size) { it },
-            absent = -1,
+            values = literals,
+            absent = Lit.NONE,
         )
     }
 
     private fun clause(state: LocalSearchState, factorId: Int): Clause =
         clause ?: state.problem.factors[factorId] as Clause
 
-    private fun litIndexForVar(literals: IntArray, v: Int): Int {
-        litIndexByVar?.let { return it[v] }
-        for (i in literals.indices) if (Lit.variable(literals[i]) == v) return i
-        return -1
+    private fun literalForVar(literals: IntArray, v: Int): Int {
+        literalByVar?.let { return it[v] }
+        for (literal in literals) if (Lit.variable(literal) == v) return literal
+        return Lit.NONE
     }
 
     companion object {
@@ -69,7 +69,7 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
         when (state.intPayload[factorId]) {
-            0 -> if (litIndexForVar(clause(state, factorId).literals, boolVar) >= 0) -1 else 0
+            0 -> if (literalForVar(clause(state, factorId).literals, boolVar) != Lit.NONE) -1 else 0
             1 -> if (state.longPayload[factorId] == boolVar.toLong()) 1 else 0
             else -> 0
         }
@@ -77,9 +77,9 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val clause = clause(state, factorId)
         if (clause.tautological) return
-        val li = litIndexForVar(clause.literals, boolVar)
-        if (li < 0) return
-        state.intPayload[factorId] += if (litTrueInLsState(state, clause.literals, li)) 1 else -1
+        val lit = literalForVar(clause.literals, boolVar)
+        if (lit == Lit.NONE) return
+        state.intPayload[factorId] += if (Lit.evaluate(lit, state.assignment.boolValue(boolVar))) 1 else -1
         // Each variable occurs once. Toggling its id in the XOR reveals the sole survivor at count one.
         state.longPayload[factorId] = state.longPayload[factorId] xor boolVar.toLong()
     }
@@ -102,12 +102,11 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
     //  - `2→1`: the remaining true literal gains a break.
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
         val clause = clause(state, factorId)
-        val literals = clause.literals
         if (clause.tautological) return
-        val li = litIndexForVar(literals, flippedVar)
-        if (li < 0) return
+        val lit = literalForVar(clause.literals, flippedVar)
+        if (lit == Lit.NONE) return
         val newCount = state.intPayload[factorId]
-        val nowTrue = litTrueInLsState(state, literals, li)
+        val nowTrue = Lit.evaluate(lit, state.assignment.boolValue(flippedVar))
         val oldCount = if (nowTrue) newCount - 1 else newCount + 1
         when {
             oldCount == 0 && newCount == 1 -> {
@@ -130,10 +129,4 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
             }
         }
     }
-}
-
-private fun litTrueInLsState(state: LocalSearchState, literals: IntArray, idx: Int): Boolean {
-    if (idx < 0) return false
-    val lit = literals[idx]
-    return Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))
 }
