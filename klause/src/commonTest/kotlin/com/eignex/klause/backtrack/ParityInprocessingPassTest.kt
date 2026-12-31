@@ -361,4 +361,29 @@ class ParityInprocessingPassTest {
         val spent = session.work - beforeWork
         assertTrue(spent <= budgetLimit + 64L, "expected no table-growth overshoot beyond $budgetLimit, spent=$spent")
     }
+
+    @Test
+    fun `interrupted initial parity slice should preserve camouflaged recovery for later slice`() {
+        val g1 = intArrayOf(Lit.make(3, true), Lit.make(4, true))
+        val g2 = intArrayOf(Lit.make(5, false), Lit.make(6, true))
+        val g3 = intArrayOf(Lit.make(7, true), Lit.make(8, false))
+        val x0 = intArrayOf(Lit.make(0, true))
+        val x1 = intArrayOf(Lit.make(1, true))
+        val x2 = intArrayOf(Lit.make(2, true))
+        val problem = parityProblem(
+            9,
+            camouflagedXorClauses(listOf(x0, x1, g1), rhs = 0, subsumed = true),
+            camouflagedXorClauses(listOf(x2, g2, g3), rhs = 0, subsumed = true),
+            camouflagedXorClauses(listOf(g1, g2, g3), rhs = 0, subsumed = true),
+            camouflagedXorClauses(listOf(x0, x1, x2), rhs = 1, subsumed = true),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+        val pass = ParityInprocessingPass()
+
+        pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 20L), null)
+        assertFalse(session.isUnsatAtRoot)
+
+        pass.run(session, BacktrackParams(randomSeed = 0L), null)
+        assertTrue(session.isUnsatAtRoot)
+    }
 }

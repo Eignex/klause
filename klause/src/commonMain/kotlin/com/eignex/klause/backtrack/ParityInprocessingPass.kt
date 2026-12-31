@@ -26,7 +26,6 @@ internal class ParityInprocessingPass(
     override val spending = InprocessingSpending(InprocessingKind.Parity, tuning)
 
     private var initialAttempted = false
-    private var wideAttempted = false
     private var completedOnce = false
     private var lastScannedPins = -1
 
@@ -36,7 +35,6 @@ internal class ParityInprocessingPass(
 
     override fun reset() {
         initialAttempted = false
-        wideAttempted = false
         completedOnce = false
         lastScannedPins = -1
     }
@@ -65,8 +63,7 @@ internal class ParityInprocessingPass(
             .takeHighestOneBit()
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
-        val allowWide = session.problem.numIntVars == 0 && !wideAttempted
-        if (allowWide) wideAttempted = true
+        val allowWide = session.problem.numIntVars == 0 && !completedOnce
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
         val wideLits = if (allowWide) IntArrayList() else null
         val wideOffsets = if (allowWide) IntArrayList().apply { add(0) } else null
