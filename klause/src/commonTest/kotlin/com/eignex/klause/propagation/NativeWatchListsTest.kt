@@ -55,10 +55,13 @@ class NativeWatchListsTest {
         val start = watches.sourceStart(2)
         val capacity = watches.sourceCapacity(2, start)
         val size = watches.sizeForScan(2, capacity)
+        assertNull(watches.replacementPage(start))
 
         watches.swapRemoveScanned(2, 0, size, capacity, watches.borrowContiguous(2))
 
-        assertEquals(moved, watches.scanSplitPosting(2, 0, start, capacity))
+        val page = assertNotNull(watches.replacementPage(start))
+        assertEquals(moved, page[start and NATIVE_REPLACEMENT_MASK] and Long.MAX_VALUE)
+        assertNull(watches.borrowOverflow(2))
     }
 
     @Test
@@ -244,10 +247,12 @@ class NativeWatchListsTest {
 
     @Test
     fun `split scan should read prefix and grown overflow postings in order`() {
-        val watches = NativeWatchLists(arrayOf(
+        val clauses = arrayOf(
             Clause(intArrayOf(0, 2)),
             Clause(intArrayOf(0, 4, 6)),
-        ), 8)
+        )
+        val seed = NativeWatchSeed(clauses, 8)
+        val watches = NativeWatchLists(seed)
         val overflow = LongArray(25) { packNativeWatch(it + 2, 6) }
         for (entry in overflow) watches.append(0, entry)
         val start = watches.sourceStart(0)
@@ -255,7 +260,18 @@ class NativeWatchListsTest {
         val size = watches.sizeForScan(0, capacity)
 
         assertNull(watches.borrowContiguous(0))
-        val scanned = LongArray(size) { watches.scanSplitPosting(0, it, start, capacity) }
+        assertNull(watches.replacementPage(start))
+        val handlePage = seed.handlePage(start)
+        val overflowArr = assertNotNull(watches.borrowOverflow(0))
+        val scanned = LongArray(size) { idx ->
+            if (idx < capacity) {
+                val h = handlePage[(start + idx) and NATIVE_POSTING_MASK]
+                val row = clauses[h].literals
+                packNativeWatch(h, if (row[0] == 0) row[1] else row[0], binary = row.size == 2)
+            } else {
+                overflowArr[idx - capacity]
+            }
+        }
 
         val expected = longArrayOf(
             packNativeWatch(0, 2, binary = true),
@@ -283,19 +299,20 @@ class NativeWatchListsTest {
 
         watches.swapRemoveScanned(0, 2, 4, capacity, flat)
         assertEquals(3, watches.size(0))
-        assertEquals(secondOverflow, watches.scanSplitPosting(0, 2, start, capacity))
+        assertEquals(secondOverflow, assertNotNull(watches.borrowOverflow(0))[0])
 
         watches.markLearnedRetired(0)
         watches.swapRemoveScanned(0, 0, 3, capacity, flat)
         assertEquals(2, watches.size(0))
         assertTrue(watches.sizeForScan(0, capacity) < 0)
-        assertEquals(secondOverflow, watches.scanSplitPosting(0, 0, start, capacity))
-        assertEquals(packNativeWatch(1, 4, binary = true), watches.scanSplitPosting(0, 1, start, capacity))
+        assertNull(watches.borrowOverflow(0))
+        assertEquals(secondOverflow, watches[0, 0])
+        assertEquals(packNativeWatch(1, 4, binary = true), watches[0, 1])
 
         watches.swapRemoveScanned(0, 0, 2, capacity, flat)
         assertEquals(1, watches.size(0))
         assertEquals(1, watches.sizeForScan(0, capacity))
-        assertEquals(packNativeWatch(1, 4, binary = true), watches.scanSplitPosting(0, 0, start, capacity))
+        assertEquals(packNativeWatch(1, 4, binary = true), watches[0, 0])
     }
 
     @Test
@@ -450,5 +467,55 @@ class NativeWatchListsTest {
         val afterTailResetWork = watches.append(0, packNativeWatch(32, 6))
 
         assertEquals(firstSecondBlockWork, afterTailResetWork)
+    }
+
+    @Test
+    fun `source handle pages should span multi page prefixes for plain and compact seeds`() {
+        val count = NATIVE_POSTING_SIZE + NATIVE_REPLACEMENT_SIZE + 17
+        val clauses = Array(count) { idx -> Clause(intArrayOf(0, 2 + 2 * (idx and 15))) }
+        for (shared in listOf(false, true)) {
+            val seed = NativeWatchSeed(clauses, 36, shared = shared)
+            val watches = NativeWatchLists(seed)
+            val start = watches.sourceStart(0)
+            val capacity = watches.sourceCapacity(0, start)
+            assertEquals(count, capacity)
+            assertEquals(shared, seed.isCompact)
+
+            var wi = 0
+            while (wi < capacity) {
+                val offset = start + wi
+                assertNull(watches.replacementPage(offset))
+                val repSlot = offset and NATIVE_REPLACEMENT_MASK
+                val spanEnd = minOf(capacity, wi + (NATIVE_REPLACEMENT_SIZE - repSlot))
+                val handlePage = seed.handlePage(offset)
+                val handleBias = (offset and NATIVE_POSTING_MASK) - wi
+                while (wi < spanEnd) {
+                    val slot = wi + handleBias
+                    val handle = if (seed.isCompact) readCompactPostingHandle(handlePage, slot) else handlePage[slot]
+                    assertEquals(wi, handle, "shared=$shared wi=$wi")
+                    wi++
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `lazy replacement pages should allocate only the mutated page and leave siblings null`() {
+        val count = NATIVE_REPLACEMENT_SIZE * 2 + 10
+        val clauses = Array(count) { idx -> Clause(intArrayOf(0, 2 + 2 * (idx and 7))) }
+        val watches = NativeWatchLists(NativeWatchSeed(clauses, 20, shared = true))
+        val start = watches.sourceStart(0)
+        val mutatedIndex = NATIVE_REPLACEMENT_SIZE + 3
+        val replacement = packNativeWatch(count, 4)
+
+        watches[0, mutatedIndex] = replacement
+
+        assertNull(watches.replacementPage(start))
+        val page = assertNotNull(watches.replacementPage(start + mutatedIndex))
+        assertEquals(replacement, page[(start + mutatedIndex) and NATIVE_REPLACEMENT_MASK] and Long.MAX_VALUE)
+        assertEquals(0L, page[(start + NATIVE_REPLACEMENT_SIZE) and NATIVE_REPLACEMENT_MASK])
+        assertNull(watches.replacementPage(start + NATIVE_REPLACEMENT_SIZE * 2))
+        assertEquals(packNativeWatch(NATIVE_REPLACEMENT_SIZE, 2, binary = true), watches[0, NATIVE_REPLACEMENT_SIZE])
+        assertTrue(page[(start + NATIVE_REPLACEMENT_SIZE) and NATIVE_REPLACEMENT_MASK] < 0L)
     }
 }

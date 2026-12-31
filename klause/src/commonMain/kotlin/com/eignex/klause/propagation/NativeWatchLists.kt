@@ -12,11 +12,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         private set
     private val baseCount: Int get() = seed.baseCount
     private val sizes = PagedIntColumn(literalCount)
-    private val replacementPageCount = ((seed.postingCount + REPLACEMENT_MASK) ushr REPLACEMENT_SHIFT).toInt()
+    private val replacementPageCount =
+        ((seed.postingCount + NATIVE_REPLACEMENT_MASK) ushr NATIVE_REPLACEMENT_SHIFT).toInt()
     private val replacements = arrayOfNulls<LongArray>(replacementPageCount)
 
-    private fun replacementPageSize(page: Int): Int =
-        minOf(REPLACEMENT_SIZE.toLong(), seed.postingCount - (page.toLong() shl REPLACEMENT_SHIFT)).toInt()
+    private fun replacementPageSize(page: Int): Int = minOf(
+        NATIVE_REPLACEMENT_SIZE.toLong(),
+        seed.postingCount - (page.toLong() shl NATIVE_REPLACEMENT_SHIFT),
+    ).toInt()
 
     private class ContiguousPage(size: Int) {
         val entries = arrayOfNulls<LongArray>(size)
@@ -135,6 +138,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     fun borrowContiguous(lit: Int): LongArray? =
         promotedFlat(lit) ?: if (capacity(lit) == 0 && overflow.isNotEmpty()) overflow[lit] else null
 
+    fun borrowOverflow(lit: Int): LongArray? = if (overflow.isNotEmpty()) overflow[lit] else null
+
+    fun replacementPage(offset: Int): LongArray? = replacements[offset ushr NATIVE_REPLACEMENT_SHIFT]
+
     private fun credit(words: Int, tailBytes: Long): Long = minOf(words.toLong() * Long.SIZE_BYTES, tailBytes)
 
     private fun fitsCopy(newBytes: Long): Boolean =
@@ -144,8 +151,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= NATIVE_CONTIGUOUS_BYTE_BUDGET
 
     private fun initialAt(lit: Int, offset: Int): Long {
-        val page = replacements[offset ushr REPLACEMENT_SHIFT] ?: return seed.posting(lit, offset)
-        val slot = offset and REPLACEMENT_MASK
+        val page = replacements[offset ushr NATIVE_REPLACEMENT_SHIFT] ?: return seed.posting(lit, offset)
+        val slot = offset and NATIVE_REPLACEMENT_MASK
         val entry = page[slot]
         if (entry != 0L) return entry and Long.MAX_VALUE
         // A private page can retain the decoded blocker without allocating storage on a read.
@@ -155,13 +162,13 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun setInitial(lit: Int, offset: Int, entry: Long) {
-        val index = offset ushr REPLACEMENT_SHIFT
+        val index = offset ushr NATIVE_REPLACEMENT_SHIFT
         val page = replacements[index] ?: run {
             if (seed.posting(lit, offset) == entry) return
             LongArray(replacementPageSize(index)).also { replacements[index] = it }
         }
         // Valid packed watches have a nonnegative blocker and leave the high bit free.
-        page[offset and REPLACEMENT_MASK] = entry or Long.MIN_VALUE
+        page[offset and NATIVE_REPLACEMENT_MASK] = entry or Long.MIN_VALUE
     }
 
     private fun capacity(lit: Int): Int = if (lit < seed.literalCount) seed.capacity(lit) else 0
@@ -263,10 +270,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         else overflowAt(lit, index - capacity)
     }
 
-    // Keep the scan reader small enough to inline without holding an overflow reference.
-    fun scanSplitPosting(lit: Int, index: Int, sourceStart: Int, capacity: Int): Long =
-        if (index < capacity) initialAt(lit, sourceStart + index) else overflowAt(lit, index - capacity)
-
     private fun overflowAt(lit: Int, index: Int): Long = overflow[lit]!![index]
 
     fun prefixWriteWork(lit: Int, index: Int): Long {
@@ -279,7 +282,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun prefixWriteScratchBytes(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L
-        val page = (seed.start(lit) + index) ushr REPLACEMENT_SHIFT
+        val page = (seed.start(lit) + index) ushr NATIVE_REPLACEMENT_SHIFT
         return if (replacements[page] == null) replacementPageSize(page).toLong() * Long.SIZE_BYTES else 0L
     }
 
@@ -375,8 +378,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun paidPrefix(lit: Int, capacity: Int): Boolean {
         if (capacity == 0) return true
         val start = seed.start(lit)
-        val first = start ushr REPLACEMENT_SHIFT
-        val last = (start + capacity - 1) ushr REPLACEMENT_SHIFT
+        val first = start ushr NATIVE_REPLACEMENT_SHIFT
+        val last = (start + capacity - 1) ushr NATIVE_REPLACEMENT_SHIFT
         for (page in first..last) if (replacements[page] == null) return false
         return true
     }
@@ -629,19 +632,37 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         var removedLearned = false
         if (index < capacity) {
             val start = seed.start(lit)
+            val offset = start + index
+            val repPage = replacements[offset ushr NATIVE_REPLACEMENT_SHIFT]
             work += (if (size > capacity || learnedPrefixSize(lit) > 0) 4L else 0L) +
-                if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
-            val old = if (flat != null) flat[index] else initialAt(lit, start + index)
-            val moved = when {
-                flat != null -> flat[last]
-                last >= capacity -> overflow[lit]!![last - capacity]
-                else -> initialAt(lit, start + last)
+                if (repPage == null) 1L else 0L
+            val oldLearned = when {
+                flat != null -> isLearned(flat[index])
+                repPage != null -> {
+                    val entry = repPage[offset and NATIVE_REPLACEMENT_MASK]
+                    entry != 0L && isLearned(entry)
+                }
+                else -> false
             }
-            if (flat != null) flat[index] = moved else setInitial(lit, start + index, moved)
-            val delta = (if (last >= capacity && isLearned(moved)) 1 else 0) - (if (isLearned(old)) 1 else 0)
-            if (delta != 0) {
-                adjustLearnedPrefix(lit, delta)
-                if (delta < 0) removedLearned = true
+            if (index != last) {
+                val moved = when {
+                    flat != null -> flat[last]
+                    last >= capacity -> overflow[lit]!![last - capacity]
+                    else -> initialAt(lit, start + last)
+                }
+                when {
+                    flat != null -> flat[index] = moved
+                    repPage != null -> repPage[offset and NATIVE_REPLACEMENT_MASK] = moved or Long.MIN_VALUE
+                    else -> setInitial(lit, offset, moved)
+                }
+                val delta = (if (last >= capacity && isLearned(moved)) 1 else 0) - (if (oldLearned) 1 else 0)
+                if (delta != 0) {
+                    adjustLearnedPrefix(lit, delta)
+                    if (delta < 0) removedLearned = true
+                }
+            } else if (oldLearned) {
+                adjustLearnedPrefix(lit, -1)
+                removedLearned = true
             }
         } else if (flat != null) {
             flat[index] = flat[last]
@@ -792,10 +813,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private companion object {
-        const val REPLACEMENT_SHIFT = 7
-        const val REPLACEMENT_SIZE = 1 shl REPLACEMENT_SHIFT
-        const val REPLACEMENT_MASK = REPLACEMENT_SIZE - 1
-
         // One retirement bit per literal fits in a single word for the page.
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
@@ -833,6 +850,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             (size + 2L) * Long.SIZE_BYTES + size + Int.SIZE_BYTES
     }
 }
+
+// Replacement pages subdivide source handle pages (128 divides 1024), so one span never crosses either boundary.
+internal const val NATIVE_REPLACEMENT_SHIFT: Int = 7
+internal const val NATIVE_REPLACEMENT_SIZE: Int = 1 shl NATIVE_REPLACEMENT_SHIFT
+internal const val NATIVE_REPLACEMENT_MASK: Int = NATIVE_REPLACEMENT_SIZE - 1
 
 // Bit 31 of the low word flags binary clauses so BCP handles them directly from the inline blocker without
 // dereferencing clause storage or watch positions; bit 63 stays free for replacement-page presence.
