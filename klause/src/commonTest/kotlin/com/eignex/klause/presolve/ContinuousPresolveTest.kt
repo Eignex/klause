@@ -47,7 +47,10 @@ class ContinuousPresolveTest {
         assertTrue(clausesHold(reduced.problem.factors, values))
         reduced.rebuild.rebuildInto(values)
         assertTrue(clausesHold(source.factors, values))
-        assertTrue(budget.invocations.any { it.matrixAnalysis.isNotEmpty() })
+        val publishedRows = budget.invocations.sumOf { call ->
+            call.matrixAnalysis.filterKeys { it.startsWith("Published") && it.endsWith("NetRows") }.values.sum()
+        }
+        assertEquals(source.factors.size.toLong() - reduced.problem.factors.size, publishedRows)
         assertTrue(budget.invocations.sumOf { it.work } <= budget.spent())
     }
 

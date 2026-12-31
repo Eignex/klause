@@ -146,7 +146,8 @@ internal class ContinuousPresolve(
         val pass = task.pass
         val result = task.result
         val output = task.output
-        val stale = task.input !== current
+        val previous = current
+        val stale = task.input !== previous
         var retained = false
         var edits: MatrixReductions? = null
         var staleMiss = false
@@ -190,7 +191,6 @@ internal class ContinuousPresolve(
                         obs.record(PassOutcome.INFEASIBLE)
                     }
                     next != null -> {
-                        val previous = current
                         host.publish(next, obs)
                         if (!pass.keepsPriorDeductions(previous, next)) deductionEpoch++
                         fired.add(pass)
@@ -223,9 +223,23 @@ internal class ContinuousPresolve(
                         put("Accepted", 1L)
                         put("TrialNs", task.elapsed)
                         put("SnapshotWork", task.copied)
+                        // A worker can publish a completed prefix and still report an interruption.
+                        // Compare against the coordinator's last version, never the worker's snapshot.
+                        if (current !== previous) {
+                            val origin = if (stale) "Replay" else "Fresh"
+                            val partial = obs.interrupted || result?.interrupted == true
+                            val prefix = if (partial) "PublishedPartial$origin" else "Published$origin"
+                            put(prefix, 1L)
+                            put(prefix + "Work", task.budget.spent())
+                            put(prefix + "Fixed", obs.fixedColumns.toLong())
+                            put(prefix + "Narrowed", obs.narrowedColumns.toLong())
+                            put(prefix + "NetRows", previous.liveSlotCount.toLong() - current.liveSlotCount)
+                        }
                     } else {
                         put("Discarded", 1L)
                         put("DiscardedWork", task.budget.spent())
+                        if (staleMiss) put("DiscardedMissWork", task.budget.spent())
+                        if (edits != null) put("DiscardedEditWork", task.budget.spent())
                     }
                     if (stale) put("Stale", 1L)
                     if (covered) put("Covered", 1L)
