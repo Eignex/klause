@@ -10,12 +10,7 @@ import com.eignex.klause.cli.driver.attachedSourceSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.openInputText
-import com.eignex.klause.cli.output.BufferedArithmeticOutput
-import com.eignex.klause.cli.output.OutputProtocol
-import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SExpr
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.formats.smtlib.SmtCheckObserver
@@ -29,11 +24,9 @@ import com.eignex.klause.formats.smtlib.UnsupportedSmtException
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
@@ -124,20 +117,10 @@ internal object SmtLibMode : CliMode {
             val started = nowMillis()
             val solvable = loadSource(path, queryContext, snapshot, session.reproducibleResourceLimit)
             queryContext.loadElapsedMs = nowMillis() - started
-            val observations = ArrayList<String>()
-            val captured = SmtSessionOutput(
-                interpretation = { latestInterpretation },
-                comment = observations::add,
-                objective = { latestSourceObjective },
-                emitStatistics = context.statistics,
-            )
-            SolveCore.solve(
-                solvable,
-                queryContext,
-                captured.sourceQualified(queryContext.sourceSemantics, ";", observations::add),
-            )
+            val captured = output(context)
+            SolveCore.solve(solvable, queryContext, captured.qualified(queryContext.sourceSemantics))
             captured.onAllowanceStatistics(snapshot.openingStatistics)
-            return captured.result().copy(observations = observations)
+            return captured.result()
         }
 
         private fun createSession(
@@ -322,7 +305,8 @@ internal object SmtLibMode : CliMode {
             return solvable
         }
 
-        override fun output(context: RunContext): OutputProtocol = SmtLibOutput { latestSourceObjective }
+        override fun output(context: RunContext): SmtSessionOutput =
+            SmtSessionOutput({ latestInterpretation }, { latestSourceObjective }, context.statistics)
 
         private fun sessionQueryContext(
             base: RunContext,
@@ -608,53 +592,3 @@ private class SmtPrescanState {
 private fun parseNonNegativeSmtLong(text: String?): Long? = text?.takeIf {
     it.isNotEmpty() && (it.length == 1 || it[0] != '0') && it.all { ch -> ch in '0'..'9' }
 }?.toLongOrNull()
-
-internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { null }) : BufferedArithmeticOutput() {
-    override fun formatObjective(objective: Long): String =
-        sourceObjective()?.toString() ?: super.formatObjective(objective)
-
-    override fun formatExactObjective(objective: BigFraction): String =
-        sourceObjective()?.toString() ?: super.formatExactObjective(objective)
-
-    override fun formatContinuousObjective(objective: Double): String =
-        sourceObjective()?.toString() ?: super.formatContinuousObjective(objective)
-
-    private var optimize = false
-    private val optimization = SmtOptimizationOutput { println("; $it") }
-
-    override val commentPrefix: String = ";"
-    override val streamObjective: Boolean = true
-    override val streamFiniteWitness: Boolean = true
-    override val objectivePrefix: String = "; objective="
-
-    override fun begin(optimize: Boolean, maximize: Boolean) {
-        this.optimize = optimize
-        optimization.reset()
-    }
-
-    override fun onQuadraticResult(result: QuadraticOptimizationResult) = optimization.quadratic(result)
-
-    override fun onLinearResult(result: LinearOptimizationResult) = optimization.linear(result)
-
-    override fun arithmeticWitnessPreamble(): List<String> = listOf("sat")
-
-    override fun formatArithmeticObjective(objective: SourceValue): String = smtObjective(objective)
-
-    override fun completionMetadata(verdict: Verdict): List<String> =
-        if (optimize) listOf(optimization.completion(verdict)) else emptyList()
-
-    override fun statusLine(verdict: Verdict): String = smtStatus(verdict)
-
-    // SMT-LIB comments carry only headline search and exact-theory counters.
-    override fun keepStat(key: String): Boolean =
-        key in SMT_SEARCH_KEYS || key.startsWith("open") || key.startsWith("smt")
-
-    private companion object {
-        private val SMT_SEARCH_KEYS = setOf(
-            "lsMoves", "lsCompletions", "lsCompletionsRefuted", "lsCompletionsUndecided",
-            "lsCompletionsPrecheckRefuted", "lsCompletionsProviderRefuted", "lsCompletionsPostcheckRefuted",
-            "nodes", "failures", "propagations", "learned", "learnedMeanSize", "learnedMeanLbd", "relearned",
-            "nraDyadicAttempts", "nraDyadicBases", "nraCoupledWorkDeclines", "nraDyadicPreExtractionDeclines",
-        )
-    }
-}

@@ -6,7 +6,7 @@ import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.routeLinearSource
-import com.eignex.klause.cli.output.BufferedArithmeticOutput
+import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
@@ -227,7 +227,7 @@ internal class LinearSourceOutput(
     private val format: SourceFormat = SourceFormat.MPS,
     private val analytic: Boolean = false,
     enumerate: Boolean = false,
-) : BufferedArithmeticOutput(streamEnumeratedWitness = enumerate) {
+) : BufferedBestOutput(enumerate, supportsOptimization = true) {
     private fun witnessQualification(witness: LinearSourceWitness): String =
         if (numerical || !witness.exact) "$format source tolerance witness"
         else "exact $sourceScope $format source witness"
@@ -243,8 +243,6 @@ internal class LinearSourceOutput(
         quadratic = result
     }
 
-    override val streamObjective: Boolean = true
-
     override fun formatContinuousObjective(objective: Double): String = wholeOrDecimal(objective)
 
     override fun formatExactObjective(objective: BigFraction): String = formatNumber(objective, numerical)
@@ -253,7 +251,7 @@ internal class LinearSourceOutput(
     // admits on its equilibrated scale or the relative component admits, also prints a warning naming which can. The
     // witness lists the nonzero exponents of its rows that miss by more than the absolute tolerance, and none when no
     // such row has one, so a reader checks every other row against the absolute tolerance as written.
-    override fun arithmeticWitnessPreamble(): List<String> {
+    override fun witnessPreamble(): List<String> {
         val witness = sourceWitness() ?: return emptyList()
         if (witness.exact && !numerical) return listOf("c ${witnessQualification(witness)}")
         val violation = witness.violation.toDouble()
@@ -274,20 +272,16 @@ internal class LinearSourceOutput(
         return lines
     }
 
-    // A satisfaction run prints its point only at completion, with the same lines a streamed witness carries.
-    override fun completionWitnessPreamble(): List<String> = arithmeticWitnessPreamble()
-
-    override fun formatArithmeticObjective(objective: SourceValue): String = decimalObjectiveText(objective, numerical)
+    override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
+        incumbent(rendered, decimalObjectiveText(objective, numerical), stream = true)
+        return true
+    }
 
     override fun statusLine(verdict: Verdict): String {
-        val provesUnbounded = linearSource != null || analytic || quadratic is QuadraticOptimizationResult.Unbounded
-        return when (verdict) {
-            Verdict.OPTIMAL -> if (best == null) "s UNKNOWN" else "s OPTIMUM FOUND"
-            Verdict.SATISFIABLE, Verdict.BEST_FOUND -> if (best == null) "s UNKNOWN" else "s SATISFIABLE"
-            Verdict.UNBOUNDED -> if (best == null || !provesUnbounded) "s UNKNOWN" else "s UNBOUNDED"
-            Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-            Verdict.UNKNOWN -> "s UNKNOWN"
-        }
+        if (best == null && verdict.hasWitness) return "s UNKNOWN"
+        if (verdict != Verdict.UNBOUNDED) return super.statusLine(verdict)
+        val proved = linearSource != null || analytic || quadratic is QuadraticOptimizationResult.Unbounded
+        return if (proved) "s UNBOUNDED" else "s UNKNOWN"
     }
 
     override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
@@ -305,7 +299,8 @@ internal class LinearSourceOutput(
         val result = quadratic
         if (result is QuadraticOptimizationResult.UnattainedLimit) {
             return listOf("optimizationStatus=${result.sense.unattainedStatus}") + objectiveBoundFields(
-                result.sense, formatArithmeticObjective(SourceValue.Algebraic(result.bound.value)), result.bound.strict,
+                result.sense, decimalObjectiveText(SourceValue.Algebraic(result.bound.value), numerical),
+                result.bound.strict,
             )
         }
         if (result is QuadraticOptimizationResult.Optimal && !result.gapClosed && best != null) {

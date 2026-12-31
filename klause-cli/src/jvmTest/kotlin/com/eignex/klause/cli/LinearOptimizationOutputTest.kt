@@ -5,7 +5,6 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.exactSourceStatement
 import com.eignex.klause.cli.driver.reportResult
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
@@ -58,7 +57,7 @@ class LinearOptimizationOutputTest(
         val native = assertIs<NativeEvidence.Open>(execution.evidence).execution
         val linear = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(native).result.linearResult)
         var retained: LinearOptimizationResult? = null
-        val output = object : RecordingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput() {
             override fun onLinearResult(result: LinearOptimizationResult) {
                 retained = result
             }
