@@ -24,11 +24,3 @@ internal const val CIRCULAR_VALIDATION_INITIAL_TERMS: Int = 16
 
 // Starting series term count for exact rational-power logarithm comparison; doubles until decided or caller stop.
 internal const val RATIONAL_POWER_INITIAL_TERMS: Int = 8
-
-// Fixpoint passes when forward-evaluating snapped real definitions during FlatZinc decimal-publication repair;
-// exceeding keeps the coordinates evaluated so far and checks published feasibility once.
-internal const val PUBLISHED_REPAIR_PROPAGATION_PASSES: Int = 8
-
-// Maximum neighbouring-double candidates checked during in-search FlatZinc decimal-publication repair; exceeding
-// stops exploring neighbouring doubles and leaves the candidate unaccepted.
-internal const val PUBLISHED_REPAIR_ADJACENT_PROBES: Long = 256L

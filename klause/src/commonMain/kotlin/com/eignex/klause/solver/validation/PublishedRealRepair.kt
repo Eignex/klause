@@ -44,7 +44,7 @@ internal fun Problem.requiresDecimalPublication(policy: SourceTolerance): Boolea
     semantics.effective.format == SourceFormat.FLATZINC && !policy.isExact && numRealVars > 0
 
 // Returns `sample` or a nearby binary64 repair that passes both binary64 and printed decimal checks for a FlatZinc
-// numerical source, or null when no printable point is found within the bounded repair budget.
+// numerical source, or null when no printable point is found before `control` stops.
 internal fun RealToleranceScope.publishableSample(
     source: Problem,
     sample: Sample,
@@ -81,11 +81,8 @@ internal fun RealToleranceScope.publishableSample(
     if (snapRealDefinitions(source, sample, rounded, control) || snappedAny) {
         tryCandidate(rounded)?.let { return it }
     }
-    // Pass 3: try neighbouring binary64 coordinates under a bounded candidate allowance.
-    var probes = 0L
-    val candidateLimit = control or ExecutionControl { probes >= PUBLISHED_REPAIR_ADJACENT_PROBES }
-    val adjusted = adjacentPublishedReals(original, candidateLimit) { values ->
-        probes++
+    // Pass 3: try neighbouring binary64 coordinates funded by the caller's execution control.
+    val adjusted = adjacentPublishedReals(original, control) { values ->
         acceptsPublished(source, sample.copy(reals = values, exactReals = null), policy, control)
     } ?: return null
     return sample.copy(reals = adjusted, exactReals = null)
@@ -109,7 +106,8 @@ private fun snapRealDefinitions(
     control: ExecutionControl,
 ): Boolean {
     var anyChanged = false
-    for (pass in 0 until PUBLISHED_REPAIR_PROPAGATION_PASSES) {
+    // An acyclic chain over `numRealVars` real coordinates settles within `numRealVars` passes even in reverse order.
+    for (pass in 0 until source.numRealVars) {
         var changed = false
         for (factor in source.factors) {
             if (control.stoppedAfter()) return anyChanged
