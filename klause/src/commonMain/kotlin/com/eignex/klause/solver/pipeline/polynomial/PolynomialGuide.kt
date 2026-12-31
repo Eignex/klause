@@ -129,14 +129,13 @@ internal class PolynomialGuide(
     // the walk engages zero-feedback backoff rather than bumping unrelated weights.
     fun refutingFactors(candidate: Sample, wideIntPins: Map<Int, BigFraction>): IntArray {
         if (conjuncts.isEmpty()) return emptyIntArray()
-        val budget = longArrayOf(POLYNOMIAL_GUIDE_REFUTATION_EVAL_BUDGET)
+        val evaluation = GuideEvaluation(candidate, coordToInt, wideIntPins)
         val violated = IntArrayList()
         val unresolved = IntArrayList()
         var violatedUnmodeled = false
         for (entry in conjuncts) {
-            if (budget[0] <= 0L) break
-            val holds = evalDiscreteFormula(entry.formula, candidate, coordToInt, wideIntPins, budget)
-            when (holds) {
+            if (evaluation.exhausted) break
+            when (evaluation.evaluate(entry.formula)) {
                 false -> if (entry.startFactor < entry.endFactor) {
                     for (f in entry.startFactor until entry.endFactor) violated.add(f)
                 } else {
@@ -325,167 +324,113 @@ internal class PolynomialGuide(
 
 private fun BigFraction.asLong(): Long? = if (isInteger && num.fitsLong()) num.toLongExact() else null
 
-private fun evalDiscreteFormula(
-    formula: PolynomialRealFormula,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): Boolean? {
-    if (--budget[0] <= 0L) return null
-    return when (formula) {
-        is PolynomialRealFormula.Constant -> formula.value
-        is PolynomialRealFormula.BooleanVariable -> candidate.boolValue(formula.id.index)
-        is PolynomialRealFormula.Not ->
-            evalDiscreteFormula(formula.operand, candidate, coordToInt, wideIntPins, budget)?.not()
-        is PolynomialRealFormula.And -> evalAll(formula.operands, candidate, coordToInt, wideIntPins, budget)
-        is PolynomialRealFormula.Or -> evalAny(formula.operands, candidate, coordToInt, wideIntPins, budget)
-        is PolynomialRealFormula.Atom -> {
-            val left = evalDiscreteExpr(formula.left, candidate, coordToInt, wideIntPins, budget) ?: return null
-            val right = evalDiscreteExpr(formula.right, candidate, coordToInt, wideIntPins, budget) ?: return null
-            formula.relation.holds(left.compareTo(right))
-        }
-        is PolynomialDistinct -> evalDistinct(formula.operands, candidate, coordToInt, wideIntPins, budget)
-        is PolynomialSelection -> {
-            val cond = evalDiscreteFormula(formula.condition, candidate, coordToInt, wideIntPins, budget)
-                ?: return null
-            val result = intCoordValue(formula.result.index, candidate, coordToInt, wideIntPins) ?: return null
-            val branch = evalDiscreteExpr(
-                if (cond) formula.whenTrue else formula.whenFalse, candidate, coordToInt, wideIntPins, budget,
-            ) ?: return null
-            result == branch
-        }
-    }
-}
+private class GuideEvaluation(
+    private val candidate: Sample,
+    private val coordToInt: Map<Int, Int>,
+    private val wideIntPins: Map<Int, BigFraction>,
+) {
+    private var remaining = POLYNOMIAL_GUIDE_REFUTATION_EVAL_BUDGET
+    val exhausted: Boolean get() = remaining <= 0L
 
-private fun evalAll(
-    operands: List<PolynomialRealFormula>,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): Boolean? {
-    var unknown = false
-    for (op in operands) {
-        when (evalDiscreteFormula(op, candidate, coordToInt, wideIntPins, budget)) {
-            false -> return false
-            null -> unknown = true
-            true -> Unit
+    fun evaluate(formula: PolynomialRealFormula): Boolean? {
+        if (--remaining <= 0L) return null
+        return when (formula) {
+            is PolynomialRealFormula.Constant -> formula.value
+            is PolynomialRealFormula.BooleanVariable -> candidate.boolValue(formula.id.index)
+            is PolynomialRealFormula.Not -> evaluate(formula.operand)?.not()
+            is PolynomialRealFormula.And -> connective(formula.operands, decisive = false)
+            is PolynomialRealFormula.Or -> connective(formula.operands, decisive = true)
+            is PolynomialRealFormula.Atom -> {
+                val left = evaluate(formula.left) ?: return null
+                val right = evaluate(formula.right) ?: return null
+                formula.relation.holds(left.compareTo(right))
+            }
+            is PolynomialDistinct -> evalDistinct(formula.operands)
+            is PolynomialSelection -> {
+                val cond = evaluate(formula.condition) ?: return null
+                val result = intCoordValue(formula.result.index) ?: return null
+                val branch = evaluate(if (cond) formula.whenTrue else formula.whenFalse) ?: return null
+                result == branch
+            }
         }
     }
-    return if (unknown) null else true
-}
 
-private fun evalAny(
-    operands: List<PolynomialRealFormula>,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): Boolean? {
-    var unknown = false
-    for (op in operands) {
-        when (evalDiscreteFormula(op, candidate, coordToInt, wideIntPins, budget)) {
-            true -> return true
-            null -> unknown = true
-            false -> Unit
+    private fun connective(operands: List<PolynomialRealFormula>, decisive: Boolean): Boolean? {
+        var result: Boolean? = !decisive
+        for (operand in operands) {
+            when (evaluate(operand)) {
+                decisive -> return decisive
+                null -> result = null
+                else -> Unit
+            }
+        }
+        return result
+    }
+
+    private fun evalDistinct(operands: List<PolynomialExpression>): Boolean? {
+        val values = ArrayList<BigFraction>(operands.size)
+        for (op in operands) {
+            values += evaluate(op) ?: return null
+        }
+        for (i in values.indices) {
+            for (j in 0 until i) if (values[i] == values[j]) return false
+        }
+        return true
+    }
+
+    private fun intCoordValue(coord: Int): BigFraction? {
+        val id = coordToInt[coord] ?: return null
+        return wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
+    }
+
+    private fun evaluate(expr: PolynomialExpression): BigFraction? {
+        if (--remaining <= 0L) return null
+        return when (expr) {
+            is PolynomialExpression.Constant -> expr.fraction().takeIf {
+                it.maxBitLength() <= POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS
+            }
+            is PolynomialExpression.Variable -> intCoordValue(expr.id.index)?.takeIf {
+                it.maxBitLength() <= POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS
+            }
+            is PolynomialExpression.Sum -> evalSum(expr.operands)
+            is PolynomialExpression.Product -> evalProduct(expr.operands)
+            is PolynomialExpression.Power -> {
+                val base = evaluate(expr.base) ?: return null
+                evalBoundedPower(base, expr.exponent)
+            }
         }
     }
-    return if (unknown) null else false
-}
 
-private fun evalDistinct(
-    operands: List<PolynomialExpression>,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): Boolean? {
-    val values = ArrayList<BigFraction>(operands.size)
-    for (op in operands) {
-        values += evalDiscreteExpr(op, candidate, coordToInt, wideIntPins, budget) ?: return null
-    }
-    for (i in values.indices) {
-        for (j in 0 until i) if (values[i] == values[j]) return false
-    }
-    return true
-}
-
-private fun intCoordValue(
-    coord: Int,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-): BigFraction? {
-    val id = coordToInt[coord] ?: return null
-    return wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
-}
-
-private fun evalDiscreteExpr(
-    expr: PolynomialExpression,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): BigFraction? {
-    if (--budget[0] <= 0L) return null
-    return when (expr) {
-        is PolynomialExpression.Constant -> expr.fraction().takeIf {
-            it.maxBitLength() <= POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS
+    private fun evalSum(operands: List<PolynomialExpression>): BigFraction? {
+        var total = BigFraction.ZERO
+        for (op in operands) {
+            val value = evaluate(op) ?: return null
+            total += value
+            if (total.maxBitLength() > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
         }
-        is PolynomialExpression.Variable -> intCoordValue(expr.id.index, candidate, coordToInt, wideIntPins)?.takeIf {
-            it.maxBitLength() <= POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS
+        return total
+    }
+
+    private fun evalProduct(operands: List<PolynomialExpression>): BigFraction? {
+        var total = BigFraction.ONE
+        for (op in operands) {
+            val value = evaluate(op) ?: return null
+            if (value.isZero) return BigFraction.ZERO
+            if (total.maxBitLength() + value.maxBitLength() > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
+            total *= value
         }
-        is PolynomialExpression.Sum -> evalSum(expr.operands, candidate, coordToInt, wideIntPins, budget)
-        is PolynomialExpression.Product -> evalProduct(expr.operands, candidate, coordToInt, wideIntPins, budget)
-        is PolynomialExpression.Power -> {
-            val base = evalDiscreteExpr(expr.base, candidate, coordToInt, wideIntPins, budget) ?: return null
-            evalBoundedPower(base, expr.exponent, budget)
+        return total
+    }
+
+    private fun evalBoundedPower(base: BigFraction, exponent: Int): BigFraction? {
+        if (exponent == 0 || base == BigFraction.ONE) return BigFraction.ONE
+        if (base.isZero) return BigFraction.ZERO
+        if (base == BigFraction.MINUS_ONE) return if (exponent and 1 == 0) BigFraction.ONE else BigFraction.MINUS_ONE
+        if ((base.maxBitLength() - 1L) * exponent > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
+        return powerBySquaring(base, BigFraction.ONE, exponent, step = {}) { a, b ->
+            if (--remaining <= 0L) return null
+            if (a.maxBitLength() + b.maxBitLength() > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
+            a * b
         }
-    }
-}
-
-private fun evalSum(
-    operands: List<PolynomialExpression>,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): BigFraction? {
-    var total = BigFraction.ZERO
-    for (op in operands) {
-        val value = evalDiscreteExpr(op, candidate, coordToInt, wideIntPins, budget) ?: return null
-        total += value
-        if (total.maxBitLength() > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
-    }
-    return total
-}
-
-private fun evalProduct(
-    operands: List<PolynomialExpression>,
-    candidate: Sample,
-    coordToInt: Map<Int, Int>,
-    wideIntPins: Map<Int, BigFraction>,
-    budget: LongArray,
-): BigFraction? {
-    var total = BigFraction.ONE
-    for (op in operands) {
-        val value = evalDiscreteExpr(op, candidate, coordToInt, wideIntPins, budget) ?: return null
-        if (value.isZero) return BigFraction.ZERO
-        if (total.maxBitLength() + value.maxBitLength() > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
-        total *= value
-    }
-    return total
-}
-
-private fun evalBoundedPower(base: BigFraction, exponent: Int, budget: LongArray): BigFraction? {
-    if (exponent == 0 || base == BigFraction.ONE) return BigFraction.ONE
-    if (base.isZero) return BigFraction.ZERO
-    if (base == BigFraction.MINUS_ONE) return if (exponent and 1 == 0) BigFraction.ONE else BigFraction.MINUS_ONE
-    if ((base.maxBitLength() - 1L) * exponent > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
-    return powerBySquaring(base, BigFraction.ONE, exponent, step = {}) { a, b ->
-        if (--budget[0] <= 0L) return null
-        if (a.maxBitLength() + b.maxBitLength() > POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS) return null
-        a * b
     }
 }
