@@ -21,6 +21,7 @@ import com.eignex.util.numbers.saturatedDistance
 internal class GlobalCardinalityInvariant(private val factor: GlobalCardinality) : Invariant {
     private val xs = factor.xs
     private val presents = factor.presents
+
     // Duplicate cover entries constrain the same multiplicity; each original count relation reads that tally.
     private val coverGroups = factor.coverGroups
     private val cover = coverGroups.values
