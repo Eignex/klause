@@ -24,8 +24,10 @@ internal fun circuitFlowTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBI
     lpIntegralityTolerance(feasibilityTolerance)
 
 // Minimum distance, in units of the cut's norm, by which a cut must separate the LP point to be kept:
-// fixed-node MIP A/B (1e-5..1e-3, 3 seeds) tied verdicts and objectives with 1e-4 giving the lowest time.
-internal const val DEFAULT_MIN_CUT_EFFICACY: Double = 1e-4
+// fixed-node MIP and GeneralizedMKP A/B (1e-4..1e-2) showed 1e-3 improves early GeneralizedMKP incumbents
+// while preserving 36k/MIP bounds and reducing LP work on blend2, beavma, f2gap40400, and mknapcb1-2,
+// whereas 1e-2 degrades blend2 and f2gap40400.
+internal const val DEFAULT_MIN_CUT_EFFICACY: Double = 1e-3
 
 // Effective cut efficacy floor: never below the LP's own cut-violation noise.
 internal fun minCutEfficacy(
