@@ -111,13 +111,15 @@ internal class PreparedSourceStructure(
         require(this.integerCoordinates.size == sourceIntCount && this.realCoordinates.size == sourceRealCount)
         execution.model?.let { factorProjections?.requireSource(it) }
         this.components.forEachIndexed { owner, component ->
-            for (factor in component.factorIndices) {
+            component.ownedFactors.forEachValue { factor ->
                 require(factor in factorOwners.indices) { "factor ownership is outside the canonical model" }
                 require(factorOwners[factor] == -1) { "factor $factor has multiple primary owners" }
                 factorOwners[factor] = owner
             }
-            require(component.participatingFactorIndices.all { it in factorOwners.indices }) {
-                "factor participation is outside the canonical model"
+            if (component.participatingFactors !== component.ownedFactors) {
+                component.participatingFactors.forEachValue { factor ->
+                    require(factor in factorOwners.indices) { "factor participation is outside the canonical model" }
+                }
             }
         }
         require(factorOwners.all { it >= 0 }) { "every canonical factor requires a primary owner" }

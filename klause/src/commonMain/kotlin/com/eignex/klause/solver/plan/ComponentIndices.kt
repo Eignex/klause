@@ -7,7 +7,14 @@ internal class ComponentIndices private constructor(
     private val first: Int,
     private val values: IntArray? = null,
 ) : AbstractList<Int>(), RandomAccess {
-    override fun get(index: Int): Int {
+    override fun get(index: Int): Int = valueAt(index)
+
+    // The List bridge boxes each factor id on the JVM.
+    inline fun forEachValue(visit: (Int) -> Unit) {
+        for (index in 0 until size) visit(valueAt(index))
+    }
+
+    private fun valueAt(index: Int): Int {
         if (index < 0 || index >= size) throw IndexOutOfBoundsException("component index $index outside size $size")
         return values?.get(index) ?: first + index
     }

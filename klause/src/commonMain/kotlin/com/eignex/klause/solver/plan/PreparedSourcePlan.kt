@@ -87,15 +87,18 @@ class ExecutionComponentDescriptor internal constructor(
     /** Canonical Boolean coordinates owned by this component. */
     val booleanCoordinates: List<Int> = ComponentIndices.snapshot(booleanCoordinates)
 
-    /** Canonical source factor indices enforced by this component. */
-    val factorIndices: List<Int> = ComponentIndices.snapshot(factorIndices)
-
-    /** Factors consumed by this participant; a factor can participate in several components. */
-    val participatingFactorIndices: List<Int> = if (participatingFactorIndices === factorIndices) {
-        this.factorIndices
+    internal val ownedFactors = ComponentIndices.snapshot(factorIndices)
+    internal val participatingFactors = if (participatingFactorIndices === factorIndices) {
+        ownedFactors
     } else {
         ComponentIndices.snapshot(participatingFactorIndices)
     }
+
+    /** Canonical source factor indices enforced by this component. */
+    val factorIndices: List<Int> get() = ownedFactors
+
+    /** Factors consumed by this participant; a factor can participate in several components. */
+    val participatingFactorIndices: List<Int> get() = participatingFactors
 
     /** Canonical integer coordinates owned by this component. */
     val integerCoordinates: List<Int> = ComponentIndices.snapshot(integerCoordinates)
