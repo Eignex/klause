@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -21,7 +20,7 @@ import kotlin.math.min
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
 internal class PseudocostStore(
     val reliabilityThreshold: Int = 4,
-    private val integralityTolerance: Double = lpIntegralityTolerance(),
+    private val integralityTolerance: Double = 0.0,
     private val lock: Mutex = Mutex(false),
 ) {
     // Observations of one branching direction.
@@ -260,7 +259,7 @@ internal class ReliabilityBrancher(
                 stats.probeInfeasibleFixings++
                 val bound = floorLongs[idx] + if (upInf) 0L else 1L
                 tightenings.add(
-                    BnbBoundChange(col, upper = upInf, com.eignex.klause.lp.engine.ExactLpNumber.of(bound)),
+                    BnbBoundChange(col, upper = upInf, bound),
                 )
                 continue
             }

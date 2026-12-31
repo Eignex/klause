@@ -1,6 +1,8 @@
-package com.eignex.klause.bnb
+package com.eignex.klause.lp.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
+import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.cancelledNodeLp
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -22,6 +24,7 @@ import com.eignex.klause.lp.lp
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.outwardAddUpper
 import com.eignex.klause.util.sumDown
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.numbers.BigFraction
@@ -29,6 +32,14 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.nextDown
 import kotlin.math.nextUp
+
+// The node LP's float optimum under a bound its caller derived from the duals.
+internal fun FloatLpResult.toNodeLp(
+    certifiedBound: Double,
+    exactBound: BigFraction?,
+    iterations: Int,
+    objective: Double = this.objective,
+) = BnbNodeLpResult.Optimal(objective, certifiedBound, exactBound, primal, duals, basis, iterations)
 
 // Shared dual-bound certifier and certificate cache for branch-and-bound LP adapters.
 //
@@ -430,20 +441,4 @@ internal fun settleRootFloatLp(
         }
         else -> RootLpSettlement.Unsettled
     }
-}
-
-// Resolves exact incumbent/bound endpoints for optimality-gap checks across finite, spatial, and linear adapters.
-@Suppress("LongParameterList")
-internal inline fun closesExactGap(
-    incumbent: Double,
-    exactIncumbent: BigFraction?,
-    bound: Double,
-    exactBound: BigFraction?,
-    requireExact: Boolean = false,
-    check: (incumbent: BigFraction, bound: BigFraction) -> Boolean,
-): Boolean {
-    val inc = if (requireExact) exactIncumbent else (exactIncumbent ?: BigFraction.ofDouble(incumbent))
-    val bnd = if (requireExact) exactBound else (exactBound ?: BigFraction.ofDouble(bound))
-    if (inc == null || bnd == null) return false
-    return check(inc, bnd)
 }

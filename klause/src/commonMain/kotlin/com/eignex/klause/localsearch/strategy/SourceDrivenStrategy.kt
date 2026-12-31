@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.strategy
 
-import com.eignex.klause.localsearch.DEFAULT_METROPOLIS_TEMPERATURE
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
@@ -18,7 +17,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
-import kotlin.math.exp
 import kotlin.math.pow
 
 /**
@@ -34,8 +32,7 @@ enum class FeasibleDescent {
 
     /** The strategy's own `pickMove` (its sources + [AcceptanceRule]) owns the feasible walk: the engine
      *  commits whatever feasibility-preserving move it picks. CBLS descends greedily on its objective
-     *  and structured/pair-swap sources; simulated annealing's Metropolis steps through worse-objective
-     *  states. */
+     *  and structured/pair-swap sources. */
     SelfOwned,
 }
 
@@ -59,11 +56,11 @@ class SourceDrivenStrategy(
     val sources: List<ConfiguredSource>,
     /** Basis for scoring candidates — weighted/raw net-delta or the shaped break score. */
     val scoring: MoveScoring = MoveScoring.Weighted,
-    /** How a scored candidate is selected — greedy, WalkSAT noise, probSAT roulette, skewed-VNS, or SA. */
+    /** How a scored candidate is selected — greedy, WalkSAT noise, or probSAT roulette. */
     val acceptance: AcceptanceRule = AcceptanceRule.Greedy,
-    /** The schedule axis: the [ScheduleBundle] of tempo policies — temperature, violation weights,
-     *  diversification noise, restart cadence. Each member is driven at its native cadence (weights
-     *  per step; temperature per pick; restart by the engine). The default leaves every dimension off. */
+    /** The schedule axis: the [ScheduleBundle] of tempo policies — violation weights, diversification noise,
+     *  restart cadence. Each member is driven at its native cadence (weights per step; restart by the engine).
+     *  The default leaves every dimension off. */
     val schedule: ScheduleBundle = ScheduleBundle(),
     /** Tabu filter applied to the combined candidate pool before selection. */
     val tabu: TabuFilter = TabuFilter.Disabled,
@@ -298,16 +295,10 @@ class SourceDrivenStrategy(
 
             else -> acceptance
         }
-        // The acceptance rule only reads the temperature (Metropolis); the driver advances the schedule
-        // once per pick that sampled the noise pool, so acceptance stays pure. A Metropolis rule with
-        // no temperature schedule falls back to a fixed conservative temperature rather than degenerating.
-        val temperature = schedule.temperature?.temperature ?: DEFAULT_METROPOLIS_TEMPERATURE
-        val move = chooseFromSinks(
-            state, effectiveAcceptance, noisePool, scoreAdmitted, extraScore, temperature, useFeasibleObjective,
+        return chooseFromSinks(
+            state, effectiveAcceptance, noisePool, scoreAdmitted, extraScore, useFeasibleObjective,
             preselected?.first, preselected?.second ?: Double.POSITIVE_INFINITY,
         )
-        if (effectiveAcceptance is AcceptanceRule.Metropolis && noisePool.size > 0) schedule.temperature?.step()
-        return move
     }
 
     private fun preselectAlternatives(
@@ -365,7 +356,6 @@ class SourceDrivenStrategy(
         noisePool: IntArrayList,
         scorePool: IntArrayList,
         altPool: IntArrayList,
-        temperature: Double,
         useFeasibleObjective: Boolean,
         preselected: Move? = null,
         preselectedKey: Double = Double.POSITIVE_INFINITY,
@@ -392,9 +382,6 @@ class SourceDrivenStrategy(
 
             is AcceptanceRule.ProbSat ->
                 chooseProbSat(state, rule, noisePool, scorePool, altPool, useFeasibleObjective)
-
-            AcceptanceRule.Metropolis ->
-                chooseMetropolis(state, noisePool, scorePool, altPool, temperature, useFeasibleObjective)
         }
     }
 
@@ -440,28 +427,6 @@ class SourceDrivenStrategy(
             if (draw <= 0.0) return noiseSink.moveAt(noisePool[i])
         }
         return noiseSink.moveAt(noisePool[scored - 1])
-    }
-
-    @Suppress("LongParameterList")
-    private fun chooseMetropolis(
-        state: LocalSearchState,
-        noisePool: IntArrayList,
-        scorePool: IntArrayList,
-        altPool: IntArrayList,
-        temperature: Double,
-        useFeasibleObjective: Boolean,
-    ): Move? {
-        val n = noisePool.size
-        if (n == 0) return bestFromSinks(state, null, scorePool, altPool, useFeasibleObjective, false)
-        val rng = state.rng
-        val pickLimit = state.tuning.maxPickProbeWork
-        for (attempt in 0 until n) {
-            if (attempt > 0 && state.probe.shouldStopPick(pickLimit)) break
-            val idx = noisePool[rng.nextInt(n)]
-            val delta = state.scoreCandidate(noiseSink, idx, scoring, useFeasibleObjective)
-            if (delta <= 0.0 || rng.nextDouble() < exp(-delta / temperature)) return noiseSink.moveAt(idx)
-        }
-        return noiseSink.moveAt(noisePool[rng.nextInt(n)])
     }
 
     // Lets an objective with batch scoring grade the candidates a scan holds in one go; every other objective is

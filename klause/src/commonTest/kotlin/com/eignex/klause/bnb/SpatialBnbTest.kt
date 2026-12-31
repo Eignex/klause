@@ -8,6 +8,7 @@ import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solution.Assumptions
@@ -110,7 +111,7 @@ class SpatialBnbTest {
         )
         val adapter = openAdapter(graph, SpatialBnbConfig(), rejecting, session = session)
 
-        val terminal = adapter.use { BnbEngine(it, BnbConfig()).run(stop) }
+        val terminal = adapter.use { BnbEngine(it, BnbConfig().withLpTolerances()).run(stop) }
 
         assertIs<BnbTerminal.Stopped>(terminal)
     }
@@ -330,7 +331,7 @@ class SpatialBnbTest {
                 externalCutoff = { 0.85 },
             ),
         ).use { adapter ->
-            val engine = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0))
+            val engine = BnbEngine(adapter, BnbConfig().withLpTolerances(numericalMode = false))
             // First slice processes the root and applies tangent cuts; the second finishes empty-tree exhaustion.
             engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
             assertTrue(

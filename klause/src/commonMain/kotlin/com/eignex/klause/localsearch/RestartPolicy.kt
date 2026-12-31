@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.util.LubyIterator
 
 /** Restart logic for [LocalSearchSolver]: when to restart ([shouldRestart]) and how ([restart]). */
 interface RestartPolicy {
@@ -96,47 +95,5 @@ private fun kickRandomVar(state: LocalSearchState) {
         v < 0 -> state.assignment.flipBool(pick)
         v < problem.numIntVars -> state.assignment.setInt(v, state.randomIntValue(v))
         else -> state.kickReal(v - problem.numIntVars)
-    }
-}
-
-/**
- * Restarts from a perturbation of the best sample, or fully at random without one.
- *
- *  - [maxFlipsBeforeRestart]: flips between restarts.
- *  - [perturbationStrength]: variables changed when anchoring.
- */
-class AdaptivePerturbationRestart(val maxFlipsBeforeRestart: Int = 10_000, val perturbationStrength: Int = 5) :
-    RestartPolicy {
-    override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart >= maxFlipsBeforeRestart
-
-    override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-        if (bestSoFar == null) state.restart() else anchorAndPerturb(state, bestSoFar, perturbationStrength)
-    }
-}
-
-/**
- * Restarts after `unit · luby(i)` flips, following the Luby sequence `1, 1, 2, 1, 1, 2, 4, …` scaled by [unit];
- * learned factor weights survive restarts. M. Luby, A. Sinclair, D. Zuckerman, "Optimal speedup of Las Vegas
- * algorithms", Information Processing Letters 47, 1993, https://doi.org/10.1016/0020-0190(93)90029-9.
- */
-class LubyRestart(val unit: Int = 100) : RestartPolicy {
-    private val luby = LubyIterator()
-    private var cadence: Long = unit * luby.value
-
-    override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart >= cadence
-
-    override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-        state.restart()
-        advanceCadence()
-    }
-
-    internal fun advanceCadence() {
-        luby.advance()
-        cadence = unit * luby.value
-    }
-
-    override fun reset() {
-        luby.reset()
-        cadence = unit * luby.value
     }
 }

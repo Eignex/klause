@@ -11,7 +11,7 @@ internal fun WorkerConfig.materializeAlone(
     seed: Long = 0L,
     definitionalSweep: DefinitionalSweep? = null,
 ): PortfolioWorker = materialize(
-    WorkerSite(problem, index = 0, armId = 0, seed, lsLambda = 1.0, definitionalSweep, pools = pools),
+    WorkerSite(problem, index = 0, armId = 0, seed, definitionalSweep, pools = pools),
     objective,
     lsObjective = null,
 )

@@ -8,8 +8,8 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbLpAdapter
 import com.eignex.klause.bnb.BnbNode
-import com.eignex.klause.bnb.BnbNodeCutSchedule
 import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.BranchSelection
@@ -32,8 +32,8 @@ import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.bnb.BnbNodeCutSchedule
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearApproach
@@ -285,12 +285,12 @@ internal class LinearAuthorityTraversal(
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+    override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult {
         val condition = conditionOf(node)
         numerical?.let { search ->
             if (!onNodeCheck()) return BnbNodeLpResult.Indeterminate(reason = TerminationReason.BudgetExhausted)
             observe("numericalChecks")
-            return search.solveNodeForBnb(condition, warm, stop)
+            return search.solveNodeForBnb(condition, warm as? Basis, stop)
         }
 
         // Exact LinearAuthority node evaluation.
@@ -659,7 +659,7 @@ internal class LinearAuthorityTraversal(
         var condition = activeCondition
         for (change in boundChanges) {
             val coord = search.coordinateForColumn(change.column)
-            condition = condition.bound(coord, change.bound.value, upper = change.upper)
+            condition = condition.bound(coord, change.bound, upper = change.upper)
         }
         return BnbBranchChild(
             boundChanges = boundChanges,

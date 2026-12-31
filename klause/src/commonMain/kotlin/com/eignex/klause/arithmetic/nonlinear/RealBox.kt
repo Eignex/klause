@@ -2,6 +2,8 @@ package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.outwardAddLower
+import com.eignex.klause.util.outwardAddUpper
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown
@@ -131,12 +133,6 @@ internal data class RealBox(
     }
 }
 
-internal fun outwardAddLower(a: Double, b: Double): Double =
-    outwardSum(a, b, Double.NEGATIVE_INFINITY) { it.nextDown() }
-
-internal fun outwardAddUpper(a: Double, b: Double): Double =
-    outwardSum(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
-
 internal fun productLower(a: Double, b: Double): Double = roundedProduct(a, b) { it.nextDown() }
 
 internal fun productUpper(a: Double, b: Double): Double = roundedProduct(a, b) { it.nextUp() }
@@ -146,16 +142,6 @@ internal fun divideLower(a: Double, b: Double): Double =
 
 internal fun divideUpper(a: Double, b: Double): Double =
     outwardQuotient(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
-
-// `outward` is the infinity the result rounds toward; it decides every indeterminate form.
-private inline fun outwardSum(a: Double, b: Double, outward: Double, round: (Double) -> Double): Double = when {
-    a == outward || b == outward -> outward
-    a == -outward || b == -outward -> -outward
-    a == 0.0 -> b
-    b == 0.0 -> a
-    a == -b -> 0.0
-    else -> round(a + b)
-}
 
 private inline fun roundedProduct(a: Double, b: Double, round: (Double) -> Double): Double = when {
     a == 0.0 || b == 0.0 -> 0.0

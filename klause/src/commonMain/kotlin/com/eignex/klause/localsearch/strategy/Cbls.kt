@@ -70,7 +70,7 @@ fun Cbls(
     val sources = buildList {
         add(ConfiguredSource(ViolatedRepairs(violatedSampleCount)))
         add(ConfiguredSource(Frontier(violatedSampleCount, frontierMoveCap), stallGated = true))
-        add(ConfiguredSource(SatisfiedStructured.structural(satisfiedSampleCount)))
+        add(ConfiguredSource(SatisfiedStructured(satisfiedSampleCount)))
         add(ConfiguredSource(ObjectiveSeed()))
         add(ConfiguredSource(PartitionRelocations))
         if (pairSwapCap > 0) add(ConfiguredSource(PairSwap(cap = pairSwapCap)))

@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.bnb.bnbObjectiveClosureTolerance
 import com.eignex.klause.factor.arithmetic.realResidualTolerance
 import com.eignex.klause.factor.arithmetic.realResidualUnit
 import com.eignex.klause.ir.Problem
@@ -8,6 +7,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bnb.bnbObjectiveClosureTolerance
 import com.eignex.klause.lp.cut.cutActiveTolerance
 import com.eignex.klause.lp.cut.cutViolationTolerance
 import com.eignex.klause.lp.relaxation.forProblem

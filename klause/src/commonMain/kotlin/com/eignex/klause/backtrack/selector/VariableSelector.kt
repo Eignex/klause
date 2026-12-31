@@ -175,10 +175,6 @@ internal fun VariableSelector.primitiveUnassign(): PrimitiveUnassignSelector = w
     is PrimitiveUnassignSelector -> this
     is LastConflict -> base.primitiveUnassign()
     is TieredVariableSelector -> fallback.primitiveUnassign()
-    is Chb -> object : PrimitiveUnassignSelector {
-        override fun onUnassignBool(varId: Int) = this@primitiveUnassign.onUnassignBool(varId)
-        override fun onUnassignInt(varId: Int) = this@primitiveUnassign.onUnassignInt(varId)
-    }
     else -> object : PrimitiveUnassignSelector {
         override fun onUnassignBool(varId: Int) = onUnassign(VarRef.Bool(varId))
         override fun onUnassignInt(varId: Int) = onUnassign(VarRef.IntVar(varId))
@@ -190,7 +186,6 @@ internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
     is LastConflict -> needsConflictFactors()
     is TieredVariableSelector -> tiers.any { it.varSelect == TierVarSelect.DomWdeg } || fallback.needsConflictFactors()
     is DomWdeg -> true
-    is Chb,
     is ActivityBasedSearch,
     SmallestDomain,
     MostConstrained,
@@ -209,7 +204,7 @@ internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
     is SelectorNeeds -> needsPropagationImplied
     is LastConflict -> needsPropagationImplied()
     is TieredVariableSelector -> fallback.needsPropagationImplied()
-    is Chb, is ActivityBasedSearch -> true
+    is ActivityBasedSearch -> true
     is DomWdeg,
     SmallestDomain,
     MostConstrained,
@@ -225,7 +220,6 @@ internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
 }
 
 internal fun VariableSelector.configKey(): Any = when (this) {
-    is Chb -> configKey()
     is LastConflict -> configKey()
     is SelectorConfigKeyed -> configKey()
     else -> this

@@ -10,54 +10,15 @@ package com.eignex.klause.solver.source
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.selector.Chb
-import com.eignex.klause.backtrack.selector.DomainMaxRegret
-import com.eignex.klause.backtrack.selector.IndomainMax
-import com.eignex.klause.backtrack.selector.IndomainMedian
-import com.eignex.klause.backtrack.selector.IndomainMiddle
-import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.backtrack.selector.IndomainRandom
-import com.eignex.klause.backtrack.selector.IndomainSplit
-import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.backtrack.selector.LargestDomain
-import com.eignex.klause.backtrack.selector.LargestUpperBound
-import com.eignex.klause.backtrack.selector.MaxSd
-import com.eignex.klause.backtrack.selector.RandomVariable
-import com.eignex.klause.backtrack.selector.SmallestDomain
-import com.eignex.klause.backtrack.selector.SmallestLowerBound
-import com.eignex.klause.backtrack.selector.SolutionGuided
-import com.eignex.klause.backtrack.selector.ValueSelector
-import com.eignex.klause.backtrack.selector.VariableSelector
-import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.config.pipelineConfigError
-import com.eignex.klause.localsearch.AdaptivePerturbationRestart
-import com.eignex.klause.localsearch.AspirationCriterion
-import com.eignex.klause.localsearch.FixedCadenceRestart
-import com.eignex.klause.localsearch.LubyRestart
-import com.eignex.klause.localsearch.RestartPolicy
-import com.eignex.klause.localsearch.TabuFilter
-import com.eignex.klause.localsearch.acceptance.AcceptanceRule
-import com.eignex.klause.localsearch.schedule.Geometric
-import com.eignex.klause.localsearch.scoring.MoveScoring
-import com.eignex.klause.localsearch.strategy.AxisEdits
-import com.eignex.klause.localsearch.strategy.AxisToken
-import com.eignex.klause.localsearch.strategy.Cbls
-import com.eignex.klause.localsearch.strategy.FeasibilityJump
-import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
-import com.eignex.klause.localsearch.strategy.ProbSat
-import com.eignex.klause.localsearch.strategy.SimulatedAnnealing
-import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.localsearch.strategy.WalkSat
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioTuning
-import com.eignex.klause.portfolio.edited
 import com.eignex.klause.solver.resources.NodeBudget
 
 // Decodes the text of one `--param key=value`. Malformed text is a usage error, so typos never fall back to defaults.
@@ -66,51 +27,41 @@ internal class EngineParams(private val key: String, val value: String) {
 
     fun int(): Int = value.toIntOrNull() ?: expected("an integer")
 
-    fun double(): Double = value.toDoubleOrNull() ?: expected("a number")
-
     fun bool(): Boolean = when (value.lowercase()) {
         "true", "1", "on", "yes" -> true
         "false", "0", "off", "no" -> false
         else -> expected("a boolean")
     }
 
-    fun varSelectorKind(): VarSelectorKind = VarSelectorKind.fromId(value) ?: expected(VarSelectorKind.ids())
-
-    fun valSelectorKind(): ValSelectorKind = ValSelectorKind.fromId(value) ?: expected(ValSelectorKind.ids())
-
     private fun expected(type: String): Nothing =
         pipelineConfigError("engine param `$key` expects $type, got `$value`")
 }
 
-// The keys a backtrack edit consumes; `seed` is owned by the caller.
-internal val BACKTRACK_OVERRIDE_KEYS: List<String> get() = ExecutionOptionScope.BACKTRACK.keys.toList()
-
-private val BACKTRACK_SELECTOR_KEYS get() = ExecutionOptionScope.BACKTRACK_SELECTORS.keys
-
-// Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity.
-// Selectors are rebuilt per worker, so parallel arms never share mutable heuristic state. `allowSelectors` is false
-// only while a source annotation selects the heuristic. Null when no override key is present.
-internal fun backtrackOverride(
-    p: ExecutionOptionReader,
-    allowSelectors: Boolean,
-): ((BacktrackParams) -> BacktrackParams)? {
-    if (!p.hasAny(ExecutionOptionScope.BACKTRACK)) return null
-    return BACKTRACK_EDITS.read(p, except = if (allowSelectors) null else ExecutionOptionScope.BACKTRACK_SELECTORS)
+// Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity. Null
+// when no override is present.
+internal fun backtrackOverride(p: ExecutionOptionReader): ((BacktrackParams) -> BacktrackParams)? {
+    val maxDecisions = p[ExecutionOption.maxDecisions]
+    val pbLearning = p[ExecutionOption.pbLearning]
+    val integerRowLearning = p[ExecutionOption.integerRowLearning]
+    if (maxDecisions == null && pbLearning == null && integerRowLearning == null) return null
+    return { base ->
+        base.copy(
+            maxDecisions = maxDecisions ?: base.maxDecisions,
+            pbLearning = pbLearning ?: base.pbLearning,
+            integerRowLearning = integerRowLearning ?: base.integerRowLearning,
+        )
+    }
 }
 
-// `allowSelectors` is false only when a source annotation selects the heuristic; an unannotated model has
-// none to preserve, so its single fixed run accepts selector overrides.
 internal fun applyFixedBacktrackParams(
     base: BacktrackParams,
     p: ExecutionOptionReader,
-    allowSelectors: Boolean,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): BacktrackParams {
     var out = tuning.applyParamEdits(base)
     p[ExecutionOption.seed]?.let { out = out.copy(randomSeed = it) }
-    backtrackOverride(p, allowSelectors)?.let { out = it(out) }
-    val accepted = if (allowSelectors) BACKTRACK_OVERRIDE_KEYS else BACKTRACK_OVERRIDE_KEYS - BACKTRACK_SELECTOR_KEYS
-    p.finish("fixed", "${ExecutionOption.seed.id}, ${accepted.joinToString()}")
+    backtrackOverride(p)?.let { out = it(out) }
+    p.finish("fixed", (listOf(ExecutionOption.seed.id) + ExecutionOptionScope.BACKTRACK.keys).joinToString())
     return out
 }
 
@@ -118,259 +69,16 @@ internal fun applyFixedBacktrackParams(
 // default curated pool. `dryRunSolver` prints the resolved arms instead of solving.
 internal class LsResolution(val pool: List<() -> LocalSearchRecipe>?, val dryRunSolver: Boolean)
 
-private fun parseScoring(s: String): MoveScoring = when (s.lowercase()) {
-    "weighted" -> MoveScoring.Weighted
-    "raw" -> MoveScoring.Raw
-    "break" -> MoveScoring.Break
-    else -> pipelineConfigError("ls: scoring expects weighted|raw|break, got `$s`")
-}
-
-private fun parseAcceptance(s: String, noise: Double?, cb: Double): AcceptanceRule =
-    when (s.lowercase()) {
-        "greedy" -> AcceptanceRule.Greedy
-        "walksat" -> AcceptanceRule.WalkSatNoise(noise ?: 0.5)
-        "probsat" -> AcceptanceRule.ProbSat(cb)
-        "sa" -> AcceptanceRule.Metropolis
-        else -> pipelineConfigError("ls: acceptance expects greedy|walksat|probsat|sa, got `$s`")
-    }
-
-private fun parseRestart(s: String): RestartPolicy = when (s.lowercase()) {
-    "fixed" -> FixedCadenceRestart()
-    "luby" -> LubyRestart(unit = 200)
-    "perturb", "adaptive-perturb" -> AdaptivePerturbationRestart()
-    else -> pipelineConfigError("ls: restart expects fixed|luby|perturb, got `$s`")
-}
-
-// Only the sources list axis takes `+`/`-` set edits.
-internal fun scalarTokens(spec: String?, axis: String): List<AxisToken> {
-    val tokens = spec?.let { AxisEdits.tokens(it) } ?: return emptyList()
-    return scalarTokens(tokens, axis)
-}
-
-internal fun scalarTokens(tokens: List<AxisToken>, axis: String): List<AxisToken> {
-    tokens.firstOrNull { it.op != AxisToken.Op.SET }?.let {
-        pipelineConfigError("ls: $axis is single-valued and takes no +/- edit (got `${it.value}`)")
-    }
-    return tokens
-}
-
-private fun cblsStrategy(noise: Double?, smoothProb: Double, smoothFactor: Double, tabu: TabuFilter) =
-    Cbls(noiseProbability = noise ?: 0.05, smoothProb = smoothProb, smoothFactor = smoothFactor, tabu = tabu)
-
-// CBLS and SA get an independent optimize strategy; the other arms leave it null so the engine's built-in
-// objective descent owns the optimize phase.
-private fun namedFactory(
-    name: String,
-    noise: Double?,
-    cb: Double,
-    initTemp: Double,
-    coolRate: Double,
-    minTemp: Double,
-    smoothProb: Double,
-    smoothFactor: Double,
-    tabu: TabuFilter,
-): () -> LocalSearchRecipe = when (name) {
-    "cbls" -> {
-        {
-            LocalSearchRecipe(
-                "cbls",
-                cblsStrategy(noise, smoothProb, smoothFactor, tabu),
-                optimizeStrategy = cblsStrategy(noise, smoothProb, smoothFactor, tabu),
-            )
-        }
-    }
-
-    "feasibilityjump", "feasibility-jump", "fjump" -> {
-        { LocalSearchRecipe("fjump", FeasibilityJump()) }
-    }
-
-    "walksat" -> {
-        { LocalSearchRecipe("walksat", WalkSat(noise = noise ?: 0.5, tabu = tabu)) }
-    }
-
-    "probsat" -> {
-        { LocalSearchRecipe("probsat", ProbSat(cb = cb, tabu = tabu)) }
-    }
-
-    "sa", "annealing" -> {
-        // Anneals on the objective at feasibility like the catalog sa arms, rather than being ratcheted as a
-        // plain finder on a COP.
-        {
-            LocalSearchRecipe(
-                "sa",
-                SimulatedAnnealing.optimizer(Geometric(initTemp, coolRate, minTemp), tabu = tabu),
-                optimizeStrategy = SimulatedAnnealing.optimizer(Geometric(initTemp, coolRate, minTemp), tabu = tabu),
-            )
-        }
-    }
-
-    else -> pipelineConfigError("ls: strategy expects auto|cbls|feasibilityjump|walksat|probsat|sa|bare, got `$name`")
-}
-
-private fun bareRecipe(tabu: TabuFilter): LocalSearchRecipe = LocalSearchRecipe(
-    "bare",
-    SourceDrivenStrategy(sources = emptyList(), tabu = tabu, feasibleDescent = FeasibleDescent.RatchetAsConstraint),
-)
-
-private fun applyEdits(
-    recipe: LocalSearchRecipe,
-    sources: List<AxisToken>,
-    scoring: List<AxisToken>,
-    acceptance: List<AxisToken>,
-    restart: List<AxisToken>,
-    noise: Double?,
-    cb: Double,
-    saTemperature: () -> Geometric,
-): LocalSearchRecipe {
-    var r = recipe
-    val src = sources.filter { it.appliesTo(r.label) }
-    if (src.isNotEmpty()) r = r.withSources { AxisEdits.applySources(it, src) }
-    scoring.filter { it.appliesTo(r.label) }.forEach { r = r.withScoring(parseScoring(it.value)) }
-    val acceptEdits = acceptance.filter { it.appliesTo(r.label) }
-    acceptEdits.forEach { r = r.withAcceptance(parseAcceptance(it.value, noise, cb)) }
-    // Simulated annealing needs a cooling schedule; a named `strategy=sa` already carries one.
-    if (acceptEdits.isNotEmpty() &&
-        r.strategy.acceptance is AcceptanceRule.Metropolis &&
-        r.strategy.schedule.temperature == null
-    ) {
-        r = r.withTemperature(saTemperature())
-    }
-    restart.filter { it.appliesTo(r.label) }.forEach { r = r.withRestart(parseRestart(it.value)) }
-    return r
-}
-
-// Resolves the `ls` engine's `--param` overrides into an arm pool. `strategy=` picks the base: `auto`
-// (default, the curated catalog pool), a named recipe, or `bare` (sources from a force-exactly `sources=`
-// spec). The axis keys then edit the base across all matching arms; a token may carry an arm-family
-// selector (`cbls.break`). With no overrides the pool is null.
+// Resolves the `ls` engine's `--param` settings: `arm=` pins one catalog arm, and otherwise the pool is null.
 internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
     val dryRunSolver = p[ExecutionOption.dryRunSolver] ?: false
-    val noiseRaw = p[ExecutionOption.noise]
-    val cbRaw = p[ExecutionOption.cb]
-    val initTempRaw = p[ExecutionOption.initialTemp]
-    val coolRateRaw = p[ExecutionOption.coolingRate]
-    val minTempRaw = p[ExecutionOption.minTemp]
-    val smoothProbRaw = p[ExecutionOption.smoothProb]
-    val smoothFactorRaw = p[ExecutionOption.smoothFactor]
-    val tabuRaw = p[ExecutionOption.tabuTenure]
-    val cb = cbRaw ?: 2.06
-    val initTemp = initTempRaw ?: 1.0
-    val coolRate = coolRateRaw ?: 0.999
-    val minTemp = minTempRaw ?: 1e-3
-    val smoothProb = smoothProbRaw ?: 0.4
-    val smoothFactor = smoothFactorRaw ?: 0.8
-    val tabu = TabuFilter(tenure = tabuRaw ?: 10, aspiration = AspirationCriterion.OrImproving)
-
-    val sourcesSpec = p[ExecutionOption.sources]
-    val sources = sourcesSpec.orEmpty()
-    val scoring = p[ExecutionOption.scoring].orEmpty()
-    val acceptance = p[ExecutionOption.acceptance].orEmpty()
-    val restart = p[ExecutionOption.restart].orEmpty()
-    val hasEdits = sources.isNotEmpty() || scoring.isNotEmpty() || acceptance.isNotEmpty() || restart.isNotEmpty()
-    val strategyRaw = p[ExecutionOption.strategy]?.lowercase()
-    val armLabel = p[ExecutionOption.localSearchArm]
-    if (armLabel != null && strategyRaw != null) {
-        pipelineConfigError("ls: arm= selects one catalog arm and is mutually exclusive with strategy=")
-    }
-    if (armLabel != null && armLabel !in LocalSearchCatalog.labels()) {
+    val armLabel = p[ExecutionOption.localSearchArm] ?: return LsResolution(null, dryRunSolver)
+    if (armLabel !in LocalSearchCatalog.labels()) {
         pipelineConfigError(
             "ls: arm=`$armLabel` is not a catalog arm (have ${LocalSearchCatalog.labels().joinToString()})",
         )
     }
-    val strategyName = strategyRaw ?: if (sourcesSpec != null) "bare" else "auto"
-
-    rejectIneffectiveNumerics(
-        canonicalBase(strategyName),
-        acceptance.map { it.value.lowercase() }.toSet(),
-        provided = listOfNotNull(
-            noiseRaw?.let { ExecutionOption.noise.id },
-            cbRaw?.let { ExecutionOption.cb.id },
-            initTempRaw?.let { ExecutionOption.initialTemp.id },
-            coolRateRaw?.let { ExecutionOption.coolingRate.id },
-            minTempRaw?.let { ExecutionOption.minTemp.id },
-            smoothProbRaw?.let { ExecutionOption.smoothProb.id },
-            smoothFactorRaw?.let { ExecutionOption.smoothFactor.id },
-            tabuRaw?.let { ExecutionOption.tabuTenure.id },
-        ),
-    )
-
-    fun edit(recipe: LocalSearchRecipe) = applyEdits(
-        recipe,
-        sources,
-        scoring,
-        acceptance,
-        restart,
-        noiseRaw,
-        cb,
-    ) { Geometric(initTemp, coolRate, minTemp) }
-
-    val pool: List<() -> LocalSearchRecipe>? = when {
-        armLabel != null -> listOf(LocalSearchCatalog.factory(armLabel).edited(::edit))
-
-        strategyName == "auto" && !hasEdits -> null
-
-        // The CLI `auto` pool is the COP superset; the portfolio applies per-kind ordering only to its own
-        // curated default.
-        strategyName == "auto" -> LocalSearchCatalog.factories(Kind.COP).map { it.edited(::edit) }
-
-        strategyName == "bare" -> {
-            if (sources.isEmpty()) pipelineConfigError("ls: strategy=bare needs a sources= spec")
-            listOf({ edit(bareRecipe(tabu)) })
-        }
-
-        else -> {
-            val base =
-                namedFactory(strategyName, noiseRaw, cb, initTemp, coolRate, minTemp, smoothProb, smoothFactor, tabu)
-            listOf({ edit(base()) })
-        }
-    }
-    return LsResolution(pool, dryRunSolver)
-}
-
-private fun canonicalBase(strategyName: String): String = when (strategyName) {
-    "annealing" -> "sa"
-    "feasibility-jump", "feasibilityjump" -> "fjump"
-    else -> strategyName
-}
-
-private val LS_KNOWN_BASES = setOf("auto", "cbls", "walksat", "probsat", "sa", "fjump", "bare")
-private val LS_TABU_BASES = setOf("cbls", "walksat", "probsat", "sa", "bare")
-
-// The provided numeric knobs that neither the canonical base nor the acceptanceValues edits consume.
-// An unknown base consumes nothing here; its own factory reports the bad name.
-internal fun ineffectiveNumerics(
-    canonical: String,
-    acceptanceValues: Set<String>,
-    provided: List<String>,
-): List<String> {
-    if (canonical !in LS_KNOWN_BASES) return emptyList()
-    val consumed = buildSet {
-        if (canonical == "cbls" || canonical == "walksat" || "walksat" in acceptanceValues) {
-            add(ExecutionOption.noise.id)
-        }
-        if (canonical == "cbls") {
-            add(ExecutionOption.smoothProb.id)
-            add(ExecutionOption.smoothFactor.id)
-        }
-        if (canonical == "probsat" || "probsat" in acceptanceValues) add(ExecutionOption.cb.id)
-        if (canonical == "sa" || "sa" in acceptanceValues) {
-            add(ExecutionOption.initialTemp.id)
-            add(ExecutionOption.coolingRate.id)
-            add(ExecutionOption.minTemp.id)
-        }
-        if (canonical in LS_TABU_BASES) add(ExecutionOption.tabuTenure.id)
-    }
-    return provided.filterNot { it in consumed }
-}
-
-private fun rejectIneffectiveNumerics(canonical: String, acceptanceValues: Set<String>, provided: List<String>) {
-    val unconsumed = ineffectiveNumerics(canonical, acceptanceValues, provided)
-    if (unconsumed.isNotEmpty()) {
-        pipelineConfigError(
-            "ls: ${unconsumed.joinToString()} set but no axis consumes ${if (unconsumed.size == 1) "it" else "them"} " +
-                "(strategy=$canonical); set the matching strategy or acceptance",
-        )
-    }
+    return LsResolution(listOf(LocalSearchCatalog.factory(armLabel)), dryRunSolver)
 }
 
 // `arms=N` sets the pool size with the `defaultEngine` mix, clamped up to `cores`; `ls=N`/`bt=N` set both the count
@@ -391,17 +99,12 @@ internal fun buildPortfolioScenario(
     portfolioTuning: PortfolioTuning = PortfolioTuning.DEFAULT,
 ): PortfolioScenario {
     val seed = p[ExecutionOption.seed] ?: fallbackSeed ?: 1L
-    val lambda = p[ExecutionOption.lambda] ?: 1.0
     val armsParam = p[ExecutionOption.arms]
     val ls = p[ExecutionOption.localSearchArms]
     val bt = p[ExecutionOption.backtrackArms]
-    val clauseShareLbd = p[ExecutionOption.clauseShareLbd]
-    val clauseShareLen = p[ExecutionOption.clauseShareLen]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val reproducible = p[ExecutionOption.reproducible] ?: false
-    val earlyCoreAdmission = p[ExecutionOption.coreEarly] ?: false
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
-    val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
         pipelineConfigError("portfolio-work requires one core and a positive work limit")
     }
@@ -428,18 +131,12 @@ internal fun buildPortfolioScenario(
         defaultEngine to (armsParam ?: defaultArms)
     }
     require(arms >= 1) { "portfolio needs arms ≥ 1 (got $arms)" }
-    if (earlyCoreAdmission && (cores != 1 || kind != Kind.COP || engine != EngineMix.MIXED || btPool != null)) {
-        pipelineConfigError(
-            "core-early requires a mixed optimization pool with automatic backtrack workers on one core",
-        )
-    }
-    var scenario = PortfolioScenario(
+    return PortfolioScenario(
         cores = cores,
         arms = maxOf(arms, cores),
         kind = kind,
         engine = engine,
         seed = seed,
-        lsLambda = lambda,
         lpCeiling = lpCeiling,
         lsPool = lsPool,
         btPool = btPool,
@@ -454,16 +151,11 @@ internal fun buildPortfolioScenario(
         phaseRetention = portfolioTuning.phaseRetention,
         reseedStaleThreshold = portfolioTuning.reseedStaleThreshold,
         diagnosticWorkLimit = diagnosticWorkLimit,
-        earlyCoreAdmission = earlyCoreAdmission,
-        coreRefinement = coreRefinement,
         companionActiveMillis = portfolioTuning.companionActiveMillis,
         reportPortfolioProgress = portfolioProgress,
         explicitArms = armsParam != null || ls != null || bt != null,
         reproducible = reproducible,
     )
-    clauseShareLbd?.let { scenario = scenario.copy(clauseShareMaxLbd = it) }
-    clauseShareLen?.let { scenario = scenario.copy(clauseShareMaxLen = it) }
-    return scenario
 }
 
 // The backtrack arms `--param` asks for: `pool` pins named catalog arms, null for the curated pool, and `edit` is
@@ -482,7 +174,7 @@ internal fun resolveBtRecipes(
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): BtResolution {
     val btArm = p[ExecutionOption.backtrackArmsByLabel]
-    val paramEdit = backtrackOverride(p, allowSelectors = true)
+    val paramEdit = backtrackOverride(p)
     val edit: ((BacktrackParams) -> BacktrackParams)? = when {
         tuning.paramEdits.isEmpty() -> paramEdit
         paramEdit == null -> tuning::applyParamEdits
@@ -511,69 +203,3 @@ internal fun autoArms(cores: Int): Int = maxOf(PortfolioScenario.DEFAULT_ARMS, c
 
 // Two extra slots over the core count leave room for a deferred core worker and bandit diversity at every core count.
 private const val EXTRA_ARMS = 2
-
-/**
- * `var-selector` `--param` values, each mapping to a no-argument [VariableSelector].
- */
-enum class VarSelectorKind(val id: String) {
-    VSIDS("vsids"),
-    CHB("chb"),
-    RANDOM("random"),
-    INPUT_ORDER("input-order"),
-    SMALLEST_DOMAIN("smallest-domain"),
-    LARGEST_DOMAIN("largest-domain"),
-    SMALLEST_LOWER_BOUND("smallest-lower-bound"),
-    LARGEST_UPPER_BOUND("largest-upper-bound"),
-    DOMAIN_MAX_REGRET("domain-max-regret"),
-    ;
-
-    /** A fresh selector per worker; [seed] feeds the LinUCB RNG. */
-    fun selector(seed: Long?): VariableSelector = when (this) {
-        VSIDS -> Vsids()
-        CHB -> Chb()
-        RANDOM -> RandomVariable
-        INPUT_ORDER -> InputOrder
-        SMALLEST_DOMAIN -> SmallestDomain
-        LARGEST_DOMAIN -> LargestDomain
-        SMALLEST_LOWER_BOUND -> SmallestLowerBound
-        LARGEST_UPPER_BOUND -> LargestUpperBound
-        DOMAIN_MAX_REGRET -> DomainMaxRegret
-    }
-
-    companion object {
-        private val byId = entries.associateBy { it.id }
-        fun fromId(token: String): VarSelectorKind? = byId[token.trim().lowercase()]
-        fun ids(): String = entries.joinToString("|") { it.id }
-    }
-}
-
-/** `val-selector` `--param` values, each mapping to a [ValueSelector] that needs no other context. */
-enum class ValSelectorKind(val id: String) {
-    RANDOM("random"),
-    MIN("min"),
-    MAX("max"),
-    MIDDLE("middle"),
-    MEDIAN("median"),
-    SPLIT("split"),
-    SOLUTION_GUIDED("solution-guided"),
-    MAX_SD("max-sd"),
-    ;
-
-    /** A fresh selector per call, so parallel arms never share the stateful [SolutionGuided]. */
-    fun selector(): ValueSelector = when (this) {
-        RANDOM -> IndomainRandom
-        MIN -> IndomainMin
-        MAX -> IndomainMax
-        MIDDLE -> IndomainMiddle
-        MEDIAN -> IndomainMedian
-        SPLIT -> IndomainSplit
-        SOLUTION_GUIDED -> SolutionGuided(IndomainMin)
-        MAX_SD -> MaxSd()
-    }
-
-    companion object {
-        private val byId = entries.associateBy { it.id }
-        fun fromId(token: String): ValSelectorKind? = byId[token.trim().lowercase()]
-        fun ids(): String = entries.joinToString("|") { it.id }
-    }
-}

@@ -1,7 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.guarded
@@ -105,8 +103,8 @@ internal class SharedBnbTrees(private val lock: Mutex = Mutex(true)) {
 internal class BnbSharedTree(
     dfsTieBreak: Boolean = false,
     reliabilityThreshold: Int = 8,
-    integralityTolerance: Double = lpIntegralityTolerance(),
-    private val boundPruningTolerance: Double = bnbBoundPruningTolerance(),
+    integralityTolerance: Double = 0.0,
+    private val boundPruningTolerance: Double = 0.0,
     val concurrent: Boolean = false,
     val pseudocosts: PseudocostStore = PseudocostStore(
         reliabilityThreshold,
@@ -168,7 +166,7 @@ internal class BnbSharedTree(
     private var _terminal: BnbTerminal? = null
 
     private val sharedRootBounds = ArrayList<Pair<Int, BnbBoundChange>>()
-    private val sharedGlobalCuts = ArrayList<Pair<Int, LpScopedRow>>()
+    private val sharedGlobalCuts = ArrayList<Pair<Int, Any>>()
 
     val incumbentObjective: Double get() = lock.guarded { _incumbentObjective }
     val exactIncumbentObjective: BigFraction? get() = lock.guarded { _exactIncumbentObjective }
@@ -699,14 +697,14 @@ internal class BnbSharedTree(
     fun drainRootBounds(fromIndex: Int, excludeSlotId: Int): Pair<List<BnbBoundChange>, Int> =
         drain(sharedRootBounds, fromIndex, excludeSlotId)
 
-    fun publishGlobalCuts(originSlotId: Int, rows: List<LpScopedRow>) {
+    fun publishGlobalCuts(originSlotId: Int, rows: List<Any>) {
         if (rows.isEmpty()) return
         lock.guarded {
             for (r in rows) sharedGlobalCuts.add(originSlotId to r)
         }
     }
 
-    fun drainGlobalCuts(fromIndex: Int, excludeSlotId: Int): Pair<List<LpScopedRow>, Int> =
+    fun drainGlobalCuts(fromIndex: Int, excludeSlotId: Int): Pair<List<Any>, Int> =
         drain(sharedGlobalCuts, fromIndex, excludeSlotId)
 
     private fun <T> drain(published: List<Pair<Int, T>>, from: Int, excludeSlotId: Int): Pair<List<T>, Int> =

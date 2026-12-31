@@ -1,5 +1,12 @@
-package com.eignex.klause.bnb
+package com.eignex.klause.lp.bnb
 
+import com.eignex.klause.bnb.BnbLocalRow
+import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.cancelledNodeLp
+import com.eignex.klause.bnb.lpRejection
+import com.eignex.klause.bnb.toRejectedLp
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RootCutDeferred
@@ -88,7 +95,7 @@ internal class BnbNodeCutRounds(
         driver.applyNodeEdits(emptyList(), cuts, stop).lpRejection(stop)
             ?.let { return it.toRejectedLp(exactCertified = !numericalMode, iterations) }
         sink.lp.observeCuts(cuts.size)
-        return absorb(solve(current.basis), stop)
+        return absorb(solve(current.lpBasis), stop)
     }
 
     fun absorb(next: BnbNodeLpResult, stop: ExecutionControl): BnbNodeLpResult? {
@@ -148,7 +155,7 @@ internal class BnbNodeCutRounds(
             exactBound = bestExactBound,
             primal = current.primal,
             duals = current.duals,
-            basis = current.basis,
+            basis = current.lpBasis,
             iterations = iterations,
             exactEvidence = current.exactEvidence,
             isFallback = current.isFallback,
@@ -504,7 +511,7 @@ internal class BnbRootCutDriver(
             return when (val next = resolveRootPausable(node, current.basis, globalStop) { cutStop() }) {
                 is BnbNodeLpResult.Infeasible -> RootCutInfeasible(next)
                 is BnbNodeLpResult.Optimal -> if (next.isFallback) null else {
-                    lastRootBasis = next.basis
+                    lastRootBasis = next.lpBasis
                     rootCutPoint(next)
                 }
                 is BnbNodeLpResult.Indeterminate -> if (next.paused || cutStop()) {
@@ -525,7 +532,7 @@ internal class BnbRootCutDriver(
     }
 
     private fun rootCutPoint(result: BnbNodeLpResult.Optimal): RootCutPoint<BnbNodeLpResult> =
-        RootCutPoint(result, result.objective, result.primal, result.basis)
+        RootCutPoint(result, result.objective, result.primal, result.lpBasis)
 }
 
 // Separates a single bounded round of local `ModelCutSeparator` cuts on a non-root node using the live
@@ -554,7 +561,7 @@ internal inline fun separateLocalNodeModelCuts(
     val cuts = ModelCutSeparator.separate(
         exactModel = driver.solver.state.model,
         lpModel = workingModel,
-        basis = initial.basis,
+        basis = initial.lpBasis,
         primal = initial.primal,
         numericalMode = numericalMode,
         globalBoundsOnly = false,
@@ -564,7 +571,7 @@ internal inline fun separateLocalNodeModelCuts(
         onWork = onWork,
         feasibilityTolerance = feasibilityTolerance,
         tuning = cutTuning,
-        live = initial.basis?.let(driver.solver::liveTableauRowSource),
+        live = initial.lpBasis?.let(driver.solver::liveTableauRowSource),
     )
     if (cuts.isEmpty() || stop()) return initial
 
@@ -573,7 +580,7 @@ internal inline fun separateLocalNodeModelCuts(
     if (applied == null || stop()) return initial
     if (!applied) return BnbNodeLpResult.Infeasible(exactCertified = false)
     sink.lp.observeCuts(localRows.size)
-    return when (val next = resolve(initial.basis)) {
+    return when (val next = resolve(initial.lpBasis)) {
         is BnbNodeLpResult.Infeasible -> next
         is BnbNodeLpResult.Optimal -> if (next.isFallback) initial else next
         is BnbNodeLpResult.Indeterminate -> if (stop()) next else initial

@@ -15,8 +15,6 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.fitsPresolveWork
-import com.eignex.klause.util.CountBuckets
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
@@ -30,6 +28,8 @@ import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.CountBuckets
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap

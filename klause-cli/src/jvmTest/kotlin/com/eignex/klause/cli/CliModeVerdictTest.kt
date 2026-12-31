@@ -200,7 +200,7 @@ class CliModeVerdictTest {
 
         val terminals = strictGapTerminals(model)
 
-        assertEquals(mapOf("default" to "==========", "exact" to "=====UNSATISFIABLE====="), terminals)
+        assertEquals(mapOf("default" to "----------", "exact" to "=====UNSATISFIABLE====="), terminals)
     }
 
     // The CLI output of a FlatZinc `model` solved single-threaded under `args`, by the backtrack engine unless `-e`
@@ -215,20 +215,21 @@ class CliModeVerdictTest {
 
         val terminals = strictGapTerminals(source)
 
-        assertEquals(mapOf("default" to "==========", "exact" to "=====UNSATISFIABLE====="), terminals)
+        assertEquals(mapOf("default" to "----------", "exact" to "=====UNSATISFIABLE====="), terminals)
     }
 
     private fun strictGapTerminals(model: String) =
         mapOf("default" to emptyArray<String>(), "exact" to arrayOf("--exact")).mapValues { (_, args) ->
-            solveFlatZinc(model, *args).lines()
-                .first { it == "==========" || it == "=====UNSATISFIABLE=====" || it == "=====UNKNOWN=====" }
+            val lines = solveFlatZinc(model, *args).lines()
+            assertFalse("==========" in lines, lines.joinToString("\n"))
+            lines.first { it == "----------" || it == "=====UNSATISFIABLE=====" || it == "=====UNKNOWN=====" }
         }
 
     @Test
     fun `the exact flag should accept a strict row gap below the fixed margin beside a product`() {
         val terminals = strictGapTerminals("$strictGapRows constraint float_times(x,y,p); solve satisfy;")
 
-        assertEquals(mapOf("default" to "=====UNSATISFIABLE=====", "exact" to "=========="), terminals)
+        assertEquals(mapOf("default" to "=====UNSATISFIABLE=====", "exact" to "----------"), terminals)
     }
 
     @Test
@@ -326,7 +327,9 @@ class CliModeVerdictTest {
                 "-e", it).lines()
         }
 
-        assertTrue(outputs.values.all { "x = 0.3333333333333333;" in it && "==========" in it }, "$outputs")
+        assertTrue(outputs.values.all {
+            "x = 0.3333333333333333;" in it && "----------" in it && "==========" !in it
+        }, "$outputs")
     }
 
     @Test
@@ -503,6 +506,28 @@ class CliModeVerdictTest {
     fun `the flatzinc mode should leave a decided verdict alone`() {
         val out = captureStdout {
             MiniZincOutput().apply {
+                onVerdictContext(VerdictContext(budgetExhausted = true))
+                onComplete(Verdict.OPTIMAL)
+            }
+        }
+        assertEquals("==========", out.trim())
+    }
+
+    @Test
+    fun `the flatzinc mode should omit the complete line for single solution satisfy`() {
+        val out = captureStdout {
+            MiniZincOutput().apply {
+                onVerdictContext(VerdictContext(budgetExhausted = true))
+                onComplete(Verdict.SATISFIABLE)
+            }
+        }
+        assertEquals("", out.trim())
+    }
+
+    @Test
+    fun `the flatzinc mode should print the complete line for exhausted satisfy enumeration`() {
+        val out = captureStdout {
+            MiniZincOutput(enumerate = true).apply {
                 onVerdictContext(VerdictContext(budgetExhausted = true))
                 onComplete(Verdict.SATISFIABLE)
             }

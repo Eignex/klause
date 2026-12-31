@@ -1,6 +1,5 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.backtrack.selector.Chb
 import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.DomainMaxRegret
 import com.eignex.klause.backtrack.selector.IndomainMax
@@ -365,7 +364,6 @@ class BacktrackSolverTest {
             "InputOrder" to InputOrder,
             "RandomVariable" to RandomVariable,
             "DomainMaxRegret" to DomainMaxRegret,
-            "Chb" to Chb(),
             "Vsids" to Vsids(),
             "LastConflict" to LastConflict(DomWdeg()),
         )
@@ -479,7 +477,7 @@ class BacktrackSolverTest {
             listOf(SearchTier(intArrayOf(1, 2), intArrayOf(0), TierVarSelect.InputOrder, IndomainMax)),
             SmallestDomain,
         )
-        for (selector in listOf(InputOrder, SmallestDomain, RandomVariable, Vsids(), DomWdeg(), Chb(), tiered)) {
+        for (selector in listOf(InputOrder, SmallestDomain, RandomVariable, Vsids(), DomWdeg(), tiered)) {
             val params = BacktrackParams(variableSelector = selector, randomSeed = 0L, maxDecisions = 0)
 
             assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(params))

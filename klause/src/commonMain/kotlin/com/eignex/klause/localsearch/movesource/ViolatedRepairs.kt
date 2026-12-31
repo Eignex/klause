@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 
 /**
@@ -13,8 +12,6 @@ class ViolatedRepairs(
     /** Number of violated factors to sample per [generate] (capped at the violated count). */
     private val sampleCount: Int,
 ) : MoveSource {
-    private var useTuningDefault: Boolean = false
-
     init {
         require(sampleCount >= 1) { "sampleCount >= 1, got $sampleCount" }
     }
@@ -25,8 +22,7 @@ class ViolatedRepairs(
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
         if (state.violated.isEmpty()) return
-        val count = if (useTuningDefault) state.tuning.defaultViolatedSample else sampleCount
-        repeat(minOf(count, state.violated.size)) {
+        repeat(minOf(sampleCount, state.violated.size)) {
             val fid = state.violated.random(state.rng)
             val previous = sink.proposer
             sink.proposer = fid
@@ -43,10 +39,7 @@ class ViolatedRepairs(
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("violated-repairs")
 
-        /** Single-factor draw, the focused WalkSAT/probSAT/SA opener. */
+        /** Single-factor draw, the focused probSAT opener. */
         val SINGLE: ViolatedRepairs = ViolatedRepairs(sampleCount = 1)
-
-        internal fun tunedDefault(): ViolatedRepairs =
-            ViolatedRepairs(LocalSearchTuning.DEFAULT.defaultViolatedSample).also { it.useTuningDefault = true }
     }
 }

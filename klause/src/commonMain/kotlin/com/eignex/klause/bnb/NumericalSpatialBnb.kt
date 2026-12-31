@@ -2,6 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.lp.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.lp

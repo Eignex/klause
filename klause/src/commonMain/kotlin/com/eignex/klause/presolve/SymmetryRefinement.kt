@@ -16,7 +16,7 @@ import com.eignex.klause.ir.intdomain.BitsetDomain
 import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.ir.intdomain.SurvivorsDomain
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList

@@ -66,7 +66,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
@@ -752,9 +751,8 @@ private fun localSearchDryRun(pool: List<() -> LocalSearchRecipe>?): FiniteSolve
         lines = recipes.map { recipe ->
             val sources = recipe.strategy.sources.joinToString(",") { it.source.id.label }
             val restart = recipe.strategy.schedule.restart?.let { it::class.simpleName } ?: "default"
-            val temperature = recipe.strategy.schedule.temperature?.let { it::class.simpleName } ?: "none"
             "  ${recipe.label}: sources=[$sources] scoring=${recipe.strategy.scoring} " +
-                "acceptance=${recipe.strategy.acceptance} restart=$restart temperature=$temperature"
+                "acceptance=${recipe.strategy.acceptance} restart=$restart"
         },
     )
 }
@@ -787,13 +785,12 @@ private fun AttributedImprovement.toFiniteImprovement(): FiniteSolveImprovement 
 
 private fun FiniteExecutionRequest.fixedPlan() = FixedBacktrackPlanRequest(
     annotatedParams = fixedAnnotation(),
-    executionOptions = if (optimize && problem.fixedCumulativeScheduling()) {
-        ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(executionOptions)
-    } else executionOptions,
+    executionOptions = executionOptions,
     randomSeed = randomSeed,
     cancellation = cancellation,
     nodeBudget = nodeBudget,
     solveBudgetMillis = solveBudgetMillis,
     lpConfig = lpConfig,
     onEvent = onEvent,
+    costAwarePropagation = optimize && problem.fixedCumulativeScheduling(),
 )

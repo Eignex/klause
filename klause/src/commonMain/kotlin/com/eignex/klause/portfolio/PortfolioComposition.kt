@@ -67,8 +67,6 @@ data class PortfolioScenario(
     val engine: EngineMix,
     /** Base RNG seed; each worker offsets it. */
     val seed: Long = 0L,
-    /** Objective-shaping λ for the LS workers' optimize phase. */
-    val lsLambda: Double = 1.0,
     /** The LP ceiling (`--lp`) each backtrack LP arm is capped under. `LpConfig.AGGRESSIVE` with no overrides
      *  leaves the arms uncapped. */
     val lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
@@ -88,10 +86,6 @@ data class PortfolioScenario(
     /** Whether the backtrack arms share globally valid LP cuts through a [SharedCutPool]. Sound either way,
      *  since only global cuts cross arms. */
     val shareCuts: Boolean = true,
-    /** LBD bound of the cross-arm glue-clause exchange filter. */
-    val clauseShareMaxLbd: Int = CLAUSE_SHARE_MAX_LBD,
-    /** Length bound of the cross-arm glue-clause exchange filter. */
-    val clauseShareMaxLen: Int = CLAUSE_SHARE_MAX_LEN,
     /**
      * Work a sequential-portfolio arm's first segment may spend, in charged node-equivalents.
      *
@@ -145,14 +139,13 @@ data class PortfolioScenario(
         require(cores >= 1) { "cores must be ≥ 1" }
         require(!earlyCoreAdmission ||
             (cores == 1 && kind == Kind.COP && engine == EngineMix.MIXED && btPool == null)) {
-            "core-early requires a mixed optimization pool with automatic backtrack workers on one core"
+            "early core admission requires a mixed optimization pool with automatic backtrack workers on one core"
         }
         require(diagnosticWorkLimit == null || (cores == 1 && diagnosticWorkLimit > 0L)) {
             "portfolio-work requires one core and a positive work limit"
         }
         require(!reproducible || cores == 1) { "reproducible mode requires one core" }
         require(arms >= 1) { "arms must be ≥ 1" }
-        require(clauseShareMaxLbd >= 0 && clauseShareMaxLen >= 0) { "clause-share filter bounds must be ≥ 0" }
         require(reseedStaleThreshold >= 0) { "reseedStaleThreshold must be >= 0" }
         require(sliceWork > 0L && maxSliceWork >= sliceWork) { "invalid work slice bounds" }
         require(sliceGrowth.isFinite() && sliceGrowth >= 1.0) { "sliceGrowth must be finite and >= 1" }
@@ -200,7 +193,6 @@ internal class WorkerSite(
     val index: Int,
     val armId: Int,
     val seed: Long,
-    val lsLambda: Double,
     val definitionalSweep: DefinitionalSweep? = null,
     val onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     val pools: SharedPools? = null,

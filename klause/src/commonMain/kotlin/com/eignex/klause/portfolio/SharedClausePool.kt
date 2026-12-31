@@ -95,43 +95,11 @@ internal class SharedClausePool(
         published
     }
 
-    // Lock-free snapshot drain of entries published after `cursor` (monotonic sequence), bounded by `maxClauses`.
-    fun drainSince(cursor: Long, maxClauses: Int = Int.MAX_VALUE): Drained {
-        if (maxClauses <= 0) return Drained(emptyList(), emptyIntArray(), cursor)
-        val snap = storeRef.load()
-        val size = snap.publishedSize.load()
-        if (size == 0) return Drained(emptyList(), emptyIntArray(), cursor)
-        val lastSeq = snap.seqs[size - 1]
-        if (cursor >= lastSeq) return Drained(emptyList(), emptyIntArray(), cursor)
-        val from = firstIndexAfter(snap.seqs, size, cursor)
-        if (from >= size) return Drained(emptyList(), emptyIntArray(), maxOf(cursor, lastSeq))
-        val count = minOf(size - from, maxClauses)
-        val advanced = snap.seqs[from + count - 1]
-        return Drained(
-            List(count) { snap.clause(from + it) },
-            IntArray(count) { snap.origins[from + it] },
-            advanced,
-        )
-    }
+    fun drainSince(cursor: Long, maxClauses: Int = Int.MAX_VALUE): Drained =
+        storeRef.load().drainSince(cursor, maxClauses)
 
-    // Lock-free snapshot drain of unit clauses (length 1) published after `cursor`, bounded by `maxClauses`.
-    fun drainUnitsSince(cursor: Long, maxClauses: Int = Int.MAX_VALUE): Drained {
-        if (maxClauses <= 0) return Drained(emptyList(), emptyIntArray(), cursor)
-        val snap = unitStoreRef.load()
-        val size = snap.publishedSize.load()
-        if (size == 0) return Drained(emptyList(), emptyIntArray(), cursor)
-        val lastSeq = snap.seqs[size - 1]
-        if (cursor >= lastSeq) return Drained(emptyList(), emptyIntArray(), cursor)
-        val from = firstIndexAfter(snap.seqs, size, cursor)
-        if (from >= size) return Drained(emptyList(), emptyIntArray(), maxOf(cursor, lastSeq))
-        val count = minOf(size - from, maxClauses)
-        val advanced = snap.seqs[from + count - 1]
-        return Drained(
-            List(count) { snap.clause(from + it) },
-            IntArray(count) { snap.origins[from + it] },
-            advanced,
-        )
-    }
+    fun drainUnitsSince(cursor: Long, maxClauses: Int = Int.MAX_VALUE): Drained =
+        unitStoreRef.load().drainSince(cursor, maxClauses)
 
     private fun grow(budget: Budget) {
         val replacement = preparedStore(minOf(cap, maxOf(1, store.capacity * 2)), budget)
@@ -287,18 +255,48 @@ internal class SharedClausePool(
         )
     }
 
-    private class Store(val capacity: Int, private val booleanOnly: Boolean) {
-        val clauses = arrayOfNulls<SharedClause>(capacity)
-        val global = BooleanArray(capacity)
+    private sealed class ClauseLog(val capacity: Int) {
+        private val clauses = arrayOfNulls<SharedClause>(capacity)
         val origins = IntArray(capacity)
         val seqs = LongArray(capacity)
+        var size = 0
+            private set
+        private val publishedSize = AtomicInt(0)
+
+        fun clause(index: Int): SharedClause = checkNotNull(clauses[index])
+
+        protected fun appendEntry(clause: SharedClause, origin: Int, seq: Long) {
+            val slot = size
+            clauses[slot] = clause
+            origins[slot] = origin
+            seqs[slot] = seq
+            size = slot + 1
+        }
+
+        fun commitPublished() {
+            publishedSize.store(size)
+        }
+
+        fun drainSince(cursor: Long, maxClauses: Int): Drained {
+            val size = publishedSize.load()
+            if (maxClauses <= 0 || size == 0 || cursor >= seqs[size - 1]) {
+                return Drained(emptyList(), emptyIntArray(), cursor)
+            }
+            val from = firstIndexAfter(seqs, size, cursor)
+            val count = minOf(size - from, maxClauses)
+            return Drained(
+                List(count) { clause(from + it) },
+                origins.copyOfRange(from, from + count),
+                seqs[from + count - 1],
+            )
+        }
+    }
+
+    private class Store(capacity: Int, private val booleanOnly: Boolean) : ClauseLog(capacity) {
+        val global = BooleanArray(capacity)
         private val keyCapacity = if (capacity == 0) 0 else hashTableCapacity(capacity)
         private val keys = LongArray(keyCapacity)
         private val used = BooleanArray(keyCapacity)
-        var size = 0
-        val publishedSize = AtomicInt(0)
-
-        fun clause(index: Int): SharedClause = checkNotNull(clauses[index])
 
         fun contains(key: Long, budget: Budget): Boolean = size > 0 && used[keySlot(key, budget)]
 
@@ -318,16 +316,8 @@ internal class SharedClausePool(
             budget.step()
             keys[key] = clause.key
             used[key] = true
-            val slot = size
-            clauses[slot] = clause
-            global[slot] = isGlobal
-            origins[slot] = origin
-            seqs[slot] = seq
-            size = slot + 1
-        }
-
-        fun commitPublished() {
-            publishedSize.store(size)
+            global[size] = isGlobal
+            appendEntry(clause, origin, seq)
         }
 
         companion object {
@@ -336,26 +326,8 @@ internal class SharedClausePool(
         }
     }
 
-    private class UnitStore(val capacity: Int) {
-        val clauses = arrayOfNulls<SharedClause>(capacity)
-        val origins = IntArray(capacity)
-        val seqs = LongArray(capacity)
-        var size = 0
-        val publishedSize = AtomicInt(0)
-
-        fun clause(index: Int): SharedClause = checkNotNull(clauses[index])
-
-        fun append(clause: SharedClause, origin: Int, seq: Long) {
-            val slot = size
-            clauses[slot] = clause
-            origins[slot] = origin
-            seqs[slot] = seq
-            size = slot + 1
-        }
-
-        fun commitPublished() {
-            publishedSize.store(size)
-        }
+    private class UnitStore(capacity: Int) : ClauseLog(capacity) {
+        fun append(clause: SharedClause, origin: Int, seq: Long) = appendEntry(clause, origin, seq)
 
         companion object {
             fun scratchEntries(capacity: Int): Long = if (capacity == 0) 0L else capacity.toLong() * 3L

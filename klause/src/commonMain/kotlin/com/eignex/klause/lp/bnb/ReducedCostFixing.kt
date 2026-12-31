@@ -1,12 +1,12 @@
-package com.eignex.klause.bnb
+package com.eignex.klause.lp.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
-import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
+import com.eignex.klause.util.outwardAddLower
+import com.eignex.klause.util.outwardAddUpper
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.ceil

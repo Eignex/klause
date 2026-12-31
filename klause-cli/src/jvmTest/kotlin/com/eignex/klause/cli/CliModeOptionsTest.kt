@@ -13,6 +13,7 @@ import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CliModeOptionsTest {
@@ -72,17 +73,6 @@ class CliModeOptionsTest {
         for (flag in listOf("-t", "-r", "-n")) {
             val e = assertFailsWith<CliktError> { parseSolveOptions(arrayOf(flag, "abc")) }
             assertTrue(flag in e.message.orEmpty(), "$flag: ${e.message}")
-        }
-    }
-
-    @Test
-    fun `non-positive luby units should exit with a configuration error`() {
-        val fzn = sourceFile(".fzn", "var 1..3: x; solve satisfy;")
-        for (base in listOf("0", "-1", Long.MIN_VALUE.toString())) {
-            val error = refusedCli("-e", "cp", "--param", "luby=$base", fzn.absolutePath)
-
-            assertTrue("luby" in error, error)
-            assertTrue("ArithmeticException" !in error, error)
         }
     }
 
@@ -182,26 +172,12 @@ class CliModeOptionsTest {
     fun `engine params should reach the single-solver engines`() {
         val fzn = sourceFile(".fzn", "var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
         for (engineArgs in listOf(
-            arrayOf("-e", "cp", "--param", "seed=7", "--param", "val-selector=max", "--param", "luby=50"),
-            arrayOf("-e", "ls", "--param", "strategy=cbls", "--param", "tabu-tenure=5", "-t", "5000"),
-            arrayOf("-e", "ls", "--param", "seed=7", "--param", "lambda=2.0", "-t", "5000"),
+            arrayOf("-e", "cp", "--param", "seed=7", "--param", "pb-learning=false"),
+            arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000"),
+            arrayOf("-e", "ls", "--param", "seed=7", "-t", "5000"),
         )) {
             val out = captureStdout { main(engineArgs + fzn.absolutePath) }
             assertMentions(out, "x = ", "----------")
-        }
-    }
-
-    @Test
-    fun `ls bare recipe axes and strategy-base overrides should all be valid`() {
-        val fzn = sourceFile(".fzn", "var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-        for (args in listOf(
-            arrayOf("--param", "sources=violated,argmin", "--param", "acceptance=walksat", "--param", "noise=0.2"),
-            arrayOf("--param", "strategy=feasibilityjump"),
-            arrayOf("--param", "strategy=cbls", "--param", "acceptance=sa"),
-        )) {
-            val out = captureStdout { main(arrayOf("-e", "ls", "-t", "5000") + args + fzn.absolutePath) }
-            assertTrue("x = " in out, "$args -> $out")
-            assertTrue("----------" in out, "$args -> $out")
         }
     }
 
@@ -255,19 +231,6 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `fixed should reject selector overrides when a source search annotation exists`() {
-        val fzn = sourceFile(
-            ".fzn",
-            "var 1..3: x;\nconstraint int_lt(x, 3);\n" +
-                "solve :: int_search([x], input_order, indomain_min, complete) satisfy;\n",
-        )
-
-        val err = refusedCli("-e", "fixed", "--param", "var-selector=input-order", fzn.absolutePath)
-
-        assertTrue("var-selector" in err, err)
-    }
-
-    @Test
     fun `-s should print mzn-stat lines for satisfy and optimize verdicts`() {
         val sat = sourceFile(".fzn", "var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
         val opt = sourceFile(".fzn", "var 1..9: x;\nsolve maximize x;\n")
@@ -275,7 +238,8 @@ class CliModeOptionsTest {
         assertMentions(
             cpOut, "%%%mzn-stat: solveTime=", "%%%mzn-stat: solutions=1", "%%%mzn-stat: nodes=", "%%%mzn-stat-end",
         )
-        assertTrue(cpOut.indexOf("==========") < cpOut.indexOf("%%%mzn-stat:"), cpOut)
+        assertTrue(cpOut.indexOf("----------") < cpOut.indexOf("%%%mzn-stat:"), cpOut)
+        assertFalse("==========" in cpOut.lines(), cpOut)
 
         val lsOut = captureStdout { main(arrayOf("-s", "-e", "ls", sat.absolutePath)) }
         assertMentions(lsOut, "%%%mzn-stat: solutions=1", "%%%mzn-stat: lsMoves=")

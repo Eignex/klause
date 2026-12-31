@@ -11,9 +11,9 @@ import com.eignex.klause.propagation.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.propagation.factor.bool.loadPseudoBooleanReason
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE

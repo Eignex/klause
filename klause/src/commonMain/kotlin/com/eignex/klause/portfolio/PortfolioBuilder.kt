@@ -245,11 +245,11 @@ object PortfolioBuilder {
                         .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                 }
                 val worker = if (weighted != null) {
-                    weighted.materialize(configured, index, armId, seed, scenario.lsLambda, onEvent)
+                    weighted.materialize(configured, index, armId, seed, onEvent)
                 } else {
                     val usesHints = family != ArmFamily.Backtrack
                     val site = WorkerSite(
-                        problem, index, armId, seed, scenario.lsLambda,
+                        problem, index, armId, seed,
                         if (usesHints) selectedSweep() else definitionalSweep,
                         onEvent, pools,
                     )
@@ -335,8 +335,6 @@ object PortfolioBuilder {
             if (linear && clausePeers) {
                 SharedClausePool(
                     Mutex(concurrent),
-                    shareMaxLbd = scenario.clauseShareMaxLbd,
-                    shareMaxLen = scenario.clauseShareMaxLen,
                     booleanOnly = problem.numIntVars == 0,
                 )
             } else {

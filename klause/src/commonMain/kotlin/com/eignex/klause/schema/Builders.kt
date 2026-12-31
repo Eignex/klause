@@ -40,8 +40,8 @@ import com.eignex.klause.model.SymmetricAllDifferent
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
-import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.mergeIntervals
 
 /**
  * Absolute value of this term.

@@ -3,6 +3,7 @@ package com.eignex.klause.solver.plan
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.CompactIntList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -20,10 +21,10 @@ class PreparedExecutionTest {
             Clause(intArrayOf(Lit.make(3, true))),
         )
         val empty = ExecutionComponentDescriptor(
-            "finite", ComponentResponsibility.FINITE, ComponentIndices.range(0), emptyList(), emptyList(),
+            "finite", ComponentResponsibility.FINITE, CompactIntList.range(0), emptyList(), emptyList(),
         )
         val owner = ExecutionComponentDescriptor(
-            "boolean", ComponentResponsibility.BOOLEAN, ComponentIndices.range(4), emptyList(), emptyList(),
+            "boolean", ComponentResponsibility.BOOLEAN, CompactIntList.range(4), emptyList(), emptyList(),
         )
 
         val plan = PreparedSourcePlan(
@@ -46,7 +47,7 @@ class PreparedExecutionTest {
             Clause(intArrayOf(Lit.make(3, true))),
         )
         val owner = ExecutionComponentDescriptor(
-            "boolean", ComponentResponsibility.BOOLEAN, ComponentIndices.range(4), emptyList(), emptyList(),
+            "boolean", ComponentResponsibility.BOOLEAN, CompactIntList.range(4), emptyList(), emptyList(),
         )
         val plan = PreparedSourcePlan(
             model, PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true)),
@@ -338,7 +339,7 @@ class PreparedExecutionTest {
             execution,
             listOf(
                 ExecutionComponentDescriptor(
-                    "finite", ComponentResponsibility.FINITE, ComponentIndices.range(4), emptyList(), emptyList(),
+                    "finite", ComponentResponsibility.FINITE, CompactIntList.range(4), emptyList(), emptyList(),
                 ),
             ),
             model.numBoolVars,
@@ -533,7 +534,7 @@ class PreparedExecutionTest {
                     ExecutionComponentDescriptor(
                         "finite",
                         ComponentResponsibility.FINITE,
-                        ComponentIndices.range(4),
+                        CompactIntList.range(4),
                         emptyList(),
                         emptyList(),
                         participatingFactorIndices = listOf(0, 4),
@@ -551,7 +552,7 @@ class PreparedExecutionTest {
                 ExecutionComponentDescriptor(
                     "finite",
                     ComponentResponsibility.FINITE,
-                    ComponentIndices.range(4),
+                    CompactIntList.range(4),
                     emptyList(),
                     emptyList(),
                     participatingFactorIndices = listOf(0, 3),

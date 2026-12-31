@@ -1,8 +1,16 @@
-package com.eignex.klause.bnb
+package com.eignex.klause.lp.bnb
 
+import com.eignex.klause.bnb.BnbBoundChange
+import com.eignex.klause.bnb.BnbLocalRow
+import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbPath
+import com.eignex.klause.bnb.BnbProbeResult
+import com.eignex.klause.bnb.BnbProbeSide
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.lp.LpStatsSink
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -18,6 +26,7 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpProbeResult
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -32,6 +41,25 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.saturatedAdd
+
+internal val BnbLocalRow.scopedRow: LpScopedRow get() = row as LpScopedRow
+
+internal val BnbNode.lpWarmBasis: Basis? get() = warmBasis as? Basis
+
+internal val BnbNodeLpResult.Optimal.lpBasis: Basis? get() = basis as? Basis
+
+internal fun LpProbeResult.toBnbProbeResult(): BnbProbeResult = BnbProbeResult(
+    down = BnbProbeSide(down.objective, down.infeasible, down.iterations),
+    up = BnbProbeSide(up.objective, up.infeasible, up.iterations),
+)
+
+// Sizes a per-side strong-branching probe work allowance from the base LP's dimensions and nonzeros.
+internal fun computeProbeSideWorkLimit(model: LpModel, lpTuning: LpTuning): Long {
+    val extent = model.n.toLong() + model.m.toLong() + model.csc.colPtr[model.n].toLong()
+    val factor = lpTuning.bounding.sizeBudgetExtentFactor
+    val scaled = extent.coerceAtMost(Long.MAX_VALUE / factor) * factor
+    return scaled.coerceIn(lpTuning.bounding.initialNodeWorkOps, lpTuning.bounding.maxNodeWorkOps)
+}
 
 internal enum class NodeInfeasibleCheck {
     // The ray refutes the model even after any source tolerance slack, so the node can be pruned.
@@ -240,7 +268,7 @@ internal class BnbNodeLpDriver(
         val firstId = maxOf(solver.state.rows.lastId + 1L, nextLocalRowId)
         nextLocalRowId = firstId + localRows.size
         return localRows.mapIndexed { index, local ->
-            val row = local.row
+            val row = local.scopedRow
             val id = firstId + index
             if (row.id == id) row else row.withId(id)
         }
@@ -510,7 +538,7 @@ internal class BnbNodeLpDriver(
                 refutes = refutes,
                 restartLimit = restartLimit,
                 onSolved = { metrics -> liveFactors = settleBoundedStep(metrics) },
-            )
+            )?.toBnbProbeResult()
         } finally {
             // Retain `lastSolvedNode` when live dual-feasible LU factors survived probing so the next
             // candidate or child plunge avoids a redundant refactorization.
@@ -526,7 +554,7 @@ internal class BnbNodeLpDriver(
         val assertions = ArrayList<LpBoundAssertion>(bounds.size)
         for (change in bounds) {
             val origin = model.column(change.column).origin.value
-            val shifted = if (origin.isZero) change.bound else ExactLpNumber.of(change.bound.value - origin)
+            val shifted = ExactLpNumber.of(if (origin.isZero) change.bound else change.bound - origin)
             assertions.add(
                 LpBoundAssertion(
                     column = change.column,

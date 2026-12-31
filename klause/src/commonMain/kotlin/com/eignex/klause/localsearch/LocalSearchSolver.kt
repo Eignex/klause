@@ -49,7 +49,7 @@ class LocalSearchSolver(
     /** Strategy for the satisfy phase, and for minimization through its [FeasibleDescent] when [optimizeStrategy]
      *  is null. */
     val strategy: SourceDrivenStrategy = Cbls(),
-    /** Strategy driving both phases of [minimize], such as [Cbls] beside a [ProbSat.adaptive] satisfy strategy;
+    /** Strategy driving both phases of [minimize], such as [Cbls] beside a [ProbSat] satisfy strategy;
      *  null reuses [strategy]. */
     val optimizeStrategy: SourceDrivenStrategy? = null,
     /** Restart policy controlling diversification. */

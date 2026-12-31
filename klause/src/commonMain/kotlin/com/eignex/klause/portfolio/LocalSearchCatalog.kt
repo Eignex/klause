@@ -187,9 +187,6 @@ object LocalSearchCatalog {
     /** One fresh recipe for every arm of [kind], in credit order. */
     fun ranked(kind: Kind): List<LocalSearchRecipe> = catalog.ranked(rankedArms(kind))
 
-    /** Per-arm factories of fresh recipes for [kind], in credit order. */
-    fun factories(kind: Kind): List<() -> LocalSearchRecipe> = rankedArms(kind).map(::factory)
-
     /** The top-[count] prefix of [kind]'s credit-ordered pool, wrapping past the pool size. */
     fun diverse(kind: Kind, count: Int, problemClass: ProblemClass = ProblemClass.FiniteCp): List<LocalSearchRecipe> {
         require(count >= 1) { "count must be ≥ 1" }

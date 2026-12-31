@@ -68,7 +68,6 @@ import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -485,9 +484,7 @@ internal class OpenPortfolio(
         }
         private val search = ResumableOpenTheory(
             OpenTheoryPipeline.engineFor(request, tuning.lp), params,
-            automaticRealLinearScheduling = request.route == ProblemPipeline.EXACT_LRA &&
-                params.openBranching == OpenBranching.Automatic &&
-                params.sharedRestart == null,
+            automaticRealLinearScheduling = request.route == ProblemPipeline.EXACT_LRA,
             clauseExchange = exchange,
         )
         override val isDone: Boolean get() = search.isDone

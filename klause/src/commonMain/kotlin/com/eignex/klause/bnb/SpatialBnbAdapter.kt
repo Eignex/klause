@@ -9,13 +9,23 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.isTranscendental
+import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
+import com.eignex.klause.lp.bnb.BnbNodeCutRounds
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.NodeInfeasibleCheck
+import com.eignex.klause.lp.bnb.ReducedCostFixing
+import com.eignex.klause.lp.bnb.confirmInfeasibleRay
+import com.eignex.klause.lp.bnb.interpretFloatNodeLp
+import com.eignex.klause.lp.bnb.isCutTailingOff
+import com.eignex.klause.lp.bnb.lpBasis
+import com.eignex.klause.lp.bnb.relaxedDualBound
+import com.eignex.klause.lp.bnb.solveExactNodeLp
 import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.lp.cut.perRoundCutWorkLimit
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -467,7 +477,7 @@ internal class SpatialBnbAdapter(
     private fun tightenNodeBoxes(changes: List<BnbBoundChange>) {
         for (change in changes) {
             val old = nodeBoxes[change.column]
-            val bound = change.bound.approximation
+            val bound = change.bound.toDouble()
             nodeBoxes[change.column] = if (change.upper) {
                 RealBox(old.lower, minOf(old.upper, bound))
             } else {
@@ -490,15 +500,16 @@ internal class SpatialBnbAdapter(
         return changedColumns.size == 1 && changedColumns[0] == singleObjColumn
     }
 
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult =
+    override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult =
         solveNodeLp(node, warm, stop) { false }
 
     override fun solveNodeLp(
         node: BnbNode,
-        warm: Basis?,
+        warm: Any?,
         stop: ExecutionControl,
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult {
+        val warmBasis = warm as? Basis
         if (!numericalMode || !driver.hasPendingFloat(node)) sink.lp.observeNodePass()
         if (!numericalMode) {
             sink.lp.observeSolve()
@@ -506,7 +517,7 @@ internal class SpatialBnbAdapter(
                 driver = driver,
                 certifier = certifier,
                 node = node,
-                warm = warm,
+                warm = warmBasis,
                 numColumns = numColumns,
                 claim = if (config.satisfactionOnly) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
                 sink = sink,
@@ -519,7 +530,7 @@ internal class SpatialBnbAdapter(
         val allowance = spatialNodeLpAllowance()
         lastPauseCallback = shouldPause
         val outcome = driver.solveNodeFloat(
-            node, warm, stop, sink.lp, shouldPause, allowance = allowance,
+            node, warmBasis, stop, sink.lp, shouldPause, allowance = allowance,
             checkInfeasible = ::checkInfeasibleRay,
         )
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
@@ -658,7 +669,7 @@ internal class SpatialBnbAdapter(
         return driver.probeColumnFloat(
             column,
             floorValue,
-            result.basis,
+            result.lpBasis,
             iterationLimit,
             stop,
             refutes = ::floatRayRefutesWithinTolerance,
@@ -828,7 +839,7 @@ internal class SpatialBnbAdapter(
                     val tightened = if (upper) RealBox(box.lower, next) else RealBox(next, box.upper)
                     if (!real || shouldRefreshNumericalBox(box, tightened, minImp)) {
                         BigFraction.ofDouble(next)?.takeIf { it.fitsSpatialLp() }?.let { bf ->
-                            changes.add(BnbBoundChange(col, upper, ExactLpNumber.of(bf)))
+                            changes.add(BnbBoundChange(col, upper, bf))
                         }
                     }
                 }
@@ -1370,7 +1381,7 @@ internal class SpatialBnbAdapter(
             fixBounds.addAll(fixedAt(c, target))
         }
         if (fixBounds.isEmpty()) return null
-        return driver.withPrimalScope(lpResult.basis, stop) { lpScope ->
+        return driver.withPrimalScope(lpResult.lpBasis, stop) { lpScope ->
             val step = lpScope.assertBoundsAndSolve(fixBounds, 0L, stepIterations, stop)
             val completed = (step as? LpDiveStep.Optimal)?.result?.primal ?: return@withPrimalScope null
             if (completed.size < graph.numColumns) return@withPrimalScope null
@@ -1386,7 +1397,7 @@ internal class SpatialBnbAdapter(
         maxSteps: Int,
         stepIterations: Int,
         stop: ExecutionControl,
-    ): BnbIncumbentCheck.Feasible? = driver.withPrimalScope(lpResult.basis, stop) { lpScope ->
+    ): BnbIncumbentCheck.Feasible? = driver.withPrimalScope(lpResult.lpBasis, stop) { lpScope ->
         var curPrimal = initialPrimal
         val fixed = BooleanArray(graph.numColumns) { c ->
             graph.columns[c].kind != BnbColumnKind.REAL && nodeBoxes[c].isPoint
@@ -1468,10 +1479,8 @@ internal class SpatialBnbAdapter(
         }
     }
 
-    private fun fixedAt(column: Int, value: Long): List<BnbBoundChange> {
-        val number = ExactLpNumber.of(value)
-        return listOf(BnbBoundChange(column, upper = false, number), BnbBoundChange(column, upper = true, number))
-    }
+    private fun fixedAt(column: Int, value: Long): List<BnbBoundChange> =
+        listOf(BnbBoundChange(column, upper = false, value), BnbBoundChange(column, upper = true, value))
 
     @Suppress("ReturnCount")
     private fun roundedDiscreteTarget(col: Int, rawValue: Double): Long? {
@@ -2100,7 +2109,6 @@ internal class SpatialBnbAdapter(
         exactPivot: BigFraction,
         preferLeft: Boolean,
     ): BnbBranch {
-        val boundNum = ExactLpNumber.of(exactPivot)
         val box = nodeBoxes[column]
         val pivotDouble = exactPivot.toDouble()
         val fraction = boxFraction(box, pivotDouble)
@@ -2117,7 +2125,7 @@ internal class SpatialBnbAdapter(
             Double.NaN
         }
         fun child(upper: Boolean) = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper, boundNum)),
+            boundChanges = listOf(BnbBoundChange(column, upper, exactPivot)),
             adapterState = node.adapterState,
             preferred = upper == preferLeft,
             branchColumn = column,
@@ -2707,7 +2715,7 @@ internal class SpatialBnbAdapter(
         val cuts = ModelCutSeparator.separate(
             exactModel = driver.solver.state.model,
             lpModel = driver.solver.state.ownerWorkingModel(),
-            basis = res.basis,
+            basis = res.lpBasis,
             primal = res.primal,
             numericalMode = numericalMode,
             globalBoundsOnly = true,
@@ -2905,8 +2913,8 @@ internal class SpatialBnbAdapter(
 
     private fun buildInfeasibleObbtBranch(col: Int): BnbBranch {
         val contradictory = listOf(
-            BnbBoundChange(col, upper = false, ExactLpNumber.of(1L)),
-            BnbBoundChange(col, upper = true, ExactLpNumber.of(0L)),
+            BnbBoundChange(col, upper = false, 1L),
+            BnbBoundChange(col, upper = true, 0L),
         )
         return BnbBranch(
             children = listOf(BnbBranchChild(boundChanges = contradictory, preferred = true)),
@@ -3070,10 +3078,10 @@ internal class SpatialBnbAdapter(
                 }
             }
             if (nextLo != null && nextLo.fitsSpatialLp() && (curLo == null || nextLo > curLo)) {
-                changes.add(BnbBoundChange(c, upper = false, ExactLpNumber.of(nextLo)))
+                changes.add(BnbBoundChange(c, upper = false, nextLo))
             }
             if (nextHi != null && nextHi.fitsSpatialLp() && (curHi == null || nextHi < curHi)) {
-                changes.add(BnbBoundChange(c, upper = true, ExactLpNumber.of(nextHi)))
+                changes.add(BnbBoundChange(c, upper = true, nextHi))
             }
         }
         return changes

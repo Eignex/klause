@@ -1,5 +1,12 @@
-package com.eignex.klause.bnb
+package com.eignex.klause.lp.bnb
 
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.binaryKnapsackModel
+import com.eignex.klause.bnb.closesExactGap
+import com.eignex.klause.bnb.fallbackNodeLp
+import com.eignex.klause.bnb.refutationOutcome
+import com.eignex.klause.bnb.rootNode
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective

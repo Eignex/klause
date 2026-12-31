@@ -4,7 +4,6 @@ import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
@@ -339,8 +338,8 @@ class SpatialBnbNodeLpTest {
             val tightened = assertIs<BnbBranch>(branch)
             val lowerChange = tightened.children.single().boundChanges.first { it.column == 0 && !it.upper }
             assertTrue(
-                lowerChange.bound.approximation <= -0.1,
-                "OBBT tightened x lower bound to ${lowerChange.bound.approximation}, cutting off -0.1",
+                lowerChange.bound.toDouble() <= -0.1,
+                "OBBT tightened x lower bound to ${lowerChange.bound.toDouble()}, cutting off -0.1",
             )
         }
     }
@@ -403,7 +402,7 @@ class SpatialBnbNodeLpTest {
         val root = rootNode(id = 0L)
         val child = BnbNode(
             id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(2L))),
+            boundChanges = listOf(BnbBoundChange(0, upper = true, 2L)),
             localRows = emptyList(),
             dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = true, branchFraction = 0.5,

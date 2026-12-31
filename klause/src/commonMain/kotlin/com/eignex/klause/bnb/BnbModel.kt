@@ -1,12 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SearchStats
@@ -28,17 +21,44 @@ internal enum class BnbColumnKind {
 internal data class BnbBoundChange(
     val column: Int,
     val upper: Boolean,
-    val bound: ExactLpNumber,
+    val bound: BigFraction,
     val strict: Boolean = false,
-)
+) {
+    constructor(column: Int, upper: Boolean, bound: Long, strict: Boolean = false) :
+        this(column, upper, BigFraction.ofLong(bound), strict)
+}
 
 // A local linear row active on a node and its subtree (e.g. spatial estimator, aggregate split, or local cut).
-// When `permanent` is true (requires `row.metadata.global == true`), the row survives backtracking pops.
+// When `permanent` is true (requires a globally valid underlying row), the row survives backtracking pops.
 internal class BnbLocalRow(
-    val row: LpScopedRow,
+    val row: Any,
     val origin: Any? = null,
     val permanent: Boolean = false,
 )
+
+internal data class BnbProbeSide(
+    val objective: Double?,
+    val infeasible: Boolean,
+    val iterations: Int,
+)
+
+internal data class BnbProbeResult(
+    val down: BnbProbeSide,
+    val up: BnbProbeSide,
+) {
+    val totalIterations: Int get() = down.iterations + up.iterations
+}
+
+// Shifts both probe sides by a constant objective offset (e.g. a Boolean or fixed-variable term).
+internal fun BnbProbeResult.withObjectiveOffset(offset: Double): BnbProbeResult =
+    if (!offset.isFinite() || offset == 0.0) {
+        this
+    } else {
+        BnbProbeResult(
+            down = down.copy(objective = down.objective?.plus(offset)),
+            up = up.copy(objective = up.objective?.plus(offset)),
+        )
+    }
 
 internal enum class BnbBranchSource {
     PSEUDOCOST,
@@ -83,7 +103,7 @@ internal fun integerBranchChildren(
 ): List<BnbBranchChild> {
     fun child(upper: Boolean) = BnbBranchChild(
         boundChanges = if (floorValue == null) emptyList()
-        else listOf(BnbBoundChange(column, upper, ExactLpNumber.of(if (upper) floorValue else floorValue + 1L))),
+        else listOf(BnbBoundChange(column, upper, if (upper) floorValue else floorValue + 1L)),
         adapterState = if (upper) downState else upState,
         preferred = upper != preferUpper,
         branchColumn = column,
@@ -105,7 +125,7 @@ internal class BnbNode(
     val localRows: List<BnbLocalRow>,
     var dualBound: Double,
     var exactDualBound: BigFraction?,
-    val warmBasis: Basis?,
+    val warmBasis: Any?,
     val branchColumn: Int,
     val branchUpper: Boolean,
     val branchFraction: Double,
@@ -153,7 +173,7 @@ internal class BnbNode(
             ownerSlotId: Int = -1,
             bound: Double = Double.NEGATIVE_INFINITY,
             exactBound: BigFraction? = null,
-            basis: Basis? = null,
+            basis: Any? = null,
             lpObjective: Double = Double.NEGATIVE_INFINITY,
         ): BnbNode = BnbNode(
             id = id,
@@ -307,7 +327,7 @@ internal sealed interface BnbNodeLpResult {
         val exactBound: BigFraction?,
         val primal: DoubleArray,
         val duals: DoubleArray,
-        val basis: Basis?,
+        val basis: Any?,
         override val iterations: Int,
         val exactEvidence: Any? = null,
         val isFallback: Boolean = false,
@@ -339,14 +359,6 @@ internal fun cancelledNodeLp(iterations: Int, paused: Boolean = false) = BnbNode
     reason = TerminationReason.Cancelled,
     iterations = iterations,
 )
-
-// The node LP's float optimum under a bound its caller derived from the duals.
-internal fun FloatLpResult.toNodeLp(
-    certifiedBound: Double,
-    exactBound: BigFraction?,
-    iterations: Int,
-    objective: Double = this.objective,
-) = BnbNodeLpResult.Optimal(objective, certifiedBound, exactBound, primal, duals, basis, iterations)
 
 // A node whose LP settled nothing: it keeps `bound` and goes on to branch, from `primal` when the solve left a point.
 internal fun BnbNode.fallbackNodeLp(iterations: Int, primal: DoubleArray?, bound: Double = dualBound) =
@@ -419,12 +431,11 @@ internal data class BnbConfig(
     val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,
-    val integralityTolerance: Double = lpIntegralityTolerance(),
-    val boundPruningTolerance: Double = bnbBoundPruningTolerance(),
+    val integralityTolerance: Double = 0.0,
+    val boundPruningTolerance: Double = 0.0,
     val dfsTieBreak: Boolean = false,
     val preemptOnSliceDeadline: Boolean = true,
     val tuning: BnbTuning = BnbTuning.DEFAULT,
-    val lpTuning: LpTuning = LpTuning.DEFAULT,
 )
 
 internal class BnbStats {
@@ -579,6 +590,22 @@ internal fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Do
     return if (ceiled.isFinite()) ceiled else raw
 }
 
+// Resolves exact incumbent/bound endpoints for optimality-gap checks across finite, spatial, and linear adapters.
+@Suppress("LongParameterList")
+internal inline fun closesExactGap(
+    incumbent: Double,
+    exactIncumbent: BigFraction?,
+    bound: Double,
+    exactBound: BigFraction?,
+    requireExact: Boolean = false,
+    check: (incumbent: BigFraction, bound: BigFraction) -> Boolean,
+): Boolean {
+    val inc = if (requireExact) exactIncumbent else (exactIncumbent ?: BigFraction.ofDouble(incumbent))
+    val bnd = if (requireExact) exactBound else (exactBound ?: BigFraction.ofDouble(bound))
+    if (inc == null || bnd == null) return false
+    return check(inc, bnd)
+}
+
 internal interface BnbBranchColumns {
     val numColumns: Int
 
@@ -677,12 +704,12 @@ internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
     val numericalMode: Boolean
 
     // Solve the node LP warm-started from `warm`.
-    fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult
+    fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult
 
     // Solve or resume the node LP, pausing cleanly without discarding simplex state when `shouldPause` fires.
     fun solveNodeLp(
         node: BnbNode,
-        warm: Basis?,
+        warm: Any?,
         stop: ExecutionControl,
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult = solveNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))

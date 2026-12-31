@@ -30,7 +30,14 @@ internal class ExactSpatialSearch private constructor(
                 graph, config, witnessChecker, exactArithmetic = arithmetic, stop = stop,
             ) ?: return null
             return try {
-                val worker = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0, tuning = config.tuning))
+                val worker = BnbEngine(
+                    adapter,
+                    BnbConfig(
+                        integralityTolerance = config.integralityTolerance,
+                        boundPruningTolerance = 0.0,
+                        tuning = config.tuning,
+                    ),
+                )
                 ExactSpatialSearch(adapter, worker, stop)
             } catch (failure: Throwable) {
                 failure.suppressing(adapter::close)

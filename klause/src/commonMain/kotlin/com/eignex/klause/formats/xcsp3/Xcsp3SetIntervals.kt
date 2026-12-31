@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.mergeIntervals
 
 internal fun parseSetIntervals(body: String): List<IntRange> =
     body.split(',').mapNotNull { raw ->

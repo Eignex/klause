@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -131,7 +132,8 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = config,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(lpTuning = LpTuning(cut = CutTuning(maxRootCuts = 1, maxRootCutsPerRound = 1))),
+            bnbConfig = BnbConfig().withLpTolerances(),
+            lpTuning = LpTuning(cut = CutTuning(maxRootCuts = 1, maxRootCutsPerRound = 1)),
         ).use { consumer ->
             // Slice 1 harvests a local root cut (reaching maxRootCuts = 1) and pauses before closing.
             val slice1 = consumer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L) {}
@@ -257,7 +259,7 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { 3.0 },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
             assertEquals(2.0, opt.objective, 1e-6)
@@ -307,7 +309,7 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val slice1 = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L) {}
             assertNull(slice1)
@@ -348,7 +350,7 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val res = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
             val opt = assertIs<MinimizeResult.Optimal>(res, "got $res (backend=${res?.stats?.run?.backend})")
@@ -390,7 +392,7 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { 2.5 },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
             val unknown = assertIs<MinimizeResult.Unknown>(done)
@@ -425,7 +427,7 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val slice1 = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L) {}
             assertNull(slice1)
@@ -447,7 +449,7 @@ class FiniteBnbAdapterSharingTest {
         val objective = fractionalCutObjective()
         val registry = SharedBnbTrees()
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        val bnbConfig = BnbConfig(rootCutRounds = false, plungeLimit = 1)
+        val bnbConfig = BnbConfig(rootCutRounds = false, plungeLimit = 1).withLpTolerances()
 
         val workerA = FiniteBnbSearch(
             problem = problem,

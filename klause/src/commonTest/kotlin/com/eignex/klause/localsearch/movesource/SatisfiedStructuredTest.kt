@@ -37,7 +37,7 @@ class SatisfiedStructuredTest {
         seedPermutation(state)
         val sink = MoveSink()
 
-        SatisfiedStructured.structural(1).generate(state, sink)
+        SatisfiedStructured(1).generate(state, sink)
 
         assertTrue(sink.list.isNotEmpty())
         for (move in sink.list) assertEquals(0L, state.netDelta(move))
@@ -49,7 +49,7 @@ class SatisfiedStructuredTest {
         val state = freshState(electedProblem(), 7L)
         val sink = MoveSink()
 
-        SatisfiedStructured.structural(1).generate(state, sink)
+        SatisfiedStructured(1).generate(state, sink)
 
         assertTrue(sink.list.isEmpty())
     }

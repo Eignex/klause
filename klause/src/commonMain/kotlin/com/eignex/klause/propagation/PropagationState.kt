@@ -18,13 +18,14 @@ import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingSortS
 import com.eignex.klause.propagation.factor.table.TablePropagator
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.LearnedRowStage
-import com.eignex.klause.util.ContiguousColumnPromotion
+import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.util.prepared
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.ContiguousColumnPromotion
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -95,7 +96,7 @@ class PropagationState private constructor(
 
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
     private val nativeVariablePromotion = if (usesNativeSat && !oneShotRoot) {
-        ContiguousColumnPromotion { copyWork ->
+        ContiguousColumnPromotion(COLUMN_PROMOTION_MAX_BYTES) { copyWork ->
             if (copyWork > workLimit - work) false
             else {
                 work += copyWork

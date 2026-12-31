@@ -13,14 +13,12 @@ import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.bindOpenTheoryWork
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.HeuristicBooleanBranching
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchDecision
@@ -40,7 +38,6 @@ import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
-import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -166,18 +163,14 @@ internal class RetainedLinearQueries(
             val cutoff = conditions.mapNotNull { it.cutoff }
                 .reduceOrNull { left, right -> if (left <= right) left else right }
             val policy = cutoffPolicy(session, cutoff)
-            val branching = when (params.openBranching) {
-                OpenBranching.SourceOrder, OpenBranching.Automatic -> BooleanBranching.SourceOrder(model.numBoolVars)
-                OpenBranching.Activity -> HeuristicBooleanBranching(Vsids(), model.numBoolVars)
-            }
             val run = session.openConditionedRun(model.numBoolVars,
                 SearchSolveParams(maxDecisions = state.remainingDecisions().coerceAtLeast(0),
-                    restart = params.sharedRestart?.let(SearchRestart::Every) ?: SearchRestart.Never),
+                    restart = SearchRestart.Never),
                 decisionBudget = state.decisionBudget,
-                nodePolicy = policy, booleanBranching = branching,
+                nodePolicy = policy, booleanBranching = BooleanBranching.SourceOrder(model.numBoolVars),
                 candidateHints = observedCandidateHints(SearchCandidateHints.None, search.candidateHints,
                     state.smt.hintUsage),
-                observer = branching as? SearchRunObserver ?: SearchRunObserver.None)
+                observer = SearchRunObserver.None)
             when (val event = run.next()) {
                 is SearchRunEvent.Satisfied -> {
                     val sample = event.model.sample()

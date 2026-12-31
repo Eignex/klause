@@ -104,6 +104,7 @@ internal class FixedBacktrackPlanRequest(
     val solveBudgetMillis: Long?,
     val lpConfig: LpConfig,
     val onEvent: ((SearchEvent) -> Unit)?,
+    val costAwarePropagation: Boolean = false,
 ) {
     constructor(
         annotatedParams: BacktrackParams?,
@@ -149,15 +150,14 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
             solveBudgetMillis = solveBudgetMillis,
             propagationCancelFloor = if (solveBudgetMillis != null) 0 else base.propagationCancelFloor,
             onEvent = request.onEvent,
+            costAwarePropagation = request.costAwarePropagation,
         ).withLp(lpConfig = request.lpConfig),
         engineParams,
-        allowSelectors = annotation == null,
         tuning = request.executionOptions.tuning.backtrack,
     )
     // A model that states its own search owns the branch order, so the LP may bound it but never steer
     // it: LP-guided branching picks the variable before the configured selector is asked, which is the
-    // one thing this route exists to prevent. The same rule `allowSelectors` applies to the selectors,
-    // and applied after the overrides for the same reason — the annotation outranks a `--param`.
+    // one thing this route exists to prevent.
     val annotated = annotation != null
     return FixedBacktrackPlan(
         if (annotated) params.withLp(lpPlan = params.lpPlan.copy(branching = false)) else params,

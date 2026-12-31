@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move
 
@@ -17,8 +16,6 @@ class PairSwap(
     /** Candidates of each kind (bool, int) drawn per [generate] call. */
     private val cap: Int,
 ) : MoveSource {
-    private var useTuningDefault: Boolean = false
-
     init {
         require(cap >= 0) { "cap >= 0, got $cap" }
     }
@@ -28,12 +25,11 @@ class PairSwap(
     override val pool: Pool = Pool.ScoreOnly
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        val effectiveCap = if (useTuningDefault) state.tuning.defaultPairSwapCap else cap
-        repeat(effectiveCap) {
+        repeat(cap) {
             val swap = drawBoolSwap(state) ?: return@repeat
             sink.addCompound(swap.parts)
         }
-        repeat(effectiveCap) {
+        repeat(cap) {
             val swap = drawIntSwap(state) ?: return@repeat
             sink.addCompound(swap.parts)
         }
@@ -43,9 +39,6 @@ class PairSwap(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("pair-swap")
-
-        internal fun tunedDefault(): PairSwap =
-            PairSwap(LocalSearchTuning.DEFAULT.defaultPairSwapCap).also { it.useTuningDefault = true }
 
         /** Draw one random bool-pair swap (a true var and a false var, both flipped), or null if the
          *  drawn pair is degenerate (same var, frozen, or equal-valued). Consumes two RNG ints. */

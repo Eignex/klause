@@ -11,6 +11,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.CompactIntList
 
 internal sealed interface PreparedExecution {
     sealed interface Factor : PreparedExecution {
@@ -96,8 +97,8 @@ internal class PreparedSourceStructure(
     val sourceModel: Problem? = originalSource as? Problem ?: execution.model,
 ) {
     val components = components.toList()
-    val integerCoordinates = ComponentIndices.snapshot(integerCoordinates)
-    val realCoordinates = ComponentIndices.snapshot(realCoordinates)
+    val integerCoordinates = CompactIntList.snapshot(integerCoordinates)
+    val realCoordinates = CompactIntList.snapshot(realCoordinates)
     val operations = operations.toSet()
     private val factorCount = execution.model?.numFactors ?: 0
     private val soleFactorOwner: Int
