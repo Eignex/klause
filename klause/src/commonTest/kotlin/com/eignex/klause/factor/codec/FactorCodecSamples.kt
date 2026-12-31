@@ -124,6 +124,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "realFunction" to RealFunction(RealFunction.Kind.EXP, 0, 1),
     "product" to Product.mixed(0, 0, 1),
     "product" to Product.real(0, 1, 2),
+    "product" to Product.realQuotient(0, 1, 2),
     "product" to Product.real(
         0, 1, 2, 0, doubleArrayOf(0.5, -1.0), intArrayOf(lit(0), lit(1, false)),
     ),

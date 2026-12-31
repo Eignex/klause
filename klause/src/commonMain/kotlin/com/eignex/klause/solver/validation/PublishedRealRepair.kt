@@ -142,7 +142,12 @@ private fun evaluateFunctionalReal(
             Product.Kind.MIXED -> assignIfValid(
                 source, reals, factor.result, sample.intValue(factor.a).toDouble() * reals[factor.b],
             )
-            Product.Kind.REAL -> assignIfValid(source, reals, factor.result, reals[factor.a] * reals[factor.b])
+            Product.Kind.REAL -> if (factor.quotientTolerance && factor.a != factor.b) {
+                val divisor = reals[factor.a]
+                divisor != 0.0 && assignIfValid(source, reals, factor.b, reals[factor.result] / divisor)
+            } else {
+                assignIfValid(source, reals, factor.result, reals[factor.a] * reals[factor.b])
+            }
         }
         is Power -> {
             val base = factor.base as? Power.Coordinate.Real ?: return false

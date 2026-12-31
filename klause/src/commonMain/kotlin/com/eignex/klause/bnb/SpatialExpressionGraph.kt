@@ -64,6 +64,7 @@ internal class SpatialLinearRow(
     val readsSlack: Boolean = false,
     val exactRowAbsTol: BigFraction = BigFraction.ZERO,
     val exactRowRelTol: BigFraction = BigFraction.ZERO,
+    val quotientDivisorCol: Int = -1,
 ) {
     init {
         require(columns.size == coefficients.size)
@@ -72,6 +73,23 @@ internal class SpatialLinearRow(
 
     val rowAbsTol: Double = if (!readsSlack || exactRowAbsTol.isZero) 0.0 else exactRowAbsTol.toOutwardUpperDouble()
     val rowRelTol: Double = if (!readsSlack || exactRowRelTol.isZero) 0.0 else exactRowRelTol.toOutwardUpperDouble()
+
+    fun effectiveRowAbsTol(boxes: Array<RealBox>): Double = when {
+        !readsSlack || rowAbsTol <= 0.0 -> 0.0
+        quotientDivisorCol < 0 -> rowAbsTol
+        else -> scaleAbsTolByDivisorBox(rowAbsTol, boxes[quotientDivisorCol])
+    }
+
+    fun effectiveRowAbsTolAt(point: DoubleArray): Double {
+        if (!readsSlack || rowAbsTol <= 0.0) return 0.0
+        if (quotientDivisorCol < 0) return rowAbsTol
+        val divMag = abs(point[quotientDivisorCol])
+        return when {
+            !divMag.isFinite() || divMag >= 1.0 -> rowAbsTol
+            divMag == 0.0 -> 0.0
+            else -> rowAbsTol * divMag
+        }
+    }
 
     fun exactCoeff(index: Int): BigFraction =
         exactCoefficients?.get(index) ?: requireNotNull(BigFraction.ofDouble(coefficients[index]))
@@ -82,9 +100,10 @@ internal class SpatialLinearRow(
     }
 
     fun rowSlackInBox(boxes: Array<RealBox>): Double {
-        if (!readsSlack || (rowAbsTol <= 0.0 && rowRelTol <= 0.0)) return 0.0
+        val effAbs = effectiveRowAbsTol(boxes)
+        if (!readsSlack || (effAbs <= 0.0 && rowRelTol <= 0.0)) return 0.0
         if (rowRelTol >= 1.0) return Double.POSITIVE_INFINITY
-        if (rowRelTol <= 0.0) return rowAbsTol
+        if (rowRelTol <= 0.0) return effAbs
         var maxMag = 0.0
         for (k in columns.indices) {
             val coeff = coeffBox(k)
@@ -97,7 +116,20 @@ internal class SpatialLinearRow(
             if (lower.isFinite()) abs(lower) else 0.0,
             if (upper.isFinite()) abs(upper) else 0.0,
         )
-        return maxOf(rowAbsTol, (rowRelTol * maxOf(rhsMag, maxMag)).nextUp())
+        return maxOf(effAbs, (rowRelTol * maxOf(rhsMag, maxMag)).nextUp())
+    }
+}
+
+private fun scaleAbsTolByDivisorBox(absTol: Double, divBox: RealBox): Double {
+    val maxDivMag = if (divBox.isBounded) {
+        maxOf(abs(divBox.lower), abs(divBox.upper))
+    } else {
+        Double.POSITIVE_INFINITY
+    }
+    return when {
+        maxDivMag >= 1.0 -> absTol
+        maxDivMag == 0.0 -> 0.0
+        else -> (absTol * maxDivMag).nextUp()
     }
 }
 
@@ -112,7 +144,21 @@ internal class SpatialOpNode(
     val arguments: IntArray,
     val result: Int,
     val readsSlack: Boolean = true,
-)
+    val quotientDivisorArg: Int = -1,
+) {
+    val isQuotientProduct: Boolean
+        get() = quotientDivisorArg >= 0 && operator == NonlinearOperator.Product && arguments.size == 2
+
+    val quotientDivisorColumn: Int get() = arguments[quotientDivisorArg]
+
+    val quotientResultColumn: Int get() = arguments[1 - quotientDivisorArg]
+
+    fun effectiveOperatorAbsTol(boxes: Array<RealBox>, operatorAbsTol: Double): Double = when {
+        !readsSlack || operatorAbsTol <= 0.0 -> 0.0
+        quotientDivisorArg < 0 -> operatorAbsTol
+        else -> scaleAbsTolByDivisorBox(operatorAbsTol, boxes[arguments[quotientDivisorArg]])
+    }
+}
 
 internal class SpatialObjective(
     val coefficients: DoubleArray,
@@ -212,6 +258,9 @@ internal class SpatialExpressionGraph(
             for (col in row.columns) {
                 if (col in rowLists.indices) rowLists[col].add(idx)
             }
+            if (row.quotientDivisorCol in rowLists.indices && row.quotientDivisorCol !in row.columns) {
+                rowLists[row.quotientDivisorCol].add(idx)
+            }
         }
         rowsByColumn = Array(columns.size) { rowLists[it].toIntArray() }
 
@@ -223,20 +272,27 @@ internal class SpatialExpressionGraph(
         if (nOps == 0) return IntArray(0)
         val producer = IntArray(columns.size) { -1 }
         for ((idx, op) in ops.withIndex()) {
-            if (op.result in producer.indices && producer[op.result] < 0) {
-                producer[op.result] = idx
+            val produced = if (op.isQuotientProduct) op.quotientResultColumn else op.result
+            if (produced in producer.indices && producer[produced] < 0) {
+                producer[produced] = idx
             }
         }
         val inDegree = IntArray(nOps)
         val dependents = Array(nOps) { IntArrayList() }
         for ((idx, op) in ops.withIndex()) {
             val seen = IntHashSet()
-            for (arg in op.arguments) {
-                val prod = if (arg in producer.indices) producer[arg] else -1
+            fun addInput(col: Int) {
+                val prod = if (col in producer.indices) producer[col] else -1
                 if (prod >= 0 && prod != idx && seen.add(prod)) {
                     dependents[prod].add(idx)
                     inDegree[idx]++
                 }
+            }
+            if (op.isQuotientProduct) {
+                addInput(op.result)
+                addInput(op.quotientDivisorColumn)
+            } else {
+                for (arg in op.arguments) addInput(arg)
             }
         }
         val queue = IntArrayDeque(initialCapacity = nOps.coerceAtLeast(8))
@@ -272,6 +328,19 @@ internal class SpatialExpressionGraph(
         for (opIndex in topologicalOps) {
             if (stop()) break
             val op = ops[opIndex]
+            if (op.isQuotientProduct) {
+                val num = repaired[op.result]
+                val div = repaired[op.quotientDivisorColumn]
+                if (num.isFinite() && div.isFinite() && div != 0.0) {
+                    val quot = num / div
+                    if (quot.isFinite()) {
+                        val quotCol = op.quotientResultColumn
+                        val colSpec = columns[quotCol]
+                        repaired[quotCol] = quot.coerceIn(colSpec.lower, colSpec.upper)
+                    }
+                }
+                continue
+            }
             val argBoxes = List(op.arguments.size) { idx ->
                 val v = repaired[op.arguments[idx]]
                 if (v.isFinite()) RealBox.point(v) else RealBox.ENTIRE

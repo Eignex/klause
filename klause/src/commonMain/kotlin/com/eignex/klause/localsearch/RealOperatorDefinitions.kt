@@ -232,7 +232,12 @@ internal class RealOperatorDefinitions private constructor(
             Product.Kind.REAL -> {
                 val a = factor.a
                 val b = factor.b
-                if (a == b) {
+                if (factor.quotientTolerance && a != b) {
+                    val va = state.assignment.realValue(a)
+                    val vr = state.assignment.realValue(factor.result)
+                    offerReal(factor.result, targetValue * va)
+                    if (targetValue != 0.0) offerReal(a, vr / targetValue)
+                } else if (a == b) {
                     if (targetValue >= 0.0) {
                         val root = sqrt(targetValue)
                         offerReal(a, root)

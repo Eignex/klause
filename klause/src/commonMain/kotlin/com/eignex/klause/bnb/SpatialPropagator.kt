@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.OperandBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.divideUpper
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
@@ -344,8 +345,9 @@ internal object SpatialPropagator {
                     }
                 }
             }
-            effLower = row.relaxedLower(maxMag, magFinite)
-            effUpper = row.relaxedUpper(maxMag, magFinite)
+            val effAbs = row.effectiveRowAbsTol(boxes)
+            effLower = row.relaxedLower(effAbs, maxMag, magFinite)
+            effUpper = row.relaxedUpper(effAbs, maxMag, magFinite)
             val belowLower = infHiCount == 0 && effLower.isFinite() &&
                 (totalHi < effLower || (row.strictLower && totalHi == effLower))
             val aboveUpper = infLoCount == 0 && effUpper.isFinite() &&
@@ -397,13 +399,43 @@ internal object SpatialPropagator {
             refineStrictOperator(op, boxes, strictLower, strictUpper)
 
         private fun relaxed(op: SpatialOpNode, image: RealBox): RealBox =
-            if (op.readsSlack) relaxImageBox(image, operatorAbsTol, operatorRelTol) else image
+            if (op.readsSlack) relaxImageBox(image, op.effectiveOperatorAbsTol(boxes, operatorAbsTol), operatorRelTol)
+            else image
 
         override fun forward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): RealBox =
             relaxed(op, NonlinearFunctionTable.forwardNumerical(function, args) { stop.charge(1L) })
 
-        override fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): List<RealBox>? =
-            NonlinearFunctionTable.backwardNumerical(function, args, relaxed(op, boxes[op.result])) { stop.charge(1L) }
+        override fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): List<RealBox>? {
+            val images = NonlinearFunctionTable.backwardNumerical(
+                function, args, relaxed(op, boxes[op.result]),
+            ) { stop.charge(1L) } ?: return null
+            return if (op.isQuotientProduct) refineQuotientBackward(op, images) else images
+        }
+
+        @Suppress("ReturnCount")
+        private fun refineQuotientBackward(op: SpatialOpNode, images: List<RealBox>): List<RealBox>? {
+            val divArg = op.quotientDivisorArg
+            val divBox = images[divArg]
+            if (divBox.containsZero) return images
+            val minDivMag = minOf(abs(divBox.lower), abs(divBox.upper))
+            if (!(minDivMag > 0.0)) return images
+            val rawQuot = numericalQuotientBox(boxes[op.result], divBox)
+            val quotImage = if (op.readsSlack) {
+                val quotAbsTol = when {
+                    operatorAbsTol <= 0.0 -> 0.0
+                    minDivMag > 1.0 -> divideUpper(operatorAbsTol, minDivMag)
+                    else -> operatorAbsTol
+                }
+                relaxImageBox(rawQuot, quotAbsTol, operatorRelTol)
+            } else {
+                rawQuot
+            }
+            val quotArg = 1 - divArg
+            val narrowed = images[quotArg].intersect(quotImage)
+            if (narrowed.isEmpty) return null
+            if (narrowed == images[quotArg]) return images
+            return List(images.size) { k -> if (k == quotArg) narrowed else images[k] }
+        }
     }
 
     // Certified rational propagation. An operator is dirty once another row or operator moved one of its columns.
@@ -537,31 +569,31 @@ internal object SpatialPropagator {
         )
     }
 
-    private val SpatialLinearRow.isRelaxed: Boolean
-        get() = readsSlack && (rowAbsTol > 0.0 || rowRelTol > 0.0)
+    private fun SpatialLinearRow.isRelaxed(effAbs: Double): Boolean =
+        readsSlack && (effAbs > 0.0 || rowRelTol > 0.0)
 
     // A relative tolerance over an unbounded activity leaves only a single term to relax against.
     private fun SpatialLinearRow.slackIsUnbounded(magFinite: Boolean): Boolean =
         rowRelTol >= 1.0 || (rowRelTol > 0.0 && !magFinite && columns.size != 1)
 
-    private fun SpatialLinearRow.relaxedLower(maxMag: Double, magFinite: Boolean): Double = when {
-        !isRelaxed || strictLower -> lower
+    private fun SpatialLinearRow.relaxedLower(effAbs: Double, maxMag: Double, magFinite: Boolean): Double = when {
+        !isRelaxed(effAbs) || strictLower -> lower
         slackIsUnbounded(magFinite) -> Double.NEGATIVE_INFINITY
         !lower.isFinite() -> lower
-        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedLowerDouble(lower, rowAbsTol, rowRelTol)
-        else -> outwardAddLower(lower, -slackAt(lower, maxMag))
+        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedLowerDouble(lower, effAbs, rowRelTol)
+        else -> outwardAddLower(lower, -slackAt(effAbs, lower, maxMag))
     }
 
-    private fun SpatialLinearRow.relaxedUpper(maxMag: Double, magFinite: Boolean): Double = when {
-        !isRelaxed || strictUpper -> upper
+    private fun SpatialLinearRow.relaxedUpper(effAbs: Double, maxMag: Double, magFinite: Boolean): Double = when {
+        !isRelaxed(effAbs) || strictUpper -> upper
         slackIsUnbounded(magFinite) -> Double.POSITIVE_INFINITY
         !upper.isFinite() -> upper
-        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedUpperDouble(upper, rowAbsTol, rowRelTol)
-        else -> outwardAddUpper(upper, slackAt(upper, maxMag))
+        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedUpperDouble(upper, effAbs, rowRelTol)
+        else -> outwardAddUpper(upper, slackAt(effAbs, upper, maxMag))
     }
 
-    private fun SpatialLinearRow.slackAt(bound: Double, maxMag: Double): Double =
-        maxOf(rowAbsTol, if (rowRelTol > 0.0) (rowRelTol * maxOf(abs(bound), maxMag)).nextUp() else 0.0)
+    private fun SpatialLinearRow.slackAt(effAbs: Double, bound: Double, maxMag: Double): Double =
+        maxOf(effAbs, if (rowRelTol > 0.0) (rowRelTol * maxOf(abs(bound), maxMag)).nextUp() else 0.0)
 
     private fun singleTermRelaxedLowerDouble(lo: Double, absTol: Double, relTol: Double): Double {
         val byAbs = outwardAddLower(lo, -absTol)

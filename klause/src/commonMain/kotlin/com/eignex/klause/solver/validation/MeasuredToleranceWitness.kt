@@ -273,11 +273,27 @@ internal class MeasuredToleranceWitness(
     private fun product(factor: Product, exact: Boolean): Boolean? {
         val result = reals[factor.result]
         val choices = factor.finiteChoices
-            ?: return residual(result, termValue(factor.aRef) * termValue(factor.bRef), exact)
+        if (choices == null) {
+            val left = termValue(factor.aRef)
+            val expected = left * termValue(factor.bRef)
+            return if (factor.quotientTolerance) {
+                covers((result - expected).magnitude(), tolerance.quotientResidualSlack(result, expected, left, exact))
+            } else {
+                residual(result, expected, exact)
+            }
+        }
         val other = reals[if (choices.operand == factor.a) factor.b else factor.a]
         fun selects(choice: Double): Boolean {
             val value = MeasuredReal.exact(choice)
-            return equals(reals[choices.operand], value, exact) && residual(result, value * other, exact)
+            val expected = value * other
+            val holds = if (factor.quotientTolerance) {
+                val divisor = if (choices.operand == factor.a) value else other
+                val slack = tolerance.quotientResidualSlack(result, expected, divisor, exact)
+                covers((result - expected).magnitude(), slack)
+            } else {
+                residual(result, expected, exact)
+            }
+            return equals(reals[choices.operand], value, exact) && holds
         }
         var selected: Double? = null
         for (index in 0 until choices.size) {

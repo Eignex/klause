@@ -244,8 +244,14 @@ internal object SpatialBnbGraphBuilder {
         val guardedRows = ArrayList<SpatialGuardedRow>()
         val ops = ArrayList<SpatialOpNode>()
 
-        fun addOp(operator: NonlinearOperator, arguments: IntArray, result: Int, readsSlack: Boolean = true) {
-            ops += SpatialOpNode(ops.size, operator, arguments, result, readsSlack = readsSlack)
+        fun addOp(
+            operator: NonlinearOperator,
+            arguments: IntArray,
+            result: Int,
+            readsSlack: Boolean = true,
+            quotientDivisorArg: Int = -1,
+        ) {
+            ops += SpatialOpNode(ops.size, operator, arguments, result, readsSlack, quotientDivisorArg)
         }
 
         fun termColumn(ref: Int): Int? = when {
@@ -520,14 +526,32 @@ internal object SpatialBnbGraphBuilder {
                             return SpatialBnbGraphResult.Unsupported
                         }
                         val other = if (choices.operand == factor.a) factor.b else factor.a
-                        addOp(NonlinearOperator.Product, intArrayOf(member, realOffset + other),
-                            realOffset + factor.result)
+                        val divArg = if (!factor.quotientTolerance) -1 else if (choices.operand == factor.a) 0 else 1
+                        addOp(
+                            NonlinearOperator.Product,
+                            intArrayOf(member, realOffset + other),
+                            realOffset + factor.result,
+                            quotientDivisorArg = divArg,
+                        )
                         continue
                     }
                     val colA = termColumn(factor.aRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
                     val opReadsSlack = origIdx in 0 until sourceFactorCount
+                    if (factor.quotientTolerance) {
+                        val rowReadsSlack = tolerancePolicy != null && opReadsSlack &&
+                            (toleranceScope == null ||
+                                (factor.result < toleranceSource.numRealVars &&
+                                    !toleranceScope.isExact(factor.result)))
+                        if (tryEmitQuotientLinearRow(
+                                colA, colB, colR, columns, rowReadsSlack, policyAbs, policyRel, linearRows,
+                            )
+                        ) {
+                            continue
+                        }
+                    }
+                    val divArg = if (factor.quotientTolerance) 0 else -1
                     if (colA == colB && !opReadsSlack && columns[colA].isBinary) {
                         linearRows += SpatialLinearRow(
                             columns = intArrayOf(colR, colA),
@@ -539,9 +563,9 @@ internal object SpatialBnbGraphBuilder {
                             exactUpper = BigFraction.ZERO,
                         )
                     } else if (colA == colB) {
-                        addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack)
+                        addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack, divArg)
                     } else {
-                        addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack)
+                        addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack, divArg)
                     }
                 }
                 is Power -> {
@@ -1035,6 +1059,79 @@ internal object SpatialBnbGraphBuilder {
                 }
             }
         }
+        return true
+    }
+
+    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun tryEmitQuotientLinearRow(
+        colA: Int,
+        colB: Int,
+        colR: Int,
+        columns: List<SpatialColumnSpec>,
+        readsSlack: Boolean,
+        policyAbs: BigFraction,
+        policyRel: BigFraction,
+        linearRows: MutableList<SpatialLinearRow>,
+    ): Boolean {
+        fun fixedExact(col: Int): BigFraction? {
+            val spec = columns[col]
+            val lo = spec.exactLower ?: return null
+            val hi = spec.exactUpper ?: return null
+            return if (!spec.strictLower && !spec.strictUpper && lo == hi) lo else null
+        }
+        // Keep constant-divisor quotient products as ops so their relaxed McCormick band matches the dual bound.
+        if (fixedExact(colA) != null) return false
+        val fixed = fixedExact(colB) ?: return false
+        val divCol = if (readsSlack) colA else -1
+        val absTol = if (readsSlack) policyAbs else BigFraction.ZERO
+        val baseRel = if (readsSlack) policyRel else BigFraction.ZERO
+        val rowCols: IntArray
+        val rowCoeffs: DoubleArray
+        val rowExact: List<BigFraction>
+        val relTol: BigFraction
+        when {
+            colA == colR -> {
+                val merged = fixed - BigFraction.ONE
+                if (merged.isZero) return true
+                val mergedDouble = merged.toDouble()
+                if (!mergedDouble.isFinite()) return false
+                rowCols = intArrayOf(colA)
+                rowCoeffs = doubleArrayOf(mergedDouble)
+                rowExact = listOf(merged)
+                relTol = if (baseRel.isZero) {
+                    BigFraction.ZERO
+                } else {
+                    baseRel * (fixed.abs() + BigFraction.ONE) * merged.abs().reciprocal()
+                }
+            }
+            fixed.isZero -> {
+                rowCols = intArrayOf(colR)
+                rowCoeffs = doubleArrayOf(-1.0)
+                rowExact = listOf(BigFraction.MINUS_ONE)
+                relTol = baseRel
+            }
+            else -> {
+                val fixedDouble = fixed.toDouble()
+                if (!fixedDouble.isFinite()) return false
+                rowCols = intArrayOf(colA, colR)
+                rowCoeffs = doubleArrayOf(fixedDouble, -1.0)
+                rowExact = listOf(fixed, BigFraction.MINUS_ONE)
+                relTol = baseRel
+            }
+        }
+        linearRows += SpatialLinearRow(
+            columns = rowCols,
+            coefficients = rowCoeffs,
+            exactCoefficients = rowExact,
+            lower = 0.0,
+            upper = 0.0,
+            exactLower = BigFraction.ZERO,
+            exactUpper = BigFraction.ZERO,
+            readsSlack = readsSlack,
+            exactRowAbsTol = absTol,
+            exactRowRelTol = relTol,
+            quotientDivisorCol = divCol,
+        )
         return true
     }
 }
