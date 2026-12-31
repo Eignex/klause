@@ -52,7 +52,7 @@ internal class SmtObjectiveDescent(
     // A value that no model reaches or undercuts.
     private var refuted: BigFraction? = null
     private var stride = BigFraction.ONE
-    private var open: SmtTermSession.SmtTermCheck? = null
+    private var open: SmtSessionChecks.SmtTermCheck? = null
     private var settled = SmtCheckCounts()
 
     // The cost of each admitted model, the best one last.
@@ -74,8 +74,8 @@ internal class SmtObjectiveDescent(
     val counts: SmtCheckCounts get() = if (open == null) settled else settled + SmtCheckCounts(session)
 
     // As in [counts], read before every decision.
-    val decisions: Long get() = settled.decisions + if (open == null) 0L else session.lastCheckDecisions
-    val refinements: Int get() = settled.refinements + if (open == null) 0 else session.checkRefinements
+    val decisions: Long get() = settled.decisions + if (open == null) 0L else session.checks.decisions
+    val refinements: Int get() = settled.refinements + if (open == null) 0 else session.checks.refinements
 
     // The least cost a model or an outside point has.
     private val best: BigFraction?
@@ -123,7 +123,7 @@ internal class SmtObjectiveDescent(
         while (true) {
             readStanding()
             val least = checkNotNull(best)
-            val reach = session.lastCheckOptimum
+            val reach = session.checks.optimum
             if (reach?.best == BranchOptimum.Unbounded) return SmtDescentEnd.Unbounded
             val limit = (reach?.best as? BranchOptimum.Limit)?.bound
             val known = refuted
@@ -214,8 +214,8 @@ internal class SmtObjectiveDescent(
         open = null
         settled += SmtCheckCounts(session)
         controls = controls.copy(
-            maxDecisions = decisionsLeft(controls.maxDecisions, session.lastCheckDecisions),
-            workLimit = workLeft(controls.workLimit, session.lastCheckWork),
+            maxDecisions = decisionsLeft(controls.maxDecisions, session.checks.decisions),
+            workLimit = workLeft(controls.workLimit, session.checks.work),
         )
         probe = probe.afterCheck(session)
         return verdict
@@ -235,8 +235,8 @@ internal class SmtCheckCounts(
     val refinements: Int = 0,
 ) {
     constructor(session: SmtTermSession) : this(
-        session.lastCheckDecisions, session.lastCheckConflicts, session.lastCheckRestarts, session.lastCheckLearned,
-        session.checkRefinements,
+        session.checks.decisions, session.checks.conflicts, session.checks.restarts, session.checks.learned,
+        session.checks.refinements,
     )
 
     operator fun plus(other: SmtCheckCounts): SmtCheckCounts = SmtCheckCounts(

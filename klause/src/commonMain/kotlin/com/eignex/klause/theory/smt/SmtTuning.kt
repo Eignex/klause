@@ -197,10 +197,10 @@ internal data class SmtProbeLimits(
 ) {
     // What a check of [session] left of these limits for the next check of the same query.
     fun afterCheck(session: SmtTermSession): SmtProbeLimits = SmtProbeLimits(
-        maxDecisions = decisionsLeft(maxDecisions, session.lastCheckDecisions),
-        workLimit = workLeft(workLimit, session.lastCheckWork),
+        maxDecisions = decisionsLeft(maxDecisions, session.checks.decisions),
+        workLimit = workLeft(workLimit, session.checks.work),
         maxRefinements = if (maxRefinements == Int.MAX_VALUE) maxRefinements
-        else (maxRefinements - session.lastCheckRefinements).coerceAtLeast(0),
+        else (maxRefinements - session.checks.settledRefinements).coerceAtLeast(0),
     )
 
     companion object {

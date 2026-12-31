@@ -9,6 +9,7 @@ import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDescentEnd
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtObjectiveDescent
+import com.eignex.klause.theory.smt.SmtSessionChecks
 import com.eignex.klause.theory.smt.SmtTermCheckResult
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
@@ -70,7 +71,7 @@ internal class SmtLiveSession(
     private var session: SmtTermSession? = null
     private var admission: SmtModelAdmission? = null
     private var objective: SmtSessionObjective? = null
-    private var query: SmtTermSession.SmtTermCheck? = null
+    private var query: SmtSessionChecks.SmtTermCheck? = null
     private var checked: SmtTermCheckResult? = null
 
     // What is left of a closed session.
@@ -114,9 +115,9 @@ internal class SmtLiveSession(
         get() {
             spent?.let { return it.decisions }
             val running = descent
-            return if (running != null) running.decisions else session?.lastCheckDecisions ?: 0L
+            return if (running != null) running.decisions else session?.checks?.decisions ?: 0L
         }
-    val refinements: Int get() = descent?.refinements ?: session?.checkRefinements ?: 0
+    val refinements: Int get() = descent?.refinements ?: session?.checks?.refinements ?: 0
 
     // The part of [work] that came after the lowering.
     val searchWork: Long get() = if (isLowered) work - loweringWork else 0L
