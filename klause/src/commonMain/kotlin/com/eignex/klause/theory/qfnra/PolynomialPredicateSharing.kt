@@ -61,7 +61,6 @@ internal class PolynomialPredicateSharing(
 
     private fun junction(children: IntArray, conjunction: Boolean): Int {
         val retained = LinkedHashSet<Int>()
-        val signs = HashMap<Int, Boolean>()
         for (child in children) {
             arithmetic.step()
             val node = nodes[child]
@@ -69,10 +68,8 @@ internal class PolynomialPredicateSharing(
                 if (node.value != conjunction) return constant(node.value)
                 continue
             }
-            val base = if (node is FormulaNode.Not) node.child else child
-            val positive = node !is FormulaNode.Not
-            val previous = signs.put(base, positive)
-            if (previous != null && previous != positive) return constant(!conjunction)
+            val opposite = if (node is FormulaNode.Not) node.child else negations[child]
+            if (opposite != null && opposite in retained) return constant(!conjunction)
             retained.add(child)
         }
         arithmetic.step()
