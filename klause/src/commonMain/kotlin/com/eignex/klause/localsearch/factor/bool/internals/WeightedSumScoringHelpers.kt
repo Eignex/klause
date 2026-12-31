@@ -116,28 +116,3 @@ internal fun LocalSearchState.updateBreakMake(boolVar: Int, preDelta: Int, postD
         if (postDelta < 0) boolMakeCount[boolVar]++ else boolMakeCount[boolVar]--
     }
 }
-
-internal inline fun nonReifiedBoolUpdateBreakMakeLoop(
-    state: LocalSearchState,
-    flippedVar: Int,
-    signedForVar: (Int) -> Long,
-    boolVars: IntArray,
-    oldSum: Long,
-    newSum: Long,
-    degreeAt: (sum: Long, softCap: Int) -> Int,
-) {
-    val cap = state.violationSoftCap
-    val oldDeg = degreeAt(oldSum, cap)
-    val newDeg = degreeAt(newSum, cap)
-    for (u in boolVars) {
-        val signedU = signedForVar(u)
-        if (signedU == 0L) continue
-        val uPost = state.assignment.boolValue(u)
-        val uPre = if (u == flippedVar) !uPost else uPost
-        val oldChangeU = if (uPre) -signedU else signedU
-        val newChangeU = if (uPost) -signedU else signedU
-        val preDelta = degreeAt(oldSum + oldChangeU, cap) - oldDeg
-        val postDelta = degreeAt(newSum + newChangeU, cap) - newDeg
-        state.updateBreakMake(u, preDelta, postDelta)
-    }
-}
