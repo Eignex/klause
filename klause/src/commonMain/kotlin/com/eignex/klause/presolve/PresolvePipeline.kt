@@ -13,10 +13,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.solution.Sample
@@ -223,16 +220,14 @@ object PresolvePipeline {
         // A refutation before the bake is the verdict; the bake and rounds would only re-derive it at O(span).
         if (prepared.infeasible || rootInfeasible.infeasible) {
             val stats = prepared.snapshotStats(captureSourceSignature)
-            return PresolveOutcome(
+            return outcome(
                 sourceProblem,
-                { it },
-                stats.copy(
-                    infeasible = true,
-                    lpStats = stats.lpStats.mergedWith(rootInfeasible.stats),
-                ),
+                prepared.mapping,
+                stats.copy(infeasible = true, lpStats = stats.lpStats.mergedWith(rootInfeasible.stats)),
                 changed = true,
                 objective = refit(currentObjective, sourceProblem),
-            ).also { it.mapping = prepared.mapping }
+                reconstruct = { it },
+            )
         }
 
         // On coupled wide domains, OBBT collapses each domain in one solve per bound so the
@@ -271,14 +266,13 @@ object PresolvePipeline {
             prebaked.numIntVars == 0 &&
             config.overrides[PresolvePass.LP_HARVEST] != true
         ) {
-            val mapping = prepared.mapping
-            return PresolveOutcome(
+            return outcome(
                 prebaked,
-                { mapping.reconstructFrom(prebaked, it) },
+                prepared.mapping,
                 prepared.snapshotStats(captureSourceSignature).copy(lpStats = prebakeLpStats),
                 changed = prebaked !== problem,
                 objective = refit(currentObjective, prebaked),
-            ).also { it.mapping = mapping }
+            )
         }
 
         // Step 0: the deferred base bake, after the pre-bake LP steps that must precede it. A no-op for an
@@ -303,26 +297,9 @@ object PresolvePipeline {
             val root = if (reuse) {
                 prebaked as BakedProblem
             } else {
-                when (val byComponent = ComponentRootBake.bakeRoot(prebaked, selected, presolveBudget, token)) {
-                    is ComponentBakeResult.Ready -> byComponent.baked
-                    ComponentBakeResult.Interrupted -> {
-                        observation.preparationInterrupted()
-                        return@observePreparation null
-                    }
-                    ComponentBakeResult.Fallback -> {
-                        if (presolveBudget?.admitsRootConstruction(
-                                prebaked, token, nativeWatches = selected?.nativePropagation != false,
-                            ) == false
-                        ) {
-                            observation.preparationInterrupted()
-                            return@observePreparation null
-                        }
-                        when {
-                            selected == null -> prebaked.bake(token)
-                            optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
-                            else -> prebaked.bake(selected, token)
-                        }
-                    }
+                ComponentRootBake.bakeRoot(prebaked, selected, presolveBudget, token, optimizationRoot) ?: run {
+                    observation.preparationInterrupted()
+                    return@observePreparation null
                 }
             }
             baseBakeComplete = reuse || (observation?.interrupted != true && (presolveBudget != null || !token()))
@@ -355,21 +332,19 @@ object PresolvePipeline {
         if (bake == null) {
             val mapping = if (prebaked === sourceProblem) prepared.mapping else
                 prepared.mapping.then(SourceMapping(sourceProblem, prebaked, TransformationGuarantees.IDENTITY))
-            return PresolveOutcome(
+            return outcome(
                 prebaked,
-                { mapping.reconstructFrom(prebaked, it) },
+                mapping,
                 prepared.snapshotStats(captureSourceSignature).copy(
                     lpStats = prebakeLpStats,
                     bakeElapsed = bakeElapsed,
                 ),
                 changed = prebaked !== problem,
                 objective = refit(currentObjective, prebaked),
-            ).also { it.mapping = mapping }
+            )
         }
         val (baked, seeded) = bake
-        val mappings = ArrayList<SourceMapping>()
-        mappings.add(prepared.mapping)
-        mappings.add(SourceMapping(sourceProblem, seeded, TransformationGuarantees.IDENTITY))
+        var mapping = prepared.mapping.then(SourceMapping(sourceProblem, seeded, TransformationGuarantees.IDENTITY))
         val firedPasses = LinkedHashSet<String>() // pass ids that fired, across all rounds, in first-fire order
         prepared.passesFired.forEach { firedPasses.add(it.id) }
         if (componentRefuted) firedPasses.add(COMPONENT_PROOF_PASS)
@@ -449,9 +424,9 @@ object PresolvePipeline {
             val harvested = harvestResult?.problem ?: pre.problem
             infeasible = infeasible || harvested.baked is PropagationResult.Unsat ||
                 harvestResult?.report?.rootInfeasible == true
-            mappings.add(pre.mapping)
+            mapping = mapping.then(pre.mapping)
             if (harvested !== pre.problem) {
-                mappings.add(SourceMapping(pre.problem, harvested, TransformationGuarantees.IDENTITY))
+                mapping = mapping.then(SourceMapping(pre.problem, harvested, TransformationGuarantees.IDENTITY))
             }
             if (pre.problem === current && harvested === pre.problem) break
             pre.passesFired.forEach { firedPasses.add(it.id) }
@@ -466,13 +441,13 @@ object PresolvePipeline {
         if ((current === sourceProblem || onlyBaseBake) && sourceProblem === problem && !infeasible) {
             // The step-0 bake still ran; reporting its time keeps that cost from being misattributed to
             // the rest of the phase on a no-op presolve.
-            return PresolveOutcome(
+            return outcome(
                 problem,
-                { it },
+                SourceMapping(problem, problem, TransformationGuarantees.IDENTITY),
                 PresolveStats(bakeElapsed = bakeElapsed, lpStats = harvestStats),
                 changed = false,
+                reconstruct = { it },
             ).also {
-                it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
                 if (onlyBaseBake && baseBakeComplete) it.reusableBake = baked
             }
         }
@@ -488,15 +463,17 @@ object PresolvePipeline {
             lpStats = harvestStats,
             bakeElapsed = bakeElapsed,
         )
-        val mapping = mappings.reduce { acc, next -> acc.then(next) }
-        return PresolveOutcome(
-            current,
-            { mapping.reconstructFrom(current, it) },
-            stats,
-            changed = true,
-            objective = refit(currentObjective, current),
-        ).also { it.mapping = mapping }
+        return outcome(current, mapping, stats, changed = true, objective = refit(currentObjective, current))
     }
+
+    private fun outcome(
+        problem: Problem,
+        mapping: SourceMapping,
+        stats: PresolveStats,
+        changed: Boolean,
+        objective: LinearObjective? = null,
+        reconstruct: (Sample) -> Sample = { mapping.reconstructFrom(problem, it) },
+    ): PresolveOutcome = PresolveOutcome(problem, reconstruct, stats, changed, objective).also { it.mapping = mapping }
 }
 
 private fun refit(objective: LinearObjective?, problem: Problem): LinearObjective? {

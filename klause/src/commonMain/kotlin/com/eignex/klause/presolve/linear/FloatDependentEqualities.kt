@@ -7,13 +7,13 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.presolve.REAL_ELIM_PIVOT_RATIO
 import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
@@ -33,7 +33,6 @@ import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.toDouble
@@ -50,7 +49,6 @@ internal class FloatDependentResult(
 // whose residual stays within their own slack are dropped, rows violating the combined slack refute the model, and
 // ambiguous or ill-conditioned rows stay in the matrix for the LP solver.
 internal object FloatDependentEqualities {
-    private const val PIVOT_THRESHOLD = 0.1
     private const val MARKOWITZ_SEARCH_LIMIT = 8
     private const val CONVERSION_EPS = 4.0 * UNIT_ROUNDOFF
     private const val STEP_EPS = 8.0 * UNIT_ROUNDOFF
@@ -76,20 +74,10 @@ internal object FloatDependentEqualities {
         scan: PresolveScan,
     ): FloatDependentResult {
         val columns = matrix.columns
-        val colMap = MutableIntIntMap()
-        val colRefs = IntArrayList()
+        val colIndex = DenseColumnIndex()
         val rows = ArrayList<FloatEquality>()
         val constantDrops = IntArrayList()
         var hasFloatTarget = false
-
-        fun colIndex(ref: Int): Int {
-            val existing = colMap.getOrDefault(ref, -1)
-            if (existing >= 0) return existing
-            val next = colRefs.size
-            colRefs.add(ref)
-            colMap.put(ref, next)
-            return next
-        }
 
         fun addNormalizedRow(
             raw: ExtractedFloatRow,
@@ -97,12 +85,7 @@ internal object FloatDependentEqualities {
             rowRelaxed: Boolean,
         ): Boolean {
             if (!scan.fitsPresolveWork(saturatedMul(FLOAT_ROW_READ_WEIGHT, raw.refs.size.toLong()))) return false
-            var origMaxAbs = 0.0
-            for (k in raw.vals.indices) {
-                val a = abs(raw.vals[k])
-                if (!a.isFinite() || a == 0.0) return true
-                if (a > origMaxAbs) origMaxAbs = a
-            }
+            val origMaxAbs = maxAbsFinite(raw.vals, rejectZero = true)
             if (!origMaxAbs.isFinite() || origMaxAbs < MIN_NORMAL_SCALE || origMaxAbs > MAX_NORMAL_SCALE) return true
             if (!raw.bound.isFinite()) return true
 
@@ -119,7 +102,7 @@ internal object FloatDependentEqualities {
             for (k in 0 until n) {
                 val nv = raw.vals[k] * initScale
                 if (!nv.isFinite() || nv == 0.0) return true
-                cols[k] = colIndex(raw.refs[k])
+                cols[k] = colIndex.indexOf(raw.refs[k])
                 normVals[k] = nv
             }
             // Sort by dense column index for O(nnz) merge and binary search.
@@ -144,7 +127,7 @@ internal object FloatDependentEqualities {
             } else {
                 var maxAct = 0.0
                 for (k in 0 until n) {
-                    val vBound = columns.maxMagnitude(colRefs[cols[k]])
+                    val vBound = columns.maxMagnitude(colIndex.refs[cols[k]])
                     if (!vBound.isFinite()) {
                         maxAct = Double.POSITIVE_INFINITY
                         break
@@ -170,7 +153,7 @@ internal object FloatDependentEqualities {
                 for (k in 0 until n) {
                     val termErr = CONVERSION_EPS * abs(normVals[k])
                     droppedCoeff += termErr
-                    droppedAct = plusDropped(droppedAct, termErr, columns.maxMagnitude(colRefs[cols[k]]))
+                    droppedAct = plusDropped(droppedAct, termErr, columns.maxMagnitude(colIndex.refs[cols[k]]))
                 }
                 if (!coeffErr.isFinite()) coeffErr = Double.POSITIVE_INFINITY
             }
@@ -204,62 +187,56 @@ internal object FloatDependentEqualities {
             return mag - bErr - raw.droppedActivity > slack
         }
 
-        for (slot in 0 until matrix.slotCount) {
-            if (!matrix.isLive(slot)) continue
-            if (skipSlots != null && skipSlots[slot]) continue
-            if (scan.poll()) return FloatDependentResult(interrupted = true)
-            val mRow = matrix.rowOrNull(slot)
-            if (mRow != null) {
-                if (!isUnconditionalNumericalEquality(mRow)) continue
+        var earlyResult: FloatDependentResult? = null
+        val completed = matrix.forEachUnconditionalEquality(
+            scan = scan,
+            skipSlots = skipSlots,
+            rowFilter = ::isUnconditionalNumericalEquality,
+            onRow = { slot, mRow ->
                 scan.charge(FLOAT_ROW_READ_WEIGHT)
-                if (scan.poll()) return FloatDependentResult(interrupted = true)
+                if (scan.poll()) return@forEachUnconditionalEquality false
                 val rowRelaxed = columns.semantics.relaxesRows(mRow.realCount)
                 val isFloatTarget = rowRelaxed || mRow is MatrixRow.DoubleRow || mRow.lowerDivisor != BIG_ONE
                 if (isFloatTarget) hasFloatTarget = true
                 val raw = extractMatrixRow(mRow, matrix.originOrNull(slot), columns, scan)
-                if (scan.stopped || scan.poll()) return FloatDependentResult(interrupted = true)
-                if (raw == null) continue
+                if (scan.stopped || scan.poll()) return@forEachUnconditionalEquality false
+                if (raw == null) return@forEachUnconditionalEquality true
                 if (raw.refs.isEmpty()) {
-                    if (!isFloatTarget) continue
-                    if (refutesConstantRow(raw, slot)) return FloatDependentResult(infeasible = true)
-                    continue
+                    if (isFloatTarget && refutesConstantRow(raw, slot)) {
+                        earlyResult = FloatDependentResult(infeasible = true)
+                        return@forEachUnconditionalEquality false
+                    }
+                    return@forEachUnconditionalEquality true
                 }
                 val isPartition = raw.bound != 0.0 &&
                     raw.refs.indices.all { raw.vals[it] == raw.bound && columns.isIntWithinUnit(raw.refs[it]) }
-                if (!addNormalizedRow(raw, if (isFloatTarget && !isPartition) slot else -1, rowRelaxed)) {
-                    return FloatDependentResult(interrupted = true)
-                }
-            } else {
-                val factor = matrix.factorOrNull(slot) ?: continue
-                for (declared in factor.impliedLinearRows) {
-                    if (scan.poll()) return FloatDependentResult(interrupted = true)
-                    if (!declared.isUnconditionalEquality) continue
-                    val isFloatTarget = columns.semantics.relaxesRows(0) ||
-                        declared.constants !is IntegralConstants ||
-                        (0 until declared.size).any { Term.isReal(declared.ref(it)) }
-                    if (isFloatTarget) hasFloatTarget = true
-                    val raw = extractLinearRow(declared, columns, scan)
-                    if (scan.stopped || scan.poll()) return FloatDependentResult(interrupted = true)
-                    if (raw == null) continue
-                    if (raw.refs.isEmpty()) {
-                        if (!isFloatTarget) continue
-                        if (refutesConstantRow(raw, droppableSlot = -1)) return FloatDependentResult(infeasible = true)
-                        continue
+                addNormalizedRow(raw, if (isFloatTarget && !isPartition) slot else -1, rowRelaxed)
+            },
+            onImplied = { declared ->
+                val isFloatTarget = columns.semantics.relaxesRows(0) ||
+                    declared.constants !is IntegralConstants ||
+                    (0 until declared.size).any { Term.isReal(declared.ref(it)) }
+                if (isFloatTarget) hasFloatTarget = true
+                val raw = extractLinearRow(declared, columns, scan)
+                if (scan.stopped || scan.poll()) return@forEachUnconditionalEquality false
+                if (raw == null) return@forEachUnconditionalEquality true
+                if (raw.refs.isEmpty()) {
+                    if (isFloatTarget && refutesConstantRow(raw, droppableSlot = -1)) {
+                        earlyResult = FloatDependentResult(infeasible = true)
+                        return@forEachUnconditionalEquality false
                     }
-                    var realCount = 0
-                    for (r in raw.refs) if (Term.isReal(r)) realCount++
-                    val rowRelaxed = columns.semantics.relaxesRows(realCount)
-                    if (!addNormalizedRow(raw, droppableSlot = -1, rowRelaxed)) {
-                        return FloatDependentResult(interrupted = true)
-                    }
+                    return@forEachUnconditionalEquality true
                 }
-            }
-        }
-
-        if (scan.stopped || scan.poll()) return FloatDependentResult(interrupted = true)
+                var realCount = 0
+                for (r in raw.refs) if (Term.isReal(r)) realCount++
+                addNormalizedRow(raw, droppableSlot = -1, columns.semantics.relaxesRows(realCount))
+            },
+        )
+        earlyResult?.let { return it }
+        if (!completed || scan.stopped || scan.poll()) return FloatDependentResult(interrupted = true)
         if (!hasFloatTarget || rows.size < 2) return FloatDependentResult(constantDrops)
 
-        val colMaxAbsVar = DoubleArray(colRefs.size) { columns.maxMagnitude(colRefs[it]) }
+        val colMaxAbsVar = DoubleArray(colIndex.size) { columns.maxMagnitude(colIndex.refs[it]) }
         val result = SparseFloatEliminator(colMaxAbsVar, rows.toTypedArray(), scan).run()
         if (result.interrupted || result.infeasible) return result
         for (k in 0 until constantDrops.size) result.droppedSlots.add(constantDrops[k])
@@ -671,7 +648,7 @@ internal object FloatDependentEqualities {
                     val row = rows[r]
                     val cols = row.cols
                     val vals = row.vals
-                    val threshold = PIVOT_THRESHOLD * row.maxAbs
+                    val threshold = REAL_ELIM_PIVOT_RATIO * row.maxAbs
                     var candC = -1
                     var candColCount = Int.MAX_VALUE
                     var candPow2 = false

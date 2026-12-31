@@ -15,7 +15,6 @@ import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.presolve.linear.AffineSingletons.AffineCandidate
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.linearRowActivity
-import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -66,17 +65,9 @@ private fun aliasMatrixRowOverflows(row: MatrixRow, x: Int, replacement: Int): B
     }
 }
 
-private fun lowerBound(eqIds: IntArray, from: Int): Int {
-    val index = eqIds.binarySearchInt(from)
-    return if (index >= 0) index else -index - 1
-}
-
 // Per-pass affine working state directly over PresolveMatrix and its shared MatrixOccurrenceIndex.
-internal class MatrixAffineState(
-    val matrix: PresolveMatrix,
-    private val baseEqIds: IntArray,
-) {
-    private val promoted = IntArrayList(0)
+internal class MatrixAffineState(val matrix: PresolveMatrix) {
+    val promoted = IntArrayList(0)
     private val promotedSet = IntHashSet()
     private val workWeight = DEFAULT_PASS_WORK_WEIGHT
     private val foldAbsorbCap = matrix.tuning.foldAbsorbCap
@@ -87,42 +78,12 @@ internal class MatrixAffineState(
     // Per-variable count of at-cap foldable rows mentioning it, so anyOtherLinearAtAbsorbCap answers in O(1).
     private val atCapCount = IntArray(matrix.numIntVars)
 
-    val size: Int get() = matrix.slotCount
-
     private fun absorbedOf(slot: Int): Int = if (slot < absorbed.size) absorbed[slot] else 0
 
     private fun setAbsorbed(slot: Int, value: Int) {
         while (absorbed.size <= slot) absorbed.add(0)
         absorbed[slot] = value
     }
-
-    private fun inBaseEq(id: Int): Boolean {
-        val p = lowerBound(baseEqIds, id)
-        return p < baseEqIds.size && baseEqIds[p] == id
-    }
-
-    fun nextEqId(from: Int): Int {
-        val p = lowerBound(baseEqIds, from)
-        var best = if (p < baseEqIds.size) baseEqIds[p] else matrix.slotCount
-        for (k in 0 until promoted.size) {
-            val id = promoted[k]
-            if (id in from until best) best = id
-        }
-        return best
-    }
-
-    fun promotedCount(): Int = promoted.size
-
-    fun promotedAt(k: Int): Int = promoted[k]
-
-    fun forEachEqId(action: (Int) -> Boolean) {
-        for (id in baseEqIds) if (!action(id)) return
-        for (k in 0 until promoted.size) if (!action(promoted[k])) return
-    }
-
-    fun degreeOf(x: Int): Int = matrix.occurrences.intDegree(x)
-
-    fun isContained(x: Int): Boolean = matrix.occurrences.intDegree(x) == 1
 
     fun readDefinition(slot: Int, scan: PresolveScan): MatrixRow.LongRow? {
         val row = matrix.readRow(slot, scan) ?: return null
@@ -257,7 +218,7 @@ internal class MatrixAffineState(
         if (!matrix.replaceRow(slot, new, foldSingleVar = true, control = scan)) return
         val stored = matrix.rowOrNull(slot) ?: return
         if (atCap && isAffineFoldableRow(stored, columns)) adjustAtCapRow(stored, 1)
-        if (isAffineDefinition(stored, columns) && !wasDefinition && !inBaseEq(slot) && promotedSet.add(slot)) {
+        if (isAffineDefinition(stored, columns) && !wasDefinition && promotedSet.add(slot)) {
             promoted.add(slot)
         }
     }
@@ -318,23 +279,6 @@ internal class MatrixAffineState(
         dropDefinition(c.defIdx, scan)
         atCapCount[c.x] = 0
         addDomainBounds(c, scan)
-    }
-
-    companion object {
-        fun build(matrix: PresolveMatrix, scan: PresolveScan): MatrixAffineState? {
-            val eqIds = IntArrayList(0)
-            for (slot in 0 until matrix.slotCount) {
-                if (!matrix.isLive(slot)) continue
-                scan.charge(1L)
-                if (scan.poll()) return null
-                val row = matrix.rowOrNull(slot) ?: continue
-                if (isAffineDefinition(row, matrix.columns)) {
-                    matrix.chargeRowRead(row, scan)
-                    eqIds.add(slot)
-                }
-            }
-            return MatrixAffineState(matrix, eqIds.toIntArray())
-        }
     }
 }
 

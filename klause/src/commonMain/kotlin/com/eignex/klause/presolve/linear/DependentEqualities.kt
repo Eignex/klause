@@ -31,6 +31,7 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.times
+import kotlin.math.abs
 
 internal val LinearRow.isUnconditionalEquality: Boolean
     get() = relation == LinearOp.EQ && activator == LinearRow.ALWAYS && !strict
@@ -41,6 +42,33 @@ internal fun MatrixColumns.isIntWithinUnit(ref: Int): Boolean {
     if (!Term.isInt(ref)) return false
     val v = Term.intVar(ref)
     return isIntClosed(v) && intLower(v) >= 0L && intUpper(v) <= 1L
+}
+
+// Dense 0-based column table mapping tagged term references for sparse equality elimination.
+internal class DenseColumnIndex {
+    private val map = MutableIntIntMap()
+    val refs = IntArrayList()
+    val size: Int get() = refs.size
+
+    fun indexOf(ref: Int): Int {
+        val existing = map.getOrDefault(ref, -1)
+        if (existing >= 0) return existing
+        val next = refs.size
+        refs.add(ref)
+        map.put(ref, next)
+        return next
+    }
+}
+
+// Largest magnitude in [coeffs], or NaN when any entry is non-finite (or zero when [rejectZero]).
+internal fun maxAbsFinite(coeffs: DoubleArray, rejectZero: Boolean = false): Double {
+    var largest = 0.0
+    for (c in coeffs) {
+        val a = abs(c)
+        if (!a.isFinite() || (rejectZero && a == 0.0)) return Double.NaN
+        if (a > largest) largest = a
+    }
+    return largest
 }
 
 // Exact sparse elimination over unconditional equalities directly on PresolveMatrix. Tagged coordinates keep
@@ -97,86 +125,72 @@ internal object DependentEqualities {
         scan: PresolveScan,
     ): MatrixPassResult {
         val rowReadWork = EQUALITY_ROW_READ_WORK_WEIGHT
-        val columns = MutableIntIntMap()
-        val references = IntArrayList()
-        val droppableSlotOf = IntArrayList()
-        val rows = ArrayList<SparseIntRow>()
-        val rhs = ArrayList<BigInt>()
         val exactDrops = IntArrayList()
         // Exact elimination decides only unrelaxed exact rows; tolerance-relaxed rows (real rows in typed-float
         // formats, and every row in untyped decimal formats) use pure binary64 elimination in FloatDependentEqualities.
         val relaxed = matrix.columns.relaxesRows
+        if (!relaxed || !matrix.columns.semantics.relaxesRows(0)) {
+            val cols = DenseColumnIndex()
+            val droppableSlotOf = IntArrayList()
+            val rows = ArrayList<SparseIntRow>()
+            val rhs = ArrayList<BigInt>()
+            var earlyResult: MatrixPassResult? = null
 
-        // Null while the scan goes on. A negative [slot] marks a premise that cannot be dropped.
-        fun admit(terms: Map<Int, BigInt>, bound: BigInt, slot: Int): MatrixPassResult? {
-            if (terms.isEmpty()) {
-                if (!bound.isZero()) {
+            // False when elimination terminates early on a contradiction. Negative [slot] marks a premise.
+            fun admit(terms: Map<Int, BigInt>, bound: BigInt, slot: Int): Boolean {
+                if (terms.isEmpty()) {
+                    if (!bound.isZero()) {
+                        matrix.markInfeasible()
+                        earlyResult = MatrixPassResult.REFUTED
+                        return false
+                    }
+                    if (slot >= 0) exactDrops.add(slot)
+                    return true
+                }
+                val isPartition = terms.all { (ref, coeff) -> coeff == bound && matrix.columns.isIntWithinUnit(ref) }
+                val indexed = sortedRowColumns(terms, columnOf = cols::indexOf)
+                droppableSlotOf.add(if (isPartition) -1 else slot)
+                rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(cols.refs[indexed[it]]) }))
+                rhs.add(bound)
+                return true
+            }
+
+            val completed = matrix.forEachUnconditionalEquality(
+                scan = scan,
+                rowFilter = ::isUnconditionalExactEquality,
+                onSlot = { scan.charge(rowReadWork) },
+                onRow = { slot, mRow ->
+                    if (scan.poll()) return@forEachUnconditionalEquality false
+                    PresolveMatrix.recordRowVisit(scan, 1L)
+                    if (matrix.columns.semantics.relaxesRows(mRow.realCount) ||
+                        (relaxed && mRow is MatrixRow.DoubleRow)
+                    ) {
+                        return@forEachUnconditionalEquality true
+                    }
+                    val extracted = exactMatrixRow(mRow, rowReadWork, scan)
+                    if (scan.stopped || scan.poll()) return@forEachUnconditionalEquality false
+                    if (extracted == null) true else admit(extracted.first, extracted.second, slot)
+                },
+                onImplied = { declared ->
+                    if (relaxed && !isIntegral(declared)) return@forEachUnconditionalEquality true
+                    val extracted = exactLinearRow(declared, rowReadWork, scan)
+                    if (scan.stopped || scan.poll()) return@forEachUnconditionalEquality false
+                    if (extracted == null) true else admit(extracted.first, extracted.second, slot = -1)
+                },
+            )
+            earlyResult?.let { return it }
+            if (!completed || scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
+            if (rows.size >= 2) {
+                val echelon = bareissEchelon(rows, cols.size, rhs.toTypedArray(), scan)
+                if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
+                if (echelon.inconsistent) {
                     matrix.markInfeasible()
                     return MatrixPassResult.REFUTED
                 }
-                if (slot >= 0) exactDrops.add(slot)
-                return null
-            }
-            val isPartition = terms.all { (ref, coeff) -> coeff == bound && matrix.columns.isIntWithinUnit(ref) }
-            val indexed = sortedRowColumns(terms, columnOf = { ref ->
-                val existing = columns.getOrDefault(ref, -1)
-                if (existing >= 0) {
-                    existing
-                } else {
-                    val next = references.size
-                    references.add(ref)
-                    columns.put(ref, next)
-                    next
+                for (rowIdx in echelon.dependentRows) {
+                    val s = droppableSlotOf[rowIdx]
+                    if (s >= 0) exactDrops.add(s)
                 }
-            })
-            droppableSlotOf.add(if (isPartition) -1 else slot)
-            rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(references[indexed[it]]) }))
-            rhs.add(bound)
-            return null
-        }
-
-        for (slot in 0 until matrix.slotCount) {
-            if (!matrix.isLive(slot)) continue
-            if (scan.poll()) return MatrixPassResult.INTERRUPTED
-            scan.charge(rowReadWork)
-            val mRow = matrix.rowOrNull(slot)
-            if (mRow != null) {
-                if (!isUnconditionalExactEquality(mRow)) continue
-                if (scan.poll()) return MatrixPassResult.INTERRUPTED
-                PresolveMatrix.recordRowVisit(scan, 1L)
-                if (matrix.columns.semantics.relaxesRows(mRow.realCount) || (relaxed && mRow is MatrixRow.DoubleRow)) {
-                    continue
-                }
-                val extracted = exactMatrixRow(mRow, rowReadWork, scan)
-                if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
-                if (extracted == null) continue
-                val (terms, bound) = extracted
-                admit(terms, bound, slot)?.let { return it }
-            } else {
-                val factor = matrix.factorOrNull(slot) ?: continue
-                for (declared in factor.impliedLinearRows) {
-                    if (scan.poll()) return MatrixPassResult.INTERRUPTED
-                    if (!declared.isUnconditionalEquality) continue
-                    if (relaxed && (matrix.columns.semantics.relaxesRows(0) || !isIntegral(declared))) continue
-                    val extracted = exactLinearRow(declared, rowReadWork, scan)
-                    if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
-                    if (extracted == null) continue
-                    val (terms, bound) = extracted
-                    admit(terms, bound, slot = -1)?.let { return it }
-                }
-            }
-        }
-        if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
-        if (rows.size >= 2) {
-            val echelon = bareissEchelon(rows, columns.size, rhs.toTypedArray(), scan)
-            if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
-            if (echelon.inconsistent) {
-                matrix.markInfeasible()
-                return MatrixPassResult.REFUTED
-            }
-            for (rowIdx in echelon.dependentRows) {
-                val s = droppableSlotOf[rowIdx]
-                if (s >= 0) exactDrops.add(s)
             }
         }
 
@@ -230,20 +244,36 @@ internal object DependentEqualities {
             is MatrixRow.WideRow ->
                 termsOf(row, row.lower ?: return null, rowReadWork, scan) { row.coeffs[it] }
             is MatrixRow.DoubleRow -> {
-                val values = ArrayList<BigFraction>(row.size + 1)
-                values.add(BigFraction.ofDouble(row.lower) ?: return null)
-                scan.charge(saturatedMul(rowReadWork, row.size.toLong()))
-                for (k in 0 until row.size) {
-                    if (scan.poll()) return null
-                    values.add(BigFraction.ofDouble(row.coeffs[k]) ?: return null)
-                }
-                // Binary64 denominators are powers of two, so the largest clears the entire row.
-                val denominator = values.maxBy { it.denominatorBitLength() }.den
-                termsOf(row, values[0].num * (denominator / values[0].den), rowReadWork, scan) {
-                    values[it + 1].num * (denominator / values[it + 1].den)
-                }
+                val scaled = clearBinary64Row(
+                    size = row.size,
+                    chargeCount = row.size.toLong(),
+                    rowReadWork = rowReadWork,
+                    scan = scan,
+                    bound = BigFraction.ofDouble(row.lower) ?: return null,
+                ) { BigFraction.ofDouble(row.coeffs[it]) } ?: return null
+                termsOf(row, scaled[0], rowReadWork, scan) { scaled[it + 1] }
             }
         }
+    }
+
+    // Binary64 denominators are powers of two, so the largest denominator clears the entire row.
+    private inline fun clearBinary64Row(
+        size: Int,
+        chargeCount: Long,
+        rowReadWork: Long,
+        scan: PresolveScan,
+        bound: BigFraction,
+        coeffAt: (Int) -> BigFraction?,
+    ): Array<BigInt>? {
+        val values = ArrayList<BigFraction>(size + 1)
+        values.add(bound)
+        scan.charge(saturatedMul(rowReadWork, chargeCount))
+        for (k in 0 until size) {
+            if (scan.poll()) return null
+            values.add(coeffAt(k) ?: return null)
+        }
+        val denominator = values.maxBy { it.denominatorBitLength() }.den
+        return Array(values.size) { values[it].num * (denominator / values[it].den) }
     }
 
     private inline fun termsOf(
@@ -271,35 +301,26 @@ internal object DependentEqualities {
         val constants = row.constants
         val sourceSize = (constants as? RealConstants)?.sourceSize ?: row.size
         if (!scan.fitsOrStop(saturatedMul(rowReadWork, sourceSize.toLong()))) return null
-        val realValues = if (constants is RealConstants) {
-            val values = ArrayList<BigFraction>(row.size + 1)
-            values.add(BigFraction.ofDouble(constants.bound) ?: return null)
-            scan.charge(saturatedMul(rowReadWork, constants.sourceSize.toLong()))
-            for (k in 0 until row.size) {
-                if (scan.poll()) return null
-                values.add(constants.exactCoeff(k) ?: return null)
-            }
-            values
+        val cleared = if (constants is RealConstants) {
+            clearBinary64Row(
+                size = row.size,
+                chargeCount = constants.sourceSize.toLong(),
+                rowReadWork = rowReadWork,
+                scan = scan,
+                bound = BigFraction.ofDouble(constants.bound) ?: return null,
+                coeffAt = constants::exactCoeff,
+            ) ?: return null
         } else {
             null
         }
-        val denominator = realValues?.maxBy { it.denominatorBitLength() }?.den ?: BIG_ONE
-        val bound = if (constants is IntegralConstants) {
-            constants.exactBound
-        } else {
-            realValues!![0].num * (denominator / realValues[0].den)
-        }
+        val bound = if (constants is IntegralConstants) constants.exactBound else cleared!![0]
         if (!scan.spend(saturatedMul(rowReadWork, bigWords(bound)))) return null
         val merged = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
             if (scan.poll()) return null
             val ref = row.ref(k)
             if (!Term.isInt(ref) && !Term.isReal(ref)) return null
-            val coefficient = if (constants is IntegralConstants) {
-                constants.exactCoeff(k)
-            } else {
-                realValues!![k + 1].num * (denominator / realValues[k + 1].den)
-            }
+            val coefficient = if (constants is IntegralConstants) constants.exactCoeff(k) else cleared!![k + 1]
             if (!scan.spend(saturatedMul(rowReadWork, bigWords(coefficient)))) return null
             val sum = (merged[ref] ?: BIG_ZERO) + coefficient
             if (sum.isZero()) merged.remove(ref) else merged[ref] = sum
