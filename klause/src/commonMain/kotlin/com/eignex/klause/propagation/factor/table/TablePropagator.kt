@@ -31,7 +31,7 @@ import com.eignex.klause.propagation.factor.table.internals.TablePausedSweep
 import com.eignex.klause.propagation.factor.table.internals.TableStr2State
 import com.eignex.klause.propagation.factor.table.internals.firstSetBit
 import com.eignex.klause.propagation.factor.table.internals.lastSetBit
-import com.eignex.klause.propagation.factor.table.internals.setBitRange
+import com.eignex.klause.propagation.factor.table.internals.setBitRangeCount
 import com.eignex.klause.propagation.factor.table.internals.supportsFunded
 import com.eignex.klause.propagation.funded
 import com.eignex.klause.propagation.lazyReasonSlots
@@ -939,22 +939,69 @@ internal class TablePropagator(
         return true
     }
 
+    private inline fun rowFeasibleBitset(
+        rowBase: Int,
+        checkCols: IntArray,
+        checkCount: Int,
+        domLo: LongArray,
+        domHi: LongArray,
+        sparseDomains: Array<IntDomain?>,
+        poll: () -> Unit,
+    ): Boolean {
+        val hiArr = hi
+        if (hiArr == null) {
+            for (j in 0 until checkCount) {
+                if (j > 0) poll()
+                val col = checkCols[j]
+                val value = tuples[rowBase + col]
+                val lo = domLo[col]
+                val upper = domHi[col]
+                if (value < lo || value > upper) return false
+                val sparse = sparseDomains[col]
+                if (sparse != null && value > lo && value < upper && value !in sparse) return false
+            }
+            return true
+        }
+        for (j in 0 until checkCount) {
+            if (j > 0) poll()
+            val col = checkCols[j]
+            val cell = rowBase + col
+            val cLo = tuples[cell]
+            val cHi = hiArr[cell]
+            val dLo = domLo[col]
+            val dHi = domHi[col]
+            if (cHi < dLo || cLo > dHi) return false
+            val sparse = sparseDomains[col]
+            if (sparse != null && cLo > dLo && cHi < dHi) {
+                if (cLo == cHi) {
+                    if (cLo !in sparse) return false
+                } else if (!sparse.overlapsRange(cLo, cHi)) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     internal class BitsetScratch(val capacity: Int) {
         val domLo = LongArray(capacity)
         val domHi = LongArray(capacity)
+        val sparseDomains = arrayOfNulls<IntDomain>(capacity)
         val supportBits = arrayOfNulls<LongArray>(capacity)
         val wordCounts = IntArray(capacity)
         val remainingSupports = IntArray(capacity)
-        val fullySupported = BooleanArray(capacity)
+        val activeCols = IntArray(capacity)
+        val checkCols = IntArray(capacity)
+        var activeCount = 0
+        var activeOrderChanged = false
         val removeBuf = LongArrayList()
         var allocatedWords = 0L
             private set
 
-        fun resetColumn(col: Int, d: IntDomain) {
-            domLo[col] = d.min
-            domHi[col] = d.max
-            remainingSupports[col] = d.valueCount.toInt()
-            fullySupported[col] = false
+        fun resetColumn(col: Int, d: IntDomain, hasIntervals: Boolean) {
+            // Ground cells only set live-domain bits; interval cells can also set interior holes,
+            // so interval tables count down the full domain span as a sound completion threshold.
+            remainingSupports[col] = if (hasIntervals) (d.max - d.min + 1L).toInt() else d.valueCount.toInt()
             // The forward and reverse scans visit exactly the current span, including after undo.
             val words = ((d.max - d.min + 64) ushr 6).toInt()
             wordCounts[col] = words
@@ -1059,44 +1106,135 @@ internal class TablePropagator(
     ): Int {
         val domLo = scratch.domLo
         val domHi = scratch.domHi
+        val sparseDomains = scratch.sparseDomains
         val supportBits = scratch.supportBits
         val remainingSupports = scratch.remainingSupports
-        // A cell whose interval covers the whole domain supports every value of that column.
-        val fullySupported = scratch.fullySupported
+        val activeCols = scratch.activeCols
+        val checkCols = scratch.checkCols
+        val hiArr = hi
+        val hasIntervals = hiArr != null
+        val checkAll = !s.started
+        var activeCount = 0
+        var checkCount = 0
+        var hasSparse = false
         for (col in 0 until arity) {
             poll()
-            scratch.resetColumn(col, state.intDomains[xs[col]])
+            val d = state.intDomains[xs[col]]
+            domLo[col] = d.min
+            domHi[col] = d.max
+            if (d.holeCount == 0L) {
+                sparseDomains[col] = null
+            } else {
+                sparseDomains[col] = d
+                hasSparse = true
+            }
+            if (!delta && (checkAll || s.baselineDomain(col) !== d)) {
+                checkCols[checkCount++] = col
+            }
+            // A singleton column needs no support tracking: any surviving row supports its lone value.
+            if (d.min != d.max) {
+                scratch.resetColumn(col, d, hasIntervals)
+                activeCols[activeCount++] = col
+            }
         }
-        val anyValid = sweepRows(state, s, delta, poll) { row ->
-            for (col in 0 until arity) {
-                poll()
-                if (fullySupported[col]) continue
-                val lo = cellLo(row, col)
-                val hiC = cellHi(row, col)
-                if (lo <= domLo[col] && hiC >= domHi[col]) {
-                    fullySupported[col] = true
-                    continue
-                }
-                // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
-                val bits = requireNotNull(supportBits[col])
-                val first = (maxOf(lo, domLo[col]) - domLo[col]).toInt()
-                val last = (minOf(hiC, domHi[col]) - domLo[col]).toInt()
-                if (first == last) {
-                    val word = first ushr 6
-                    val mask = 1L shl (first and 63)
+        if (!delta && checkCount == 0 && activeCount == 0) {
+            if (hasSparse) sparseDomains.fill(null, 0, arity)
+            return if (s.numValid > 0) SWEEP_ALL_SUPPORTED else SWEEP_CONFLICT
+        }
+        var activeOrderChanged = false
+        val anyValid = sweepRows(
+            s = s,
+            delta = delta,
+            poll = poll,
+            isFeasible = { row ->
+                rowFeasibleBitset(row * arity, checkCols, checkCount, domLo, domHi, sparseDomains, poll)
+            },
+        ) { row ->
+            if (activeCount == 0) return@sweepRows
+            val rowBase = row * arity
+            var k = 0
+            var polled = false
+            if (hiArr == null) {
+                while (k < activeCount) {
+                    if (polled) poll() else polled = true
+                    val col = activeCols[k]
+                    val off = (tuples[rowBase + col] - domLo[col]).toInt()
+                    val bits = requireNotNull(supportBits[col])
+                    val word = off ushr 6
+                    val mask = 1L shl (off and 63)
                     if (bits[word] and mask == 0L) {
                         bits[word] = bits[word] or mask
-                        // Ground cells contribute only live values; the count includes sparse domains.
-                        if (hi == null && --remainingSupports[col] == 0) fullySupported[col] = true
+                        if (--remainingSupports[col] == 0) {
+                            val last = --activeCount
+                            if (k != last) {
+                                activeCols[k] = activeCols[last]
+                                activeOrderChanged = true
+                            }
+                            continue
+                        }
                     }
-                } else {
-                    setBitRange(bits, first, last, poll)
+                    k++
+                }
+            } else {
+                while (k < activeCount) {
+                    if (polled) poll() else polled = true
+                    val col = activeCols[k]
+                    val cell = rowBase + col
+                    val lo = tuples[cell]
+                    val hiC = hiArr[cell]
+                    val colLo = domLo[col]
+                    val colHi = domHi[col]
+                    if (lo <= colLo && hiC >= colHi) {
+                        val last = --activeCount
+                        if (k != last) {
+                            activeCols[k] = activeCols[last]
+                            activeOrderChanged = true
+                        }
+                        continue
+                    }
+                    // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
+                    val bits = requireNotNull(supportBits[col])
+                    val first = (maxOf(lo, colLo) - colLo).toInt()
+                    val lastBit = (minOf(hiC, colHi) - colLo).toInt()
+                    if (first == lastBit) {
+                        val word = first ushr 6
+                        val mask = 1L shl (first and 63)
+                        if (bits[word] and mask == 0L) {
+                            bits[word] = bits[word] or mask
+                            if (--remainingSupports[col] == 0) {
+                                val last = --activeCount
+                                if (k != last) {
+                                    activeCols[k] = activeCols[last]
+                                    activeOrderChanged = true
+                                }
+                                continue
+                            }
+                        }
+                    } else {
+                        val added = setBitRangeCount(bits, first, lastBit, poll)
+                        if (added > 0) {
+                            val rem = remainingSupports[col] - added
+                            remainingSupports[col] = rem
+                            if (rem == 0) {
+                                val last = --activeCount
+                                if (k != last) {
+                                    activeCols[k] = activeCols[last]
+                                    activeOrderChanged = true
+                                }
+                                continue
+                            }
+                        }
+                    }
+                    k++
                 }
             }
         }
+        if (hasSparse) sparseDomains.fill(null, 0, arity)
         if (!delta) rebuildLive()
         if (!anyValid) return SWEEP_CONFLICT
-        if (allIndices(arity) { fullySupported[it] }) return SWEEP_ALL_SUPPORTED
+        if (activeCount == 0) return SWEEP_ALL_SUPPORTED
+        scratch.activeCount = activeCount
+        scratch.activeOrderChanged = activeOrderChanged
         return SWEEP_NEEDS_PRUNE
     }
 
@@ -1112,16 +1250,28 @@ internal class TablePropagator(
         val domLo = scratch.domLo
         val domHi = scratch.domHi
         val supportBits = scratch.supportBits
-        val fullySupported = scratch.fullySupported
+        val activeCols = scratch.activeCols
+        val activeCount = scratch.activeCount
+        if (scratch.activeOrderChanged && activeCount > 1) {
+            if (activeCount == 2) {
+                if (activeCols[0] > activeCols[1]) {
+                    val tmp = activeCols[0]
+                    activeCols[0] = activeCols[1]
+                    activeCols[1] = tmp
+                }
+            } else {
+                activeCols.sort(0, activeCount)
+            }
+        }
         // Without undo logging no lazy reason is recorded, so one coarse sweep reason covers every deduction.
         val needsCoarse = state.currentLevel != 0 && !state.undoLogging
         val needsInterval = state.currentLevel != 0 && state.undoLogging && hi != null
         var coarse: IntArray? = UNCOMPUTED_COARSE
         val wordCounts = scratch.wordCounts
         val removeBuf = scratch.removeBuf
-        for (col in 0 until arity) {
+        for (k in 0 until activeCount) {
             poll()
-            if (fullySupported[col]) continue
+            val col = activeCols[k]
             val bits = requireNotNull(supportBits[col])
             val words = wordCounts[col]
             val firstSet = firstSetBit(bits, words, poll)
@@ -1171,21 +1321,23 @@ internal class TablePropagator(
 
     // Visits every live row and swaps the others out of the valid prefix. False when no row is left.
     private inline fun sweepRows(
-        state: PropagationState,
         s: TableStr2State,
         delta: Boolean,
         poll: () -> Unit,
+        isFeasible: (row: Int) -> Boolean,
         visit: (row: Int) -> Unit,
     ): Boolean {
+        val validTuples = s.validTuples
+        val live = if (delta) requireNotNull(s.live) else null
         var numValid = s.numValid
         var i = 0
         while (i < numValid) {
             poll()
-            val row = s.validTuples[i]
-            val feasible = if (delta) {
-                requireNotNull(s.live)[row ushr 6] and (1L shl (row and 63)) != 0L
+            val row = validTuples[i]
+            val feasible = if (live != null) {
+                live[row ushr 6] and (1L shl (row and 63)) != 0L
             } else {
-                rowFeasible(state, row, poll)
+                isFeasible(row)
             }
             if (feasible) {
                 visit(row)
@@ -1195,8 +1347,8 @@ internal class TablePropagator(
             if (!delta) s.rejectRow(row)
             val last = numValid - 1
             if (i != last) {
-                s.validTuples[i] = s.validTuples[last]
-                s.validTuples[last] = row
+                validTuples[i] = validTuples[last]
+                validTuples[last] = row
             }
             numValid = last
         }
@@ -1345,7 +1497,12 @@ internal class TablePropagator(
     ): Boolean {
         val supports = WideSupports(arity, hi != null)
         supports.initDomains(state, xs, poll)
-        val anyValid = sweepRows(state, s, delta, poll) { row ->
+        val anyValid = sweepRows(
+            s = s,
+            delta = delta,
+            poll = poll,
+            isFeasible = { row -> rowFeasible(state, row, poll) },
+        ) { row ->
             for (col in 0 until arity) {
                 poll()
                 supports.addCell(col, cellLo(row, col), cellHi(row, col))

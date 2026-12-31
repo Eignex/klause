@@ -8,9 +8,9 @@ import com.eignex.klause.propagation.PropagationMark
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
-import com.eignex.klause.propagation.RevRef
 import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.funded
+import com.eignex.util.collections.IntArrayList
 
 // STR2 sparse-set propagation state.
 internal class TableStr2State(
@@ -31,15 +31,16 @@ internal class TableStr2State(
 
     val live: RevLongArray? = index?.let { RevLongArray(state, (numValidInit + 63) ushr 6) }
 
-    // The bitmap describes the domains at the completed sweep. Trail these
-    // baselines with its started marker so undo can restore indexed filtering,
-    // even above the branch where the payload first acquired a live bitmap.
-    private val baseline = if (index == null) null else Array(xs.size) { RevRef(state, state.intDomains[xs[it]]) }
-    private var sweepDomains: Array<IntDomain>? = null
+    // Domains at the last completed sweep. Trailed with `started` so undo restores both
+    // indexed delta filtering and unchanged-column skipping above the construction branch.
+    private val baseline = RevDomainArray(state, xs)
+    private val sweepDomains = arrayOfNulls<IntDomain>(xs.size)
     private var clearRows = false
 
     var resumeNext: Boolean = false
     var pausedSweep: TablePausedSweep? = null
+
+    fun baselineDomain(col: Int): IntDomain = baseline[col]
 
     fun ensurePausedSweep(): TablePausedSweep = pausedSweep ?: TablePausedSweep(xs).also { pausedSweep = it }
 
@@ -51,10 +52,9 @@ internal class TableStr2State(
     private inline fun beginSweepImpl(poll: () -> Unit): Boolean {
         var changedValues = 0L
         if (started && index != null) {
-            val prior = requireNotNull(baseline)
             for (col in xs.indices) {
                 poll()
-                val domain = prior[col].value
+                val domain = baseline[col]
                 if (domain !== state.intDomains[xs[col]]) {
                     changedValues += index.columns[col].valueCount(domain.min, domain.max)
                 }
@@ -63,9 +63,9 @@ internal class TableStr2State(
         clearRows = started && live != null && numValid < maxOf(TABLE_STR2_DELTA_MIN_WORK, live.size * 2)
         val delta = started && index != null && !clearRows && changedValues * 2 <= numValid.toLong() * xs.size
         if (delta) filterDeltaImpl(poll)
-        sweepDomains = if (index == null) null else Array(xs.size) {
+        for (col in xs.indices) {
             poll()
-            state.intDomains[xs[it]]
+            sweepDomains[col] = state.intDomains[xs[col]]
         }
         return delta
     }
@@ -80,11 +80,10 @@ internal class TableStr2State(
     private inline fun filterDeltaImpl(poll: () -> Unit) {
         val live = live ?: return
         val index = index ?: return
-        val baseline = requireNotNull(baseline)
         val killed = LongArray(live.size)
         for (col in xs.indices) {
             poll()
-            val prior = baseline[col].value
+            val prior = baseline[col]
             val current = state.intDomains[xs[col]]
             if (prior === current) continue
             index.columns[col].forEachValue(prior.min, prior.max) { value, bucket ->
@@ -126,23 +125,47 @@ internal class TableStr2State(
     suspend fun SequenceScope<Boolean?>.commitFunded() = commitImpl { funded { state.checkFiniteWork() } }
 
     private inline fun commitImpl(poll: () -> Unit) {
-        baseline?.let { domains ->
-            val swept = requireNotNull(sweepDomains)
-            for (col in xs.indices) {
-                poll()
-                if (domains[col].value !== swept[col]) domains[col].set(swept[col])
-            }
+        for (col in xs.indices) {
+            poll()
+            val swept = requireNotNull(sweepDomains[col])
+            if (baseline[col] !== swept) baseline[col] = swept
         }
-        sweepDomains = null
         started = true
     }
 
     fun baselineMatches(visit: () -> Boolean): Boolean {
-        val domains = baseline ?: return false
+        if (index == null) return false
         for (col in xs.indices) {
-            if (!visit() || domains[col].value !== state.intDomains[xs[col]]) return false
+            if (!visit() || baseline[col] !== state.intDomains[xs[col]]) return false
         }
         return true
+    }
+
+    private class RevDomainArray(
+        private val state: PropagationState,
+        xs: IntArray,
+    ) : Trailed {
+        private val data = Array(xs.size) { state.intDomains[xs[it]] }
+        private val priorIdx = IntArrayList()
+        private val priorVal = ArrayList<IntDomain>()
+
+        operator fun get(i: Int): IntDomain = data[i]
+
+        operator fun set(i: Int, v: IntDomain) {
+            if (v === data[i]) return
+            if (state.undoLogging) {
+                priorIdx.add(i)
+                priorVal.add(data[i])
+                state.logReversible(this)
+            }
+            data[i] = v
+        }
+
+        override fun restore() {
+            val idx = priorIdx.last()
+            data[idx] = priorVal.removeAt(priorVal.size - 1)
+            priorIdx.truncateTo(priorIdx.size - 1)
+        }
     }
 }
 
