@@ -95,13 +95,9 @@ internal fun capturedSourceSlack(
     magnitude: BigFraction = BigFraction.ZERO,
     rowExponent: Int = 0,
 ): BigFraction {
-    if (policy == null || policy.isExact) return BigFraction.ZERO
-    val absolute = absoluteRowSlack(policy.absolute.fraction(), rowExponent)
-    val relative = policy.relative.fraction()
-    val boundMagnitude = bound.abs()
-    val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
-    val scaled = relative * scale
-    return if (absolute > scaled) absolute else scaled
+    val tolerance = RationalTolerance.of(policy)
+    if (tolerance.isExact) return BigFraction.ZERO
+    return tolerance.slack(bound, magnitude, tolerance.rowSlack(rowExponent))
 }
 
 // Whether two evaluations `value` and `optimum` of one point's objective agree within the gap of `policy`:
@@ -116,9 +112,7 @@ internal fun withinOptimalityGap(
     val difference = (value - optimum).abs()
     if (difference.isZero) return true
     if (policy == null || policy.isExact) return false
-    val absolute = policy.absolute.fraction()
-    val relative = policy.relative.fraction()
-    return difference <= absolute || difference <= relative * scale.abs()
+    return RationalTolerance(policy.absolute.fraction(), policy.relative.fraction()).withinBound(scale, difference)
 }
 
 // The tolerance verdict of a projected source point: every real declaration and every relation over a real

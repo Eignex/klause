@@ -6,16 +6,15 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.LinearForm
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.validation.ExactRealPoint
+import com.eignex.klause.solver.validation.checkExactRealRows
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.uuid.Uuid
 
 internal fun Problem.hasCompleteAbsSource(): Boolean = factors.any { it is Abs && !it.isReal } &&
@@ -41,35 +40,20 @@ internal fun Problem.checkAbsSourceWitness(sample: Sample, cancellation: Executi
     if (numRealVars > 0 && sample.exactReals == null) {
         return SourceEvidenceCheck.Unavailable("absolute value source requires rational real coordinates")
     }
-    val witness = object : ExactWitness {
-        override fun truth(boolVar: Int): Boolean = sample.boolValue(boolVar)
-        override fun at(column: Int): BigFraction = if (column < numRealVars) {
-            checkNotNull(sample.exactReals)[column]
-        } else BigFraction.ofInteger(sample.exactIntValue(column - numRealVars))
-    }
-    var interrupted = false
-    fun holds(row: LinearRow): Boolean {
-        if (cancellation()) {
-            interrupted = true
-            return false
-        }
-        return row.exactComparison(
-            numRealVars, row.activator == LinearRow.ALWAYS || witness.truth(row.activator), witness::truth,
-        ).holdsAt(witness)
-    }
+    val point = ExactRealPoint(sample, sample.exactReals.orEmpty())
     for ((id, factor) in factors.withIndex()) {
         if (cancellation()) return SourceEvidenceCheck.Unavailable("original-source check cancelled")
-        val valid = when {
-            factor is Abs && !factor.isReal -> factor.isSatisfied(sample::exactIntValue)
-            else -> when (val form = factor.linearForm) {
-                is LinearForm.Conjunction -> form.rows.all(::holds)
-                is LinearForm.Disjunction -> form.rows.any(::holds)
-                is LinearForm.Relaxation, null -> return SourceEvidenceCheck.Unavailable(
-                    "original factor has no complete absolute value source checker")
+        if (factor is Abs && !factor.isReal) {
+            if (!factor.isSatisfied(sample::exactIntValue)) {
+                return SourceEvidenceCheck.Rejected("original factor $id refutes the assignment")
             }
+            continue
         }
-        if (interrupted || cancellation()) return SourceEvidenceCheck.Unavailable("original-source check cancelled")
-        if (!valid) return SourceEvidenceCheck.Rejected("original factor $id refutes the assignment")
+        when (val verdict = checkExactRealRows(id, factor, point, cancellation)) {
+            null, is Verification.Accepted -> Unit
+            is Verification.Rejected -> return SourceEvidenceCheck.Rejected(verdict.reason)
+            is Verification.Indeterminate -> return SourceEvidenceCheck.Unavailable(verdict.reason)
+        }
     }
     return SourceEvidenceCheck.Checked
 }
