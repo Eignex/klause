@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.ZincLexer
 import com.eignex.util.io.CharReader
 import com.eignex.util.io.StringCharSource
 
@@ -31,12 +32,8 @@ private const val OCTAL_RADIX = 8
 private const val HEX_RADIX = 16
 
 // Pulls characters from a CharReader so the source is never held as one String.
-internal class FlatZincLexer(private val reader: CharReader) {
+internal class FlatZincLexer(reader: CharReader) : ZincLexer(reader, outputModel = false) {
     constructor(src: String) : this(CharReader(StringCharSource(src)))
-
-    private var line: Int = 1
-    private var col: Int = 1
-    private val tokenText = StringBuilder()
 
     private val keywords: Set<String> = setOf(
         "predicate", "constraint", "solve", "satisfy", "minimize", "maximize",
@@ -46,9 +43,29 @@ internal class FlatZincLexer(private val reader: CharReader) {
 
     // Keeps returning Eof after end of input, the sentinel the parser's lookahead expects.
     fun next(): FznToken {
-        skipWhitespaceAndComments()
-        if (reader.eof()) return FznToken.Eof(line, col)
-        return nextToken()
+        skipSpace()
+        val start = line
+        val column = col
+        if (reader.eof()) return FznToken.Eof(start, column)
+        val c = peek()
+        return when {
+            c.isLetter() || c == '_' -> {
+                text.clear()
+                val name = word()
+                if (name in keywords) FznToken.Kw(name, start, column) else FznToken.Ident(name, start, column)
+            }
+            c.isDigit() || (c == '-' && (peek(1).isDigit() || peek(1) == '.')) -> readNumber(column)
+            c == '"' -> FznToken.StringLit(
+                quoted() ?: throw FlatZincParseException("unterminated string", start, column), start, column,
+            )
+            (c == '.' || c == ':') && peek(1) == c -> {
+                take()
+                take()
+                FznToken.Punct(if (c == '.') ".." else "::", start, column)
+            }
+            c in ",;:=()[]{}" -> FznToken.Punct(take().toString(), start, column)
+            else -> throw FlatZincParseException("unexpected character '$c'", start, column)
+        }
     }
 
     fun tokenize(): List<FznToken> {
@@ -60,220 +77,46 @@ internal class FlatZincLexer(private val reader: CharReader) {
         }
     }
 
-    private fun nextToken(): FznToken {
-        val startLine = line
-        val startCol = col
-        val c = reader.peek().toChar()
-        return when {
-            c.isLetter() || c == '_' -> readIdentOrKeyword(startLine, startCol)
-
-            c.isDigit() || (
-                c == '-' && reader.peek(1) >= 0 &&
-                    (reader.peek(1).toChar().isDigit() || reader.peek(1) == '.'.code)
-                ) ->
-                readNumber(startLine, startCol)
-
-            c == '.' && reader.peek(1) == '.'.code -> {
-                advance()
-                advance()
-                FznToken.Punct("..", startLine, startCol)
+    private fun readNumber(column: Int): FznToken {
+        text.clear()
+        if (peek() == '-') text.append(take())
+        if (peek() == '0') {
+            when (peek(1)) {
+                'x', 'X' -> return radixInt(HEX_RADIX, column)
+                'o', 'O' -> return radixInt(OCTAL_RADIX, column)
             }
-
-            c == ':' && reader.peek(1) == ':'.code -> {
-                advance()
-                advance()
-                FznToken.Punct("::", startLine, startCol)
-            }
-
-            c == '"' -> readString(startLine, startCol)
-
-            c == ',' || c == ';' || c == ':' || c == '=' ||
-                c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' -> {
-                advance()
-                FznToken.Punct(c.toString(), startLine, startCol)
-            }
-
-            else -> throw FlatZincParseException("unexpected character '$c'", line, col)
         }
+        val floating = decimal()
+        val literal = text.toString()
+        if (!floating) {
+            val value = literal.toLongOrNull()
+                ?: throw FlatZincParseException("malformed int literal '$literal'", line, column)
+            return FznToken.IntLit(value, line, column)
+        }
+        val value = literal.toDoubleOrNull()
+            ?: throw FlatZincParseException("malformed float literal '$literal'", line, column)
+        if (!value.isFinite()) {
+            throw FlatZincParseException("float literal '$literal' is outside the finite range", line, column)
+        }
+        return FznToken.FloatLit(value, line, column)
     }
 
-    private fun readIdentOrKeyword(startLine: Int, startCol: Int): FznToken {
-        val sb = tokenText.clear()
-        while (true) {
-            val code = reader.peek()
-            if (code < 0) break
-            val c = code.toChar()
-            if (c != '_' && !c.isLetterOrDigit()) break
-            sb.append(c)
-            reader.advance()
-        }
-        col += sb.length
-        val name = sb.toString()
-        return if (name in keywords) {
-            FznToken.Kw(name, startLine, startCol)
-        } else {
-            FznToken.Ident(name, startLine, startCol)
-        }
-    }
-
-    private fun readNumber(startLine: Int, startCol: Int): FznToken {
-        val sb = tokenText.clear()
-        val negative = reader.peek() == '-'.code
-        if (negative) {
-            sb.append('-')
-            advance()
-        }
-        val radixToken = tryReadRadixInt(negative, startLine, startCol)
-        if (radixToken != null) return radixToken
-        var sawDot = false
-        var sawExp = false
-        while (!reader.eof()) {
-            val ch = reader.peek().toChar()
-            when {
-                ch.isDigit() -> {
-                    sb.append(ch)
-                    advance()
-                }
-
-                ch == '.' && !sawDot && !sawExp -> {
-                    // FlatZinc range token `..` — don't consume the dot if the next char is also `.`
-                    if (reader.peek(1) == '.'.code) break
-                    sawDot = true
-                    sb.append(ch)
-                    advance()
-                }
-
-                (ch == 'e' || ch == 'E') && !sawExp -> {
-                    sawExp = true
-                    sb.append(ch)
-                    advance()
-                    if (reader.peek() == '+'.code || reader.peek() == '-'.code) {
-                        sb.append(reader.peek().toChar())
-                        advance()
-                    }
-                }
-
-                else -> break
-            }
-        }
-        val text = sb.toString()
-        return if (sawDot || sawExp) {
-            val value = text.toDoubleOrNull()
-                ?: numberError("malformed float literal '$text'", startLine, startCol)
-            if (!value.isFinite()) {
-                numberError(
-                    "float literal '$text' is outside the finite range",
-                    startLine,
-                    startCol,
-                )
-            }
-            FznToken.FloatLit(value, startLine, startCol)
-        } else {
-            val value = text.toLongOrNull()
-                ?: numberError("malformed int literal '$text'", startLine, startCol)
-            FznToken.IntLit(value, startLine, startCol)
-        }
-    }
-
-    private fun tryReadRadixInt(negative: Boolean, startLine: Int, startCol: Int): FznToken.IntLit? {
-        val next = if (reader.peek() == '0'.code) reader.peek(1) else -1
-        val radix = when (next) {
-            'x'.code, 'X'.code -> HEX_RADIX
-            'o'.code, 'O'.code -> OCTAL_RADIX
-            else -> return null
-        }
-        advance()
-        advance()
-        return readRadixIntDigits(negative, radix, next.toChar(), startLine, startCol)
-    }
-
-    private fun readRadixIntDigits(
-        negative: Boolean,
-        radix: Int,
-        prefixChar: Char,
-        startLine: Int,
-        startCol: Int,
-    ): FznToken.IntLit {
-        val digits = tokenText.clear()
-        if (negative) digits.append('-')
-        var digitCount = 0
-        while (!reader.eof() && isRadixDigit(reader.peek().toChar(), radix)) {
-            digits.append(reader.peek().toChar())
-            digitCount++
-            advance()
-        }
-        val body = digits.toString()
-        val display = "${if (negative) "-" else ""}0$prefixChar${body.removePrefix("-")}"
-        if (digitCount == 0 || (!reader.eof() && isIdentPart(reader.peek().toChar()))) {
-            numberError("malformed int literal '$display'", startLine, startCol)
-        }
+    private fun radixInt(radix: Int, column: Int): FznToken.IntLit {
+        take()
+        val prefix = take()
+        while (isRadixDigit(peek(), radix)) text.append(take())
+        val body = text.toString()
         val value = body.toLongOrNull(radix)
-            ?: numberError("malformed int literal '$display'", startLine, startCol)
-        return FznToken.IntLit(value, startLine, startCol)
+        if (value == null || peek().isLetterOrDigit() || peek() == '_') {
+            val display = if (body.startsWith('-')) "-0$prefix${body.drop(1)}" else "0$prefix$body"
+            throw FlatZincParseException("malformed int literal '$display'", line, column)
+        }
+        return FznToken.IntLit(value, line, column)
     }
 
     private fun isRadixDigit(ch: Char, radix: Int): Boolean = when (radix) {
         OCTAL_RADIX -> ch in '0'..'7'
         HEX_RADIX -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F'
         else -> false
-    }
-
-    private fun isIdentPart(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
-
-    private fun numberError(message: String, line: Int, column: Int): Nothing =
-        throw FlatZincParseException(message, line, column)
-
-    private fun readString(startLine: Int, startCol: Int): FznToken {
-        advance()
-        val sb = tokenText.clear()
-        while (!reader.eof() && reader.peek() != '"'.code) {
-            if (reader.peek() == '\\'.code && reader.peek(1) >= 0) {
-                advance()
-                sb.append(
-                    when (reader.peek().toChar()) {
-                        'n' -> '\n'
-                        't' -> '\t'
-                        'r' -> '\r'
-                        '\\' -> '\\'
-                        '"' -> '"'
-                        else -> reader.peek().toChar()
-                    },
-                )
-                advance()
-            } else {
-                if (reader.peek() == '\n'.code) throw FlatZincParseException("unterminated string", startLine, startCol)
-                sb.append(reader.peek().toChar())
-                advance()
-            }
-        }
-        if (reader.eof()) throw FlatZincParseException("unterminated string", startLine, startCol)
-        advance()
-        return FznToken.StringLit(sb.toString(), startLine, startCol)
-    }
-
-    private fun skipWhitespaceAndComments() {
-        while (!reader.eof()) {
-            when (reader.peek().toChar()) {
-                ' ', '\t', '\r' -> advance()
-
-                '\n' -> advance()
-
-                '%' -> {
-                    while (!reader.eof() && reader.peek() != '\n'.code) advance()
-                }
-
-                else -> return
-            }
-        }
-    }
-
-    private fun advance() {
-        if (reader.peek() == '\n'.code) {
-            line++
-            col = 1
-        } else {
-            col++
-        }
-        reader.advance()
     }
 }

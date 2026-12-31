@@ -1,174 +1,96 @@
 package com.eignex.klause.formats.minizinc
 
-internal class OznLexer(private val source: String) {
-    private var pos: Int = 0
+import com.eignex.klause.formats.ZincLexer
+import com.eignex.util.io.CharReader
+import com.eignex.util.io.StringCharSource
 
-    // `pos` only advances, so counting newlines forward from the last scanned offset keeps line tracking
-    // O(1) amortized.
-    private var lineNo: Int = 1
-    private var lineScanned: Int = 0
-    private fun lineAt(): Int {
-        while (lineScanned < pos) {
-            if (source[lineScanned] == '\n') lineNo++
-            lineScanned++
-        }
-        return lineNo
-    }
-
+internal class OznLexer(source: String) : ZincLexer(CharReader(StringCharSource(source)), outputModel = true) {
     fun tokenize(): List<OznToken> {
         val out = ArrayList<OznToken>()
-        while (pos < source.length) {
-            skipWhitespaceAndComments()
-            if (pos >= source.length) break
-            out.add(nextToken())
+        while (true) {
+            skipSpace()
+            if (reader.eof()) break
+            if (peek() == '/' && peek(1) == '*') skipBlockComment() else out.add(nextToken())
         }
-        out.add(OznToken(OznTokenKind.EOF, "", lineAt()))
+        out.add(OznToken(OznTokenKind.EOF, "", line))
         return out
     }
 
-    private fun skipWhitespaceAndComments() {
-        while (pos < source.length) {
-            val c = source[pos]
-            when {
-                c.isWhitespace() -> pos++
-
-                c == '%' -> {
-                    while (pos < source.length && source[pos] != '\n') pos++
-                }
-
-                c == '/' && pos + 1 < source.length && source[pos + 1] == '*' -> {
-                    val commentLine = lineAt()
-                    pos += 2
-                    while (pos + 1 < source.length && !(source[pos] == '*' && source[pos + 1] == '/')) pos++
-                    if (pos + 1 >= source.length) {
-                        throw OznParseException("unterminated block comment at line $commentLine")
-                    }
-                    pos += 2
-                }
-
-                else -> return
+    private fun skipBlockComment() {
+        val start = line
+        take()
+        take()
+        while (!reader.eof()) {
+            if (take() == '*' && peek() == '/') {
+                take()
+                return
             }
         }
+        throw OznParseException("unterminated block comment at line $start")
     }
 
     private fun nextToken(): OznToken {
-        val ln = lineAt()
-        val c = source[pos]
+        val start = line
+        val c = peek()
         return when {
-            c == '"' || c == '\'' -> quotedToken(ln)
-            c == '$' -> typeVarIdent(ln)
-            c.isDigit() -> numberOrRange(ln)
-            c.isLetter() || c == '_' -> identOrKeyword(ln)
-            else -> punct(ln)
+            c == '"' || c == '\'' -> {
+                val kind = if (c == '"') OznTokenKind.STRING else OznTokenKind.IDENT
+                val value = quoted() ?: run {
+                    val what = if (c == '"') "string literal" else "quoted identifier"
+                    throw OznParseException("unterminated $what at line $start")
+                }
+                OznToken(kind, value, start)
+            }
+            c.isDigit() -> {
+                text.clear()
+                val kind = if (decimal()) OznTokenKind.FLOAT else OznTokenKind.INT
+                OznToken(kind, text.toString(), start)
+            }
+            c == '$' || c.isLetter() || c == '_' -> {
+                text.clear()
+                while (peek() == '$') text.append(take())
+                if (!peek().isLetter() && peek() != '_') unexpected(c)
+                val name = word()
+                OznToken(kind(name), name, start)
+            }
+            else -> OznToken(OznTokenKind.PUNCT, punct(c), start)
         }
     }
 
-    private fun quotedToken(ln: Int): OznToken {
-        val quote = source[pos++]
-        val kind = if (quote == '"') OznTokenKind.STRING else OznTokenKind.IDENT
-        val text = StringBuilder()
-        while (pos < source.length) {
-            val c = source[pos]
-            if (c == '\n') break
-            pos++
-            if (c == quote) return OznToken(kind, text.toString(), ln)
-            if (c == '\\' && pos < source.length) {
-                val escaped = source[pos++]
-                text.append(if (kind == OznTokenKind.STRING) stringEscape(escaped) else escaped)
-            } else {
-                text.append(c)
+    private fun kind(text: String): OznTokenKind = when (text) {
+        "true", "false" -> OznTokenKind.BOOL
+
+        "output", "function", "array", "set", "of", "var", "par", "opt", "any",
+        "int", "bool", "float", "string",
+        "if", "then", "elseif", "else", "endif", "in", "where", "let", "not", "xor",
+        "union", "diff", "symdiff", "intersect", "subset", "superset",
+        "div", "mod",
+        "show", "show2d", "show3d", "show_int", "show_float", "fix",
+        "array1d", "array2d", "array3d", "array4d", "array5d", "array6d",
+        "min", "max", "abs", "sum", "product",
+        "bool2int", "int2float",
+        ->
+            OznTokenKind.KEYWORD
+
+        else -> OznTokenKind.IDENT
+    }
+
+    private fun unexpected(c: Char): Nothing = throw OznParseException("unexpected character `$c` at line $line")
+
+    private fun punct(c: Char): String {
+        if (c == '<' && peek(1) == '-' && peek(2) == '>') {
+            repeat(3) { take() }
+            return "<->"
+        }
+        when (val pair = "$c${peek(1)}") {
+            "..", "==", "!=", "<=", ">=", "->", "<-", "++", "/\\", "\\/", "::", "<>" -> {
+                take()
+                take()
+                return pair
             }
         }
-        val what = if (kind == OznTokenKind.STRING) "string literal" else "quoted identifier"
-        throw OznParseException("unterminated $what at line $ln")
-    }
-
-    private fun stringEscape(c: Char): Char = when (c) {
-        'n' -> '\n'
-        't' -> '\t'
-        'r' -> '\r'
-        else -> c
-    }
-
-    private fun typeVarIdent(ln: Int): OznToken {
-        val start = pos
-        while (pos < source.length && source[pos] == '$') pos++
-        if (pos >= source.length || !(source[pos].isLetter() || source[pos] == '_')) {
-            throw OznParseException("unexpected character `$` at line $ln")
-        }
-        while (pos < source.length && (source[pos].isLetterOrDigit() || source[pos] == '_')) pos++
-        return OznToken(OznTokenKind.IDENT, source.substring(start, pos), ln)
-    }
-
-    private fun numberOrRange(ln: Int): OznToken {
-        val start = pos
-        while (pos < source.length && source[pos].isDigit()) pos++
-        var isFloat = false
-        if (pos < source.length && source[pos] == '.' &&
-            pos + 1 < source.length && source[pos + 1].isDigit()
-        ) {
-            isFloat = true
-            pos++
-            while (pos < source.length && source[pos].isDigit()) pos++
-        }
-        // Optional exponent `e`/`E` with an optional sign and at least one digit; a trailing `e` with no
-        // following digit is left for the next token (a `..` range endpoint never carries an exponent).
-        if (pos < source.length && (source[pos] == 'e' || source[pos] == 'E')) {
-            var k = pos + 1
-            if (k < source.length && (source[k] == '+' || source[k] == '-')) k++
-            if (k < source.length && source[k].isDigit()) {
-                isFloat = true
-                pos = k
-                while (pos < source.length && source[pos].isDigit()) pos++
-            }
-        }
-        val kind = if (isFloat) OznTokenKind.FLOAT else OznTokenKind.INT
-        return OznToken(kind, source.substring(start, pos), ln)
-    }
-
-    private fun identOrKeyword(ln: Int): OznToken {
-        val start = pos
-        while (pos < source.length && (source[pos].isLetterOrDigit() || source[pos] == '_')) pos++
-        val text = source.substring(start, pos)
-        val kind = when (text) {
-            "true", "false" -> OznTokenKind.BOOL
-
-            "output", "function", "array", "set", "of", "var", "par", "opt", "any",
-            "int", "bool", "float", "string",
-            "if", "then", "elseif", "else", "endif", "in", "where", "let", "not", "xor",
-            "union", "diff", "symdiff", "intersect", "subset", "superset",
-            "div", "mod",
-            "show", "show2d", "show3d", "show_int", "show_float", "fix",
-            "array1d", "array2d", "array3d", "array4d", "array5d", "array6d",
-            "min", "max", "abs", "sum", "product",
-            "bool2int", "int2float",
-            ->
-                OznTokenKind.KEYWORD
-
-            else -> OznTokenKind.IDENT
-        }
-        return OznToken(kind, text, ln)
-    }
-
-    private fun punct(ln: Int): OznToken {
-        val c = source[pos]
-        if (pos + 2 < source.length && source.startsWith("<->", pos)) {
-            pos += 3
-            return OznToken(OznTokenKind.PUNCT, "<->", ln)
-        }
-        if (pos + 1 < source.length) {
-            val two = when (val pair = source.substring(pos, pos + 2)) {
-                "..", "==", "!=", "<=", ">=", "->", "<-", "++", "/\\", "\\/", "::", "<>" -> pair
-                else -> null
-            }
-            if (two != null) {
-                pos += 2
-                return OznToken(OznTokenKind.PUNCT, two, ln)
-            }
-        }
-        if (c !in SINGLE_PUNCT) throw OznParseException("unexpected character `$c` at line $ln")
-        pos++
-        return OznToken(OznTokenKind.PUNCT, c.toString(), ln)
+        if (c !in SINGLE_PUNCT) unexpected(c)
+        return take().toString()
     }
 }
 

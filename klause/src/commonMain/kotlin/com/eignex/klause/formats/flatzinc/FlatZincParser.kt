@@ -64,55 +64,29 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         return parseScalarType()
     }
 
-    private fun parseScalarType(): FznType {
-        val tok = peek()
-        if (tok is FznToken.Kw) {
-            return when (tok.keyword) {
-                "bool" -> {
-                    advance()
-                    FznType.Bool
-                }
-
-                "int" -> {
-                    advance()
-                    FznType.IntAny
-                }
-
-                "float" -> {
-                    advance()
-                    FznType.FloatAny
-                }
-
-                "set" -> {
-                    advance()
-                    expectKw("of")
-                    val element = parseScalarType()
-                    FznType.SetOfInt(element)
-                }
-
-                else -> failHere("unexpected type keyword '${tok.keyword}'")
+    private fun parseScalarType(): FznType = when (val token = advance()) {
+        is FznToken.Kw -> when (token.keyword) {
+            "bool" -> FznType.Bool
+            "int" -> FznType.IntAny
+            "float" -> FznType.FloatAny
+            "set" -> {
+                expectKw("of")
+                FznType.SetOfInt(parseScalarType())
             }
+            else -> token.fail("unexpected type keyword '${token.keyword}'")
         }
-        if (tok is FznToken.IntLit) {
-            val lo = tok.value
-            advance()
+        is FznToken.IntLit -> {
             expect("..", "expected `..` in int range")
-            val hi = expectIntLit()
-            return FznType.IntRange(lo, hi)
+            FznType.IntRange(token.value, expectIntLit())
         }
-        if (tok is FznToken.FloatLit) {
-            val lo = tok.value
-            advance()
+        is FznToken.FloatLit -> {
             expect("..", "expected `..` in float range")
             val hi = expectFloatOrIntAsDouble()
-            if (lo > hi) failHere("empty float range $lo..$hi is not supported")
-            return FznType.FloatRange(lo, hi)
+            if (token.value > hi) failHere("empty float range ${token.value}..$hi is not supported")
+            FznType.FloatRange(token.value, hi)
         }
-        if (tok is FznToken.Punct && tok.symbol == "{") {
-            advance()
-            return FznType.IntSet(parseIntsUntilBrace("expected `}` closing int set"))
-        }
-        failHere("expected a type")
+        is FznToken.Punct if token.symbol == "{" -> FznType.IntSet(parseIntsUntilBrace("expected `}` closing int set"))
+        else -> token.fail("expected a type")
     }
 
     private fun parseAnnotations(): List<FznAnnotation> {
@@ -142,31 +116,16 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
     private fun parseSolve(): FznSolve {
         expectKw("solve")
         val anns = parseAnnotations()
-        val tok = peek()
-        if (tok !is FznToken.Kw) failHere("expected `satisfy` / `minimize` / `maximize`")
-        return when (tok.keyword) {
-            "satisfy" -> {
-                advance()
-                expect(";", "expected `;`")
-                FznSolve.Satisfy(anns)
-            }
-
-            "minimize" -> {
-                advance()
-                val obj = parseExpr()
-                expect(";", "expected `;`")
-                FznSolve.Minimize(anns, obj)
-            }
-
-            "maximize" -> {
-                advance()
-                val obj = parseExpr()
-                expect(";", "expected `;`")
-                FznSolve.Maximize(anns, obj)
-            }
-
-            else -> failHere("unexpected solve goal '${tok.keyword}'")
+        val tok = advance()
+        if (tok !is FznToken.Kw) tok.fail("expected `satisfy` / `minimize` / `maximize`")
+        val solve = when (tok.keyword) {
+            "satisfy" -> FznSolve.Satisfy(anns)
+            "minimize" -> FznSolve.Minimize(anns, parseExpr())
+            "maximize" -> FznSolve.Maximize(anns, parseExpr())
+            else -> tok.fail("unexpected solve goal '${tok.keyword}'")
         }
+        expect(";", "expected `;`")
+        return solve
     }
 
     private fun parseOutput(): List<FznExpr> {
@@ -177,40 +136,17 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         return items
     }
 
-    private fun parseExpr(): FznExpr = when (val tok = peek()) {
+    private fun parseExpr(): FznExpr = when (val tok = advance()) {
         is FznToken.Kw -> when (tok.keyword) {
-            "true" -> {
-                advance()
-                FznExpr.BoolLit(true)
-            }
-
-            "false" -> {
-                advance()
-                FznExpr.BoolLit(false)
-            }
-
-            else -> failHere("unexpected keyword '${tok.keyword}' in expression")
+            "true", "false" -> FznExpr.BoolLit(tok.keyword == "true")
+            else -> tok.fail("unexpected keyword '${tok.keyword}' in expression")
         }
-
-        is FznToken.IntLit -> {
-            val lo = tok.value
-            advance()
-            if (matchPunct("..")) FznExpr.IntRangeLit(lo, expectIntLit()) else FznExpr.IntLit(lo)
-        }
-
-        is FznToken.FloatLit -> {
-            advance()
-            FznExpr.FloatLit(tok.value)
-        }
-
-        is FznToken.StringLit -> {
-            advance()
-            FznExpr.StringLit(tok.value)
-        }
-
+        is FznToken.IntLit -> if (matchPunct("..")) FznExpr.IntRangeLit(tok.value, expectIntLit())
+            else FznExpr.IntLit(tok.value)
+        is FznToken.FloatLit -> FznExpr.FloatLit(tok.value)
+        is FznToken.StringLit -> FznExpr.StringLit(tok.value)
         is FznToken.Ident -> {
             val name = tok.name
-            advance()
             if (matchPunct("[")) {
                 val idx = expectIntLit()
                 expect("]", "expected `]` closing array access")
@@ -226,22 +162,11 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         }
 
         is FznToken.Punct -> when (tok.symbol) {
-            "[" -> parseArrayLit()
-            "{" -> parseIntSetLit()
-            else -> failHere("unexpected '${tok.symbol}' in expression")
+            "[" -> FznExpr.ArrayLit(parseExprsUntil("]", "expected `]` closing array literal"))
+            "{" -> FznExpr.IntSetLit(parseIntsUntilBrace("expected `}` closing set literal"))
+            else -> tok.fail("unexpected '${tok.symbol}' in expression")
         }
-
-        is FznToken.Eof -> failHere("unexpected end of file in expression")
-    }
-
-    private fun parseArrayLit(): FznExpr {
-        expect("[", "expected `[`")
-        return FznExpr.ArrayLit(parseExprsUntil("]", "expected `]` closing array literal"))
-    }
-
-    private fun parseIntSetLit(): FznExpr {
-        expect("{", "expected `{`")
-        return FznExpr.IntSetLit(parseIntsUntilBrace("expected `}` closing set literal"))
+        is FznToken.Eof -> tok.fail("unexpected end of file in expression")
     }
 
     private fun parseExprsUntil(close: String, why: String): List<FznExpr> {
@@ -279,39 +204,29 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         if (!matchPunct(symbol)) failHere(why)
     }
     private fun expectIdent(): String {
-        val t = peek()
-        if (t !is FznToken.Ident) failHere("expected identifier")
-        advance()
-        return t.name
+        val t = advance()
+        return (t as? FznToken.Ident)?.name ?: t.fail("expected identifier")
     }
-    private fun expectIntLit(): Long {
-        val t = peek()
-        if (t !is FznToken.IntLit) failHere("expected int literal")
-        advance()
-        return t.value
-    }
-    private fun expectFloatOrIntAsDouble(): Double = when (val t = peek()) {
-        is FznToken.FloatLit -> {
-            advance()
-            t.value
-        }
 
-        is FznToken.IntLit -> {
-            val converted = BigFraction.ofLong(t.value).toDoubleExactOrNull() ?: throw UnsupportedFlatZincException(
-                "Integer literal in float range is not exactly representable in binary64",
-                t.line,
-                t.col,
-            )
-            advance()
-            converted
-        }
+    private fun expectIntLit(): Long = when (val t = advance()) {
+        is FznToken.IntLit -> t.value
+        else -> t.fail("expected int literal")
+    }
 
-        else -> failHere("expected float literal")
+    private fun expectFloatOrIntAsDouble(): Double = when (val t = advance()) {
+        is FznToken.FloatLit -> t.value
+        is FznToken.IntLit -> BigFraction.ofLong(t.value).toDoubleExactOrNull() ?: throw UnsupportedFlatZincException(
+            "Integer literal in float range is not exactly representable in binary64",
+            t.line,
+            t.col,
+        )
+        else -> t.fail("expected float literal")
     }
-    private fun failHere(msg: String): Nothing {
-        val t = peek()
-        throw FlatZincParseException(msg, t.line, t.col)
-    }
+
+    private fun failHere(msg: String): Nothing = peek().fail(msg)
+
+    private fun FznToken.fail(msg: String): Nothing = throw FlatZincParseException(msg, line, col)
+
     private fun skipUntilSemicolon() {
         while (peek() !is FznToken.Eof) {
             val t = advance()
