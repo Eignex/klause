@@ -822,7 +822,8 @@ internal class IntegerConflictRow private constructor(
             for (i in 0 until size) {
                 visit(state, budget)
                 if (i == excluded) continue
-                val domain = if (trail == null) state.rowDomain(variables[i]) else state.rowDomainAt(variables[i], trail)
+                val variable = variables[i]
+                val domain = if (trail == null) state.rowDomain(variable) else state.rowDomainAt(variable, trail)
                 val coefficient = coefficients[i]
                 val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
                 if (coefficient.fitsLong()) {
