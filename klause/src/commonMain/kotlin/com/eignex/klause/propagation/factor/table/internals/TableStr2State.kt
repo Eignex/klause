@@ -42,6 +42,10 @@ internal class TableStr2State(
 
     fun baselineDomain(col: Int): IntDomain = baseline[col]
 
+    fun recordSweepDomain(col: Int, domain: IntDomain) {
+        sweepDomains[col] = domain
+    }
+
     fun ensurePausedSweep(): TablePausedSweep = pausedSweep ?: TablePausedSweep(xs).also { pausedSweep = it }
 
     fun beginSweep(): Boolean = beginSweepImpl { state.checkFiniteWork() }
@@ -63,9 +67,11 @@ internal class TableStr2State(
         clearRows = started && live != null && numValid < maxOf(TABLE_STR2_DELTA_MIN_WORK, live.size * 2)
         val delta = started && index != null && !clearRows && changedValues * 2 <= numValid.toLong() * xs.size
         if (delta) filterDeltaImpl(poll)
-        for (col in xs.indices) {
-            poll()
-            sweepDomains[col] = state.intDomains[xs[col]]
+        if (index != null) {
+            for (col in xs.indices) {
+                poll()
+                sweepDomains[col] = state.intDomains[xs[col]]
+            }
         }
         return delta
     }
@@ -120,15 +126,29 @@ internal class TableStr2State(
         }
     }
 
-    fun commit() = commitImpl { state.checkFiniteWork() }
+    fun commit() = commitImpl(
+        poll = { state.checkFiniteWork() },
+        checkStop = { state.finiteWork.check() },
+    )
 
-    suspend fun SequenceScope<Boolean?>.commitFunded() = commitImpl { funded { state.checkFiniteWork() } }
+    suspend fun SequenceScope<Boolean?>.commitFunded() = commitImpl(
+        poll = { funded { state.checkFiniteWork() } },
+        checkStop = { funded { state.finiteWork.check() } },
+    )
 
-    private inline fun commitImpl(poll: () -> Unit) {
-        for (col in xs.indices) {
-            poll()
-            val swept = requireNotNull(sweepDomains[col])
-            if (baseline[col] !== swept) baseline[col] = swept
+    private inline fun commitImpl(poll: () -> Unit, checkStop: () -> Unit) {
+        if (index != null) {
+            for (col in xs.indices) {
+                poll()
+                val swept = requireNotNull(sweepDomains[col])
+                if (baseline[col] !== swept) baseline[col] = swept
+            }
+        } else {
+            for (col in xs.indices) {
+                checkStop()
+                val swept = requireNotNull(sweepDomains[col])
+                if (baseline[col] !== swept) baseline[col] = swept
+            }
         }
         started = true
     }

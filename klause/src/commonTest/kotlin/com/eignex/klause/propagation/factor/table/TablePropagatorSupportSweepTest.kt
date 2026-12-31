@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +21,7 @@ import kotlin.test.assertTrue
 class TablePropagatorSupportSweepTest {
 
     @Test
-    fun `early full support retires columns and reduces sweep work for ground and interval tables`() {
+    fun `early full support retires columns while preserving nominal sweep work for ground and interval tables`() {
         val arity = 10
         val survivingRows = 256
         val rows = survivingRows + 1
@@ -65,16 +66,139 @@ class TablePropagatorSupportSweepTest {
             val earlyBefore = earlyState.work
             assertNull(earlyState.runToFixpoint(allFactors = false))
             val earlySweepWork = earlyState.work - earlyBefore
+            val earlyVisits = requireNotNull(earlyState.tableBitsetScratch).lastSweepSupportVisits
 
             val lateBefore = lateState.work
             assertNull(lateState.runToFixpoint(allFactors = false))
             val lateSweepWork = lateState.work - lateBefore
+            val lateVisits = requireNotNull(lateState.tableBitsetScratch).lastSweepSupportVisits
 
-            assertTrue(earlySweepWork < lateSweepWork)
+            assertTrue(earlyVisits < lateVisits)
+            assertEquals(lateSweepWork, earlySweepWork)
             for (col in 1 until arity) {
                 assertEquals(IntDomain(0, 1), earlyState.intDomains[col])
                 assertEquals(IntDomain(0, 1), lateState.intDomains[col])
             }
+        }
+    }
+
+    @Test
+    fun `wildcard retirement and changed column filtering preserve slice budget boundaries`() {
+        val xs = intArrayOf(0, 1, 2, 3, 4, 5)
+        val earlyLo = longArrayOf(
+            0, 0, 0, 0, 0, 0,
+            0, 1, 1, 0, 0, 0,
+            0, 1, 0, 1, 0, 0,
+            0, 1, 0, 0, 1, 0,
+            0, 1, 0, 0, 0, 1,
+            1, 0, 0, 0, 0, 0,
+        )
+        val earlyHi = longArrayOf(
+            0, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 1, 1, 1,
+            1, 0, 1, 1, 1, 1,
+        )
+        val lateLo = longArrayOf(
+            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1,
+            1, 0, 0, 0, 0, 0,
+        )
+        val lateHi = longArrayOf(
+            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1,
+            1, 0, 0, 0, 0, 0,
+        )
+
+        val early = rootPropagatedState(intProblem(Table(xs, earlyLo, hi = earlyHi), *Array(6) { IntDomain(0, 1) }))
+        val late = rootPropagatedState(intProblem(Table(xs, lateLo, hi = lateHi), *Array(6) { IntDomain(0, 1) }))
+        assertEquals(late.work, early.work)
+        val earlyRoot = early.mark()
+        val lateRoot = late.mark()
+
+        val earlyBudget = SliceBudget({ 0L }, { 0L }, { early.work })
+        val lateBudget = SliceBudget({ 0L }, { 0L }, { late.work })
+        earlyBudget.begin(Long.MAX_VALUE, sliceNodes = 1L)
+        lateBudget.begin(Long.MAX_VALUE, sliceNodes = 1L)
+
+        var earlySteps = 0
+        var lateSteps = 0
+        while (!earlyBudget.expired() && earlySteps < 200) {
+            early.currentLevel = 1
+            check(early.tightenIntMax(0, 0L))
+            assertNull(early.runToFixpoint(allFactors = false))
+            early.undoTo(earlyRoot)
+            earlySteps++
+        }
+        while (!lateBudget.expired() && lateSteps < 200) {
+            late.currentLevel = 1
+            check(late.tightenIntMax(0, 0L))
+            assertNull(late.runToFixpoint(allFactors = false))
+            late.undoTo(lateRoot)
+            lateSteps++
+        }
+
+        assertTrue(earlyBudget.expired())
+        assertTrue(lateBudget.expired())
+        assertTrue(earlySteps > 1)
+        assertEquals(lateSteps, earlySteps)
+        assertEquals(late.work, early.work)
+        assertTrue(
+            requireNotNull(early.tableBitsetScratch).lastSweepSupportVisits <
+                requireNotNull(late.tableBitsetScratch).lastSweepSupportVisits,
+        )
+    }
+
+    @Test
+    fun `single unit grants finish bitset sweep when skipped column work exceeds grant size`() {
+        val xs = intArrayOf(0, 1, 2, 3, 4, 5)
+        val lo = longArrayOf(
+            0, 0, 0, 0, 0, 0,
+            0, 1, 1, 0, 0, 0,
+            0, 1, 0, 1, 0, 0,
+            0, 1, 0, 0, 1, 0,
+            0, 1, 0, 0, 0, 1,
+            1, 0, 0, 0, 0, 0,
+        )
+        val hi = longArrayOf(
+            0, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 1, 1, 1,
+            0, 1, 1, 1, 1, 1,
+            1, 0, 1, 1, 1, 1,
+        )
+        val problem = intProblem(Table(xs, lo, hi = hi), *Array(6) { IntDomain(0, 1) })
+        val direct = rootPropagatedState(problem, resumable = true)
+        direct.levelToDecisionVar.add(0)
+        direct.currentLevel = 1
+        check(direct.tightenIntMax(0, 0L))
+        assertNull(direct.runToFixpoint(allFactors = false))
+
+        val resumable = rootPropagatedState(problem, resumable = true)
+        resumable.levelToDecisionVar.add(0)
+        resumable.currentLevel = 1
+        check(resumable.tightenIntMax(0, 0L))
+        resumable.beginSeedFixpoint().forEach { }
+        var steps = 0
+        while (resumable.rootFixpointPending && steps < 4_000) {
+            steps++
+            resumable.workLimit = resumable.work + 1
+            assertNull(resumable.advanceRootFixpoint(ExecutionControl.Never))
+        }
+
+        assertFalse(resumable.rootFixpointPending)
+        assertTrue(steps > 1)
+        for (col in xs.indices) {
+            assertEquals(direct.intDomains[col], resumable.intDomains[col])
         }
     }
 

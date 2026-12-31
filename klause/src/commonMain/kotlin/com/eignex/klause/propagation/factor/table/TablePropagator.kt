@@ -28,6 +28,8 @@ import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndB
 import com.eignex.klause.propagation.factor.table.internals.IntervalHistories
 import com.eignex.klause.propagation.factor.table.internals.TablePausedSweep
 import com.eignex.klause.propagation.factor.table.internals.TableStr2State
+import com.eignex.klause.propagation.factor.table.internals.chargeTableWork
+import com.eignex.klause.propagation.factor.table.internals.chargeTableWorkFunded
 import com.eignex.klause.propagation.factor.table.internals.firstSetBit
 import com.eignex.klause.propagation.factor.table.internals.lastSetBit
 import com.eignex.klause.propagation.factor.table.internals.setBitRangeCount
@@ -926,6 +928,7 @@ internal class TablePropagator(
         return true
     }
 
+    @Suppress("LongParameterList", "ReturnCount")
     private inline fun rowFeasibleBitset(
         rowBase: Int,
         checkCols: IntArray,
@@ -934,6 +937,7 @@ internal class TablePropagator(
         domHi: LongArray,
         sparseDomains: Array<IntDomain?>,
         poll: () -> Unit,
+        charge: (Long) -> Unit,
     ): Boolean {
         val hiArr = hi
         if (hiArr == null) {
@@ -943,9 +947,15 @@ internal class TablePropagator(
                 val value = tuples[rowBase + col]
                 val lo = domLo[col]
                 val upper = domHi[col]
-                if (value < lo || value > upper) return false
+                if (value < lo || value > upper) {
+                    charge((col + 1 - j).toLong())
+                    return false
+                }
                 val sparse = sparseDomains[col]
-                if (sparse != null && value > lo && value < upper && value !in sparse) return false
+                if (sparse != null && value > lo && value < upper && value !in sparse) {
+                    charge((col + 1 - j).toLong())
+                    return false
+                }
             }
             return true
         }
@@ -957,12 +967,19 @@ internal class TablePropagator(
             val cHi = hiArr[cell]
             val dLo = domLo[col]
             val dHi = domHi[col]
-            if (cHi < dLo || cLo > dHi) return false
+            if (cHi < dLo || cLo > dHi) {
+                charge((col + 1 - j).toLong())
+                return false
+            }
             val sparse = sparseDomains[col]
             if (sparse != null && cLo > dLo && cHi < dHi) {
                 if (cLo == cHi) {
-                    if (cLo !in sparse) return false
+                    if (cLo !in sparse) {
+                        charge((col + 1 - j).toLong())
+                        return false
+                    }
                 } else if (!sparse.overlapsRange(cLo, cHi)) {
+                    charge((col + 1 - j).toLong())
                     return false
                 }
             }
@@ -981,6 +998,7 @@ internal class TablePropagator(
         val checkCols = IntArray(capacity)
         var activeCount = 0
         var activeOrderChanged = false
+        var lastSweepSupportVisits = 0L
         val removeBuf = LongArrayList()
         var allocatedWords = 0L
             private set
@@ -1029,6 +1047,7 @@ internal class TablePropagator(
         scratch = scratch,
         delta = delta,
         poll = { state.checkFiniteWork() },
+        charge = { chargeTableWork(state, it) },
         rebuildLive = { s.rebuildLive() },
     )
 
@@ -1037,6 +1056,7 @@ internal class TablePropagator(
             state = state,
             scratch = scratch,
             poll = { state.checkFiniteWork() },
+            charge = { chargeTableWork(state, it) },
             coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
             tightenBounds = { col, minSup, maxSup, sharedReason ->
                 tightenColumnBounds(state, col, minSup, maxSup, sharedReason)
@@ -1058,6 +1078,7 @@ internal class TablePropagator(
             scratch = scratch,
             delta = delta,
             poll = { funded { state.checkFiniteWork() } },
+            charge = { chargeTableWorkFunded(state, it) },
             rebuildLive = { s.run { rebuildLiveFunded() } },
         )
         val ok = when (status) {
@@ -1067,6 +1088,7 @@ internal class TablePropagator(
                 state = state,
                 scratch = scratch,
                 poll = { funded { state.checkFiniteWork() } },
+                charge = { chargeTableWorkFunded(state, it) },
                 coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
                 tightenBounds = { col, minSup, maxSup, sharedReason ->
                     tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
@@ -1082,13 +1104,14 @@ internal class TablePropagator(
         return ok
     }
 
-    @Suppress("LongParameterList", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     private inline fun sweepBitsetSupports(
         state: PropagationState,
         s: TableStr2State,
         scratch: BitsetScratch,
         delta: Boolean,
         poll: () -> Unit,
+        charge: (Long) -> Unit,
         rebuildLive: () -> Unit,
     ): Int {
         val domLo = scratch.domLo
@@ -1101,12 +1124,14 @@ internal class TablePropagator(
         val hiArr = hi
         val hasIntervals = hiArr != null
         val checkAll = !s.started
+        val recordDomains = s.index == null
         var activeCount = 0
         var checkCount = 0
         var hasSparse = false
         for (col in 0 until arity) {
             poll()
             val d = state.intDomains[xs[col]]
+            if (recordDomains) s.recordSweepDomain(col, d)
             domLo[col] = d.min
             domHi[col] = d.max
             if (d.holeCount == 0L) {
@@ -1126,18 +1151,29 @@ internal class TablePropagator(
         }
         if (!delta && checkCount == 0 && activeCount == 0) {
             if (hasSparse) sparseDomains.fill(null, 0, arity)
+            scratch.lastSweepSupportVisits = 0L
+            // Skipping the full scan saves the reads while preserving nominal per-row work debits.
+            if (s.numValid > 0) charge((1L + 2L * arity) * s.numValid)
+            rebuildLive()
             return if (s.numValid > 0) SWEEP_ALL_SUPPORTED else SWEEP_CONFLICT
         }
+        val feasibleSkippedWork = if (delta) 0L else (arity - if (checkCount > 0) checkCount - 1 else 0).toLong()
+        var supportVisits = 0L
         var activeOrderChanged = false
         val anyValid = sweepRows(
             s = s,
             delta = delta,
             poll = poll,
             isFeasible = { row ->
-                rowFeasibleBitset(row * arity, checkCols, checkCount, domLo, domHi, sparseDomains, poll)
+                rowFeasibleBitset(row * arity, checkCols, checkCount, domLo, domHi, sparseDomains, poll, charge)
             },
         ) { row ->
-            if (activeCount == 0) return@sweepRows
+            val startActive = activeCount
+            if (startActive == 0) {
+                charge(feasibleSkippedWork + arity.toLong())
+                return@sweepRows
+            }
+            supportVisits += startActive
             val rowBase = row * arity
             var k = 0
             var polled = false
@@ -1215,7 +1251,9 @@ internal class TablePropagator(
                     k++
                 }
             }
+            charge(feasibleSkippedWork + (arity - (startActive - 1)).toLong())
         }
+        scratch.lastSweepSupportVisits = supportVisits
         if (hasSparse) sparseDomains.fill(null, 0, arity)
         if (!delta) rebuildLive()
         if (!anyValid) return SWEEP_CONFLICT
@@ -1230,6 +1268,7 @@ internal class TablePropagator(
         state: PropagationState,
         scratch: BitsetScratch,
         poll: () -> Unit,
+        charge: (Long) -> Unit,
         coarseReason: () -> IntArray?,
         tightenBounds: (Int, Long, Long, IntArray?) -> Boolean,
         exclude: (Int, LongArray, IntArray?) -> Boolean,
@@ -1256,9 +1295,13 @@ internal class TablePropagator(
         var coarse: IntArray? = UNCOMPUTED_COARSE
         val wordCounts = scratch.wordCounts
         val removeBuf = scratch.removeBuf
+        var prevCol = -1
         for (k in 0 until activeCount) {
-            poll()
             val col = activeCols[k]
+            val skipped = (col - prevCol - 1).toLong()
+            if (skipped > 0L) charge(skipped)
+            prevCol = col
+            poll()
             val bits = requireNotNull(supportBits[col])
             val words = wordCounts[col]
             val firstSet = firstSetBit(bits, words, poll)
@@ -1303,6 +1346,8 @@ internal class TablePropagator(
                 if (!exclude(col, removeBuf.toLongArray(), sharedReason)) return false
             }
         }
+        val trailing = (arity - 1 - prevCol).toLong()
+        if (trailing > 0L) charge(trailing)
         return true
     }
 
@@ -1359,10 +1404,12 @@ internal class TablePropagator(
         val intervalLo = if (hasIntervals) arrayOfNulls<LongArrayList>(arity) else null
         val intervalHi = if (hasIntervals) arrayOfNulls<LongArrayList>(arity) else null
 
-        inline fun initDomains(state: PropagationState, xs: IntArray, poll: () -> Unit) {
+        inline fun initDomains(state: PropagationState, xs: IntArray, s: TableStr2State, poll: () -> Unit) {
+            val recordDomains = s.index == null
             for (col in xs.indices) {
                 poll()
                 val d = state.intDomains[xs[col]]
+                if (recordDomains) s.recordSweepDomain(col, d)
                 domLo[col] = d.min
                 domHi[col] = d.max
             }
@@ -1483,7 +1530,7 @@ internal class TablePropagator(
         exclude: (Int, LongArray, IntArray?) -> Boolean,
     ): Boolean {
         val supports = WideSupports(arity, hi != null)
-        supports.initDomains(state, xs, poll)
+        supports.initDomains(state, xs, s, poll)
         val anyValid = sweepRows(
             s = s,
             delta = delta,
