@@ -526,7 +526,9 @@ internal class BasePbRows(
         val lits = catalog.literals[rowId]
         val fid = catalog.factorIds[rowId]
         val level = state.levelToDecisionVar.size
-        val stores = state.booleanReasons.storesAntecedents
+        val stores = level > 0 && state.booleanReasons.storesAntecedents
+        var reason: IntArray? = null
+        var reasonWeight = 0L
         val assignments = state.assignments
         val oldPrefix = prefix[rowId]
         var next = oldPrefix
@@ -544,13 +546,12 @@ internal class BasePbRows(
             if (!assignments.assignedAt(v)) {
                 state.currentFactor = fid
                 state.currentLevel = level
-                val reason = if (level == 0 || !stores) null else {
-                    val excess = weight - rowSlack - 1L
-                    val marker = state.lazyReasonSlots(4, fid)
-                    marker[LAZY_PAYLOAD] = rowId
-                    marker[LAZY_PAYLOAD + 1] = next
-                    putLong(marker, LAZY_PAYLOAD + 2, excess)
-                    marker
+                // Pins only satisfy terms of this canonical row, so equal weights cite the same false literals.
+                if (stores && weight != reasonWeight) {
+                    reasonWeight = weight
+                    reason = state.lazyReasonSlots(3, fid)
+                    reason[LAZY_PAYLOAD] = rowId
+                    putLong(reason, LAZY_PAYLOAD + 1, weight - rowSlack - 1L)
                 }
                 state.pinFreshBool(v, Lit.isPositive(lit), reason)
             }
@@ -636,10 +637,8 @@ internal class BasePbRows(
 
     fun explain(payload: IntArray, atTrail: Int, atLevel: Int): IntArray {
         val rowId = payload[0]
-        val excludedTerm = payload[1]
-        val excess = longAt(payload, 2)
         return explainPbRow(
-            state, catalog.literals[rowId], catalog.weights[rowId], excludedTerm, excess, atTrail, atLevel,
+            state, catalog.literals[rowId], catalog.weights[rowId], -1, longAt(payload, 1), atTrail, atLevel,
         )
     }
 
