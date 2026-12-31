@@ -562,13 +562,8 @@ class LocalSearchEngineCompletionTest {
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5)
         }
         val highViolation = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 5)),
-            factors = rows,
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
+            0, 1, arrayOf(IntDomain(0, 5)), rows, numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
         )
         fun runWith(tuning: LocalSearchTuning): Pair<Int, Int> {
             var repairMoves = 0
@@ -578,16 +573,14 @@ class LocalSearchEngineCompletionTest {
             }
             var probes = 0
             val search = mixedSearch(
-                highViolation,
-                source,
-                acceptance = AcceptanceRule.WalkSatNoise(1.0),
-                tuning = tuning,
+                highViolation, source, acceptance = AcceptanceRule.WalkSatNoise(1.0), tuning = tuning,
             ) { _, _ ->
                 probes++
                 Completion.Refuted(work = 10L)
             }
-            val result = search.improvements(realObjective, startingAt(1, maxInstructions = 100), null).last()
-            assertIs<MinimizeResult.Unknown>(result)
+            assertIs<MinimizeResult.Unknown>(
+                search.improvements(realObjective, startingAt(1, maxInstructions = 100), null).last(),
+            )
             return probes to repairMoves
         }
 
@@ -597,14 +590,8 @@ class LocalSearchEngineCompletionTest {
         )
 
         assertTrue(scaledProbes > 0)
-        assertTrue(
-            scaledProbes < unscaledProbes,
-            "expected high-violation scaling to reduce refuted probes: scaled=$scaledProbes unscaled=$unscaledProbes",
-        )
-        assertTrue(
-            scaledRepairs > unscaledRepairs,
-            "expected high-violation scaling to allow more repairs: scaled=$scaledRepairs unscaled=$unscaledRepairs",
-        )
+        assertTrue(scaledProbes < unscaledProbes, "scaled=$scaledProbes unscaled=$unscaledProbes")
+        assertTrue(scaledRepairs > unscaledRepairs, "scaled=$scaledRepairs unscaled=$unscaledRepairs")
     }
 }
 
