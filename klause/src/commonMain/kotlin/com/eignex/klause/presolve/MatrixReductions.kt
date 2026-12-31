@@ -35,6 +35,8 @@ internal class MatrixReductions(
     private val input: PresolveMatrix,
     private val output: PresolveMatrix,
 ) {
+    var fullyApplied = false
+        private set
     var merged = 0
         private set
     var conflicts = 0
@@ -54,14 +56,19 @@ internal class MatrixReductions(
         val target = current.fork(token) ?: return null
         if (bounds && !intersect(target, cursor, token)) return null
         if (target.infeasible) return target
+        var covered = !log.hasPendingSlots(cursor) || !clauses.isNullOrEmpty()
         if (rows) {
+            covered = true
             // The sweep proves each unconditional integral row equivalent under its final domains.
             // Those domains have been intersected above. A different row identity loses that proof.
             val modified = output.drainChangedSlotIds(cursor, token) ?: return null
             for (slot in modified) {
                 if (token()) return null
-                val row = input.rowOrNull(slot) as? MatrixRow.LongRow ?: continue
-                if (!row.isUnconditional || row.realCount != 0) continue
+                val row = input.rowOrNull(slot)
+                if (row !is MatrixRow.LongRow || !row.isUnconditional || row.realCount != 0) {
+                    covered = false
+                    continue
+                }
                 if (target.rowOrNull(slot) !== row) {
                     conflicts++
                     continue
@@ -74,7 +81,10 @@ internal class MatrixReductions(
                     target.replaceRow(
                         slot, next, foldSingleVar = false, control = token, origin = output.originOrNull(slot),
                     )
-                } else continue
+                } else {
+                    covered = false
+                    continue
+                }
                 merged++
             }
         }
@@ -84,6 +94,9 @@ internal class MatrixReductions(
             if (edit.apply(target, token)) merged++ else conflicts++
             if (target.infeasible) break
         }
+        // Intersecting with an already tighter domain can cover an edit without a new publication.
+        fullyApplied = deductions && covered && conflicts == 0 && !output.hasNewRebuildSince(input) &&
+            output.objective === input.objective && !token()
         return target.takeIf { merged > 0 || it.infeasible }
     }
 

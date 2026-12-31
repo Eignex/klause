@@ -140,6 +140,7 @@ internal class ContinuousPresolve(
         var retained = false
         var edits: MatrixReductions? = null
         var staleMiss = false
+        var covered = false
         parent.observe(pass, lane, host::currentSize) { observation ->
             val obs = checkNotNull(observation)
             obs.recordEntries(current.liveSlotCount.toLong() + current.liveTermCount)
@@ -189,13 +190,14 @@ internal class ContinuousPresolve(
                     stale || result.interrupted || task.interrupted -> obs.record(PassOutcome.INTERRUPTED)
                     else -> obs.record(PassOutcome.UNCHANGED)
                 }
-                // Retry a lost edit once against the newest version even with a one-visit limit.
-                // A stale miss is never used as evidence that the current model is exhausted.
-                if (stale && changed && retries.add(pass)) {
+                // An intervening publication can also have queued this pass through wake. Once
+                // all its edits are covered, wait for the next change before scheduling it again.
+                covered = edits?.fullyApplied == true && !result.interrupted && !task.interrupted
+                if (stale && changed && !covered && retries.add(pass)) {
                     pending.add(pass)
                 } else {
                     visits[pass] = (visits[pass] ?: 0) + 1
-                    if (visits.getValue(pass) >= maxVisits) pending.remove(pass)
+                    if (covered || visits.getValue(pass) >= maxVisits) pending.remove(pass)
                 }
             } finally {
                 parent.settlePass(task.budget, retained)
@@ -216,6 +218,7 @@ internal class ContinuousPresolve(
                         put("DiscardedWork", task.budget.spent())
                     }
                     if (stale) put("Stale", 1L)
+                    if (covered) put("Covered", 1L)
                     if (staleMiss) put("StaleMiss", 1L)
                     if (edits != null) put("StaleChange", 1L)
                     if (retained && edits != null) put("Rebased", 1L)

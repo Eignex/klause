@@ -89,6 +89,7 @@ class ContinuousPresolveTest {
 
         val edits = MatrixReductions(PresolvePass.STRENGTHEN_COEFFICIENTS, base, candidate)
         val merged = assertNotNull(edits.replay(head, true, ExecutionControl.Never))
+        assertFalse(edits.fullyApplied)
         assertTrue(merged.rowOrNull(0) === replacement)
         assertFalse(merged.isLive(1))
         assertTrue(head.isLive(1))
@@ -218,11 +219,28 @@ class ContinuousPresolveTest {
         val edits = MatrixReductions(PresolvePass.PROBE, base, earlier)
         assertNull(edits.replay(current, false, ExecutionControl.Never))
         val merged = assertNotNull(edits.replay(current, true, ExecutionControl.Never))
+        assertTrue(edits.fullyApplied)
         assertEquals(3L, merged.columns.intLower(0))
         assertEquals(7L, merged.columns.intUpper(0))
         assertTrue(merged.columns.isIntValueExcluded(1, 4))
         assertEquals(8L, merged.columns.intUpper(1))
         assertEquals(0L, current.columns.intLower(0))
+    }
+
+    @Test
+    fun `a stronger published bound should satisfy an older deduction without another publication`() {
+        val base = assertNotNull(PresolveMatrixCodec.load(intProblem(arrayOf(IntDomain(0, 9)))))
+        base.freeze()
+        val earlier = assertNotNull(base.fork(ExecutionControl.Never))
+        earlier.tightenIntLower(0, 3)
+        val head = assertNotNull(base.fork(ExecutionControl.Never))
+        head.tightenIntLower(0, 5)
+        head.freeze()
+
+        val edits = MatrixReductions(PresolvePass.PROBE, base, earlier)
+        assertNull(edits.replay(head, true, ExecutionControl.Never))
+        assertTrue(edits.fullyApplied)
+        assertEquals(5L, head.columns.intLower(0))
     }
 
     @Test
