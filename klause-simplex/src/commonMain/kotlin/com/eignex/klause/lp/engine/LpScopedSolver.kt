@@ -296,16 +296,6 @@ class LpScopedSolver(
         )?.takeIf { currentPoint() }
     }
 
-    // Whether the ray of the last infeasible float solve refutes the current rows and bounds beyond the rounding its
-    // terms carry (and any per-row feasibility slack). The simplex stops under scaled tolerances, which widely ranged
-    // coefficients can defeat.
-    fun floatRayRefutes(token: ExecutionControl = cancellation, rowSlack: DoubleArray? = null): Boolean {
-        requireAvailable()
-        val ray = solver?.infeasibleRay ?: return false
-        val model = state.ownerWorkingModel() ?: return false
-        return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
-    }
-
     fun discardRetainedBasis() {
         if (!closed && pendingFloat == null) solver?.discardRetainedBasis()
     }

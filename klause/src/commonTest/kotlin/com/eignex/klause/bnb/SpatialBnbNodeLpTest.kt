@@ -3,12 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
-import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpExactState
-import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -29,7 +24,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SpatialBnbNodeLpTest {
@@ -91,25 +85,6 @@ class SpatialBnbNodeLpTest {
             val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(opt.dualBound >= 5.0 - 1e-6, "Expected source-row dual bound >= 5.0, got ${opt.dualBound}")
             assertEquals(5.0, opt.objective, 1e-5)
-        }
-    }
-
-    @Test
-    fun `spatial bnb keeps slack feasible node when unwidened lp is infeasible`() {
-        // Minimize y subject to x in [2, 3], y = x^2, y <= 3.75 with row slack 0.5 -> feasible at x = 2, y = 4.
-        val slack = BigFraction.ofLong(2L).reciprocal()
-        val graph = SpatialExpressionGraph(
-            columns = listOf(real("x", 2.0, 3.0), real("y", 0.0, 10.0)),
-            linearRows = listOf(slackRow(column = 1, slack, upper = 3.75)),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
-            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
-        )
-        val checker = accepting { (x, y) ->
-            y.takeIf { x in 2.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
-        }
-        val config = SpatialBnbConfig(feasibilityTolerance = 0.5, satisfactionOnly = true)
-        openAdapter(graph, config, checker).use {
-            assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
         }
     }
 
@@ -385,110 +360,6 @@ class SpatialBnbNodeLpTest {
                 parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
             )
             assertIs<BnbPropagationOutcome.Infeasible>(adapter.syncToNode(child, ExecutionControl.Never))
-        }
-    }
-
-    @Test
-    fun `unrefuted infeasible warm start retries cold and recovers optimal node lp`() {
-        val graph = SpatialExpressionGraph(
-            columns = listOf(real("x", 1.0, 3.0), real("y", 0.0, 10.0)),
-            linearRows = emptyList(),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
-            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
-        )
-        val factory = UnrefutedInfeasibleWarmEngineFactory()
-        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
-        val root = rootNode(id = 0L)
-        val child = BnbNode(
-            id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, 2L)),
-            localRows = emptyList(),
-            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-            branchColumn = 0, branchUpper = true, branchFraction = 0.5,
-            parentLpObjective = 1.0, estimate = 1.0,
-        )
-        val context = LpSolveContext.Production.copy(
-            engineFactory = factory,
-            numericalDeductions = true,
-            feasibilityTolerance = simplexToleranceFor(config.feasibilityTolerance),
-        )
-        val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
-        assertNotNull(NumericalSpatialBnbAdapter.open(graph, config, checker, solveContext = context)).use { adapter ->
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
-            assertFalse(rootRes.isFallback)
-
-            factory.armUnrefutedWarmInfeasible()
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
-            val childRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(child, null, ExecutionControl.Never))
-
-            assertFalse(childRes.isFallback)
-            assertEquals(1.0, childRes.objective, 1e-5)
-        }
-    }
-}
-
-private class UnrefutedInfeasibleWarmEngineFactory : LpEngineFactory by ProductionLpEngineFactory {
-    private var armed = false
-
-    fun armUnrefutedWarmInfeasible() {
-        armed = true
-    }
-
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
-        val delegate = RevisedSimplex(
-            model = model,
-            cancellation = cancellation,
-            refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
-            feasibilityTolerance = feasibilityTolerance,
-        )
-        return object : PersistentLpSolver by delegate {
-            private var rowCount = model.m
-            private var injected = false
-
-            override val lastTermination: LpFloatTermination?
-                get() = if (injected) LpFloatTermination.INFEASIBLE_CANDIDATE else delegate.lastTermination
-
-            override val infeasibleRay: DoubleArray?
-                get() = if (injected) DoubleArray(rowCount) else delegate.infeasibleRay
-
-            override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
-                rowCount = state.model.m
-                return delegate.adopt(state, token)
-            }
-
-            override fun discardRetainedBasis() {
-                armed = false
-                injected = false
-                delegate.discardRetainedBasis()
-            }
-
-            override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                if (armed && delegate.hasRetainedFactors) {
-                    injected = true
-                    return null
-                }
-                injected = false
-                return delegate.resolveBounds(allowance)
-            }
-
-            override fun solve(warm: Basis?): FloatLpResult? {
-                injected = false
-                return delegate.solve(warm)
-            }
         }
     }
 }

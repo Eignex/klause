@@ -78,11 +78,6 @@ class FloatEvidenceTest {
     }
 
     @Test
-    fun `a float ray should not refute through a term lost between two large ones`() {
-        assertFalse(floatRayRefutes(cancellingModel(small = 1L, xUpper = 2L), doubleArrayOf(1.0, 1.0, 1.0)))
-    }
-
-    @Test
     fun `a farkas ray should not refute uncited through a term lost between two large ones`() {
         assertNull(floatFarkasRay(cancellingModel(small = 1L, xUpper = 2L), doubleArrayOf(1.0, 1.0, 1.0)))
     }
@@ -109,7 +104,7 @@ class FloatEvidenceTest {
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
-        assertFalse(floatRayRefutes(model, doubleArrayOf(0.5, 0.5, -1.0)))
+        assertNull(floatFarkasRay(model, doubleArrayOf(0.5, 0.5, -1.0)))
     }
 
     @Test
@@ -131,7 +126,7 @@ class FloatEvidenceTest {
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
-        assertFalse(floatRayRefutes(model, doubleArrayOf(0.0, 1.0)))
+        assertNull(floatFarkasRay(model, doubleArrayOf(0.0, 1.0)))
     }
 
     @Test
@@ -144,7 +139,7 @@ class FloatEvidenceTest {
             addRow(intArrayOf(x, y), longArrayOf(-1L, 1L), Relation.GE, 1L)
         }.build(Sense.MINIMIZE)
 
-        assertTrue(listOf(1.0, -1.0).any { floatRayRefutes(model, doubleArrayOf(1e-7, it)) })
+        assertTrue(listOf(1.0, -1.0).any { floatFarkasRay(model, doubleArrayOf(1e-7, it)) != null })
     }
 
     @Test
@@ -156,7 +151,7 @@ class FloatEvidenceTest {
             addRow(intArrayOf(z), longArrayOf(3L), Relation.EQ, 6L)
         }.build(Sense.MINIMIZE)
 
-        assertTrue(floatRayRefutes(model, doubleArrayOf(1.0, -1.0)))
+        assertNotNull(floatFarkasRay(model, doubleArrayOf(1.0, -1.0)))
     }
 
     @Test

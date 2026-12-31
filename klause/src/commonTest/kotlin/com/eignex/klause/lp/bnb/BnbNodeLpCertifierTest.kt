@@ -8,7 +8,6 @@ import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactModel
@@ -166,63 +165,6 @@ class BnbNodeLpCertifierTest {
             assertTrue(relaxed < strict - 0.49, "expected slack to weaken bound from $strict to $relaxed")
             assertNull(relaxedDualBound(workingModel, cert, doubleArrayOf(0.5, 0.5)))
         }
-    }
-
-    @Test
-    fun `checkInfeasibleRay distinguishes refuted and unwidened refuted slack infeasibility`() {
-        val model = infeasiblePairModel()
-        val solveContext = LpSolveContext.finite(true)
-        val sink = SolveStatsSink("ray-test", LpRoute.NODE)
-        BnbNodeLpDriver.open(model, solveContext, ExecutionControl.Never).use { driver ->
-            val outcome = driver.solveNodeFloat(rootNode(), null, ExecutionControl.Never, sink.lp)
-            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, outcome.termination)
-
-            assertEquals(NodeInfeasibleCheck.REFUTED, driver.checkInfeasibleRay(ExecutionControl.Never))
-            assertEquals(
-                NodeInfeasibleCheck.UNWIDENED_REFUTED,
-                driver.checkInfeasibleRay(ExecutionControl.Never, doubleArrayOf(1.5, 1.5)),
-            )
-            assertEquals(
-                NodeInfeasibleCheck.REFUTED,
-                driver.checkInfeasibleRay(ExecutionControl.Never, doubleArrayOf(0.25, 0.25)),
-            )
-        }
-    }
-
-    @Test
-    fun `confirmInfeasibleRay preserves warm basis only on unwidened refuted when basis not discarded`() {
-        val sink = SolveStatsSink("ray-confirm-test", LpRoute.NODE)
-        val root = rootNode(bound = -10.0)
-        var keptWarm = false
-        val unwidened = confirmInfeasibleRay(
-            infeasibleCheck = NodeInfeasibleCheck.UNWIDENED_REFUTED,
-            basisDiscarded = false,
-            iters = 3,
-            sink = sink,
-            stop = ExecutionControl.Never,
-            classify = { NodeInfeasibleCheck.UNREFUTED },
-            fallback = { retain ->
-                keptWarm = retain
-                unsettled(3)
-            },
-        )
-        assertIs<BnbNodeLpResult.Optimal>(unwidened)
-        assertTrue(unwidened.isFallback)
-        assertTrue(keptWarm)
-
-        confirmInfeasibleRay(
-            infeasibleCheck = NodeInfeasibleCheck.UNWIDENED_REFUTED,
-            basisDiscarded = true,
-            iters = 2,
-            sink = sink,
-            stop = ExecutionControl.Never,
-            classify = { NodeInfeasibleCheck.UNREFUTED },
-            fallback = { retain ->
-                keptWarm = retain
-                unsettled(2)
-            },
-        )
-        assertFalse(keptWarm)
     }
 
     @Test
