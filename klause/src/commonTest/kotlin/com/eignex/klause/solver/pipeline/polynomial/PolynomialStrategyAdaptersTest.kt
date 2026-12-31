@@ -20,7 +20,6 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -38,6 +37,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
@@ -65,12 +65,13 @@ class PolynomialStrategyAdaptersTest {
                 randomSeed = 0L,
                 valueSelector = IndomainMin)))
 
-            val result = OpenTheoryPipeline.minimize(source.pipelineRequest(),
+            val result = OpenTheoryPipeline.optimize(source.pipelineRequest(),
                 LinearObjective(boolWeights = longArrayOf(-1)), params, FiniteEngine.BACKTRACK).result
 
-            val optimum = assertIs<MinimizeResult.Optimal>(result)
-            assertEquals(if (exact) -1.0 else 0.0, optimum.objective)
-            assertEquals(if (exact) null else -1.0, optimum.gapBound)
+            val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
+            assertEquals(if (exact) BigFraction.ofLong(-1) else BigFraction.ZERO, optimum.incumbent.value.rational)
+            assertEquals(BigFraction.ofLong(-1), optimum.bound.value.rational)
+            assertEquals(!exact, optimum.gapClosed)
         }
     }
 
@@ -161,20 +162,20 @@ class PolynomialStrategyAdaptersTest {
     fun `shared finite objective should keep exact completion across optimization strategies`() {
         val request = unitProduct(IntDomain(0, 2)).pipelineRequest()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val params = seededParams(maxFlips = 30)
+        val params = seededParams(maxFlips = 300, alnsIterations = 5)
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
 
         for (engine in engines) {
-            val result = OpenTheoryPipeline.minimize(request, objective, params, engine).result
+            val result = OpenTheoryPipeline.optimize(request, objective, params, engine).result
 
-            val incumbent = assertIs<MinimizeResult.WithSample>(result)
+            val incumbent = assertIs<QuadraticOptimizationResult.WithIncumbent>(result, engine.name).incumbent
             assertEquals(1L, incumbent.sample.intValue(0))
-            assertEquals(1.0, incumbent.objective)
+            assertEquals(BigFraction.ONE, incumbent.value.rational)
             assertEquals(1.0, assertNotNull(incumbent.sample.algebraicReals).single().rational?.toDouble())
             if (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) {
-                assertIs<MinimizeResult.Optimal>(result, "$engine: $result")
+                assertIs<QuadraticOptimizationResult.Optimal>(result, "$engine: $result")
             } else {
-                assertIs<MinimizeResult.BestFound>(result)
+                assertIs<QuadraticOptimizationResult.BestFound>(result)
             }
         }
     }
@@ -223,9 +224,9 @@ class PolynomialStrategyAdaptersTest {
                 LinearObjective(intCoefficients = longArrayOf(1L shl 62, -1))
             }
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)) {
-                val result = OpenTheoryPipeline.minimize(request, objective, params, engine).result
+                val result = OpenTheoryPipeline.optimize(request, objective, params, engine).result
 
-                val sample = assertIs<MinimizeResult.Optimal>(result).sample
+                val sample = assertIs<QuadraticOptimizationResult.Optimal>(result).incumbent.sample
                 assertEquals(1L, sample.intValue(0))
                 assertEquals(2L, sample.intValue(1))
             }
@@ -576,8 +577,8 @@ class PolynomialStrategyAdaptersTest {
         realUpper = doubleArrayOf(1.0),
     )
 
-    private fun seededParams(maxFlips: Long) = PolynomialTheoryParams(
-        strategy = heuristicStrategy(maxFlips, alnsIterations = 2, backtrack = BacktrackParams(randomSeed = 17)),
+    private fun seededParams(maxFlips: Long, alnsIterations: Int = 2) = PolynomialTheoryParams(
+        strategy = heuristicStrategy(maxFlips, alnsIterations, backtrack = BacktrackParams(randomSeed = 17)),
     )
 
     private fun backtrack(

@@ -47,37 +47,25 @@ internal class FiniteCompletionSearch(
         finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
     )
 
-    fun localSearch(optimizing: Boolean = false, arm: LocalSearchArm? = null): LocalSearchSolver =
-        (arm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing))
+    fun localSearch(arm: LocalSearchArm? = null): LocalSearchSolver =
+        (arm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing = false))
             .solver(finite, completion, tuning.localSearch, LpContinuousLocalSupport)
 
     fun slice(stop: ExecutionControl, instructions: Long?): LocalSearchParams =
         local().let { it.copy(cancellation = it.cancellation or stop).withinInstructions(instructions) }
 
-    fun neighborhood(slot: PortfolioWorkerSlot, iterations: Int, backtracks: Boolean = true): Alns {
-        val inner = localSearch()
-        return neighborhood(inner, slot.own(inner.session()), local(), iterations, backtracks)
-    }
-
     fun openWitness(slot: PortfolioWorkerSlot): () -> ResumableSolve {
-        val driver = neighborhood(slot, WITNESS_ITERATIONS)
+        val inner = localSearch()
+        val session = slot.own(inner.session())
         val params = local()
+        val driver = neighborhood(inner, session, params)
         return { PolynomialAlnsSolve(driver.resumable(probe, params)) }
     }
 
-    fun minimize(
-        objective: LinearObjective,
-        stop: ExecutionControl,
-        instructions: Long?,
-        iterations: Int,
-    ): MinimizeResult {
+    fun witness(stop: ExecutionControl, instructions: Long?): SolveResult {
         val inner = localSearch()
         val params = slice(stop, instructions)
-        return inner.session().use { neighborhood(inner, it, params, iterations).minimize(objective, params) }
-    }
-
-    fun witness(stop: ExecutionControl, instructions: Long?): SolveResult {
-        val result = minimize(probe, stop, instructions, WITNESS_ITERATIONS)
+        val result = inner.session().use { neighborhood(inner, it, params).minimize(probe, params) }
         return result.assignment?.let { SolveResult.Sat(it, result.stats) } ?: SolveResult.Unknown(
             (result as? MinimizeResult.Unknown)?.reason ?: TerminationReason.BudgetExhausted, result.stats,
         )
@@ -87,14 +75,12 @@ internal class FiniteCompletionSearch(
         inner: LocalSearchSolver,
         session: LocalSearchSession,
         params: LocalSearchParams,
-        iterations: Int,
-        backtracks: Boolean = true,
     ) = Alns(
         inner, session = session,
-        backtrack = if (backtracks) backtrack() else null,
+        backtrack = backtrack(),
         backtrackParams = repair(params),
         repairOperators = BacktrackRepair.Defaults,
-        maxIterations = iterations,
+        maxIterations = WITNESS_ITERATIONS,
         rng = Random(params.randomSeed ?: 0),
     )
 }
