@@ -60,17 +60,15 @@ internal object BlockedClauseElimination {
                         canStart = { !control() }, stopped = { work.stopped },
                         analyze = { slot ->
                             val literals = clauseLiterals(slot) ?: return@scan null
-                            if (parallel.stale(literals)) {
+                            if (parallel.deferred(index)) {
                                 checkClause(matrix, slot, scope.eligible, marks, work, control)
                             } else {
                                 parallel.result(index, literals)
                             }
                         },
-                        commit = { slot, blocked ->
-                            parallel.invalidate(blocked.clause)
-                            matrix.remove(slot, blocked, control, removed, sweep)
-                        },
+                        commit = { slot, blocked -> matrix.remove(slot, blocked, control, removed, sweep) },
                     )
+                    parallel.published()
                     if (next != limit) return@visitRanges next
                 }
                 batch.scan(
@@ -123,35 +121,46 @@ internal object BlockedClauseElimination {
         private val eligible: BooleanArray,
         private val maxSize: Int,
     ) {
-        private val dirty = GenerationMarks(matrix.numBoolVars)
+        private val earlier = GenerationMarks(matrix.numBoolVars)
         private val marks = Array(workers.width) { GenerationMarks(2 * matrix.numBoolVars) }
         private val results = IntArray(minOf(matrix.slotCount, matrix.tuning.matrixBatchSize))
+        private val serial = BooleanArray(results.size)
         private var first = 0
+        private var skipped = 0
 
         fun prepare(start: Int, end: Int, order: IntArray, batch: MatrixReadBatch): Int {
             first = start
-            dirty.clear()
-            return workers.prefix(start, end) { i ->
+            earlier.clear()
+            val limit = workers.prefix(start, end) { i ->
+                val offset = i - start
+                serial[offset] = false
                 val c = batch.clauseLiterals(order[i]) ?: return@prefix 0L
                 val size = c.size.toLong()
                 var units = (size + 1) * DEFAULT_PASS_WORK_WEIGHT
                 for (literal in c) {
                     val v = Lit.variable(literal)
                     if (!eligible[v]) continue
+                    // A predecessor may delete a witness or change degree order. Include all its columns,
+                    // even if the predecessor is itself deferred, so dependent checks only run once.
+                    if (!earlier.add(v)) serial[offset] = true
                     val count = matrix.occurrences.prepareBoolSlotList(v, matrix)?.size?.toLong() ?: 0L
                     // One literal attempt, posting scan, marking C and every possible opposite resolvent.
                     val visits = 1 + size + count * (2L + maxSize)
                     units = saturatedAdd(units, saturatedAdd(1 + count, saturatedMul(visits, DEFAULT_PASS_WORK_WEIGHT)))
                 }
-                // A prior deletion may require a full recheck. Tombstoning costs one plus the arity.
-                saturatedAdd(saturatedMul(units, 2L), 1 + size)
+                saturatedAdd(units, 1 + size)
             }
+            skipped = 0
+            for (i in start until limit) if (deferred(i)) skipped++
+            if (limit - start - skipped < matrix.tuning.matrixMinCandidates) return start
+            return limit
         }
 
         fun check(batch: MatrixReadBatch, order: IntArray, start: Int, end: Int): Boolean =
             batch.analyze(start, end) { lane, from, limit, meter ->
                 val work = ClauseWork(meter, pollEveryMeteredVisit = false)
                 for (i in from until limit) {
+                    if (deferred(i)) continue
                     val slot = order[i]
                     val c = batch.clauseLiterals(slot)
                     val l = c?.let {
@@ -167,16 +176,9 @@ internal object BlockedClauseElimination {
         fun result(index: Int, literals: IntArray): Blocked? =
             results[index - first].takeIf { it >= 0 }?.let { Blocked(literals, it) }
 
-        // A deletion changes both the literal ordering and the witnesses of negative results.
-        fun stale(c: IntArray): Boolean {
-            if (c.none { Lit.variable(it) in dirty }) return false
-            workers.stale++
-            return true
-        }
+        fun deferred(index: Int): Boolean = serial[index - first]
 
-        fun invalidate(c: IntArray) {
-            for (literal in c) dirty.add(Lit.variable(literal))
-        }
+        fun published() = workers.published(skipped)
     }
 
     private inline fun MatrixReadBatch.blockingLiteral(

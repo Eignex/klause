@@ -65,11 +65,18 @@ internal class MatrixWorkers(
     private var analysisWork = 0L
     var lastWork = 0L
         private set
-    var stale = 0L
+    private var publication = 0L
+    private var publicationStart = TimeSource.Monotonic.markNow()
+    private var deferred = 0L
+
+    fun published(serial: Int = 0) {
+        deferred += serial
+        publication += publicationStart.elapsedNow().inWholeNanoseconds
+    }
 
     fun measurements(): Map<String, Long> = mapOf(
-        "Batches" to batches, "Candidates" to candidates, "Stale" to stale,
-        "ForkJoinNs" to elapsed, "LaneNs" to laneTime, "Work" to analysisWork,
+        "Batches" to batches, "Candidates" to candidates - deferred, "Deferred" to deferred,
+        "ForkJoinNs" to elapsed, "LaneNs" to laneTime, "Work" to analysisWork, "PublishNs" to publication,
     )
 
     private val minimum = tuning.matrixMinCandidates
@@ -141,6 +148,7 @@ internal class MatrixWorkers(
             check(charged <= total)
         }
         interrupted = control.presolveStoppedImmediately() || interrupted
+        publicationStart = TimeSource.Monotonic.markNow()
         return !interrupted
     }
 }

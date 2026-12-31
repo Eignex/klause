@@ -115,6 +115,12 @@ class MatrixExecutionTest {
         )
         assertFalse(result.interrupted)
         assertEquals(0, matrix.liveSlotCount)
+        val original = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = tuning))
+        val serial = PresolveBudget(10000)
+        BlockedClauseElimination.eliminateOnMatrix(
+            original, original.newCursor(), setOf(2), serial.slice(10000),
+        )
+        assertEquals(serial.spent(), budget.spent())
         val values = booleanArrayOf(true, false, false, false, false)
         matrix.composedRebuilds().rebuildInto(values)
         assertTrue(clausesHold(problem.factors, values))

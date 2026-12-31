@@ -625,6 +625,7 @@ internal object LinearSubSumAggregation {
                 if (replacement != null) replace(slot, replacement)
                 resume.candIdx++
             }
+            workers.published()
         }
         resume.candIdx = batch.scan<MatrixRow>(
             resume.candIdx, resume.candidates.size, slotAt = { resume.candidates[it] },
