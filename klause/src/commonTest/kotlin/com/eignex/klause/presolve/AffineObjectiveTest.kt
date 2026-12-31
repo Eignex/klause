@@ -26,7 +26,6 @@ import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.default
@@ -159,12 +158,10 @@ class AffineObjectiveTest {
         for (maximize in listOf(false, true)) {
             val normalized = if (maximize) objective.negated() else objective
             val preparation = FinitePipeline.prepare(
-                FinitePipelineRequest(
-                    source,
-                    FiniteEngine.BACKTRACK,
-                    normalized,
-                    PresolveConfig.parse("affine"),
-                ),
+                source,
+                FiniteEngine.BACKTRACK,
+                normalized,
+                PresolveConfig.parse("affine"),
             )
             val result = BacktrackSolver(preparation.problem.bake())
                 .minimize(assertNotNull(preparation.objective), BacktrackParams(randomSeed = 0L))

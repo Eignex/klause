@@ -16,7 +16,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -63,8 +62,8 @@ class LocalSearchWorkerConfigBooleanCostsTest(
             objective = canonical,
         )
         val shape = invocation.finiteShape()
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(shape.problem, FiniteEngine.LOCAL_SEARCH,
-            shape.linearObjective, PresolveConfig.NONE, preparedPlan = shape.preparedPlan))
+        val preparation = FinitePipeline.prepare(shape.problem, FiniteEngine.LOCAL_SEARCH,
+            shape.linearObjective, PresolveConfig.NONE, preparedPlan = shape.preparedPlan)
         val problem = assertIs<BakedProblem>(preparation.problem)
         val hints = assertNotNull(invocation.heuristicHints(problem, preparation.objective, preparation.sourceMapping,
             ExecutionControl.Never, setOf(ExecutionStrategy.LOCAL_SEARCH),

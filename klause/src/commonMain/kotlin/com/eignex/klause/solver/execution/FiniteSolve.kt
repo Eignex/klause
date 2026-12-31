@@ -166,6 +166,13 @@ class FiniteSolveCallbacks(
     val onImprovement: (FiniteSolveImprovement) -> Unit,
 )
 
+internal fun FiniteSolveCallbacks.reconstructing(
+    lift: (Sample) -> Sample,
+    publish: (Sample) -> Unit = { onSample(lift(it)) },
+): FiniteSolveCallbacks = FiniteSolveCallbacks(publish) {
+    onImprovement(FiniteSolveImprovement(lift(it.sample), it.workerLabel, it.elapsedMs, it.objective))
+}
+
 /** A portfolio improvement exposed by the finite solve facade. */
 class FiniteSolveImprovement(
     /** Improving assignment in the source model. */

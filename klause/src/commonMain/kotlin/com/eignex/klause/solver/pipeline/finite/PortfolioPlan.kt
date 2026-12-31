@@ -76,16 +76,17 @@ internal class FixedBacktrackPlan(
 
 /** Resolve fixed-route policy without constructing a problem-specific solver or rendering frontend output. */
 internal fun FinitePipeline.planFixedBacktrack(request: FiniteExecutionRequest): FixedBacktrackPlan {
+    val settings = request.settings
     val annotation = request.fixedAnnotation()
     val costAware = request.optimize && request.problem.fixedCumulativeScheduling()
     val base = annotation ?: BacktrackPresets.conflictDriven()
-    val engineParams = request.executionOptions.reader()
+    val engineParams = settings.executionOptions.reader()
     val dryRun = engineParams[ExecutionOption.dryRunSolver] ?: false
     val reproducible = engineParams[ExecutionOption.reproducible] == true
-    val solveBudgetMillis = if (reproducible) null else request.solveBudgetMillis
+    val solveBudgetMillis = if (reproducible) null else settings.solveBudgetMillis
     val params = applyFixedBacktrackParams(
         base.copy(
-            randomSeed = request.randomSeed ?: base.randomSeed,
+            randomSeed = settings.randomSeed ?: base.randomSeed,
             cancellation = if (reproducible) {
                 ExecutionControl.workScheduled(request.cancellation)
             } else {
@@ -94,11 +95,11 @@ internal fun FinitePipeline.planFixedBacktrack(request: FiniteExecutionRequest):
             nodeBudget = request.nodeBudget,
             solveBudgetMillis = solveBudgetMillis,
             propagationCancelFloor = if (solveBudgetMillis != null) 0 else base.propagationCancelFloor,
-            onEvent = request.onEvent,
+            onEvent = settings.onEvent,
             costAwarePropagation = costAware,
-        ).withLp(lpConfig = request.lpConfig),
+        ).withLp(lpConfig = settings.lpConfig),
         engineParams,
-        tuning = request.executionOptions.tuning.backtrack,
+        tuning = settings.executionOptions.tuning.backtrack,
     )
     // A model that states its own search owns the branch order, so the LP may bound it but never steer
     // it: LP-guided branching picks the variable before the configured selector is asked, which is the
@@ -112,15 +113,16 @@ internal fun FinitePipeline.planFixedBacktrack(request: FiniteExecutionRequest):
 
 /** Resolve portfolio policy without constructing a problem-specific engine or rendering frontend output. */
 internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): PortfolioPlan {
+    val settings = request.settings
     val annotation = request.searchHints?.toBacktrackParams(request.problem.numBoolVars, request.problem.numIntVars)
-    val mix = portfolioMix(request.engine)
-    val params = request.executionOptions.reader()
+    val mix = portfolioMix(settings.engine)
+    val params = settings.executionOptions.reader()
     val lsResolution = if (mix != EngineMix.BACKTRACK) resolveLocalSearchRecipes(params) else LsResolution(null, false)
     if (lsResolution.dryRunSolver) return PortfolioPlan.LocalSearchDryRun(lsResolution.pool)
 
     val kind = if (request.optimize) Kind.COP else Kind.CSP
     val bt = if (mix != EngineMix.LOCAL_SEARCH) {
-        resolveBtRecipes(params, kind, request.executionOptions.tuning.backtrack)
+        resolveBtRecipes(params, kind, settings.executionOptions.tuning.backtrack)
     } else {
         BtResolution(null, null)
     }
@@ -136,18 +138,18 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
     return PortfolioPlan.Execute(
         buildPortfolioScenario(
             p = params,
-            fallbackSeed = request.randomSeed,
-            cores = request.cores,
+            fallbackSeed = settings.randomSeed,
+            cores = settings.cores,
             kind = kind,
             defaultEngine = mix,
-            defaultArms = request.defaultArms,
-            lpCeiling = request.lpConfig,
+            defaultArms = settings.defaultArms,
+            lpCeiling = settings.lpConfig,
             lsPool = lsResolution.pool,
             btPool = bt.pool,
             btEdit = bt.edit,
             nodeBudget = request.nodeBudget,
             annotationArm = annotation?.copy(nodeBudget = request.nodeBudget),
-            portfolioTuning = request.executionOptions.tuning.portfolio,
+            portfolioTuning = settings.executionOptions.tuning.portfolio,
         ).copy(toleranceCheck = request.toleranceCheck),
     )
 }
