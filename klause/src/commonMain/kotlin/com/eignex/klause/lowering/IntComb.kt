@@ -1,5 +1,7 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearOp
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -9,6 +11,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -87,17 +90,34 @@ internal fun scaleIntComb(a: IntComb, k: Long): IntComb {
 
 internal fun scaleIntCombWide(a: IntComb, k: BigInt): IntComb = IntComb.Wide(a.toWide().scaled(k))
 
-// A wide fold whose every value fits `Long` is returned as a LongRel.
-internal sealed interface LinRelation {
-    class LongRel(val vars: IntArray, val coeffs: LongArray, val bound: Long) : LinRelation
-    class WideRel(val vars: IntArray, val coeffs: Array<BigInt>, val bound: BigInt) : LinRelation
+internal sealed class LinRelation(val vars: IntArray, val op: LinearOp) {
+    class LongRel(vars: IntArray, op: LinearOp, val coeffs: LongArray, val bound: Long) : LinRelation(vars, op)
+    class WideRel(vars: IntArray, op: LinearOp, val coeffs: Array<BigInt>, val bound: BigInt) : LinRelation(vars, op)
+
+    fun constantOutcome(): Boolean? {
+        if (vars.isNotEmpty()) return null
+        return when (this) {
+            is LongRel -> constRelationHolds(op, bound)
+            is WideRel -> constRelationHolds(op, bound)
+        }
+    }
+
+    fun factor(): Linear = when (this) {
+        is LongRel -> Linear(coeffs, vars, op, bound)
+        is WideRel -> Linear(vars, coeffs, op, bound)
+    }
 }
 
-internal fun intCombDiff(a: IntComb, b: IntComb, delta: Long): LinRelation {
+// Fold strictness into the bound. A wide fold whose values all fit Long returns a LongRel.
+internal fun intRelation(a: IntComb, b: IntComb, op: LinearOp, delta: Long = 0L): LinRelation {
     if (a is IntComb.Narrow && b is IntComb.Narrow) {
         runCatching {
-            val (vars, coeffs, bound) = linCombDiff(a.lin, b.lin, delta)
-            return LinRelation.LongRel(vars, coeffs, bound)
+            val combined = HashMap(a.lin.coeffs)
+            for ((v, c) in b.lin.coeffs) combined[v] = subExact(combined[v] ?: 0L, c)
+            combined.entries.removeAll { it.value == 0L }
+            val bound = addExact(subExact(b.lin.constant, a.lin.constant), delta)
+            val vars = combined.keys.toIntArray()
+            return LinRelation.LongRel(vars, op, LongArray(vars.size) { combined.getValue(vars[it]) }, bound)
         }.getOrElse { if (it !is ArithmeticException) throw it }
     }
     val aw = a.toWide()
@@ -109,9 +129,10 @@ internal fun intCombDiff(a: IntComb, b: IntComb, delta: Long): LinRelation {
     val vars = combined.keys.toIntArray()
     val coeffs = Array(vars.size) { combined.getValue(vars[it]) }
     if (bound.fitsLong() && coeffs.all { it.fitsLong() }) {
-        return LinRelation.LongRel(vars, LongArray(vars.size) { coeffs[it].toLongExact() }, bound.toLongExact())
+        val narrow = LongArray(vars.size) { coeffs[it].toLongExact() }
+        return LinRelation.LongRel(vars, op, narrow, bound.toLongExact())
     }
-    return LinRelation.WideRel(vars, coeffs, bound)
+    return LinRelation.WideRel(vars, op, coeffs, bound)
 }
 
 internal fun constProduct(consts: List<IntComb>): IntComb {

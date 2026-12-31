@@ -362,9 +362,10 @@ internal class Lowering(
 
     fun reifyIntCompare(expr: IntCompare): Int {
         lowerSetComparison(expr, reified = true)?.let { return it }
-        val (row, op) = comparisonRow(expr)
+        val row = comparisonRow(expr)
+        val op = row.op
         return when (row) {
-            is LinRelation.WideRel -> reifyLinear(row.coeffs, row.vars, op, row.bound)
+            is LinRelation.WideRel -> reifyLinear(row)
             is LinRelation.LongRel -> when (row.vars.size) {
                 0 -> if (constRelationHolds(op, row.bound)) trueLit() else falseLit()
                 1 -> reifySingleVar(row.vars[0], row.coeffs[0], op, row.bound)
@@ -374,7 +375,7 @@ internal class Lowering(
     }
 
     // A disequality is the negation of the reified equality.
-    private fun reifyRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long): Int {
+    internal fun reifyRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long): Int {
         val aux = newBoolVar()
         val negated = op == LinearOp.NE
         factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, if (negated) LinearOp.EQ else op, bound)
