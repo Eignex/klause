@@ -200,17 +200,15 @@ class NativeSatState internal constructor(
         if (retiredCount > 0) trimLearnedCandidates(policy.capCandidates, budget)
     }
 
-    private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L, binary: Boolean = false) {
-        val available = if (pendingWork >= 0L) availableWatchWork(pendingWork) else -1L
-        state.work += watches.append(lit, packWatchPosting(blocker, handle, binary), available)
+    private fun addWatch(lit: Int, handle: Int, blocker: Int, binary: Boolean = false) {
+        state.work += watches.append(lit, packWatchPosting(blocker, handle, binary))
     }
 
-    private fun availableWatchWork(pendingWork: Long = 0L): Long {
+    private fun availableWatchWork(): Long {
         if (!state.nativeSat || !state.undoLogging ||
             watchTransitionsSuppressed || state.finiteMaintenanceActive
         ) return -1L
-        val remaining = state.workLimit - state.work
-        return if (pendingWork <= remaining) remaining - pendingWork else -1L
+        return (state.workLimit - state.work).coerceAtLeast(-1L)
     }
 
     private fun cleanupScanAfterRemoval(lit: Int, index: Int, remaining: Int): Int {
@@ -705,8 +703,6 @@ class NativeSatState internal constructor(
         }
         if (watches.materializationWork != 0L) {
             put("watchPostingMaterializationWork", watches.materializationWork)
-            put("watchPostingPromotions", watches.promotedLists)
-            put("watchPostingRestorations", watches.restoredLists)
             put("watchPostingTrims", watches.trimmedLists)
         }
     }
@@ -1278,7 +1274,7 @@ class NativeSatState internal constructor(
                         work += watches.swapRemoveScanned(falseLit, wi, listSize, sourceCapacity, flat)
                     }
                     listSize--
-                    addWatch(newLit, h, otherLit, pendingWork = work)
+                    addWatch(newLit, h, otherLit)
                     if (handlePage != null || (pollable && pollLeft <= chunkStart - chunk)) break
                     continue
                 }
