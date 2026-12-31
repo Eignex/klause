@@ -124,20 +124,8 @@ private fun smtKeyedSharedPrefixEqual(
     common: Int,
     values: SmtModelValues,
 ): Boolean? {
-    val leftSuffix = HashMap<Any, Any>()
-    left.updates.forEachForwardAfter(common) { index, element ->
-        values.checkpoint()
-        val k = values.equalityKey(index) ?: return null
-        val v = values.equalityKey(element) ?: return null
-        leftSuffix[k] = v
-    }
-    val rightSuffix = HashMap<Any, Any>()
-    right.updates.forEachForwardAfter(common) { index, element ->
-        values.checkpoint()
-        val k = values.equalityKey(index) ?: return null
-        val v = values.equalityKey(element) ?: return null
-        rightSuffix[k] = v
-    }
+    val leftSuffix = left.keyedUpdates(common, values) ?: return null
+    val rightSuffix = right.keyedUpdates(common, values) ?: return null
     val needPrefix = HashMap<Any, Any>()
     for ((k, lv) in leftSuffix) {
         values.checkpoint()
@@ -188,6 +176,16 @@ private fun smtDefaultsEqual(
     }
 }
 
+private fun SmtValue.Array.keyedUpdates(start: Int, values: SmtModelValues): HashMap<Any, Any>? {
+    val elements = HashMap<Any, Any>()
+    updates.forEachForwardAfter(start) { index, element ->
+        values.checkpoint()
+        val key = values.equalityKey(index) ?: return null
+        elements[key] = values.equalityKey(element) ?: return null
+    }
+    return elements
+}
+
 // An array by the equality keys of its indexes and elements, so that a comparison looks each index up once.
 private class KeyedArray(val elements: Map<Any, Any>, private val default: Any) {
     operator fun get(index: Any): Any = elements[index] ?: default
@@ -195,12 +193,7 @@ private class KeyedArray(val elements: Map<Any, Any>, private val default: Any) 
     companion object {
         fun of(array: SmtValue.Array, values: SmtModelValues): KeyedArray? {
             val default = values.equalityKey(array.default) ?: return null
-            val elements = HashMap<Any, Any>()
-            array.updates.forEachForwardAfter(0) { index, element ->
-                values.checkpoint()
-                elements[values.equalityKey(index) ?: return null] = values.equalityKey(element) ?: return null
-            }
-            return KeyedArray(elements, default)
+            return KeyedArray(array.keyedUpdates(0, values) ?: return null, default)
         }
     }
 }
