@@ -83,6 +83,14 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         val hasSlot = factorId in 0 until state.totalFactorCount
         val parked = if (hasSlot) state.refPayload[factorId] as? DivModSupports else null
         if (parked != null && parked.canResume(state)) return filterTuples(state, factorId, hasSlot, parked)
+        val divisor = relation.divisor
+        if (divisor != null && state.intDomains[divisor].min >= 1L &&
+            !(state.intDomains[relation.dividend].isFixed && state.intDomains[divisor].isFixed) &&
+            enumerable(state)
+        ) {
+            if (state.work >= state.workLimit) throw FinitePropagationInterrupted()
+            return filterTuples(state, factorId, hasSlot, DivModSupports(relation, state, factorId, null))
+        }
         var cachedReasonComputed = false
         var cachedReason: IntArray? = null
         fun reason(): IntArray? {
@@ -97,7 +105,6 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
             }
             return cachedReason
         }
-        val divisor = relation.divisor
         if (divisor != null && 0L in state.intDomains[divisor] && !state.excludeIntValue(divisor, 0L, reason())) {
             return false
         }
