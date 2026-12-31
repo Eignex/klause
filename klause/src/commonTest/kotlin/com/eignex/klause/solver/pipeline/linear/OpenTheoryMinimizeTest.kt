@@ -120,6 +120,22 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
+    fun `a preparation limit reached after the first witness should not end the descent`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", 1L)
+        val expected = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(objective))
+        var preparationSpent = false
+        val minimizer = OpenTheoryMinimizer(parsed.model, objective,
+            presolveCancellation = ExecutionControl { preparationSpent })
+
+        val result = minimizer.descent(TheoryParams()).use { descent ->
+            descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { _, _ -> preparationSpent = true }
+        }
+
+        assertEquals(expected.value, assertIs<OpenTheoryOptimum.Optimal>(result).value)
+    }
+
+    @Test
     fun `a round refuting another arm bound should leave the optimum to that arm`() {
         val parsed = stepped()
         val objective = parsed.weighting("x", 1L)

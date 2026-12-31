@@ -292,7 +292,7 @@ internal class OpenTheoryMinimizer(
                 best == null -> opened.base to opened.boundedPlan.withoutAppendedFactor(opened.base)
                 else -> opened.base.withAppendedFactors(listOf(rowBelow(best))).let { spec ->
                     spec to opened.boundedPlan.forObjectiveRound(spec, appended = true,
-                        cancellation = presolveCancellation or params.cancellation or params.timeout or global)
+                        cancellation = params.cancellation or params.timeout or global)
                 }
             }
             val engine = OpenTheoryEngine(
