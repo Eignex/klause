@@ -33,11 +33,8 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
         quadraticLimit = null
     }
 
-    fun quadratic(result: QuadraticOptimizationResult, witnessed: Boolean) {
+    fun quadratic(result: QuadraticOptimizationResult) {
         quadraticLimit = (result as? QuadraticOptimizationResult.UnattainedLimit)?.sense?.unattainedStatus
-        if (witnessed && result is QuadraticOptimizationResult.WithIncumbent) {
-            comment("objective=${smtObjectiveText(result.incumbent.value)}")
-        }
         val bound = when (result) {
             is QuadraticOptimizationResult.Optimal -> result.bound
             is QuadraticOptimizationResult.UnattainedLimit -> result.bound
@@ -61,7 +58,7 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
     }
 
     fun completion(verdict: Verdict): String {
-        val status = linearLimit ?: quadraticLimit ?: verdict.name.lowercase().replace('_', '-')
+        val status = linearLimit ?: quadraticLimit ?: verdict.label
         return "optimizationStatus=$status"
     }
 

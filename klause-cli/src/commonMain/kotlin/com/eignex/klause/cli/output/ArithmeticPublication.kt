@@ -4,8 +4,7 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.open.toExactString
 import kotlin.coroutines.cancellation.CancellationException
 
-internal class ArithmeticPublication(output: OutputProtocol) {
-    private val output: ArithmeticOutput = output.asArithmetic()
+internal class ArithmeticPublication(private val output: OutputProtocol) {
     private var lastRendered: String? = null
     private var lastObjective: SourceValue? = null
     private var lastAcceptedVersion: Long? = null

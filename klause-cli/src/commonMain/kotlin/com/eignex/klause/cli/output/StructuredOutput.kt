@@ -29,11 +29,6 @@ internal data class ObjectiveBoundInfo(
     val strict: Boolean,
 )
 
-private data class RecordedSolution(
-    val rendered: String,
-    val objective: String? = null,
-)
-
 // Format-independent renderer for `--output json`, `--output human`, and `--output status`.
 internal class StructuredOutput(
     private val formatName: String,
@@ -44,14 +39,14 @@ internal class StructuredOutput(
     private val emit: (String) -> Unit = ::println,
     private val numerical: Boolean = false,
     sourceSemantics: EffectiveSourceSemantics? = null,
-) : ArithmeticOutput {
+) : OutputProtocol {
     private val sourcePolicy = sourceSemantics?.takeIf { it.hasOverrides }?.let(::sourcePolicyFields)
     private var optimize = false
     private var verdict: Verdict? = null
     private var context = VerdictContext()
     private var latestObjective: String? = null
     private var bound: ObjectiveBoundInfo? = null
-    private val recorded = mutableListOf<RecordedSolution>()
+    private val recorded = mutableListOf<String>()
     internal val retainedSolutionCount: Int get() = recorded.size
     private val allowanceStats = mutableListOf<Pair<String, String>>()
     private var collectedStats: List<Pair<String, String>>? = null
@@ -79,8 +74,7 @@ internal class StructuredOutput(
         return true
     }
 
-    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        rendered?.let { recordSolution(it, null) }
+    override fun onQuadraticResult(result: QuadraticOptimizationResult) {
         if (result is QuadraticOptimizationResult.UnattainedLimit) {
             val value = arithmeticObjectiveText(SourceValue.Algebraic(result.bound.value))
             bound = ObjectiveBoundInfo(result.sense.boundDirection, value, result.bound.strict)
@@ -128,8 +122,7 @@ internal class StructuredOutput(
         emitted = true
         val text = when (outputFormat) {
             OutputFormat.JSON -> renderJson(finalVerdict)
-            OutputFormat.HUMAN -> renderHuman(finalVerdict)
-            OutputFormat.STATUS -> renderStatus(finalVerdict)
+            OutputFormat.HUMAN, OutputFormat.STATUS -> renderHuman(finalVerdict)
             OutputFormat.AUTO -> error("StructuredOutput does not handle OutputFormat.AUTO")
         }
         emit(text)
@@ -139,7 +132,7 @@ internal class StructuredOutput(
         if (objective != null) latestObjective = objective
         if (outputFormat == OutputFormat.STATUS) return
         if (!enumerate || optimize) recorded.clear()
-        recorded += RecordedSolution(rendered, objective)
+        recorded += rendered
     }
 
     private fun reasonFor(finalVerdict: Verdict): String? = when (finalVerdict) {
@@ -148,31 +141,26 @@ internal class StructuredOutput(
         else -> null
     }
 
-    private fun renderStatus(finalVerdict: Verdict): String = buildString {
-        appendOutcome(finalVerdict)
-        appendHumanStats(collectedStats)
-    }.trimEnd()
-
     private fun renderHuman(finalVerdict: Verdict): String = buildString {
-        val multi = enumerate && !optimize && recorded.size > 1
+        val multi = recorded.size > 1
         val suffix = if (multi) " (${recorded.size} solutions)" else ""
         appendOutcome(finalVerdict, suffix)
         if (finalVerdict.hasWitness && recorded.isNotEmpty()) {
             if (multi) {
-                for ((index, sol) in recorded.withIndex()) {
+                for ((index, rendered) in recorded.withIndex()) {
                     appendLine()
                     appendLine("solution ${index + 1}:")
-                    appendParsedWitness(parseWitness(sol.rendered), indent = "  ")
+                    appendParsedWitness(parseWitness(rendered), indent = "  ")
                 }
             } else {
-                appendParsedWitness(parseWitness(recorded.last().rendered), indent = "")
+                appendParsedWitness(parseWitness(recorded.last()), indent = "")
             }
         }
         appendHumanStats(collectedStats)
     }.trimEnd()
 
-    private fun StringBuilder.appendOutcome(finalVerdict: Verdict, suffix: String = "") {
-        appendLine("status: ${finalVerdict.label()}$suffix")
+    private fun StringBuilder.appendOutcome(finalVerdict: Verdict, suffix: String) {
+        appendLine("status: ${finalVerdict.label}$suffix")
         latestObjective?.let { appendLine("objective: $it") }
         bound?.let { appendLine("bound: ${it.humanComparison()}") }
         reasonFor(finalVerdict)?.let { appendLine("reason: $it") }
@@ -200,7 +188,7 @@ internal class StructuredOutput(
     private fun renderJson(finalVerdict: Verdict): String {
         val fields = mutableListOf<Pair<String, String>>()
         fields += "format" to jsonString(formatName)
-        fields += "status" to jsonString(finalVerdict.label())
+        fields += "status" to jsonString(finalVerdict.label)
         latestObjective?.let { fields += "objective" to jsonScalar(it) }
         bound?.let { b ->
             fields += "objectiveBound" to jsonObject(
@@ -231,20 +219,11 @@ internal class StructuredOutput(
         return jsonObject(fields, indent = 0)
     }
 
-    private fun witnessFields(solution: RecordedSolution, indent: Int): List<Pair<String, String>> = buildList {
-        val parsed = parseWitness(solution.rendered)
+    private fun witnessFields(rendered: String, indent: Int): List<Pair<String, String>> = buildList {
+        val parsed = parseWitness(rendered)
         if (parsed.assignments.isNotEmpty()) add("assignment" to jsonAssignment(parsed.assignments, indent))
         parsed.rawText?.let { add("output" to jsonString(it)) }
     }
-}
-
-private fun Verdict.label(): String = when (this) {
-    Verdict.SATISFIABLE -> "satisfiable"
-    Verdict.OPTIMAL -> "optimal"
-    Verdict.BEST_FOUND -> "best-found"
-    Verdict.UNBOUNDED -> "unbounded"
-    Verdict.UNSATISFIABLE -> "unsatisfiable"
-    Verdict.UNKNOWN -> "unknown"
 }
 
 private fun ObjectiveBoundInfo.humanComparison(): String {

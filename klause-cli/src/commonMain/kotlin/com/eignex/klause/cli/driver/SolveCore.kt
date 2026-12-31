@@ -5,7 +5,6 @@ import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
@@ -43,7 +42,7 @@ internal object SolveCore {
     fun solve(rawSolvable: Solvable, context: RunContext, protocol: OutputProtocol) {
         val options = context.options
         val invocationStats = cliInvocationStats(context, rawSolvable.rendering)
-        val output = object : ForwardingOutput(protocol) {
+        val output = object : OutputProtocol by protocol {
             override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
                 protocol.onAllowanceStatistics(context.debugStats?.pairs().orEmpty())
                 protocol.onAllowanceStatistics(nodeBudgetStatPairs(context.nodeBudget))

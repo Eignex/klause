@@ -5,7 +5,7 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MiniZincMode
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -162,10 +162,10 @@ class MiniZincModeTest(private val direction: String) {
         val session = MiniZincMode.newSession()
         val protocol = session.output(context)
         var terminalResult: QuadraticOptimizationResult? = null
-        val output = object : ForwardingOutput(protocol) {
-            override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+        val output = object : OutputProtocol by protocol {
+            override fun onQuadraticResult(result: QuadraticOptimizationResult) {
                 terminalResult = result
-                super.onQuadraticResult(rendered, result)
+                protocol.onQuadraticResult(result)
             }
         }
         val solvable = session.load(source.absolutePath, context)

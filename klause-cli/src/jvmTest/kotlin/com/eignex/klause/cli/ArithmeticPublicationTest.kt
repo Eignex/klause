@@ -1,7 +1,7 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import java.io.IOException
@@ -80,7 +80,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `consumer failure should propagate without recording successful publication`() {
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : OutputProtocol by SmtLibOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 error("closed output")
             }
@@ -98,7 +98,7 @@ class ArithmeticPublicationTest {
     fun `a source renderer veto should not be counted or retained as a publication`() {
         var permitted = false
         var emitted = 0
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : OutputProtocol by SmtLibOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 if (!permitted) return false
                 emitted++
