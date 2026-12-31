@@ -820,10 +820,6 @@ internal class FlatLearnedClauseStore(
                 val arr = dense
                 if (arr != null) denseLiteralTruth(arr, literal) else trail.literalTruth(literal)
             },
-            isFalse = { literal ->
-                val arr = dense
-                if (arr != null) denseIsFalseLiteral(arr, literal) else trail.isFalseLiteral(literal)
-            },
             charge = { work += it },
             imply = { id, literal ->
                 val result = imply(id, literal, host)

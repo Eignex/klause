@@ -109,15 +109,7 @@ internal class SearchTrail {
         return if (value < 0) null else value == 1
     }
 
-    fun isFalseLiteral(literal: Int): Boolean {
-        val variable = literal ushr 1
-        if (variable < denseBoolLevelAndValue.size) {
-            val lv = denseBoolLevelAndValue[variable]
-            return (((lv xor literal) and 1) or (lv shr 31)) == 0
-        }
-        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
-        return packed >= 0L && ((packed.toInt() xor literal) and 1) == 0
-    }
+    fun isFalseLiteral(literal: Int): Boolean = literalTruth(literal) == 0
 
     fun boolValue(variable: Int): Boolean? = when (rawBoolValue(variable)) {
         0 -> false
@@ -403,13 +395,6 @@ internal inline fun denseLiteralTruth(levelAndValue: IntArray, literal: Int): In
     if (variable >= levelAndValue.size) return -1
     val lv = levelAndValue[variable]
     return ((lv xor literal) and 1) or (lv shr 31)
-}
-
-internal inline fun denseIsFalseLiteral(levelAndValue: IntArray, literal: Int): Boolean {
-    val variable = literal ushr 1
-    if (variable >= levelAndValue.size) return false
-    val lv = levelAndValue[variable]
-    return (((lv xor literal) and 1) or (lv shr 31)) == 0
 }
 
 internal inline fun denseIsAssigned(levelAndValue: IntArray, variable: Int): Boolean =

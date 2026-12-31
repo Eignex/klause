@@ -574,7 +574,6 @@ internal abstract class WatchedLiteralPool(
         watching: LongArrayList,
         admit: (Long) -> Boolean,
         truth: (Int) -> Int,
-        isFalse: (Int) -> Boolean,
         charge: (Long) -> Unit,
         imply: (Int, Int) -> ComponentResult,
         conflict: (Int) -> ComponentResult,
@@ -643,7 +642,7 @@ internal abstract class WatchedLiteralPool(
                             steps = 1
                         }
                         charge(1L)
-                        if (!isFalse(literals[position])) break
+                        if (truth(literals[position]) != 0) break
                         position++
                     }
                     if (position < end) {

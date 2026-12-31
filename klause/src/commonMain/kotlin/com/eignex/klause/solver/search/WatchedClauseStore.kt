@@ -68,7 +68,6 @@ internal class WatchedClauseStore(denseLiteralCapacity: Int = 0) :
             falsified, watching,
             admit = { true },
             truth = { literal -> host.truth(literal)?.let { if (it) 1 else 0 } ?: -1 },
-            isFalse = { host.truth(it) == false },
             charge = {},
             imply = { index, literal -> host.implied(index, literal) },
             conflict = { index -> host.conflicted(index) },

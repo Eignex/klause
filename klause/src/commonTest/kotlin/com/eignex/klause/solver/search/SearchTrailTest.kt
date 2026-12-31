@@ -205,8 +205,6 @@ class SearchTrailTest {
             assertEquals(1 - expectedValue, denseLiteralTruth(dense, negLit))
             assertEquals(expectedValue == 0, trail.isFalseLiteral(posLit))
             assertEquals(expectedValue == 1, trail.isFalseLiteral(negLit))
-            assertEquals(expectedValue == 0, denseIsFalseLiteral(dense, posLit))
-            assertEquals(expectedValue == 1, denseIsFalseLiteral(dense, negLit))
             assertEquals(if (expectedValue == 1) 1 else -1, trail.trueLiteralLevel(posLit))
             assertEquals(if (expectedValue == 0) 1 else -1, trail.trueLiteralLevel(negLit))
         }
