@@ -341,90 +341,48 @@ class DifferencePropagationComponentTest {
     }
 
     @Test
-    fun `short grants finish active disequality conflict path search across wide sink fanout`() {
-        val sinkCount = 1024
-        val diseqGuard = Lit.make(0, true)
-        val edges = buildList(sinkCount + 2) {
-            add(RealDifferenceEdge(0, 1, BigFraction.ZERO))
-            add(RealDifferenceEdge(1, 0, BigFraction.ZERO))
-            for (i in 0 until sinkCount) {
-                add(RealDifferenceEdge(1, i + 2, BigFraction.ZERO))
+    fun `short grants finish active disequality conflict path search across single and dual sink fanouts`() {
+        for (bothEndpoints in listOf(false, true)) {
+            val sinkCount = if (bothEndpoints) 512 else 1024
+            val diseqGuard = Lit.make(0, true)
+            val edges = buildList {
+                add(RealDifferenceEdge(0, 1, BigFraction.ZERO))
+                add(RealDifferenceEdge(1, 0, BigFraction.ZERO))
+                for (i in 0 until sinkCount) {
+                    add(RealDifferenceEdge(1, i + 2, BigFraction.ZERO))
+                    if (bothEndpoints) add(RealDifferenceEdge(0, sinkCount + i + 2, BigFraction.ZERO))
+                }
             }
-        }
-        val fragment = RealDifferenceFragment(
-            edges,
-            listOf(
-                RealDifferenceDisequality(0, 1, BigFraction.ONE),
-                RealDifferenceDisequality(0, 1, BigFraction.ZERO, guard = diseqGuard),
-            ),
-        )
-        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
-        val session = startedSession(1)
-        val trail = IntArrayList()
-        val values = IntArray(1) { LIRA_UNASSIGNED }
-        val levels = IntArray(1) { 1 }
-        assertIs<ComponentResult.Consistent>(
-            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
-        )
-        trail.add(0)
-        values[0] = LIRA_TRUE
+            val fragment = RealDifferenceFragment(
+                edges,
+                listOf(
+                    RealDifferenceDisequality(0, 1, BigFraction.ONE),
+                    RealDifferenceDisequality(0, 1, BigFraction.ZERO, guard = diseqGuard),
+                ),
+            )
+            val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+            val session = startedSession(1)
+            val trail = IntArrayList().apply { add(0) }
+            val values = intArrayOf(LIRA_UNASSIGNED)
+            val levels = intArrayOf(1)
+            assertIs<ComponentResult.Consistent>(
+                graph.propagate(IntArrayList(), values, levels, session, ExecutionControl.Never, null),
+            )
+            values[0] = LIRA_TRUE
 
-        var result: ComponentResult = ComponentResult.Indeterminate
-        var calls = 0
-        while (result is ComponentResult.Indeterminate && calls < 64) {
-            var work = 0L
-            val grant = ExecutionControl(Cancellation { work >= 256L }, WorkMeter { work += it })
-            calls++
-            result = graph.propagate(trail, values, levels, session, grant, null)
-        }
-
-        val conflict = assertIs<ComponentResult.Conflict>(result)
-        assertTrue(calls > 1)
-        assertContentEquals(intArrayOf(Lit.negate(diseqGuard)), assertNotNull(conflict.explanation).literals)
-    }
-
-    @Test
-    fun `short grants finish active disequality conflict when both endpoints have wide sink fanouts`() {
-        val sinkCount = 512
-        val diseqGuard = Lit.make(0, true)
-        val edges = buildList(sinkCount * 2 + 2) {
-            add(RealDifferenceEdge(0, 1, BigFraction.ZERO))
-            add(RealDifferenceEdge(1, 0, BigFraction.ZERO))
-            for (i in 0 until sinkCount) {
-                add(RealDifferenceEdge(1, i + 2, BigFraction.ZERO))
-                add(RealDifferenceEdge(0, sinkCount + i + 2, BigFraction.ZERO))
+            var result: ComponentResult = ComponentResult.Indeterminate
+            var calls = 0
+            while (result is ComponentResult.Indeterminate && calls < 64) {
+                var work = 0L
+                val grant = ExecutionControl(Cancellation { work >= 256L }, WorkMeter { work += it })
+                calls++
+                result = graph.propagate(trail, values, levels, session, grant, null)
             }
-        }
-        val fragment = RealDifferenceFragment(
-            edges,
-            listOf(
-                RealDifferenceDisequality(0, 1, BigFraction.ONE),
-                RealDifferenceDisequality(0, 1, BigFraction.ZERO, guard = diseqGuard),
-            ),
-        )
-        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
-        val session = startedSession(1)
-        val trail = IntArrayList()
-        val values = IntArray(1) { LIRA_UNASSIGNED }
-        val levels = IntArray(1) { 1 }
-        assertIs<ComponentResult.Consistent>(
-            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
-        )
-        trail.add(0)
-        values[0] = LIRA_TRUE
 
-        var result: ComponentResult = ComponentResult.Indeterminate
-        var calls = 0
-        while (result is ComponentResult.Indeterminate && calls < 64) {
-            var work = 0L
-            val grant = ExecutionControl(Cancellation { work >= 256L }, WorkMeter { work += it })
-            calls++
-            result = graph.propagate(trail, values, levels, session, grant, null)
+            val conflict = assertIs<ComponentResult.Conflict>(result)
+            assertTrue(calls > 1)
+            assertContentEquals(intArrayOf(Lit.negate(diseqGuard)), assertNotNull(conflict.explanation).literals)
         }
-
-        val conflict = assertIs<ComponentResult.Conflict>(result)
-        assertTrue(calls > 1)
-        assertContentEquals(intArrayOf(Lit.negate(diseqGuard)), assertNotNull(conflict.explanation).literals)
     }
 
     @Test
