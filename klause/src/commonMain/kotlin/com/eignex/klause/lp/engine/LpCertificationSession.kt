@@ -137,7 +137,7 @@ internal fun numericalRefutationRay(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LongArray? {
-    val cited = floatFarkasRay(model, ray, cancellation, feasibilityTolerance, tuning)
+    val cited = floatFarkasRay(model, ray, cancellation, feasibilityTolerance, tuning, citeOnly = true)
     return if (cancellation()) null else cited ?: LongArray(0)
 }
 
