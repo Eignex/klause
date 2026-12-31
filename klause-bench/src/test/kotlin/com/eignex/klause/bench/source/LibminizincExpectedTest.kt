@@ -12,10 +12,44 @@ class LibminizincExpectedTest {
     companion object {
         @JvmStatic
         fun directives(): List<Arguments> = listOf(
-            Arguments.of("/***\n!Test\nexpected:\n- !Result\n  status: SATISFIED\n***/\nvar 1..3: x;", Expected.Sat),
-            Arguments.of("/***\nexpected:\n  status: UNSATISFIABLE\n***/\n", Expected.Unsat),
-            Arguments.of("/***\nstatus: OPTIMAL_SOLUTION\nobjective: 42\n***/\n", Expected.Opt(42)),
-            Arguments.of("/***\nstatus: OPTIMAL_SOLUTION\n***/\n", Expected.Sat),
+            Arguments.of(
+                """
+                    /***
+                    !Test
+                    expected:
+                    - !Result
+                      status: SATISFIED
+                    ***/
+                    var 1..3: x;
+                """.trimIndent(),
+                Expected.Sat,
+            ),
+            Arguments.of(
+                """
+                    /***
+                    expected:
+                      status: UNSATISFIABLE
+                    ***/
+                """.trimIndent() + "\n",
+                Expected.Unsat,
+            ),
+            Arguments.of(
+                """
+                    /***
+                    status: OPTIMAL_SOLUTION
+                    objective: 42
+                    ***/
+                """.trimIndent() + "\n",
+                Expected.Opt(42),
+            ),
+            Arguments.of(
+                """
+                    /***
+                    status: OPTIMAL_SOLUTION
+                    ***/
+                """.trimIndent() + "\n",
+                Expected.Sat,
+            ),
             Arguments.of("int: n = 8;\nvar 1..n: x;\nsolve satisfy;", Expected.Unknown),
         )
     }

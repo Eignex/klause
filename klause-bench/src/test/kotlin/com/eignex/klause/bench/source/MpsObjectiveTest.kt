@@ -18,14 +18,49 @@ class MpsObjectiveTest {
         fun objectiveHeaders(): List<Arguments> = listOf(
             "OBJSENSE MAX", "OBJSENSE\n MAXIMIZE", "objsense max",
         ).map { directive ->
-            Arguments.of("$directive\nROWS\n N cost\nCOLUMNS\n invalid columns", ObjectiveSense.MAXIMIZE)
+            Arguments.of(
+                "$directive\n" + """
+                    ROWS
+                     N cost
+                    COLUMNS
+                     invalid columns
+                """.trimIndent(),
+                ObjectiveSense.MAXIMIZE,
+            )
         } + listOf(
             Arguments.of("ROWS\n N cost", ObjectiveSense.MINIMIZE),
             Arguments.of("LAZYCONS\n N cost", ObjectiveSense.MINIMIZE),
             Arguments.of("ROWS\n N cost $ comment\n N ignored", ObjectiveSense.MINIMIZE),
-            Arguments.of("* N comment\nROWS\n L row\nCOLUMNS\n x row 1", null),
-            Arguments.of("ROWS\n $ N comment\n L row\nENDATA\nROWS\n N ignored", null),
-            Arguments.of("ROWS\n L row\nUSERCUTS\n N ignored", null),
+            Arguments.of(
+                """
+                    * N comment
+                    ROWS
+                     L row
+                    COLUMNS
+                     x row 1
+                """.trimIndent(),
+                null,
+            ),
+            Arguments.of(
+                """
+                    ROWS
+                     $ N comment
+                     L row
+                    ENDATA
+                    ROWS
+                     N ignored
+                """.trimIndent(),
+                null,
+            ),
+            Arguments.of(
+                """
+                    ROWS
+                     L row
+                    USERCUTS
+                     N ignored
+                """.trimIndent(),
+                null,
+            ),
         )
 
         @BeforeAll

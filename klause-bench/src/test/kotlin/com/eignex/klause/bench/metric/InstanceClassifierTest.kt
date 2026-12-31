@@ -17,22 +17,47 @@ internal class InstanceClassifierTest {
     companion object {
         @JvmStatic
         fun linearMpsModels(): List<Arguments> {
-            val header = "ROWS\n N obj\nCOLUMNS\n"
-            val quoted = "    MARKER 'MARKER' 'INTORG'\n    x obj 1\n    MARKER 'MARKER' 'INTEND'\n"
-            val unquoted = "    M0 MARKER INTORG\n    x obj 1\n    M1 MARKER INTEND\n"
+            val header = """
+                ROWS
+                 N obj
+                COLUMNS
+            """.trimIndent()
+            val quoted = """
+                |    MARKER 'MARKER' 'INTORG'
+                |    x obj 1
+                |    MARKER 'MARKER' 'INTEND'
+            """.trimMargin()
+            val unquoted = """
+                |    M0 MARKER INTORG
+                |    x obj 1
+                |    M1 MARKER INTEND
+            """.trimMargin()
+            val comment = """
+                ROWS
+                 N INTORG
+                COLUMNS
+                 x INTORG 1
+                 y INTORG 2 $ MARKER INTORG
+                ENDATA
+            """.trimIndent()
             val bound = "BOUNDS\n BV BND x\nENDATA"
+            val plainColumn = "$header\n x obj 1\nBOUNDS"
+            val mixed = "    y obj 1\nENDATA"
+            val bounded = "NAME bnd\n$header\n    x obj 1"
+            val marked = "NAME m\n$header\n$quoted"
+            val markedWithoutQuotes = "NAME unquoted\n$header\n$unquoted"
             return listOf(
-                Arguments.of("LP", "NAME c\n$header    y obj 1\nENDATA"),
-                Arguments.of("LP", "ROWS\n N INTORG\nCOLUMNS\n x INTORG 1\n y INTORG 2 $ MARKER INTORG\nENDATA"),
-                Arguments.of("MIP", "NAME m\n$header$quoted    y obj 1\nENDATA"),
-                Arguments.of("MIP", "NAME m\n$header${quoted}ENDATA"),
-                Arguments.of("MIP", "NAME unquoted\n$header$unquoted    y obj 2\nENDATA"),
-                Arguments.of("MIP", "NAME unquoted\n$header${unquoted}ENDATA"),
-                Arguments.of("MIP", "NAME bnd\n$header    x obj 1\n    y obj 2\n$bound"),
-                Arguments.of("MIP", "NAME bnd\n$header    x obj 1\n$bound"),
-                Arguments.of("MIP", "$header x obj 1\nBOUNDS\n LI x 1\nENDATA"),
-                Arguments.of("MIP", "$header x obj 1\nBOUNDS\n UI x 5\nENDATA"),
-                Arguments.of("MIP", "$header x obj 1\nBOUNDS\n SI x 8\nENDATA"),
+                Arguments.of("LP", "NAME c\n$header\n$mixed"),
+                Arguments.of("LP", comment),
+                Arguments.of("MIP", "$marked\n$mixed"),
+                Arguments.of("MIP", "$marked\nENDATA"),
+                Arguments.of("MIP", "$markedWithoutQuotes\n    y obj 2\nENDATA"),
+                Arguments.of("MIP", "$markedWithoutQuotes\nENDATA"),
+                Arguments.of("MIP", "$bounded\n    y obj 2\n$bound"),
+                Arguments.of("MIP", "$bounded\n$bound"),
+                Arguments.of("MIP", "$plainColumn\n LI x 1\nENDATA"),
+                Arguments.of("MIP", "$plainColumn\n UI x 5\nENDATA"),
+                Arguments.of("MIP", "$plainColumn\n SI x 8\nENDATA"),
             )
         }
     }

@@ -26,38 +26,100 @@ internal class SolveEvidenceTest {
             Arguments.of(Format.SMTLIB, "unknown\n"),
             Arguments.of(Format.SMTLIB, "sat\n"),
             Arguments.of(Format.SMTLIB, "; objective=7\n; optimizationStatus=optimal\n"),
-            Arguments.of(Format.SMTLIB, "sat\n(error \"model production is disabled\")\n"),
-            Arguments.of(Format.SMTLIB, "sat\n(\n  discarded\n(\n  (define-fun x () Int 2)\n)\n"),
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (error "model production is disabled")
+                """.trimIndent() + "\n",
+            ),
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (
+                      discarded
+                    (
+                      (define-fun x () Int 2)
+                    )
+                """.trimIndent() + "\n",
+            ),
         )
 
         @JvmStatic
         fun renderedWitnesses(): List<Arguments> = listOf(
             Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS,
         ).map { format ->
-            Arguments.of(format, "v x1\no 2\nv -x1 x2\nc solveTime=1\n", "v -x1 x2")
+            Arguments.of(
+                format,
+                """
+                    v x1
+                    o 2
+                    v -x1 x2
+                    c solveTime=1
+                """.trimIndent() + "\n",
+                "v -x1 x2",
+            )
         } + listOf(
             Arguments.of(
                 Format.SMTLIB,
-                "sat\n(\n  (define-fun x () Int 2)\n)\n)\n",
+                """
+                    sat
+                    (
+                      (define-fun x () Int 2)
+                    )
+                    )
+                """.trimIndent() + "\n",
                 "(\n  (define-fun x () Int 2)\n)",
             ),
             Arguments.of(
                 Format.XCSP3,
-                "v <instantiation><list>x</list><values>1</values></instantiation>\n" +
-                    "v <instantiation><list>x</list><values>2</values></instantiation>\n" +
-                    "v <instantiation>\nv <list>x</list>\n",
+                """
+                    v <instantiation><list>x</list><values>1</values></instantiation>
+                    v <instantiation><list>x</list><values>2</values></instantiation>
+                    v <instantiation>
+                    v <list>x</list>
+                """.trimIndent() + "\n",
                 "v <instantiation><list>x</list><values>2</values></instantiation>",
             ),
-            Arguments.of(Format.OPB, "s SATISFIABLE\nv\nc solutions=1\n", "v"),
-            Arguments.of(Format.SMTLIB, "sat\n(\n)\n; solveTime=0.01\n", "(\n)"),
+            Arguments.of(
+                Format.OPB,
+                """
+                    s SATISFIABLE
+                    v
+                    c solutions=1
+                """.trimIndent() + "\n",
+                "v",
+            ),
+            Arguments.of(
+                Format.SMTLIB,
+                """
+                    sat
+                    (
+                    )
+                    ; solveTime=0.01
+                """.trimIndent() + "\n",
+                "(\n)",
+            ),
             Arguments.of(
                 Format.MINIZINC,
-                "% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;\n----------\n",
+                """
+                    % klause-exact: x = 1/3;
+                    % klause-coordinate: y = 2;
+                    ----------
+                """.trimIndent() + "\n",
                 "\n% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;",
             ),
             Arguments.of(
                 Format.MINIZINC,
-                "noise line\nx = [\n  1, 2\n];\n=====UNSAT=====\n----------\n",
+                """
+                    noise line
+                    x = [
+                      1, 2
+                    ];
+                    =====UNSAT=====
+                    ----------
+                """.trimIndent() + "\n",
                 "x = [\n  1, 2\n];",
             ),
         )
