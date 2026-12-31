@@ -197,31 +197,38 @@ private class SingleCellCadSolver(
     private val learnedCells = Array(depth) { ArrayList<LearnedCell>() }
     private val levelActiveLearned = arrayOfNulls<ArrayList<LearnedCell>>(depth)
     private val levelSpecCache = Array(depth) { HashMap<Polynomial, SpecializedPoly>() }
-    private val rootUnivariateLevels: IntArray = buildRootUnivariateLevels()
-    private val forwardCheckLevels: Array<IntArray> = buildForwardCheckLevels()
+    private val rootUnivariateLevels: IntArray
+    private val forwardCheckLevels: Array<IntArray>
     private val trialZero = algebraic.rational(BigFraction.ZERO)
     private val trialOne = algebraic.rational(BigFraction.ONE)
     private val trialMinusOne = algebraic.rational(BigFraction.MINUS_ONE)
     private var lastYieldWork = work.spentWork
     private var integerGapExclusions = 0
 
-    private fun buildRootUnivariateLevels(): IntArray {
-        val levels = IntArrayList()
-        for (lvl in 1 until depth) {
-            if (levelAtoms[lvl].any { it.secondLevel < 0 }) levels.add(lvl)
-        }
-        return levels.toIntArray()
-    }
-
-    private fun buildForwardCheckLevels(): Array<IntArray> = Array(depth) { assigned ->
-        if (assigned >= depth - 2) {
-            EMPTY_INT_ARRAY
-        } else {
-            val levels = IntArrayList()
-            for (future in assigned + 2 until depth) {
-                if (levelAtoms[future].any { it.secondLevel == assigned }) levels.add(future)
+    init {
+        val rootLevels = IntArrayList()
+        val buckets = arrayOfNulls<IntArrayList>(depth)
+        for (future in 1 until depth) {
+            arithmetic.step()
+            val atoms = levelAtoms[future]
+            var hasRoot = false
+            for (i in atoms.indices) {
+                arithmetic.step()
+                val trigger = atoms[i].secondLevel
+                if (trigger < 0) {
+                    hasRoot = true
+                    continue
+                }
+                if (trigger >= future - 1) continue
+                val list = buckets[trigger] ?: IntArrayList().also { buckets[trigger] = it }
+                if (list.size == 0 || list[list.size - 1] != future) list.add(future)
             }
-            levels.toIntArray()
+            if (hasRoot) rootLevels.add(future)
+        }
+        rootUnivariateLevels = rootLevels.toIntArray()
+        forwardCheckLevels = Array(depth) { i ->
+            arithmetic.step()
+            buckets[i]?.toIntArray() ?: EMPTY_INT_ARRAY
         }
     }
 
