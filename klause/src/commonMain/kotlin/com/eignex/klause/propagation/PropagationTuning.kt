@@ -48,8 +48,8 @@ internal const val ATOM_MIN_PENDING: Int = 8
 // to at most 1 / NATIVE_CONTIGUOUS_TRIM_DIVISOR of capacity while staying at least NATIVE_CONTIGUOUS_MIN_CAPACITY,
 // avoiding trim/grow thrashing across transient false sweeps. Paged tails start their first overflow page at
 // NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE before growing to full page size, while later pages allocate full size.
-// Up to NATIVE_WATCH_SPARE_TAIL_LIMIT released initial-sized overflow arrays are pooled LIFO to keep reused tails
-// L1-hot without retaining empty arrays per literal across GCs; excess released tails are left for GC.
+// Retain one overflow array per doubling below NATIVE_WATCH_SPARE_TAIL_LIMIT initial blocks. Their geometric
+// sum stays below that many blocks, bounding retained storage while reusing both new and grown tails.
 internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
 internal const val NATIVE_CONTIGUOUS_MIN_CAPACITY: Int = NATIVE_MIN_TAIL_POSTINGS * 4
 internal const val NATIVE_CONTIGUOUS_TRIM_DIVISOR: Int = 4

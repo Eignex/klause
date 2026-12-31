@@ -453,7 +453,7 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `releasing an oversized overflow tail should not pool it`() {
+    fun `reopening a short overflow tail should not reuse a larger array`() {
         val watches = NativeWatchLists(emptyArray(), 8)
         val count = NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE + 1
         for (i in 0 until count) watches.append(0, packNativeWatch(i, 0))

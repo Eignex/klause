@@ -45,7 +45,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     // Direct per-literal overflow arrays eliminate multi-level page indirections during split scans.
     private var overflow: Array<LongArray?> = emptyArray()
     private val spareTails = arrayOfNulls<LongArray>(NATIVE_WATCH_SPARE_TAIL_LIMIT)
-    private var spareTailCount = 0
     private var tailRetired = LongArray(holderCount)
 
     // Tracks live tail holders per 64-literal page so overflow setup work stays invariant to the flat layout.
@@ -480,11 +479,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun recycleTail(entries: LongArray) {
-        val count = spareTailCount
-        if (entries.size == NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE && count < spareTails.size) {
-            spareTails[count] = entries
-            spareTailCount = count + 1
-        }
+        val slot = entries.size / NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE
+        if (slot < spareTails.size) spareTails[slot] = entries
     }
 
     private fun releaseOverflow(lit: Int) {
@@ -499,33 +495,17 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun ensureOverflowSlot(lit: Int, overflowIndex: Int): LongArray {
         val table = if (overflow.isNotEmpty()) overflow else initOverflowTable()
         val current = table[lit]
-        return when {
-            current == null -> openOverflow(table, lit)
-            overflowIndex < current.size -> current
-            else -> growOverflow(table, lit, current)
-        }
-    }
-
-    private fun openOverflow(table: Array<LongArray?>, lit: Int): LongArray {
-        val count = spareTailCount
-        val entries = if (count > 0) {
-            val next = count - 1
-            spareTailCount = next
-            val reused = spareTails[next]
-            spareTails[next] = null
-            reused ?: LongArray(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
-        } else {
-            LongArray(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
+        if (current != null && overflowIndex < current.size) return current
+        val size = if (current == null) NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE else current.size * 2
+        val slot = size / NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE
+        val entries = spareTails.getOrNull(slot) ?: LongArray(size)
+        if (slot < spareTails.size) spareTails[slot] = null
+        if (current != null) {
+            current.copyInto(entries)
+            recycleTail(current)
         }
         table[lit] = entries
         return entries
-    }
-
-    private fun growOverflow(table: Array<LongArray?>, lit: Int, current: LongArray): LongArray {
-        val grown = current.copyOf(current.size * 2)
-        table[lit] = grown
-        recycleTail(current)
-        return grown
     }
 
     private fun updatePromotedTailCredit(flatWords: Int, oldOverflow: Int, newOverflow: Int) {
