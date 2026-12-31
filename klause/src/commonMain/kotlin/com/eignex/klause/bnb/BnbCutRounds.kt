@@ -167,7 +167,6 @@ internal class BnbRootCutDriver(
     private val numericalMode: Boolean,
     private val feasibilityTolerance: Double,
     private val hasObjective: Boolean,
-    private val baseRowCount: Int = Int.MAX_VALUE,
 ) {
     private var applied = false
     private val progress = RootCutProgress()
@@ -194,17 +193,13 @@ internal class BnbRootCutDriver(
         }
     }
 
-    fun effectiveMaxRootCuts(): Int = cutTuning.effectiveRootCutCap(baseRowCount)
-
-    fun effectiveMaxRootCutsPerRound(): Int = cutTuning.effectiveRootCutsPerRound(baseRowCount)
-
     fun hasPendingInitialCuts(cutsEnabled: Boolean, maxRounds: Int): Boolean =
         !applied && !progress.completed && cutsEnabled &&
-            (needsCutResolve || (progress.rounds < maxRounds && cutsAddedCount < effectiveMaxRootCuts()))
+            (needsCutResolve || (progress.rounds < maxRounds && cutsAddedCount < cutTuning.maxRootCuts))
 
     fun deferForNextSlice(cutsEnabled: Boolean, maxRounds: Int): Boolean {
         if (applied || !cutsEnabled || progress.completed) return false
-        if (!needsCutResolve && (progress.rounds >= maxRounds || cutsAddedCount >= effectiveMaxRootCuts())) {
+        if (!needsCutResolve && (progress.rounds >= maxRounds || cutsAddedCount >= cutTuning.maxRootCuts)) {
             finish()
             return false
         }
@@ -218,7 +213,7 @@ internal class BnbRootCutDriver(
     }
 
     fun remainingInRootExtraRounds(): Int {
-        if (cutsAddedCount >= effectiveMaxRootCuts()) return 0
+        if (cutsAddedCount >= cutTuning.maxRootCuts) return 0
         return minOf(
             tuning.inRootCutRoundsPerRestart,
             (tuning.inRootMaxCutRounds - inRootCutRoundsUsed).coerceAtLeast(0),
@@ -410,7 +405,7 @@ internal class BnbRootCutDriver(
         resolveRootSync: (BnbNode, Basis?, ExecutionControl) -> BnbNodeLpResult,
         onGlobalRowsAppended: (List<LpScopedRow>) -> Unit,
     ): BnbNodeLpResult {
-        if (cutsAddedCount >= effectiveMaxRootCuts()) return rootLp
+        if (cutsAddedCount >= cutTuning.maxRootCuts) return rootLp
         val roundsBefore = roundsRun
         // Share the cumulative permanent root-cut ceiling across initial and restart rounds, and start with
         // `stalledRounds = 1` so a non-improving restart round exits immediately while an improving round
@@ -461,8 +456,6 @@ internal class BnbRootCutDriver(
         separateStructure = { round, point -> separateStructure(round, point, cutStop) },
         admit = admit,
         tuning = cutTuning,
-        maxRootCuts = effectiveMaxRootCuts(),
-        maxRootCutsPerRound = effectiveMaxRootCutsPerRound(),
         checkTailingOff = hasObjective,
         progress = progress,
         stopBeforeRound = { point -> stopBeforeRound(point, cutStop) },
