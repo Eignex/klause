@@ -160,6 +160,7 @@ internal class BnbNodeLpDriver(
                         val enterSteps = if (lcaShared == 0) target.depth + 1 else target.depth - lcaDepth
                         if (needsCompact || popLevels > liveReuseMaxPopDepth || enterSteps > liveReuseMaxPopDepth) {
                             liveBasisReusable = false
+                            consecutiveUnwidenedRefuted = 0
                         } else if (liveBasisReusable && solver.hasRetainedFactors) {
                             shallowBacktrackReusable = true
                         }
@@ -398,9 +399,16 @@ internal class BnbNodeLpDriver(
             when (infeasibleCheck) {
                 NodeInfeasibleCheck.REFUTED -> consecutiveUnwidenedRefuted = 0
                 NodeInfeasibleCheck.UNWIDENED_REFUTED -> if (unwidenedEscalated) {
-                    forgetLiveBasis()
-                    solver.discardRetainedBasis()
+                    // Drop the stale pre-escalation warm basis, but keep fresh cold-built live factors and restart
+                    // the streak window when streak limiting is active so plunge descendants do not repeat cold
+                    // starts on every node.
                     basisDiscarded = true
+                    if (unwidenedInfeasibleStreakLimit == 0 || lastUsedWarm) {
+                        forgetLiveBasis()
+                        solver.discardRetainedBasis()
+                    } else {
+                        consecutiveUnwidenedRefuted = 0
+                    }
                 } else {
                     consecutiveUnwidenedRefuted++
                 }
@@ -408,12 +416,18 @@ internal class BnbNodeLpDriver(
                     forgetLiveBasis()
                     solver.discardRetainedBasis()
                     basisDiscarded = true
+                    consecutiveUnwidenedRefuted = 0
                 }
                 null -> Unit
             }
         } else if (solved.first == LpFloatTermination.OPTIMAL_CANDIDATE ||
             solved.first == LpFloatTermination.UNBOUNDED_CANDIDATE
         ) {
+            consecutiveUnwidenedRefuted = 0
+        } else if (needsRetry(solved.first, infeasibleCheck, escalateUnwidened = false)) {
+            forgetLiveBasis()
+            solver.discardRetainedBasis()
+            basisDiscarded = true
             consecutiveUnwidenedRefuted = 0
         }
         return NodeLpSolveOutcome(
