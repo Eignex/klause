@@ -1167,11 +1167,9 @@ internal class IncrementalBitVectorOpComponent(
         var cachedSmallValue: Long = 0L
         var cachedLargeWords: LongArray? = null
 
-        fun cachedBit(bitIndex: Int): Boolean = if (result.size <= Long.SIZE_BITS) {
-            ((cachedSmallValue ushr bitIndex) and 1L) != 0L
-        } else {
-            val words = checkNotNull(cachedLargeWords)
-            ((words[bitIndex ushr WORD_SHIFT] ushr (bitIndex and WORD_MASK)) and 1L) != 0L
+        fun cachedBit(bitIndex: Int): Boolean {
+            val word = cachedLargeWords?.get(bitIndex ushr WORD_SHIFT) ?: cachedSmallValue
+            return ((word ushr (bitIndex and WORD_MASK)) and 1L) != 0L
         }
     }
 
