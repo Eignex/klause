@@ -38,7 +38,7 @@ class IncrementalBitVectorOpComponentRegistrationTest {
     }
 
     @Test
-    fun `non-commutative and conditioned registrations allocate distinct results`() {
+    fun `non-commutative registration preserves operand order`() {
         val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
         component.configure(trueLiteral = 0)
         val lhs = intArrayOf(2, 4, 6, 8)
@@ -48,13 +48,42 @@ class IncrementalBitVectorOpComponentRegistrationTest {
 
         val subLr = component.registerOp(LazyBvOpKind.SUB, lhs, rhs, allocateLit = allocator)
         val subRl = component.registerOp(LazyBvOpKind.SUB, rhs, lhs, allocateLit = allocator)
-        val iteTrue = component.registerOp(LazyBvOpKind.ITE, lhs, rhs, condLit = 2, allocateLit = allocator)
-        val iteFalse = component.registerOp(LazyBvOpKind.ITE, lhs, rhs, condLit = 3, allocateLit = allocator)
-        val pred = component.registerOp(LazyBvOpKind.ULT, lhs, rhs, allocateLit = allocator)
 
         assertNotSame(subLr, subRl)
+    }
+
+    @Test
+    fun `ite registration distinguishes condition literals`() {
+        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
+        component.configure(trueLiteral = 0)
+        val lhs = intArrayOf(2, 4, 6, 8)
+        val rhs = intArrayOf(10, 12, 14, 16)
+        var nextVar = 10
+        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator { (nextVar++) shl 1 }
+
+        val iteTrue = component.registerOp(LazyBvOpKind.ITE, lhs, rhs, condLit = 2, allocateLit = allocator)
+        val iteFalse = component.registerOp(LazyBvOpKind.ITE, lhs, rhs, condLit = 3, allocateLit = allocator)
+
         assertNotSame(iteTrue, iteFalse)
+    }
+
+    @Test
+    fun `predicate registration allocates a single result bit`() {
+        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
+        component.configure(trueLiteral = 0)
+        val lhs = intArrayOf(2, 4, 6, 8)
+        val rhs = intArrayOf(10, 12, 14, 16)
+        var nextVar = 10
+        var allocations = 0
+        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
+            allocations++
+            (nextVar++) shl 1
+        }
+
+        val pred = component.registerOp(LazyBvOpKind.ULT, lhs, rhs, allocateLit = allocator)
+
         assertEquals(1, pred.size)
+        assertEquals(1, allocations)
     }
 
     @Test
