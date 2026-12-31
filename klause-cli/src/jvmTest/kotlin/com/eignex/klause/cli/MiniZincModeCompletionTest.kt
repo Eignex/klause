@@ -1,0 +1,57 @@
+package com.eignex.klause.cli
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.mode.MiniZincMode
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@RunWith(Parameterized::class)
+class MiniZincModeCompletionTest(private val engine: String, private val exact: Boolean) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0} exact={1}")
+        fun modes(): List<Array<Any>> = listOf("cp", "ls").flatMap { engine ->
+            listOf(false, true).map { exact -> arrayOf<Any>(engine, exact) }
+        }
+    }
+
+    @Test
+    fun `bounded int to float products should publish a source witness`() {
+        val source = sourceFile(
+            ".fzn",
+            """
+            var 1..2: n :: output_var;
+            var 1.0..2.0: nf :: output_var;
+            var 1.0..4.0: x :: output_var;
+            var 4.0..4.0: y :: output_var;
+            constraint int2float(n,nf);
+            constraint float_times(nf,x,y);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val context = RunContext(
+            CliOptions(
+                engine = this@MiniZincModeCompletionTest.engine,
+                exact = this@MiniZincModeCompletionTest.exact,
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
+        val session = MiniZincMode.newSession()
+        val solvable = session.load(source.absolutePath, context)
+        if (this@MiniZincModeCompletionTest.exact || this@MiniZincModeCompletionTest.engine == "ls") {
+            assertEquals(SourceRendering.FiniteCp, solvable.rendering)
+        }
+        val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
+
+        assertTrue("----------" in text.lines(), text)
+        assertFalse("=====UNKNOWN=====" in text.lines(), text)
+        assertTrue("y = 4.0;" in text.lines() || "y = 4;" in text.lines(), text)
+    }
+}

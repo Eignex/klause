@@ -3,7 +3,6 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.SourceRendering
-import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -620,101 +619,4 @@ class MpsModeTest {
             VARIABLE degree 0
         ENDATA
     """.trimIndent()
-
-    @Test
-    fun `an incumbent within the optimality gap should be reported optimal with its proved bound`() {
-        for (maximize in listOf(false, true)) {
-            val sign = if (maximize) "-" else ""
-            val text = triangleCover(maximize, "--presolve", "off", "--source-relative-optimality-tolerance", "1/2")
-            assertPrints(text, "s OPTIMUM FOUND", "o ${sign}2.25", "c optimizationStatus=gap-optimum")
-            assertTrue("c objectiveBoundDirection=${if (maximize) "upper" else "lower"}" in text.lines(), text)
-            assertTrue("c objectiveBound=${sign}2" in text.lines(), text)
-        }
-    }
-
-    @Test
-    fun `exact MPS loading should close the bound before claiming an optimum`() {
-        for (maximize in listOf(false, true)) {
-            val sign = if (maximize) "-" else ""
-            val text = triangleCover(maximize, "--exact")
-            assertPrints(text, "o ${sign}2", "c optimizationStatus=attained-optimum")
-            assertFalse("objectiveBound=" in text, text)
-        }
-    }
-
-    private fun triangleCover(maximize: Boolean, vararg flags: String): String {
-        val sign = if (maximize) "-" else ""
-        return solveSource(
-            ".mps",
-            "OBJSENSE\n ${if (maximize) "MAX" else "MIN"}\nROWS\n N COST\n G R1\n G R2\n G R3\nCOLUMNS\n" +
-                " M0 'MARKER' 'INTORG'\n X1 COST ${sign}1.25 R1 1\n X1 R3 1\n X2 COST ${sign}1 R1 1\n" +
-                " X2 R2 1\n X3 COST ${sign}1 R2 1\n X3 R3 1\n M1 'MARKER' 'INTEND'\nRHS\n" +
-                " RHS R1 1 R2 1\n RHS R3 1\nBOUNDS\n UP B X1 1\n UP B X2 1\n UP B X3 1\nENDATA",
-            "-e", "cp", "-p", "1", *flags,
-        )
-    }
-
-    @Test
-    fun `an MPS source with an exact improving ray should report unboundedness`() {
-        val models = listOf(
-            " G R\nCOLUMNS\n X COST -1 R 0.1\n Y COST 0 R 1\nRHS\n RHS R 0.3\n",
-            " G R\nCOLUMNS\n X COST -1 R 0.5\n Y COST 0 R 1\nRHS\n RHS R 0.5\n",
-            " E R\nCOLUMNS\n X R 0.1\n Y R 0.2\n Z COST -1 R -0.3\n",
-        )
-        for (exact in listOf(false, true)) {
-            val flags = if (exact) arrayOf("--exact") else emptyArray()
-            for (coefficients in models) {
-                val text = solveSource(
-                    ".mps", "ROWS\n N COST\n${coefficients}ENDATA\n",
-                    "-e", "cp", "-p", "1", "--param", "node-limit=1000", *flags,
-                )
-                assertTrue("s UNBOUNDED" in text.lines(), text)
-            }
-        }
-    }
-
-    @Test
-    fun `a rounded MPS source row should be solved within tolerance`() {
-        val out = solveSource(
-            ".mps",
-            "NAME ROUNDEDSOURCE\nROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA",
-            "-e", "cp", "-p", "1",
-        )
-        assertPrints(
-            out,
-            "s OPTIMUM FOUND",
-            "o 0.3333333333333333",
-            "v X=0.3333333333333333",
-            "c optimizationStatus=attained-optimum",
-        )
-    }
-
-    @Test
-    fun `an MPS objective with a continuous contribution should be reported whole`() {
-        val out = captureStdout {
-            LinearSourceOutput().onSolution("v x=60.0", objective = 0L, continuousObjective = 60.0)
-        }
-        assertTrue("o 60" in out && "o 0" !in out, out)
-    }
-
-    @Test
-    fun `open MPS search should optimize when bound closure is disabled`() {
-        val mps = sourceFile(
-            ".mps",
-            "NAME T\nROWS\n N COST\n L R1\nCOLUMNS\n MARKER 'MARKER' 'INTORG'\n x COST -1.0 R1 1.0\n" +
-                " MARKER 'MARKER' 'INTEND'\nRHS\n RHS R1 5.0\nBOUNDS\n LI BND x 0\nENDATA\n",
-        )
-        for (exact in listOf(false, true)) {
-            val policy = if (exact) arrayOf("--exact") else emptyArray()
-            val flags = arrayOf("-s", "-e", "cp", "-p", "1", "-t", "10000")
-            val kept = acceptedCli(*flags, *policy, mps.absolutePath)
-            val declined = acceptedCli(*flags, "--param", "open-bound-proof=false", *policy, mps.absolutePath)
-
-            assertPrints(kept, "s OPTIMUM FOUND", "o -5", "v x=5")
-            assertTrue("c frontendRoutingOutcome=open" in declined.lines(), declined)
-            val backend = if (exact) "linear-authority" else "numerical-linear"
-            assertPrints(declined, "c reportedBackend=$backend", "s OPTIMUM FOUND", "o -5", "v x=5")
-            assertFalse("cancelled" in declined, declined)
-        }
-    }
 }

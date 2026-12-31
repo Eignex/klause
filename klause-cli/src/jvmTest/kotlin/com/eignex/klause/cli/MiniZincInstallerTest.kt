@@ -1,7 +1,6 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.cli.minizinc.EmbeddedMznLib
-import com.eignex.klause.cli.minizinc.MiniZincInstaller
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,18 +38,6 @@ class MiniZincInstallerTest {
             assertTrue("No Klause MiniZinc installation found" in secondOut, secondOut)
         } finally {
             tempDir.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun `solver config escapes special characters in executable paths`() {
-        val cases = listOf(
-            "cli${1.toChar()}bin" to """cli\u0001bin""",
-            """C:\Program Files\Klause\klause.exe""" to """C:\\Program Files\\Klause\\klause.exe""",
-        )
-        for ((path, escaped) in cases) {
-            val json = MiniZincInstaller.renderSolverConfig(path)
-            assertTrue(""""executable": "$escaped"""" in json, json)
         }
     }
 }

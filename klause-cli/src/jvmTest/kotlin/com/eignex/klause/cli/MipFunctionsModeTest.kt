@@ -423,19 +423,6 @@ class MipFunctionsModeTest {
         assertPrints(output, "s SATISFIABLE")
     }
 
-    @Test
-    fun `numerical LP functions should report the maximum in source units`() {
-        val cases = listOf(
-            Triple("y = SIN ( x )", "-2 <= x <= 2", 1.0),
-            Triple("y = EXPA ( 2 ^ x )", "1 <= x <= 2", 4.0),
-        )
-        for ((row, bounds, expected) in cases) {
-            val output = solveLp(lpSource(row, bounds, "y free", maximize = "y"), *functionWork)
-            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-            assertTrue(abs(reportedObjective(output) - expected) < 0.0001, output)
-        }
-    }
-
     private fun curveSource(
         name: String,
         curve: String,

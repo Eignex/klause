@@ -1,0 +1,63 @@
+package com.eignex.klause.cli
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.sourceSolvable
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.smtlib.smtRealValue
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.numbers.BigFraction
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(Parameterized::class)
+class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "maximize={0}")
+        fun variants(): List<Array<Boolean>> = listOf(arrayOf(false), arrayOf(true))
+    }
+
+    @Test
+    fun `open local search should publish its exact cost before incomplete terminal reporting`() {
+        val model = oneThirdModel(numBoolVars = 0)
+        val original = LinearObjective(realCoefficients = doubleArrayOf(1.0), constant = 7)
+        val context = RunContext(
+            CliOptions(
+                engine = "ls",
+                parallel = 1,
+                engineParams = listOf("max-flips=12"),
+            ),
+        )
+        val solvable = sourceSolvable(model, if (maximize) original.negated() else original, maximize, context,
+            { "" }, { it.smtRealValue(0) })
+        val values = mutableListOf<BigFraction>()
+        val output = object : RecordingOutput(SmtLibOutput()) {
+            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
+                assertNull(verdictContext)
+                assertTrue("(/ 1.0 3.0)" in rendered, rendered)
+                values += assertIs<SourceValue.Rational>(objective).value
+                return true
+            }
+            override fun onVerdictContext(context: VerdictContext) {
+                assertEquals(false, context.completePool)
+                super.onVerdictContext(context)
+            }
+        }
+
+        SolveCore.solve(solvable, context, output)
+
+        assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()), values)
+        assertNotNull(output.verdictContext)
+        assertEquals(Verdict.BEST_FOUND, output.verdict)
+    }
+}

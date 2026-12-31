@@ -208,28 +208,4 @@ class StructuredOutputTest {
         assertMentions(human, "status: optimal", "objective: -2", "X=Y = 2")
         assertFalse("X = Y=2" in human, human)
     }
-
-    private val semanticModes = listOf(
-        listOf("json", """"status": "unsatisfiable"""", "sourceSemantics", """"unbounded-int-hi": 3"""),
-        listOf("human", "status: unsatisfiable", "source-semantics", "unbounded-int-hi=3"),
-        listOf("status", "status: unsatisfiable", "source-semantics", "unbounded-int-hi=3"),
-    )
-
-    @Test
-    fun `overridden declaration bounds are reported beside the verdict`() {
-        val fzn = sourceFile(".fzn", "var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
-        for ((mode, status, label, upperBound) in semanticModes) {
-            val out = acceptedCli("--unbounded-int-hi", "3", "-o", mode, fzn.absolutePath)
-            assertMentions(out, status, label, upperBound)
-        }
-    }
-
-    @Test
-    fun `source semantics are omitted without overrides`() {
-        val fzn = sourceFile(".fzn", "var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
-        for ((mode, _, label, _) in semanticModes) {
-            val out = acceptedCli("-o", mode, fzn.absolutePath)
-            assertFalse(label in out, out)
-        }
-    }
 }

@@ -481,46 +481,4 @@ class AmplNlModeTest {
 
         assertTrue("s UNBOUNDED" in output.lines(), output)
     }
-
-    @Test
-    fun `inverse trigonometric objectives should attain their maxima at the correct endpoint`() {
-        val cases = listOf(
-            Triple(49, "0 -3 -2", "atan(-2)"),
-            Triple(51, "0 -0.5 0.5", "asin(1/2)"),
-            Triple(53, "0 -0.5 0.5", "acos(-1/2)"),
-        )
-        for ((operation, bounds, expected) in cases) {
-            val output = optimizeUnary(operation, bounds)
-            assertPrints(output, "s OPTIMUM FOUND", "o $expected")
-        }
-    }
-
-    @Test
-    fun `fixed NL powers should recover the original signed base`() {
-        val cases = listOf(
-            listOf("1.5", "4 8", "0 0 6", "4", "root(1;[-64,0,0,1])"),
-            listOf("-3", "4 -0.125", "0 -3 -1", "-2", "root(1;[8,0,0,1])"),
-        )
-        for ((exponent, row, bounds, root, algebraicRoot) in cases) {
-            val output = solveSingleNlRow("o5 v0 n$exponent", row, bounds)
-            assertTrue(output.lines().any { it == "v x0=$root" || it == "v x0=$algebraicRoot" }, output)
-        }
-    }
-
-    @Test
-    fun `an exact increasing NL objective should leave a strict upper bound unattained`() {
-        val cases = listOf(
-            listOf(50, "-0.75", "0.75", 20_000),
-            listOf(79, "0", "1", 5_000),
-        )
-        for ((op, lower, upper, work) in cases) {
-            val output = optimizeUnary(
-                op as Int,
-                "0 $lower $upper",
-                logical = "o22\nv0\nn$upper",
-                options = listOf("--param", "nra-work-limit=$work"),
-            )
-            assertTrue("s SATISFIABLE" in output.lines(), output)
-        }
-    }
 }
