@@ -21,12 +21,10 @@ internal fun prepareNumericalQuadraticSource(
     quadratic: QuadraticSourceProblem,
     stop: ExecutionControl,
     onLpStats: ((LpStats) -> Unit)?,
-): SourceRouteSelection {
+): PreparedSourceInvocation {
     if (request.objective != null || request.quadraticObjective != null) {
         throw PipelineConfigException("a quadratic source binds its original objective in the source snapshot")
     }
-    fun interrupted(): SourceRouteSelection =
-        SourceRouteSelection(request, request.declined(), stop)
     val source = quadratic.linearized
     if (quadratic.isAffineMipSource) {
         return prepareLinearSource(request, source, stop, onLpStats, quadratic)
@@ -34,12 +32,12 @@ internal fun prepareNumericalQuadraticSource(
     val lowered = lowerQuadraticSource(
         quadratic, quadratic.working, request.source.settings, stop,
         numerical = quadratic.semantics.relaxesFeasibility,
-    ) ?: return interrupted()
+    ) ?: return request.declinedInvocation(stop)
     val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
         SourceFunctionResult(function.result, function.expected)
     }
     val functionReals = functionResults.mapNotNull { function ->
-        if (stop.stoppedAfter()) return interrupted()
+        if (stop.stoppedAfter()) return request.declinedInvocation(stop)
         val result = lowered.columns[function.result]
         val expected = lowered.columns[function.expected]
         if (Term.isReal(result) && Term.isReal(expected)) Term.realVar(result) to Term.realVar(expected) else null
@@ -57,9 +55,7 @@ internal fun prepareNumericalQuadraticSource(
                 extension.hasRealComparison { !source.variableValues[it].integer }
         }
     val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals)
-    fun unsupportedRows() = SourceRouteSelection(
-        request, request.declined(TerminationReason.Unsupported), stop, prepared,
-    )
+    fun unsupportedRows() = request.declinedInvocation(stop, TerminationReason.Unsupported, linearSource = prepared)
     if (!hasRealLogic && !view.model.finiteRowsSupported(exactIntegerRows = true)) return unsupportedRows()
     val projections = request.providers.prepare(view.model)
     // The open numerical lane can find an interior point for a strict real comparison.
@@ -70,11 +66,11 @@ internal fun prepareNumericalQuadraticSource(
         routeLinearToTheory = hasRealLogic || hasConstantExponential,
         spatialSource = quadratic.takeIf { hasSpatialFunctions },
     )
-    if (stop()) return interrupted()
+    if (stop()) return request.declinedInvocation(stop)
     if (hasRealLogic && route is SourceProblemRoute.Finite &&
         !view.model.finiteRowsSupported(exactIntegerRows = true)
     ) return unsupportedRows()
-    return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
+    return PreparedSourceInvocation(request, prepared.bind(route), stop, prepared)
 }
 
 internal val QuadraticSourceProblem.isAffineMipSource: Boolean

@@ -7,12 +7,12 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
-import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.reconstructing
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 
@@ -60,19 +60,9 @@ internal class NumberedExecution(
         }
     }
 
-    fun publish(callbacks: FiniteSolveCallbacks): FiniteSolveCallbacks = FiniteSolveCallbacks(
-        { sample ->
-            if (enumerate) emit(sample, callbacks) else callbacks.onSample(scope.lift(sample))
-        },
-        { improvement ->
-            callbacks.onImprovement(
-                FiniteSolveImprovement(
-                    scope.lift(improvement.sample), improvement.workerLabel,
-                    improvement.elapsedMs, improvement.objective,
-                ),
-            )
-        },
-    )
+    fun publish(callbacks: FiniteSolveCallbacks): FiniteSolveCallbacks =
+        if (enumerate) callbacks.reconstructing(scope::lift) { emit(it, callbacks) }
+        else callbacks.reconstructing(scope::lift)
 
     private fun emit(sample: Sample, callbacks: FiniteSolveCallbacks) {
         val limit = request.solutionCap ?: Long.MAX_VALUE

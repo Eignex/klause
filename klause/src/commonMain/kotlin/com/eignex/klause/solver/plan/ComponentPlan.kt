@@ -262,14 +262,16 @@ class ComponentPlan internal constructor(
         if (appended) {
             val selected = source.factors.last()
             val replacement = spec.factors.last()
+            val selectedConstants = (selected as? Linear)?.constants
+            val replacementConstants = (replacement as? Linear)?.constants
             require(selected is Linear &&
                 replacement is Linear &&
                 selected.isPlainIntegerRow && replacement.isPlainIntegerRow &&
                 selected.op == replacement.op && selected.vars.contentEquals(replacement.vars) &&
-                selected.constants is IntegralConstants &&
-                replacement.constants is IntegralConstants &&
+                selectedConstants is IntegralConstants &&
+                replacementConstants is IntegralConstants &&
                 selected.vars.indices.all { k ->
-                    selected.constants.exactCoeff(k) == replacement.constants.exactCoeff(k)
+                    selectedConstants.exactCoeff(k) == replacementConstants.exactCoeff(k)
                 }
             ) { "objective round must retain the planned row's columns and coefficients" }
         }
