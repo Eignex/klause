@@ -108,7 +108,7 @@ class CoveragePolicyTest {
                 val claim = checkNotNull(scheduler.claim(0))
                 val stats = if (claim.arm == 0) SolveStats(lp = lp) else null
                 if (case == "used-cuts" && claim.arm == 0) scheduler.credit(0, Signal.CutUses, 1.0)
-                scheduler.settle(claim, stats, claim.initialProbe, claim.sliceWork, false, false)
+                scheduler.settle(SegmentOutcome(claim, claim.initialProbe, claim.sliceWork, null), stats)
                 scheduler.finish(claim, 0L)
             }
             val expectedArm = if (case == "opening-stalled" || case == "unused-cuts") 1 else 0
@@ -393,7 +393,7 @@ class CoveragePolicyTest {
             val followUpStats = SolveStats(
                 ls = LocalSearchStats(moves = SumResult(20.0), incumbentViolation = if (peerImproves) 50.0 else 100.0),
             )
-            scheduler.settle(followUp, followUpStats, false, followUp.sliceWork, false, false)
+            scheduler.settle(SegmentOutcome(followUp, false, followUp.sliceWork, null), followUpStats)
             scheduler.paused(followUp, openingConsumedSlice = true, noMoves = false)
             scheduler.finish(followUp, 0L)
 
@@ -538,7 +538,7 @@ class CoveragePolicyTest {
                         else -> SolveStats(lp = secondLp)
                     }
                     if (turn == 0 && claim.arm == 0) scheduler.credit(0, Signal.CutUses, 1.0)
-                    scheduler.settle(claim, stats, claim.initialProbe, claim.sliceWork, false, false)
+                    scheduler.settle(SegmentOutcome(claim, claim.initialProbe, claim.sliceWork, null), stats)
                     scheduler.finish(claim, 0L)
                 }
                 assertEquals(if (stalled) 1 else 0, checkNotNull(scheduler.claim(0)).arm)

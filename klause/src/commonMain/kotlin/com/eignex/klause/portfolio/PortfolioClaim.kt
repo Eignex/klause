@@ -43,6 +43,7 @@ internal class PortfolioClaim(
     var checkingNanos = 0L
     var closedProof = false
     var acceptedIncumbents = 0L
+    val incumbentProgress: Boolean get() = improved || acceptedIncumbents > 0L
     var materializationNanos = 0L
     var initializationNanos = 0L
     var initializationWork = 0L

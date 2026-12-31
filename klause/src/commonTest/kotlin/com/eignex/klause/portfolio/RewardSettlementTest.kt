@@ -42,7 +42,7 @@ class RewardSettlementTest {
         val claim = checkNotNull(if (arm == null) claim(0) else claim(0) { it == arm })
         clock += (millis ?: claim.sliceMillis).milliseconds
         if (creditSignal != null) credit(claim.arm, creditSignal, creditAmount)
-        val result = settle(claim, stats, newSearch ?: claim.probing, work ?: claim.sliceWork, false, false)
+        val result = settle(SegmentOutcome(claim, newSearch ?: claim.probing, work ?: claim.sliceWork, null), stats)
         if (finishTurn) finish(claim, claim.started.elapsedNow().inWholeNanoseconds)
         return claim to result
     }
@@ -206,7 +206,7 @@ class RewardSettlementTest {
             s2.startImprovementPhase()
             val turn = checkNotNull(s2.claim(0) { it == 0 })
             clock2 += duration.milliseconds
-            s2.settle(turn, null, true, turn.fullSliceWork, false, false)
+            s2.settle(SegmentOutcome(turn, true, turn.fullSliceWork, null), null)
             s2.finish(turn, turn.started.elapsedNow().inWholeNanoseconds)
             checkNotNull((bandit.exportState() as DiscountedThompsonState).failures)[0]
         }

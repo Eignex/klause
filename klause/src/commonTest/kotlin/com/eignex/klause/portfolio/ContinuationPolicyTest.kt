@@ -132,7 +132,7 @@ class ContinuationPolicyTest {
             scheduler.endFeasibilityCoverage()
             scheduler.incumbentImproved(1)
             scheduler.startImprovementPhase()
-            scheduler.settle(probe, null, true, probe.sliceWork, false, false)
+            scheduler.settle(SegmentOutcome(probe, true, probe.sliceWork, null), null)
             scheduler.finish(probe, 0L)
             assertEquals(if (faulted) 0 else 1, checkNotNull(scheduler.claim(0)).arm)
         }

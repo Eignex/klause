@@ -409,14 +409,7 @@ internal fun PortfolioScheduler.runTurn(
     claim.preparing = preparing
     beforeSettle(claim)
     if (creditSignal != null) credit(creditArm ?: claim.arm, creditSignal, 1.0)
-    val settlement = settle(
-        claim,
-        stats,
-        newSearch = newSearch,
-        work = work ?: claim.sliceWork,
-        failed = false,
-        initializationCancelled = false,
-    )
+    val settlement = settle(SegmentOutcome(claim, newSearch, work ?: claim.sliceWork, null), stats)
     afterSettle(claim)
     finish(claim, 0L)
     return settlement

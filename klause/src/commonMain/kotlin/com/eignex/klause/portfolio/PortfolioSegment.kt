@@ -47,7 +47,17 @@ internal abstract class PortfolioSegment<H : ResumableHandle, R : Any> {
     abstract fun retiring()
 }
 
-internal class SegmentOutcome<H>(val handle: H?, val opening: Boolean, val work: Long, val failure: Throwable?) {
+internal class SegmentOutcome<H : ResumableHandle>(
+    val claim: PortfolioClaim,
+    val opening: Boolean,
+    val work: Long,
+    val handle: H?,
+    val failure: Throwable? = null,
+    var turnInterrupted: Boolean = false,
+) {
     // An engine stopped while it was still opening has spent work without failing.
-    val failed: Boolean get() = failure != null && failure !is SearchInitializationCancelled
+    val initializationCancelled: Boolean get() = failure is SearchInitializationCancelled
+    val failed: Boolean get() = failure != null && !initializationCancelled
+    val completed: Boolean get() = failure == null && !turnInterrupted && claim.fault == null
+    val stalled: Boolean get() = completed && !claim.improved && claim.acceptedIncumbents == 0L
 }

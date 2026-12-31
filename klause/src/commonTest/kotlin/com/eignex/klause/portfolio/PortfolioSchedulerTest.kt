@@ -32,7 +32,7 @@ class PortfolioSchedulerTest {
         }
         return List(count) {
             checkNotNull(scheduler.claim(0)).also { c ->
-                scheduler.settle(c, null, c.initialProbe, c.sliceWork, false, false)
+                scheduler.settle(SegmentOutcome(c, c.initialProbe, c.sliceWork, null), null)
                 scheduler.finish(c, 0L)
             }
         }
@@ -61,14 +61,7 @@ class PortfolioSchedulerTest {
         val scheduler = testScheduler(twoComplete, preparing = true)
         repeat(3) {
             val c = checkNotNull(scheduler.claim(0))
-            scheduler.settle(
-                c,
-                null,
-                newSearch = c.initialProbe,
-                work = 10L,
-                failed = false,
-                initializationCancelled = false,
-            )
+            scheduler.settle(SegmentOutcome(c, c.initialProbe, 10L, null), null)
             if (c.arm == 1) scheduler.paused(c, openingConsumedSlice = false, noMoves = false)
             scheduler.finish(c, 0L)
         }
@@ -84,7 +77,7 @@ class PortfolioSchedulerTest {
         val settings = SchedulerSettings(testSliceLimits, TestTimeSource(), lanes = 1, workScheduled = true)
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
         val proof = checkNotNull(scheduler.claim(0))
-        scheduler.settle(proof, null, true, 10L, false, false)
+        scheduler.settle(SegmentOutcome(proof, true, 10L, null), null)
         scheduler.finish(proof, 0L)
         scheduler.endFeasibilityCoverage()
         scheduler.incumbentImproved()
@@ -92,7 +85,7 @@ class PortfolioSchedulerTest {
         val peer = checkNotNull(scheduler.claim(0))
         peer.improved = true
         snapshots[peer.arm] = ArmSnapshot(canContinuePreparation = true)
-        scheduler.settle(peer, null, true, 10L, false, false)
+        scheduler.settle(SegmentOutcome(peer, true, 10L, null), null)
         scheduler.paused(peer, openingConsumedSlice = false, noMoves = false)
         scheduler.finish(peer, 0L)
 
@@ -107,7 +100,7 @@ class PortfolioSchedulerTest {
         scheduler.startImprovementPhase()
         scheduler.runTurn(1, newSearch = true, work = 10L)
         val failed = checkNotNull(scheduler.claim(0) { it == 0 })
-        scheduler.settle(failed, null, true, 0L, failed = true, initializationCancelled = false)
+        scheduler.settle(SegmentOutcome(failed, true, 0L, null, IllegalStateException()), null)
         retired[failed.arm] = true
         scheduler.finish(failed, 0L)
 
@@ -128,12 +121,12 @@ class PortfolioSchedulerTest {
             snapshots[0] = ArmSnapshot(hasResumableSearch = true, canResumeDecisions = true)
             repeat(2) { budget.spend() }
             scheduler.recordAcceptedImprovement(productive)
-            scheduler.settle(productive, null, true, 2L, false, false)
+            scheduler.settle(SegmentOutcome(productive, true, 2L, null), null)
             if (closed) scheduler.handleClosed(productive.arm)
             scheduler.finish(productive, 0L)
             val peer = checkNotNull(scheduler.claim(0))
             repeat(5) { budget.spend() }
-            scheduler.settle(peer, null, true, 5L, false, false)
+            scheduler.settle(SegmentOutcome(peer, true, 5L, null), null)
             scheduler.finish(peer, 0L)
 
             assertEquals(if (closed) peer.arm else productive.arm, checkNotNull(scheduler.claim(0)).arm)
@@ -151,7 +144,7 @@ class PortfolioSchedulerTest {
         scheduler.startImprovementPhase()
         val claim = checkNotNull(scheduler.claim(0))
         claim.hadIncumbent = true
-        val settlement = scheduler.settle(claim, null, true, Long.MAX_VALUE, false, false)
+        val settlement = scheduler.settle(SegmentOutcome(claim, true, Long.MAX_VALUE, null), null)
 
         assertEquals(claim.arm, settlement.retirement?.arm)
         assertTrue(roster.free(claim.arm))
@@ -166,7 +159,7 @@ class PortfolioSchedulerTest {
             val c = checkNotNull(scheduler.claim(0, cap))
             assertEquals(expectedArm, c.arm)
             assertEquals(expectedSlice, c.sliceWork)
-            scheduler.settle(c, null, newSearch, work, false, false, turnInterrupted = interrupted)
+            scheduler.settle(SegmentOutcome(c, newSearch, work, null, turnInterrupted = interrupted), null)
             scheduler.finish(c, 0L)
         }
         step(0, 100L, 20L, newSearch = true, interrupted = true)
@@ -188,7 +181,7 @@ class PortfolioSchedulerTest {
         fun stepExpect(expected: Int, work: Long) {
             val c = checkNotNull(scheduler.claim(0))
             assertEquals(expected, c.arm)
-            scheduler.settle(c, null, false, work, false, false)
+            scheduler.settle(SegmentOutcome(c, false, work, null), null)
             scheduler.finish(c, 0L)
         }
         stepExpect(0, 20L)
@@ -211,7 +204,7 @@ class PortfolioSchedulerTest {
         val lpCommitted = LpStatsSink().also { it.observeCheckedVariableCommit() }.snapshot()
         repeat(3) {
             val c = checkNotNull(scheduler.claim(0))
-            scheduler.settle(c, if (c.arm == 0) SolveStats(lp = lpCommitted) else null, true, 10L, false, false)
+            scheduler.settle(SegmentOutcome(c, true, 10L, null), if (c.arm == 0) SolveStats(lp = lpCommitted) else null)
             scheduler.finish(c, 1L)
         }
         assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
@@ -232,7 +225,7 @@ class PortfolioSchedulerTest {
         scheduler.startImprovementPhase()
         repeat(3) {
             val c = checkNotNull(scheduler.claim(0))
-            scheduler.settle(c, null, true, 10L, false, false)
+            scheduler.settle(SegmentOutcome(c, true, 10L, null), null)
             scheduler.finish(c, 1L)
         }
         assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
@@ -248,11 +241,11 @@ class PortfolioSchedulerTest {
         repeat(6) { parallel.runTurn() }
 
         val initialParallel = checkNotNull(parallel.claim(0))
-        parallel.settle(initialParallel, null, false, initialParallel.sliceWork, false, false)
+        parallel.settle(SegmentOutcome(initialParallel, false, initialParallel.sliceWork, null), null)
         parallel.finish(initialParallel, 0L)
         val midRound = checkNotNull(parallel.claim(0))
         assertEquals(initialParallel.sliceWork, midRound.sliceWork)
-        parallel.settle(midRound, null, false, midRound.sliceWork, false, false)
+        parallel.settle(SegmentOutcome(midRound, false, midRound.sliceWork, null), null)
         parallel.finish(midRound, 0L)
         repeat(2) { parallel.runTurn() }
         repeat(2) { single.runTurn() }
@@ -274,7 +267,7 @@ class PortfolioSchedulerTest {
         val scheduler = testScheduler(arms, limits = compact)
         val first = checkNotNull(scheduler.claim(0))
         assertEquals(0, first.arm)
-        scheduler.settle(first, null, true, first.sliceWork, false, false)
+        scheduler.settle(SegmentOutcome(first, true, first.sliceWork, null), null)
         scheduler.finish(first, 0L)
 
         assertEquals(2, checkNotNull(scheduler.claim(0)).arm)

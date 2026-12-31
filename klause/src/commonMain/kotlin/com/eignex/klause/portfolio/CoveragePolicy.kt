@@ -121,7 +121,10 @@ internal class CoveragePolicy(
         }
     }
 
-    fun charge(claim: PortfolioClaim, work: Long, failed: Boolean): Long {
+    fun charge(outcome: SegmentOutcome<*>): Long {
+        val claim = outcome.claim
+        val work = outcome.work
+        val failed = outcome.failed
         val arm = claim.arm
         siblingWork[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - siblingWork[arm])
         initialCoreCoverage[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - initialCoreCoverage[arm])
@@ -140,7 +143,7 @@ internal class CoveragePolicy(
             arm !in settings.incumbentProbeArms && !failed && !preparationOnly &&
             !claim.turnCapped && claim.fault == null
         pendingObservableArm = if (observableEligible) arm else -1
-        pendingIncompleteImproved = claim.improved || claim.acceptedIncumbents > 0L
+        pendingIncompleteImproved = claim.incumbentProgress
         settings.diagnostics?.onEvent?.invoke(
             PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed),
         )
@@ -333,24 +336,18 @@ internal class CoveragePolicy(
         stalledReservedLp = slowSolve && !freshDeduction
     }
 
-    @Suppress("LongParameterList")
-    fun shouldRetireDedicatedIncomplete(
-        arm: Int,
-        claim: PortfolioClaim,
-        eligibleArms: List<Int>,
-        failed: Boolean,
-        initializationCancelled: Boolean,
-        turnInterrupted: Boolean,
-    ): Boolean {
+    fun dedicatedRetirement(outcome: SegmentOutcome<*>, eligibleArms: List<Int>): ArmRetirement? {
+        val claim = outcome.claim
+        val arm = claim.arm
         val candidate = settings.lanes > 1 && workers[arm].family.observable &&
-            arm !in settings.incumbentProbeArms && !failed && !initializationCancelled && !turnInterrupted &&
-            claim.fault == null && !claim.improved && claim.acceptedIncumbents == 0L && !claim.preparing &&
+            arm !in settings.incumbentProbeArms && outcome.stalled && !claim.preparing &&
             !(workers[arm].family == ArmFamily.Lns && incumbentElapsed == null) &&
             armStaleSegments[arm] >= DEDICATED_INCOMPLETE_RETIRE_SEGMENTS
-        if (!candidate) return false
+        if (!candidate) return null
         val activeArms = eligibleArms.count { !roster.retired(it) && !workers[it].auxiliaryProof }
-        return activeArms <= settings.lanes &&
-            eligibleArms.any { other -> other != arm && eligibleTaperBeneficiary(other, requireFree = false) }
+        if (activeArms > settings.lanes) return null
+        val beneficiary = eligibleArms.any { it != arm && eligibleTaperBeneficiary(it, requireFree = false) }
+        return if (beneficiary) ArmRetirement(arm, "incomplete-stalled") else null
     }
 
     private fun observeIncompleteProgress(arm: Int, progressed: Boolean) {

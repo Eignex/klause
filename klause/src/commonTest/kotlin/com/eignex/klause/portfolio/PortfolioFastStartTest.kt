@@ -277,7 +277,7 @@ class PortfolioFastStartTest {
                     c.preparing = true
                     c.preparationPendingAfter = true
                 }
-                scheduler.settle(c, null, c.initialProbe, stepWork, false, false, turnInterrupted = true)
+                scheduler.settle(SegmentOutcome(c, c.initialProbe, stepWork, null, turnInterrupted = true), null)
                 scheduler.finish(c, 0L)
             }
             assertTrue(target in claimed, "preparing=$preparing")

@@ -435,7 +435,7 @@ class PortfolioSchedulerLpRetirementTest {
         assertEquals(0, firstClaim.arm)
         assertTrue(!firstClaim.whole)
         assertNull(
-            lpScheduler.settle(firstClaim, stalledTree, true, firstClaim.sliceWork, false, false).retirement,
+            lpScheduler.settle(SegmentOutcome(firstClaim, true, firstClaim.sliceWork, null), stalledTree).retirement,
         )
         lpScheduler.finish(firstClaim, 0L)
         repeat(LP_UNPRODUCTIVE_SEGMENTS - 2) { assertNull(lpScheduler.runTurn(0, stalledTree, work = 10L).retirement) }

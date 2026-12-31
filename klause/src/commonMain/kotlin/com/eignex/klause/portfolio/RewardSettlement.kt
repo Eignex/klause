@@ -89,7 +89,8 @@ internal class RewardSettlement(
         if (stats != null) observer.observe(ledgerFor(arm), arm, stats, creditViolation = !improving)
     }
 
-    fun settle(claim: PortfolioClaim, work: Long, paidWork: Long, failed: Boolean): PortfolioProgress {
+    fun settle(outcome: SegmentOutcome<*>, paidWork: Long): PortfolioProgress {
+        val claim = outcome.claim
         val arm = claim.arm
         val account = ledgerFor(arm)
         val credit = account.pendingCreditOf(arm)
@@ -97,8 +98,8 @@ internal class RewardSettlement(
         val earned = account.settle(arm, if (timedObservable) nanos else paidWork)
         val settled = PortfolioProgress(arm,
             if (claim.closedProof) PortfolioPhase.PROOF_CLOSURE else claim.selectedPhase,
-            work, nanos, claim.verificationWork,
-            claim.improved, failed, credit, earned,
+            outcome.work, nanos, claim.verificationWork,
+            claim.improved, outcome.failed, credit, earned,
             acceptedIncumbents = claim.acceptedIncumbents, refuted = claim.fault != null,
             checkingNanos = claim.checkingNanos, initializationNanos = claim.initializationNanos,
             initializationWork = claim.initializationWork,
@@ -113,13 +114,8 @@ internal class RewardSettlement(
             require(it.isFinite() && it in 0.0..1.0) { "portfolio reward must be finite and in [0, 1]" }
         }
 
-    fun update(
-        claim: PortfolioClaim,
-        progress: PortfolioProgress,
-        paidWork: Long,
-        reward: Double,
-        initializationCancelled: Boolean,
-    ) {
+    fun update(outcome: SegmentOutcome<*>, progress: PortfolioProgress, paidWork: Long, reward: Double) {
+        val claim = outcome.claim
         val arm = claim.arm
         // Weight every arm in the same unit that `settle` scores its rate in: elapsed nanos in timed mixed runs,
         // work units otherwise, so fast complete arms are not penalized more heavily per second than slow peers.
@@ -130,7 +126,7 @@ internal class RewardSettlement(
         val weight = if (progress.failed) 1.0 else (spent.toDouble() / full.coerceAtLeast(1L)).coerceIn(0.0, 1.0)
         updateArm(arm, reward, weight)
         val family = policyFamily(arm)
-        val unstartedObservable = family.observable && (claim.preparing || initializationCancelled)
+        val unstartedObservable = family.observable && (claim.preparing || outcome.initializationCancelled)
         if (!unstartedObservable && (reward > 0.0 || !claim.turnCapped || spent >= full)) {
             families.record(
                 family,
