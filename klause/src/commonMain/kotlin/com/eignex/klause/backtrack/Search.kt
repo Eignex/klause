@@ -42,7 +42,7 @@ import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.runFinally
+import com.eignex.klause.util.runAll
 import com.eignex.util.arrays.emptyIntArray
 
 // Null when there is no assumption layer or no level was touched.
@@ -160,6 +160,7 @@ internal class CpSatisfactionTraversal(
     private val relaxation: BacktrackRelaxationProvider? =
         relaxationProvider ?: params.relaxation?.runtimeHandle()?.provider
     private val resources = SearchInvocationResources()
+    private val relaxationResources = ArrayList<BacktrackSearchResource>()
     private var activeSink: SolveStatsSink? = sink
     private var rootInitializationInterrupted = false
     private val finite = FiniteTraversal(
@@ -189,11 +190,10 @@ internal class CpSatisfactionTraversal(
         tuning = tuning,
     )
     private val completion: BacktrackCompletion
-    private val completionResource: BacktrackSearchResource?
     private var run: SearchRun? = null
     private var sharedSession: SearchSession? = null
     private val executionControls: SearchExecutionControlAdapter
-    private val rootRelaxation: BacktrackFeasibilityRelaxation?
+    private var rootRelaxation: BacktrackFeasibilityRelaxation? = null
     private var rootPrepared = false
     private var initialization: Iterator<ComponentResult?>? = null
     private var deferredRoot = false
@@ -220,14 +220,21 @@ internal class CpSatisfactionTraversal(
                     BacktrackCompletionRequest(problem, cp, params, sink, propagationCancellation, slice),
                 ) ?: BacktrackCompletion.UnsupportedReal
             }
-            completionResource = completion.searchResource?.let(resources::own)
-            rootRelaxation = relaxation?.openFeasibility(
+            completion.searchResource?.let {
+                resources.own(it)
+                relaxationResources.add(it)
+            }
+            val feasibility = relaxation?.openFeasibility(
                 BacktrackFeasibilityRequest(problem, cp, params, sink),
-            )?.let(resources::own)
+            )?.also {
+                resources.own(it)
+                relaxationResources.add(it)
+                rootRelaxation = it
+            }
             val components = ArrayList<SearchComponent>()
             components += cp
             completion.addTo(components)
-            rootRelaxation?.let { components += it.component }
+            feasibility?.let { components += it.component }
             components += params.componentFactory?.invoke().orEmpty()
             components.forEach(resources::ownComponent)
             resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(cp.session) })
@@ -247,7 +254,7 @@ internal class CpSatisfactionTraversal(
             finite.settleSeed(seed)
             if (coreProjection != null) seedConflict = seed as? PropagationResult.Unsat
             if (finite.rootOutcome == null) {
-                if (deferredRoot || rootRelaxation?.preparesRoot == true) {
+                if (deferredRoot || feasibility?.preparesRoot == true) {
                     sharedSession = session
                 } else {
                     finite.settleRoot(session.initialize()) {
@@ -274,8 +281,8 @@ internal class CpSatisfactionTraversal(
 
     fun rootFixedVariableCount(): Int = cp.session.rootFixedVariableCount()
 
-    fun lpWork(): Long = (completionResource?.totalSolveWork() ?: 0L) +
-        (rootRelaxation?.totalSolveWork() ?: 0L) + (relaxation?.standaloneWork(activeSink) ?: 0L)
+    fun lpWork(): Long = relaxationResources.sumOf { it.totalSolveWork() } +
+        (relaxation?.standaloneWork(activeSink) ?: 0L)
 
     val initializationCancelled: Boolean get() = cp.session.fixpointCancelled || rootInitializationInterrupted
 
@@ -606,9 +613,7 @@ internal class CpSatisfactionTraversal(
                 val sample = completion.sample(event.model, cp)
                 traversal.brancher.onSolution(sample)
                 onCompletedQuery?.invoke(cp.session, false)
-                if (!rebindable) runFinally({ rootRelaxation?.releasePersistentSolvers() }) {
-                    completionResource?.releasePersistentSolvers()
-                }
+                if (!rebindable) relaxationResources.runAll { it.releasePersistentSolvers() }
                 SearchOutcome.Found(sample)
             }
 

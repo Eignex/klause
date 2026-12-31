@@ -188,25 +188,25 @@ internal class DiffnPropagator(
                 state.finiteWork.check()
                 if (j == i) continue
                 val w = least(primary, j)
-                if (w <= 0L) continue
+                val h = least(orthogonal, j)
+                if (w <= 0L || h <= 0L) continue
                 val pLo = lo(pos[j])
                 val pHi = hi(pos[j])
-                val pBySize = lastCell(pLo, w)
-                val pLink = affineEnd(primary, j)
-                val pEnd = if (pLink == null) pBySize else maxOf(pBySize, endCell(pLink))
-                val pEntryBySize = firstBlockedOrigin(pHi, width)
-                val pEntry = if (movingPrimary != null && movingPEnd >= pHi) Long.MIN_VALUE else pEntryBySize
-                if ((!expanded && pHi > pEnd) || pEnd < from || pEntry > minOf(to, pEnd)) continue
-                val h = least(orthogonal, j)
-                if (h <= 0L) continue
                 val qLo = lo(opos[j])
                 val qHi = hi(opos[j])
+                val pBySize = lastCell(pLo, w)
                 val qBySize = lastCell(qLo, h)
+                val pLink = affineEnd(primary, j)
                 val qLink = affineEnd(orthogonal, j)
+                val pEnd = if (pLink == null) pBySize else maxOf(pBySize, endCell(pLink))
                 val qEnd = if (qLink == null) qBySize else maxOf(qBySize, endCell(qLink))
+                if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
+                val pEntryBySize = firstBlockedOrigin(pHi, width)
                 val qEntryBySize = firstBlockedOrigin(qHi, height)
+                val pEntry = if (movingPrimary != null && movingPEnd >= pHi) Long.MIN_VALUE else pEntryBySize
                 val qEntry = if (movingOrthogonal != null && movingOEnd >= qHi) Long.MIN_VALUE else qEntryBySize
-                if ((!expanded && qHi > qEnd) || qEnd < oLo || qEntry > minOf(oHi, qEnd)) continue
+                if (pEnd < from || pEntry > minOf(to, pEnd)) continue
+                if (qEnd < oLo || qEntry > minOf(oHi, qEnd)) continue
                 le(pos[j], pHi)
                 if (pLink != null && pEnd > pBySize) citeEnd(pLink) else ge(pos[j], pLo)
                 le(opos[j], qHi)

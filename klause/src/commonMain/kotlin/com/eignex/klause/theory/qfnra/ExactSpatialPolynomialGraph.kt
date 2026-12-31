@@ -192,6 +192,7 @@ internal class PolynomialEnvelopeColumns(
     }
 }
 
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun buildExactPolynomialGraph(
     atoms: List<PolynomialAtom>,
     variables: Int,
@@ -199,13 +200,13 @@ internal fun buildExactPolynomialGraph(
     integerColumns: Set<Int> = emptySet(),
     requireProducts: Boolean = true,
 ): ExactPolynomialGraphBuild = try {
-    arithmetic.execution.operation { buildGraphChecked(atoms, variables, arithmetic, integerColumns, requireProducts) }
+    buildExactPolynomialGraphChecked(atoms, variables, arithmetic, integerColumns, requireProducts)
 } catch (_: PolynomialResourceLimit) {
     ExactPolynomialGraphBuild.Unsupported
 }
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-private fun buildGraphChecked(
+private fun buildExactPolynomialGraphChecked(
     atoms: List<PolynomialAtom>,
     variables: Int,
     arithmetic: PolynomialArithmetic,

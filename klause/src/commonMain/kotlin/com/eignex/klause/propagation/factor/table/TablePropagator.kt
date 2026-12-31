@@ -336,16 +336,20 @@ internal class TablePropagator(
         bestLits: IntArrayList,
         knownKiller: Int,
     ): Boolean {
+        val cols = order.cols
+        val citedCount = order.citedCount
+        var killed = false
         var bestCost = Int.MAX_VALUE
         var bestKind = CELL_LIVE
         var bestCol = -1
         var bestSingleLit = Lit.NONE
 
-        for (pos in 0 until order.citedCount) {
-            val c = order.cols[pos]
+        for (pos in 0 until citedCount) {
+            val c = cols[pos]
             pick.clear()
             val res = evalCell(state, row, c, snapshot, order, pick)
             if (res == CELL_LIVE) continue
+            killed = true
             if (res == CELL_COVERED) return true
             if (res == CELL_KILLED_INTERIOR && allIndices(pick.size) { out.has(pick[it]) }) return true
             val cost = pick.size
@@ -364,23 +368,31 @@ internal class TablePropagator(
             commitSingleLiteral(bestSingleLit, bestKind, bestCol, order, out)
             return true
         }
-        order.forEachUncited(knownKiller) { c ->
+        fun tryUncited(c: Int): Boolean {
             pick.clear()
             val res = evalCell(state, row, c, snapshot, order, pick)
-            if (res == CELL_LIVE) return@forEachUncited
+            if (res == CELL_LIVE) return false
+            killed = true
             if (res == CELL_COVERED) return true
-            if (pick.size == 1) {
+            if (res == CELL_KILLED_LOWER || res == CELL_KILLED_UPPER || pick.size == 1) {
                 commitSingleLiteral(pick[0], res, c, order, out)
                 order.promoteColumn(c)
                 return true
             }
             if (pick.size < bestCost) {
                 bestCost = pick.size
+                bestKind = res
                 bestCol = c
                 copyInto(pick, bestLits)
             }
+            return false
         }
-        if (bestCol < 0) return false
+        if (knownKiller >= 0 && order.posOf[knownKiller] >= citedCount && tryUncited(knownKiller)) return true
+        for (pos in citedCount until cols.size) {
+            val c = cols[pos]
+            if (c != knownKiller && tryUncited(c)) return true
+        }
+        if (!killed) return false
         for (i in 0 until bestLits.size) out.add(bestLits[i])
         order.promoteColumn(bestCol)
         return true
@@ -551,7 +563,7 @@ internal class TablePropagator(
         private val hasAliases: Boolean,
     ) {
         val cols = IntArray(if (skipCol >= 0) xs.size - 1 else xs.size)
-        private val posOf = IntArray(xs.size) { -1 }
+        val posOf = IntArray(xs.size) { -1 }
         val lowerCited = BooleanArray(xs.size)
         val upperCited = BooleanArray(xs.size)
         var citedCount = 0
@@ -562,14 +574,6 @@ internal class TablePropagator(
             for (c in xs.indices) if (c != skipCol && snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
             for (c in xs.indices) if (c != skipCol && !snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
             for (c in xs.indices) if (c != skipCol && !snapshot.narrowed[c]) place(c, w++)
-        }
-
-        inline fun forEachUncited(knownKiller: Int, visit: (Int) -> Unit) {
-            if (knownKiller >= 0 && posOf[knownKiller] >= citedCount) visit(knownKiller)
-            for (pos in citedCount until cols.size) {
-                val c = cols[pos]
-                if (c != knownKiller) visit(c)
-            }
         }
 
         private fun place(c: Int, pos: Int) {

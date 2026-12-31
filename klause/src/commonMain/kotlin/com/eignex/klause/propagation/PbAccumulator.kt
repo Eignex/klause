@@ -11,8 +11,6 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
-import com.eignex.util.numbers.checkedAdd
-import com.eignex.util.numbers.checkedSub
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
@@ -21,6 +19,7 @@ import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
@@ -160,7 +159,8 @@ internal class PbAccumulator(initialVars: Int = 0) {
         val old = compactCoef[variable]
         if (old == value) return true
         val negAfterRemove = if (old < 0L) compactNegativeSum + old else compactNegativeSum
-        compactNegativeSum = if (value < 0L) checkedSub(negAfterRemove, value) { return false } else negAfterRemove
+        val negAfterAdd = if (value < 0L) subExactOrNull(negAfterRemove, value) ?: return false else negAfterRemove
+        compactNegativeSum = negAfterAdd
         if (value != 0L && !compactInActive[variable]) {
             compactInActive[variable] = true
             compactActive.add(variable)
@@ -206,7 +206,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
             if (c == 0L) continue
             if (c == Long.MIN_VALUE) return null
             val w = if (c < 0L) -c else c
-            total = checkedAdd(total, w) { return null }
+            total = addExactOrNull(total, w) ?: return null
         }
         return total
     }
@@ -236,10 +236,12 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 val c = compactCoef[v]
                 val truth = state.boolValues[v]
                 if (truth == true || (truth == null && c > 0L)) {
-                    available = checkedAdd(available, c) {
+                    val next = addExactOrNull(available, c)
+                    if (next == null) {
                         promoteToWide()
                         return conflicting(state)
                     }
+                    available = next
                 }
             }
             return available < compactRhs
@@ -288,7 +290,8 @@ internal class PbAccumulator(initialVars: Int = 0) {
         if (signed == Long.MIN_VALUE) return false
         ensureCompactCapacity(variable)
         val prev = compactCoef[variable]
-        return putCompact(variable, checkedAdd(prev, signed) { return false })
+        val next = addExactOrNull(prev, signed) ?: return false
+        return putCompact(variable, next)
     }
 
     fun finishCompactCutoff(rhsValue: Long) {
@@ -369,11 +372,12 @@ internal class PbAccumulator(initialVars: Int = 0) {
         ensureCompactCapacity(v)
         val prev = compactCoef[v]
         if (Lit.isPositive(literal)) {
-            return putCompact(v, checkedAdd(prev, weight) { return false })
+            val next = addExactOrNull(prev, weight)
+            return next != null && putCompact(v, next)
         }
-        val next = checkedSub(prev, weight) { return false }
-        val nextRhs = checkedSub(compactRhs, weight) { return false }
-        if (!putCompact(v, next)) return false
+        val next = subExactOrNull(prev, weight)
+        val nextRhs = subExactOrNull(compactRhs, weight)
+        if (next == null || nextRhs == null || !putCompact(v, next)) return false
         compactRhs = nextRhs
         return true
     }
@@ -386,11 +390,13 @@ internal class PbAccumulator(initialVars: Int = 0) {
             val c = compactCoef[variable]
             if (c == 0L) return
             if (c > 0L) {
-                compactRhs = checkedSub(compactRhs, c) {
+                val nextRhs = subExactOrNull(compactRhs, c)
+                if (nextRhs == null) {
                     promoteToWide()
                     weakenVar(variable)
                     return
                 }
+                compactRhs = nextRhs
             }
             putCompact(variable, 0L)
             return
@@ -422,11 +428,13 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 if (c == 0L) continue
                 if (!shouldWeaken(v, c > 0L)) continue
                 if (c > 0L) {
-                    compactRhs = checkedSub(compactRhs, c) {
+                    val nextRhs = subExactOrNull(compactRhs, c)
+                    if (nextRhs == null) {
                         promoteToWide()
                         weakenWhere(keepVar, shouldWeaken)
                         return
                     }
+                    compactRhs = nextRhs
                 }
                 // For c < 0: removing `-w·v` reduces `negativeSum` by `w`, which drops `positiveDegree = rhs + negSum`
                 // by `w` directly while keeping `rhs` unchanged.
@@ -647,13 +655,15 @@ internal class PbAccumulator(initialVars: Int = 0) {
                     continue
                 }
                 if (value) {
-                    compactRhs = checkedSub(compactRhs, c) {
+                    val nextRhs = subExactOrNull(compactRhs, c)
+                    if (nextRhs == null) {
                         for (rest in i until compactActive.size) compactActive[write++] = compactActive[rest]
                         compactActive.truncateTo(write)
                         promoteToWide()
                         substitute(fixedValue)
                         return
                     }
+                    compactRhs = nextRhs
                 }
                 if (c < 0L) compactNegativeSum += c
                 compactCoef[v] = 0L
@@ -685,7 +695,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
 
     // False on an overflow, leaving a row the wide path can take over.
     private fun divideCompact(keepVar: Int, divisor: Long, isFalse: (Int) -> Boolean): Boolean {
-        val priorDegree = checkedAdd(compactRhs, compactNegativeSum) { return false }
+        val priorDegree = addExactOrNull(compactRhs, compactNegativeSum) ?: return false
         // Pass 1: weaken non-false non-divisible literals before dividing so any overflow promotes cleanly.
         var weakened: Long = priorDegree
         for (i in 0 until compactActive.size) {
@@ -699,14 +709,16 @@ internal class PbAccumulator(initialVars: Int = 0) {
             val w = if (c < 0L) -c else c
             val rem = w % divisor
             if (rem != 0L && v != keepVar && !isFalse(Lit.make(v, c > 0L))) {
-                weakened = checkedSub(weakened, w) { return false }
+                weakened = subExactOrNull(weakened, w) ?: return false
                 compactCoef[v] = 0L
                 if (c < 0L) compactNegativeSum += c else {
-                    compactRhs = checkedSub(compactRhs, w) {
+                    val nextRhs = subExactOrNull(compactRhs, w)
+                    if (nextRhs == null) {
                         // Restore weakened variable before promoting so wide path sees a consistent accumulator.
                         compactCoef[v] = c
                         return false
                     }
+                    compactRhs = nextRhs
                 }
             }
         }
@@ -797,14 +809,12 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 val c = compactCoef[v]
                 val w = if (c < 0L) -c else c
                 weights[i] = w
-                literals[i] = Lit.make(v, c > 0L)
                 if (w != 1L) allUnit = false
                 if (totalFits) {
-                    total = checkedAdd(total, w) {
-                        totalFits = false
-                        continue
-                    }
+                    val nextTotal = addExactOrNull(total, w)
+                    if (nextTotal == null) totalFits = false else total = nextTotal
                 }
+                literals[i] = Lit.make(v, c > 0L)
             }
             val degreePlusMaxFits = totalFits && addExactOrNull(degree, compactMaxAbs) != null
             return PbLearned(

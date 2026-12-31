@@ -405,23 +405,6 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         LP_RELAXATION_FIELDS.within(LpTuning::relaxation) { t, v -> t.copy(relaxation = v) },
 )
 
-// Keep the override registry with its schemas so default options need only the tuning values.
-private val sections = mapOf(
-    section(BNB_TUNING_SCHEMA, EngineTuning::bnb) { t, v -> t.copy(bnb = v) },
-    section(PRESOLVE_TUNING_SCHEMA, EngineTuning::presolve) { t, v -> t.copy(presolve = v) },
-    section(LOCALSEARCH_TUNING_SCHEMA, EngineTuning::localSearch) { t, v -> t.copy(localSearch = v) },
-    section(BACKTRACK_TUNING_SCHEMA, EngineTuning::backtrack) { t, v -> t.copy(backtrack = v) },
-    section(LP_TUNING_SCHEMA, EngineTuning::lp) { t, v -> t.copy(lp = v) },
-    section(PORTFOLIO_TUNING_SCHEMA, EngineTuning::portfolio) { t, v -> t.copy(portfolio = v) },
-)
-
-private fun <T> section(
-    schema: TuningSchema<T>,
-    read: (EngineTuning) -> T,
-    write: (EngineTuning, T) -> EngineTuning,
-): Pair<String, (EngineTuning, String, String) -> EngineTuning> =
-    schema.engine to { tuning, key, raw -> write(tuning, schema.apply(read(tuning), key, raw)) }
-
 // Immutable bundle of per-engine tuning structs parsed once from internal `--tune` overrides.
 internal data class EngineTuning(
     val bnb: BnbTuning = BnbTuning.DEFAULT,
@@ -437,6 +420,23 @@ internal data class EngineTuning(
 
     companion object {
         val DEFAULT: EngineTuning = EngineTuning()
+
+        // Applies one `key=value` override of an engine to its struct in the bundle.
+        private val sections: Map<String, (EngineTuning, String, String) -> EngineTuning> = mapOf(
+            section(BNB_TUNING_SCHEMA, EngineTuning::bnb) { t, v -> t.copy(bnb = v) },
+            section(PRESOLVE_TUNING_SCHEMA, EngineTuning::presolve) { t, v -> t.copy(presolve = v) },
+            section(LOCALSEARCH_TUNING_SCHEMA, EngineTuning::localSearch) { t, v -> t.copy(localSearch = v) },
+            section(BACKTRACK_TUNING_SCHEMA, EngineTuning::backtrack) { t, v -> t.copy(backtrack = v) },
+            section(LP_TUNING_SCHEMA, EngineTuning::lp) { t, v -> t.copy(lp = v) },
+            section(PORTFOLIO_TUNING_SCHEMA, EngineTuning::portfolio) { t, v -> t.copy(portfolio = v) },
+        )
+
+        private fun <T> section(
+            schema: TuningSchema<T>,
+            read: (EngineTuning) -> T,
+            write: (EngineTuning, T) -> EngineTuning,
+        ): Pair<String, (EngineTuning, String, String) -> EngineTuning> =
+            schema.engine to { tuning, key, raw -> write(tuning, schema.apply(read(tuning), key, raw)) }
 
         fun parse(overrides: List<String>): EngineTuning {
             if (overrides.isEmpty()) return DEFAULT

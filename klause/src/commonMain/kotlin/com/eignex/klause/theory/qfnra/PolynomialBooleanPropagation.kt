@@ -177,7 +177,7 @@ internal class PolynomialBooleanPropagation(
 
     // Prefer the non-strict (<=, >=) or disequality (!=) side of each numeric atom so region search
     // stays invariant when lowering negates an inequality during canonicalization.
-    fun preferClosedAtomPhases(atoms: List<PolynomialAtom>) = arithmetic.execution.operation {
+    fun preferClosedAtomPhases(atoms: List<PolynomialAtom>) {
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (node !is FormulaNode.Atom) continue
@@ -189,15 +189,15 @@ internal class PolynomialBooleanPropagation(
     }
 
     // Constant predicates have the same truth at every point.
-    fun assignConstantAtoms(atoms: List<PolynomialAtom>): Boolean = arithmetic.execution.operation {
+    fun assignConstantAtoms(atoms: List<PolynomialAtom>): Boolean {
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (node !is FormulaNode.Atom) continue
             val atom = atoms[node.atom]
             if (atom.polynomial.mainVariable != null) continue
-            if (!assign(index, if (atom.constantTruth()) TRUE else FALSE)) return@operation false
+            if (!assign(index, if (atom.constantTruth()) TRUE else FALSE)) return false
         }
-        true
+        return true
     }
 
     // The atoms with a value, each stated so that it holds, and their nodes in [assigned].

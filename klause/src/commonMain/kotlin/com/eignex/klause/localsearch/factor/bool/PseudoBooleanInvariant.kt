@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.factor.arithmetic.forEachRepairIndex
+import com.eignex.klause.localsearch.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.localsearch.factor.bool.internals.rangeDistance
 import com.eignex.klause.localsearch.factor.bool.internals.updateBreakMake
 import com.eignex.klause.localsearch.factor.bool.internals.weightedTrueSum
@@ -40,7 +41,14 @@ internal class PseudoBooleanInvariant(
         var largest = 0L
         var second = 0L
         var heaviest = -1
-        forEachSignedWeight { variable, change ->
+        var term = 0
+        while (term < literals.size) {
+            val variable = Lit.variable(literals[term])
+            var change = 0L
+            do {
+                change += signedTerm(term)
+                term++
+            } while (term < literals.size && Lit.variable(literals[term]) == variable)
             val magnitude = abs(change)
             if (magnitude > largest) {
                 second = largest
@@ -57,19 +65,6 @@ internal class PseudoBooleanInvariant(
 
     private fun signedTerm(term: Int): Long =
         if (Lit.isPositive(literals[term])) weights.at(term) else -weights.at(term)
-
-    private inline fun forEachSignedWeight(visit: (Int, Long) -> Unit) {
-        var term = 0
-        while (term < literals.size) {
-            val variable = Lit.variable(literals[term])
-            var weight = 0L
-            do {
-                weight += signedTerm(term)
-                term++
-            } while (term < literals.size && Lit.variable(literals[term]) == variable)
-            visit(variable, weight)
-        }
-    }
 
     private fun signedForVar(variable: Int): Long {
         // A consecutive prefix needs no search. A gap or a second polarity can shift the term index.
@@ -205,17 +200,16 @@ internal class PseudoBooleanInvariant(
             }
         }
 
-        val cap = state.violationSoftCap
-        val oldDegree = degree(oldSum, cap)
-        val newDegree = degree(newSum, cap)
-        forEachSignedWeight { variable, signed ->
-            if (signed == 0L) return@forEachSignedWeight
-            val change = if (state.assignment.boolValue(variable)) -signed else signed
-            val oldChange = if (variable == flippedVar) -change else change
-            val before = degree(oldSum + oldChange, cap) - oldDegree
-            val after = degree(newSum + change, cap) - newDegree
-            state.updateBreakMake(variable, before, after)
-        }
+        // The variables and literals follow the same variable order.
+        var term = 0
+        nonReifiedBoolUpdateBreakMakeLoop(state, flippedVar, { variable ->
+            var weight = 0L
+            while (term < literals.size && Lit.variable(literals[term]) == variable) {
+                weight += signedTerm(term)
+                term++
+            }
+            weight
+        }, boolVars, oldSum, newSum) { sum, cap -> degree(sum, cap) }
     }
 
     private fun updateSlackBreak(state: LocalSearchState, flippedVar: Int, oldSum: Long, newSum: Long): Boolean {

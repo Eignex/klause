@@ -71,22 +71,24 @@ internal class TableLsState private constructor(
     }
 
     inline fun rescan(commit: Boolean, distance: (Int) -> Int): Int {
-        if (commit) {
-            for (d in dist) {
-                heads[d] = -1
-                counts[d] = 0
-            }
+        // A full pass can relink rows directly when clearing the buckets costs at most one visit per row.
+        val rebuild = commit && heads.size <= dist.size
+        if (rebuild) {
+            heads.fill(-1)
+            counts.fill(0)
         }
         var best = heads.lastIndex
         for (row in dist.indices) {
             val d = distance(row)
-            if (commit) {
+            if (rebuild) {
                 dist[row] = d
                 link(row, d)
+            } else if (commit) {
+                setDistance(row, d)
             }
             if (d < best) best = d
         }
-        if (commit) minimum = best
+        if (rebuild) minimum = best
         return best
     }
 

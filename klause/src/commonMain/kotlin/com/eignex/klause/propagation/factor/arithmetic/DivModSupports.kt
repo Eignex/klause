@@ -31,11 +31,12 @@ internal class DivModSupports(
     private val constant = relation.constantDivisor
     private val constantWord = constant?.takeIf { it.fitsLong() }?.toLongExact()
     private val roles = relation.intVars
-    private val firstRole = IntArray(roles.size) { roles.indexOf(roles[it]) }
-    private val supports = state.divModSupportScratch?.takeIf { it.size >= roles.size }
-        ?.also { sets -> sets.forEach { it.clear() } } ?: Array(roles.size) { LongHashSet() }
-    private val minima = LongArray(roles.size) { Long.MAX_VALUE }
-    private val maxima = LongArray(roles.size) { Long.MIN_VALUE }
+    private val variables = roles.distinct().toIntArray()
+    private val columns = IntArray(roles.size) { variables.indexOf(roles[it]) }
+    private val supports = state.divModSupportScratch?.takeIf { it.size >= variables.size }
+        ?.also { sets -> sets.forEach { it.clear() } } ?: Array(variables.size) { LongHashSet() }
+    private val minima = LongArray(variables.size) { Long.MAX_VALUE }
+    private val maxima = LongArray(variables.size) { Long.MIN_VALUE }
     private val roleScratch = LongArray(roles.size)
 
     // Searching each value's own support costs about the sum of the domains instead of their product. It takes operands
@@ -62,7 +63,7 @@ internal class DivModSupports(
     private var parkedUndoSize = 0
     private var parkedPropagations = 0L
     private var parkedLevel = 0
-    private val parkedDomains = arrayOfNulls<IntDomain>(roles.size)
+    private val parkedDomains = arrayOfNulls<IntDomain>(variables.size)
 
     init {
         // The filter owns the sets until it finishes, even across a nested propagation.
@@ -78,7 +79,7 @@ internal class DivModSupports(
             state.undo.size == parkedUndoSize &&
             state.propagations == parkedPropagations &&
             state.currentLevel == parkedLevel &&
-            roles.indices.all { state.intDomains[roles[it]] === parkedDomains[it] }
+            variables.indices.all { state.intDomains[variables[it]] === parkedDomains[it] }
 
     fun filter(state: PropagationState, limit: Int): Boolean = try {
         if (!scanned) {
@@ -97,7 +98,7 @@ internal class DivModSupports(
         parkedUndoSize = state.undo.size
         parkedPropagations = state.propagations
         parkedLevel = state.currentLevel
-        for (column in roles.indices) parkedDomains[column] = state.intDomains[roles[column]]
+        for (column in variables.indices) parkedDomains[column] = state.intDomains[variables[column]]
     }
 
     private fun scanPairs(state: PropagationState) {
@@ -126,7 +127,7 @@ internal class DivModSupports(
     private fun searchValues(state: PropagationState) {
         while (searchRole < SEARCH_ROLE_ORDER.size) {
             val role = SEARCH_ROLE_ORDER[searchRole]
-            val found = supports[firstRole[role]]
+            val found = supports[columns[role]]
             val domain = state.intDomains[roles[role]]
             if (found.size.toLong() < domain.valueCount) {
                 valueCursor.findIn(domain, domain.min, domain.max) { value ->
@@ -202,16 +203,22 @@ internal class DivModSupports(
         if (bv != null) roleScratch[1] = bv
         roleScratch[roles.size - 2] = quotient
         roleScratch[roles.size - 1] = remainder
+        if (variables.size != roles.size) {
+            for (role in roles.indices) {
+                for (previous in 0 until role) {
+                    if (roles[previous] == roles[role] && roleScratch[previous] != roleScratch[role]) return
+                }
+            }
+        }
         for (role in roles.indices) {
-            if (roleScratch[role] != roleScratch[firstRole[role]]) return
             if (roleScratch[role] !in state.intDomains[roles[role]]) return
         }
         for (role in roles.indices) {
-            if (firstRole[role] != role) continue
             val value = roleScratch[role]
-            if (supports[role].add(value)) {
-                if (value < minima[role]) minima[role] = value
-                if (value > maxima[role]) maxima[role] = value
+            val column = columns[role]
+            if (supports[column].add(value)) {
+                if (value < minima[column]) minima[column] = value
+                if (value > maxima[column]) maxima[column] = value
             }
         }
     }
@@ -230,8 +237,8 @@ internal class DivModSupports(
     }
 
     private fun pruneDomains(state: PropagationState, limit: Int): Boolean {
-        while (pruneColumn < roles.size) {
-            if (firstRole[pruneColumn] == pruneColumn && !pruneColumnValues(state, pruneColumn, limit)) return false
+        while (pruneColumn < variables.size) {
+            if (!pruneColumnValues(state, pruneColumn, limit)) return false
             pruneColumn++
             pruneBoundsDone = false
         }
@@ -241,7 +248,7 @@ internal class DivModSupports(
     private fun pruneColumnValues(state: PropagationState, column: Int, limit: Int): Boolean {
         val values = supports[column]
         if (values.isEmpty()) return false
-        val variable = roles[column]
+        val variable = variables[column]
         if (!pruneBoundsDone) {
             // Supports are a subset of the live domain, so equal counts prove there is no edit.
             if (state.intDomains[variable].valueCount == values.size.toLong()) return true

@@ -136,12 +136,11 @@ internal class LpPropagator(
     private val witnesses = HashMap<Long, SearchAtomPremise>()
     var sourcePremises: LpSourcePremises? = null
         private set
-    private val emptyMetrics = LpSolveMetrics()
-    var lastMetrics = emptyMetrics
+    var lastMetrics = LpSolveMetrics()
         private set
 
     fun resetSolveMetrics() {
-        lastMetrics = emptyMetrics
+        lastMetrics = LpSolveMetrics()
     }
 
     val state: LpExactState? get() = owner?.state
@@ -275,7 +274,7 @@ internal class LpPropagator(
             return invalidate()
         }
         witnesses[witness] = premise
-        resetSolveMetrics()
+        lastMetrics = LpSolveMetrics()
         return true
     }
 
@@ -383,7 +382,7 @@ internal class LpPropagator(
         if (result !is LpBoundBatchResult.Declined) {
             for (index in 0 until result.count) witnesses[assertions[index].witness] = premise(index)
             nextWitness += result.count
-            if (result.count > 0) resetSolveMetrics()
+            if (result.count > 0) lastMetrics = LpSolveMetrics()
         }
         return result
     }
@@ -430,7 +429,7 @@ internal class LpPropagator(
             onEdit(before.model.numVars.toLong())
             if (!current.compact(remap)) return@withOwner false
             retainWitnesses()
-            resetSolveMetrics()
+            lastMetrics = LpSolveMetrics()
             sources?.commit()
             cuts.commit()
             true
@@ -445,7 +444,7 @@ internal class LpPropagator(
                 onEdit(before.model.numVars.toLong() + edit.rows.size)
                 if (!current.replaceRows(edit.retired, emptyList(), edit.rows, before.depth > 0)) return@withOwner false
                 retainWitnesses()
-                resetSolveMetrics()
+                lastMetrics = LpSolveMetrics()
             }
             edit.commit()
             true
@@ -482,7 +481,7 @@ internal class LpPropagator(
             val count = current.state.assertions.size - before.assertions.size
             for (index in 0 until count) witnesses[assertions[index].witness] = premises[index]
             nextWitness += count
-            resetSolveMetrics()
+            lastMetrics = LpSolveMetrics()
             edit.commit()
             true
         }
@@ -568,11 +567,14 @@ internal class LpPropagator(
                 }
                 if (!ready) return@withOwner null
             }
-            if (queryAdmission?.invoke(current.componentOwnerIdentity != null) == false) return@withOwner null
+            if (queryAdmission?.invoke(current.componentOwnerIdentity != null) == false) {
+                return@withOwner null
+            }
             queryStarted = true
             action(current)
         } finally {
-            lastMetrics = (if (queryStarted) current.lastMetrics else emptyMetrics).withPreparation(current)
+            lastMetrics = (if (queryStarted) current.lastMetrics else LpSolveMetrics()) +
+                takePreparationMetrics(current)
         }
     }
 
@@ -590,7 +592,7 @@ internal class LpPropagator(
     }
 
     fun resetRoot(): Boolean {
-        resetSolveMetrics()
+        lastMetrics = LpSolveMetrics()
         if (withOwner { it.resetRoot(cancellation) } != true) return invalidate()
         witnesses.clear()
         nextWitness = 0L
@@ -598,32 +600,31 @@ internal class LpPropagator(
         return true
     }
 
-    private fun LpSolveMetrics.withPreparation(current: LpScopedSolver): LpSolveMetrics {
-        val now = current.metrics
-        val prev = reportedMetrics
-        reportedMetrics = now
-        return copy(
-            workOps = workOps + now.measuredPreparationWork - (prev?.measuredPreparationWork ?: 0L),
-            initialRefactorizations = initialRefactorizations +
-                (now.preparationRefactorizations - (prev?.preparationRefactorizations ?: 0L)).toInt(),
-            componentScalarStages = componentScalarStages +
-                now.componentScalarStages - (prev?.componentScalarStages ?: 0L),
-            componentScalarCopies = componentScalarCopies +
-                now.componentScalarCopies - (prev?.componentScalarCopies ?: 0L),
-            componentScalarAdoptions = componentScalarAdoptions +
-                now.componentScalarAdoptions - (prev?.componentScalarAdoptions ?: 0L),
-            componentRowStages = componentRowStages + now.componentRowStages - (prev?.componentRowStages ?: 0L),
-            componentJoinStages = componentJoinStages + now.componentJoinStages - (prev?.componentJoinStages ?: 0L),
+    private fun takePreparationMetrics(current: LpScopedSolver): LpSolveMetrics {
+        val metrics = current.metrics
+        val reported = reportedMetrics
+        reportedMetrics = metrics
+        return LpSolveMetrics(
+            workOps = metrics.measuredPreparationWork - (reported?.measuredPreparationWork ?: 0L),
+            initialRefactorizations =
+            (metrics.preparationRefactorizations - (reported?.preparationRefactorizations ?: 0L)).toInt(),
+            componentScalarStages = metrics.componentScalarStages - (reported?.componentScalarStages ?: 0L),
+            componentScalarCopies = metrics.componentScalarCopies - (reported?.componentScalarCopies ?: 0L),
+            componentScalarAdoptions = metrics.componentScalarAdoptions - (reported?.componentScalarAdoptions ?: 0L),
+            componentRowStages = metrics.componentRowStages - (reported?.componentRowStages ?: 0L),
+            componentJoinStages = metrics.componentJoinStages - (reported?.componentJoinStages ?: 0L),
         )
     }
 
     private inline fun <T> withPreparationReport(
-        current: LpScopedSolver, updateLast: Boolean = false, action: () -> T,
+        current: LpScopedSolver,
+        updateLast: Boolean = false,
+        action: () -> T,
     ): T = runFinally({
         if (updateLast) {
-            lastMetrics = emptyMetrics.withPreparation(current)
+            lastMetrics = takePreparationMetrics(current)
             onPreparation?.invoke(lastMetrics)
-        } else onPreparation?.invoke(emptyMetrics.withPreparation(current))
+        } else onPreparation?.invoke(takePreparationMetrics(current))
     }, action)
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -681,7 +682,7 @@ internal class LpPropagator(
         if (current != null && current.state.depth > decisionLevel) {
             popScope(current, decisionLevel, ExecutionControl.Never)
         }
-        resetSolveMetrics()
+        lastMetrics = LpSolveMetrics()
         policy.retract(decisionLevel)
     }
 
@@ -717,7 +718,7 @@ internal class LpPropagator(
         solved = false
         nextWitness = 0L
         reportedMetrics = null
-        resetSolveMetrics()
+        lastMetrics = LpSolveMetrics()
         previous?.close()
     }
 
