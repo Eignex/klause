@@ -342,26 +342,11 @@ internal class IncrementalBitVectorOpComponent(
             storeWordResult(entry, evaluateWord(entry, a, b), allUnassigned = false)
         }
         val result = entry.result
-        if (result.size <= Long.SIZE_BITS) {
-            val expectedWord = entry.cachedSmallValue
-            for (i in result.indices) {
-                val assigned = trailBoolValue(context, dense, result[i] ushr 1)
-                if (assigned < 0) continue
-                val bit = ((expectedWord ushr i) and 1L) != 0L
-                if ((assigned == 1) != bit) {
-                    return buildConflictClause(context, entry, a, b, i, bit, root = false)
-                }
-            }
-            return null
-        }
-        val words = checkNotNull(entry.cachedLargeWords)
         for (i in result.indices) {
             val assigned = trailBoolValue(context, dense, result[i] ushr 1)
             if (assigned < 0) continue
-            val bit = ((words[i ushr WORD_SHIFT] ushr (i and WORD_MASK)) and 1L) != 0L
-            if ((assigned == 1) != bit) {
-                return buildConflictClause(context, entry, a, b, i, bit, root = false)
-            }
+            val bit = entry.cachedBit(i)
+            if ((assigned == 1) != bit) return buildConflictClause(context, entry, a, b, i, bit, root = false)
         }
         return null
     }
@@ -897,14 +882,16 @@ internal class IncrementalBitVectorOpComponent(
         for (w in 0 until wordCount) {
             val start = w shl WORD_SHIFT
             val chunkWidth = minOf(Long.SIZE_BITS, width - start)
-            words[w] = when (kind) {
-                LazyBvOpKind.ITE -> packWordLeaf(context, dense, selected, start, chunkWidth)
-                LazyBvOpKind.AND -> packWordLeaf(context, dense, lhs, start, chunkWidth) and
-                    packWordLeaf(context, dense, rhs, start, chunkWidth)
-                LazyBvOpKind.OR -> packWordLeaf(context, dense, lhs, start, chunkWidth) or
-                    packWordLeaf(context, dense, rhs, start, chunkWidth)
-                else -> packWordLeaf(context, dense, lhs, start, chunkWidth) xor
-                    packWordLeaf(context, dense, rhs, start, chunkWidth)
+            words[w] = if (kind == LazyBvOpKind.ITE) {
+                packWordLeaf(context, dense, selected, start, chunkWidth)
+            } else {
+                val a = packWordLeaf(context, dense, lhs, start, chunkWidth)
+                val b = packWordLeaf(context, dense, rhs, start, chunkWidth)
+                when (kind) {
+                    LazyBvOpKind.AND -> a and b
+                    LazyBvOpKind.OR -> a or b
+                    else -> a xor b
+                }
             }
         }
         entry.allResultUnassigned = allUnassigned
@@ -1075,17 +1062,7 @@ internal class IncrementalBitVectorOpComponent(
         if (bits.size <= Long.SIZE_BITS) {
             return bigIntOf(leafOperandSmall(context, dense, bits, producer, inverted).toULong())
         }
-        fun pack(start: Int, width: Int): BigInt {
-            if (width <= Long.SIZE_BITS) {
-                return bigIntOf(packWordLeaf(context, dense, bits, start, width).toULong())
-            }
-            // A balanced merge avoids copying a growing prefix for each word.
-            val lowWidth = (width - 1).takeHighestOneBit()
-            val low = pack(start, lowWidth)
-            val high = pack(start + lowWidth, width - lowWidth)
-            return if (high == BIG_ZERO) low else (high shl lowWidth) + low
-        }
-        return pack(0, bits.size)
+        return packWideUnsigned(0, bits.size) { start, width -> packWordLeaf(context, dense, bits, start, width) }
     }
 
     private fun packWordRoot(context: SearchContext, dense: IntArray?, bits: IntArray, start: Int, width: Int): Long {
@@ -1098,15 +1075,16 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun rootUnsigned(context: SearchContext, dense: IntArray?, bits: IntArray): BigInt {
         if (bits.size <= Long.SIZE_BITS) return bigIntOf(packWordRoot(context, dense, bits, 0, bits.size).toULong())
-        fun pack(start: Int, width: Int): BigInt {
-            if (width <= Long.SIZE_BITS) return bigIntOf(packWordRoot(context, dense, bits, start, width).toULong())
-            // A balanced merge avoids copying a growing prefix for each word.
-            val lowWidth = (width - 1).takeHighestOneBit()
-            val low = pack(start, lowWidth)
-            val high = pack(start + lowWidth, width - lowWidth)
-            return if (high == BIG_ZERO) low else (high shl lowWidth) + low
-        }
-        return pack(0, bits.size)
+        return packWideUnsigned(0, bits.size) { start, width -> packWordRoot(context, dense, bits, start, width) }
+    }
+
+    // A balanced merge avoids copying a growing prefix for each word.
+    private fun packWideUnsigned(start: Int, width: Int, packWord: (Int, Int) -> Long): BigInt {
+        if (width <= Long.SIZE_BITS) return bigIntOf(packWord(start, width).toULong())
+        val lowWidth = (width - 1).takeHighestOneBit()
+        val low = packWideUnsigned(start, lowWidth, packWord)
+        val high = packWideUnsigned(start + lowWidth, width - lowWidth, packWord)
+        return if (high == BIG_ZERO) low else (high shl lowWidth) + low
     }
 
     private fun widthMask(width: Int): Long =
@@ -1159,6 +1137,13 @@ internal class IncrementalBitVectorOpComponent(
         val modulus = BIG_ONE shl width
         val half = modulus shr 1
         val mask = modulus - BIG_ONE
+
+        fun signed(u: BigInt): BigInt = if (u >= half) u - modulus else u
+
+        fun normalize(v: BigInt): BigInt {
+            val r = v % modulus
+            return if (r < BIG_ZERO) r + modulus else r
+        }
     }
 
     private class LazyOpEntry(
@@ -1209,25 +1194,19 @@ internal class IncrementalBitVectorOpComponent(
             evaluateExact(kind, ua, ub, WordConstants(width))
 
         private fun evaluateExact(kind: LazyBvOpKind, ua: BigInt, ub: BigInt, constants: WordConstants): BigInt {
-            val width = constants.width
             val modulus = constants.modulus
             val half = constants.half
             val mask = constants.mask
-            fun signed(u: BigInt): BigInt = if (u >= half) u - modulus else u
-            fun normalize(v: BigInt): BigInt {
-                val r = v % modulus
-                return if (r < BIG_ZERO) r + modulus else r
-            }
             return when (kind) {
-                LazyBvOpKind.MUL -> normalize(ua * ub)
+                LazyBvOpKind.MUL -> constants.normalize(ua * ub)
                 LazyBvOpKind.UDIV, LazyBvOpKind.UREM,
                 LazyBvOpKind.SDIV, LazyBvOpKind.SREM, LazyBvOpKind.SMOD,
-                -> evaluateDivModExact(kind, ua, ub, modulus, half, mask)
+                -> evaluateDivModExact(kind, ua, ub, constants)
                 LazyBvOpKind.SHL, LazyBvOpKind.LSHR, LazyBvOpKind.ASHR ->
-                    evaluateShiftExact(kind, ua, ub, width, modulus, half, mask)
+                    evaluateShiftExact(kind, ua, ub, constants)
                 LazyBvOpKind.UMULO -> if (ua * ub >= modulus) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.SMULO -> {
-                    val prod = signed(ua) * signed(ub)
+                    val prod = constants.signed(ua) * constants.signed(ub)
                     if (prod < -half || prod >= half) BIG_ONE else BIG_ZERO
                 }
                 LazyBvOpKind.ADD -> {
@@ -1242,84 +1221,59 @@ internal class IncrementalBitVectorOpComponent(
                 LazyBvOpKind.REDOR -> if (ua != BIG_ZERO) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.REDAND -> if (ua == mask) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.ULT -> if (ua < ub) BIG_ONE else BIG_ZERO
-                LazyBvOpKind.SLT -> if (signed(ua) < signed(ub)) BIG_ONE else BIG_ZERO
+                LazyBvOpKind.SLT -> if (constants.signed(ua) < constants.signed(ub)) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.NEGO -> if (ua == half) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.UADDO -> if (ua + ub >= modulus) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.SADDO -> {
-                    val sum = signed(ua) + signed(ub)
+                    val sum = constants.signed(ua) + constants.signed(ub)
                     if (sum < -half || sum >= half) BIG_ONE else BIG_ZERO
                 }
                 LazyBvOpKind.SSUBO -> {
-                    val diff = signed(ua) - signed(ub)
+                    val diff = constants.signed(ua) - constants.signed(ub)
                     if (diff < -half || diff >= half) BIG_ONE else BIG_ZERO
                 }
                 LazyBvOpKind.SDIVO -> if (ua == half && ub == mask) BIG_ONE else BIG_ZERO
             }
         }
 
-        private fun evaluateDivModExact(
-            kind: LazyBvOpKind,
-            ua: BigInt,
-            ub: BigInt,
-            modulus: BigInt,
-            half: BigInt,
-            mask: BigInt,
-        ): BigInt {
-            fun signed(u: BigInt): BigInt = if (u >= half) u - modulus else u
-            fun normalize(v: BigInt): BigInt {
-                val r = v % modulus
-                return if (r < BIG_ZERO) r + modulus else r
-            }
-            return when (kind) {
-                LazyBvOpKind.UDIV -> if (ub == BIG_ZERO) mask else ua / ub
+        private fun evaluateDivModExact(kind: LazyBvOpKind, ua: BigInt, ub: BigInt, constants: WordConstants): BigInt =
+            when (kind) {
+                LazyBvOpKind.UDIV -> if (ub == BIG_ZERO) constants.mask else ua / ub
                 LazyBvOpKind.UREM -> if (ub == BIG_ZERO) ua else ua % ub
                 LazyBvOpKind.SDIV -> {
-                    val sa = signed(ua)
-                    val sb = signed(ub)
-                    val q = if (sb == BIG_ZERO) {
-                        if (sa < BIG_ZERO) BIG_ONE else -BIG_ONE
-                    } else {
-                        sa / sb
-                    }
-                    normalize(q)
+                    val sa = constants.signed(ua)
+                    val sb = constants.signed(ub)
+                    constants.normalize(if (sb == BIG_ZERO) (if (sa < BIG_ZERO) BIG_ONE else -BIG_ONE) else sa / sb)
                 }
                 LazyBvOpKind.SREM -> {
-                    val sa = signed(ua)
-                    val sb = signed(ub)
-                    normalize(if (sb == BIG_ZERO) sa else sa % sb)
+                    val sa = constants.signed(ua)
+                    val sb = constants.signed(ub)
+                    constants.normalize(if (sb == BIG_ZERO) sa else sa % sb)
                 }
                 LazyBvOpKind.SMOD -> {
-                    val sa = signed(ua)
-                    val sb = signed(ub)
+                    val sa = constants.signed(ua)
+                    val sb = constants.signed(ub)
                     val rem = if (sb == BIG_ZERO) sa else sa % sb
                     val mod = if (sb != BIG_ZERO && rem != BIG_ZERO && (sa < BIG_ZERO) != (sb < BIG_ZERO)) {
                         rem + sb
                     } else {
                         rem
                     }
-                    normalize(mod)
+                    constants.normalize(mod)
                 }
                 else -> error("unexpected div/mod kind $kind")
             }
-        }
 
-        private fun evaluateShiftExact(
-            kind: LazyBvOpKind,
-            ua: BigInt,
-            ub: BigInt,
-            width: Int,
-            modulus: BigInt,
-            half: BigInt,
-            mask: BigInt,
-        ): BigInt {
+        private fun evaluateShiftExact(kind: LazyBvOpKind, ua: BigInt, ub: BigInt, constants: WordConstants): BigInt {
+            val width = constants.width
             val oversized = ub >= bigIntOf(width.toLong())
             return when (kind) {
-                LazyBvOpKind.SHL -> if (oversized) BIG_ZERO else (ua shl ub.toLongExact().toInt()) % modulus
+                LazyBvOpKind.SHL -> if (oversized) BIG_ZERO else (ua shl ub.toLongExact().toInt()) % constants.modulus
                 LazyBvOpKind.LSHR -> if (oversized) BIG_ZERO else ua shr ub.toLongExact().toInt()
                 LazyBvOpKind.ASHR -> {
-                    val neg = ua >= half
+                    val neg = ua >= constants.half
                     if (oversized) {
-                        if (neg) mask else BIG_ZERO
+                        if (neg) constants.mask else BIG_ZERO
                     } else {
                         val s = ub.toLongExact().toInt()
                         val shifted = ua shr s
