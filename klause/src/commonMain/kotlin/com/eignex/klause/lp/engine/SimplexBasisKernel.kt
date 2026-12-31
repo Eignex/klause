@@ -789,7 +789,7 @@ internal abstract class SimplexBasisKernel(
     }
 
     protected fun installUnscaledFallback(next: LpModel) {
-        val fallback = LpScalingView.identityAfterFallback(next, numerical.metrics, numericalMode)
+        val fallback = LpScalingView.afterFallback(next, numerical.metrics, numericalMode)
         val failure = basisLifecycle.retire()
         replaceModel(next)
         numerical = fallback

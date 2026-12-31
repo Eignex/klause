@@ -61,8 +61,6 @@ internal class LpScalingView private constructor(
     val numericalMode: Boolean,
     val costExponent: Int = 0,
     val version: Long = scaleVersion(rowExponents, columnExponents),
-    val minSourceMatrixCoeff: Double = 0.0,
-    val maxSourceMatrixCoeff: Double = 0.0,
 ) {
     val colPtr: IntArray = matrix.colPtr
     val rowIdx: IntArray = matrix.rowIdx
@@ -76,13 +74,8 @@ internal class LpScalingView private constructor(
     val m: Int get() = source.m
     val numVars: Int get() = source.numVars
 
-    // True when retiring equilibration after a numerical failure can plausibly improve conditioning rather than
-    // exposing extreme source matrix entries (e.g. denominator-cleared rows near 2^53) to unscaled binary64.
-    val unscaledFallbackSafe: Boolean
-        get() = !applied ||
-            metrics.afterMatrixRatio >= metrics.beforeMatrixRatio ||
-            (maxSourceMatrixCoeff <= UNSCALED_FALLBACK_MAX_MATRIX_COEFF &&
-                (minSourceMatrixCoeff == 0.0 || minSourceMatrixCoeff >= UNSCALED_FALLBACK_MIN_MATRIX_COEFF))
+    // Scaled by `create`, not by the view that replaces it after a numerical failure.
+    val equilibrated: Boolean get() = applied && metrics.decline == null
 
     fun withFallbacks(count: Int): LpScalingView = LpScalingView(
         source, rowExponents, columnExponents, matrix, NumericalVectors(rhs, cost, lower, upper),
@@ -90,8 +83,6 @@ internal class LpScalingView private constructor(
         numericalMode = numericalMode,
         costExponent = costExponent,
         version = version,
-        minSourceMatrixCoeff = minSourceMatrixCoeff,
-        maxSourceMatrixCoeff = maxSourceMatrixCoeff,
     )
 
     fun rhsD(row: Int): Double = rhs[row]
@@ -226,7 +217,9 @@ internal class LpScalingView private constructor(
             nextLower = lower.mapChanged(onCopy) { next.lowerD(it) }
             nextUpper = upper.mapChanged(onCopy) { next.upperD(it) }
         } else {
-            if ((!numericalMode && projectionLostNonzero(next)) || !next.objConstantD.isFinite()) return null
+            if ((!numericalMode && equilibrated && projectionLostNonzero(next)) ||
+                !next.objConstantD.isFinite()
+            ) return null
             for (i in rhs.indices) {
                 val value = checkedScale(next.rhsD(i), rowExponents[i])
                 if (value.isNaN()) return null
@@ -256,8 +249,6 @@ internal class LpScalingView private constructor(
         numericalMode = numericalMode,
         costExponent = costExponent,
         version = version,
-        minSourceMatrixCoeff = minSourceMatrixCoeff,
-        maxSourceMatrixCoeff = maxSourceMatrixCoeff,
     )
 
     private fun refreshTracked(next: LpModel, changes: LpProjectedScalarChanges): LpScalingView? {
@@ -312,7 +303,7 @@ internal class LpScalingView private constructor(
     ): TrackedRefreshResult? {
         var copied = 0L
         val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
-        if (!numericalMode && boundColumns.any { exactBoundLostNonzero(next, it) }) return null
+        if (!numericalMode && equilibrated && boundColumns.any { exactBoundLostNonzero(next, it) }) return null
         val nextLower = lower.withColumns(boundColumns, onCopy) { column ->
             scaledLower(next, column, columnExponents).also { if (it.isNaN()) return null }
         }
@@ -406,8 +397,6 @@ internal class LpScalingView private constructor(
                 ),
                 numericalMode = numericalMode,
                 costExponent = costExp,
-                minSourceMatrixCoeff = conditioning.minValue,
-                maxSourceMatrixCoeff = conditioning.maxValue,
             )
         }
 
@@ -421,14 +410,57 @@ internal class LpScalingView private constructor(
                 equilibration + costScanWork(model) + 2L * vectorWork(model)
         }
 
-        fun identityAfterFallback(
+        // The view that replaces an equilibrated one after a failure: the source model, with each row of extreme
+        // magnitude brought to a largest entry near one. The engine's tolerances are absolute, so such a row would be
+        // read against the wrong scale, and an LP with a feasible point could be declared infeasible. A row whose
+        // values do not map keeps its source scale.
+        fun afterFallback(
             model: LpModel,
             previous: LpScalingMetrics,
             numericalMode: Boolean = false,
-        ): LpScalingView = identity(
-            model, lpConditioning(model), LpScalingDecline.UPDATE_UNSAFE, previous.eligible, numericalMode,
-            fallbacks = previous.fallbacks + 1,
-        )
+        ): LpScalingView {
+            val conditioning = lpConditioning(model)
+            val matrix = sourceMatrixUnchecked(model)
+            val columnExponents = IntArray(model.numVars)
+            val rowExponents = normalizingRowExponents(model, matrix)
+            for (i in 0 until model.m) columnExponents[model.n + i] = -rowExponents[i]
+            val vectors = if (rowExponents.all { it == 0 }) null else {
+                scaledVectors(model, rowExponents, columnExponents)
+            }
+            if (vectors == null) return identity(
+                model, conditioning, LpScalingDecline.UPDATE_UNSAFE, previous.eligible, numericalMode,
+                fallbacks = previous.fallbacks + 1,
+            )
+            val scan = LpConditioningScan(model.m)
+            val values = DoubleArray(matrix.values.size)
+            for (j in 0 until model.n) {
+                for (k in matrix.colPtr[j] until matrix.colPtr[j + 1]) {
+                    values[k] = scalePowerOfTwo(matrix.values[k], rowExponents[matrix.rowIdx[k]])
+                    scan.add(matrix.rowIdx[k], values[k])
+                }
+                scan.endColumn()
+            }
+            val after = scan.result()
+            return LpScalingView(
+                model, rowExponents, columnExponents, NumericalMatrix(matrix.colPtr, matrix.rowIdx, values), vectors,
+                LpScalingMetrics(
+                    eligible = previous.eligible,
+                    applied = true,
+                    fallbacks = previous.fallbacks + 1,
+                    decline = LpScalingDecline.UPDATE_UNSAFE,
+                    transformedValues = values.size + 2 * model.m,
+                    beforeMatrixRatio = conditioning.matrixRatio,
+                    beforeRowRatio = conditioning.rowRatio,
+                    beforeColumnRatio = conditioning.columnRatio,
+                    afterMatrixRatio = after.matrixRatio,
+                    afterRowRatio = after.rowRatio,
+                    afterColumnRatio = after.columnRatio,
+                    work = conditioningWork(model, conditioning) + matrixCopyWork(model, values.size.toLong()) +
+                        3L * values.size + 2L * model.m + vectorWork(model),
+                ),
+                numericalMode = numericalMode,
+            )
+        }
 
         private fun buildCostOnlyView(
             model: LpModel,
@@ -460,8 +492,6 @@ internal class LpScalingView private constructor(
             ),
             numericalMode = numericalMode,
             costExponent = costExponent,
-            minSourceMatrixCoeff = conditioning.minValue,
-            maxSourceMatrixCoeff = conditioning.maxValue,
         )
 
         private fun identity(
@@ -496,8 +526,6 @@ internal class LpScalingView private constructor(
                     work = work,
                 ),
                 numericalMode = numericalMode,
-                minSourceMatrixCoeff = conditioning.minValue,
-                maxSourceMatrixCoeff = conditioning.maxValue,
             )
         }
     }
@@ -552,6 +580,35 @@ private fun objectiveCostExponent(model: LpModel, columnExponents: IntArray?): I
         if (checkedScale(raw, colExp + exponent).isNaN()) return 0
     }
     return exponent
+}
+
+// Per row, the exponent that rounds its largest entry to one, or zero where that entry has an ordinary magnitude or
+// some value of the row does not map.
+private fun normalizingRowExponents(model: LpModel, matrix: NumericalMatrix): IntArray {
+    val largest = DoubleArray(model.m)
+    for (k in matrix.values.indices) {
+        val row = matrix.rowIdx[k]
+        largest[row] = maxOf(largest[row], abs(matrix.values[k]))
+    }
+    val exponents = IntArray(model.m) { i ->
+        val magnitude = largest[i]
+        val ordinary = magnitude in FALLBACK_ROW_MIN_MAGNITUDE..FALLBACK_ROW_MAX_MAGNITUDE
+        val exponent = if (ordinary || magnitude == 0.0 || !magnitude.isFinite()) 0 else -roundedBinaryLog(magnitude)
+        val slack = model.slackCol(i)
+        val maps = !checkedScale(model.rhsD(i), exponent).isNaN() &&
+            !checkedScale(model.costD(slack), -exponent).isNaN() &&
+            (!model.hasFiniteLower(slack) || !checkedScale(model.lowerD(slack), exponent).isNaN()) &&
+            (!model.hasFiniteUpper(slack) || !checkedScale(model.upperD(slack), exponent).isNaN())
+        if (maps) exponent else 0
+    }
+    // Read against the largest entry's exponent, so a row that drops out keeps its entries and side unscaled together.
+    val unmapped = BooleanArray(model.m)
+    for (k in matrix.values.indices) {
+        val row = matrix.rowIdx[k]
+        if (checkedScale(matrix.values[k], exponents[row]).isNaN()) unmapped[row] = true
+    }
+    for (i in exponents.indices) if (unmapped[i]) exponents[i] = 0
+    return exponents
 }
 
 private class NumericalMatrix(val colPtr: IntArray, val rowIdx: IntArray, val values: DoubleArray)
