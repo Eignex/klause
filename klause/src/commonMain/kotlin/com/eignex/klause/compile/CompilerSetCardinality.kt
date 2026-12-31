@@ -2,7 +2,6 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -21,8 +20,8 @@ private fun Lowering.membershipLiterals(card: SetCard): IntArray {
 // A nested arithmetic expression still needs a column for the count.
 internal fun Lowering.liftSetCard(expr: SetCard): IntColumn {
     val lits = membershipLiterals(expr)
-    if (lits.isEmpty()) return IntColumn(constIntVar(0L))
-    val count = IntColumn(newIntVar(IntDomain(0L, lits.size.toLong())))
+    if (lits.isEmpty()) return IntColumn(constInt(0L))
+    val count = IntColumn(newInt(0L, lits.size.toLong()))
     postCountRow(lits, LinearOp.EQ, false, count, Lit.NONE)
     return count
 }

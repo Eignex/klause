@@ -100,7 +100,7 @@ class CompilerLiftTest {
     @Test
     fun `materialized affine operands should preserve repeated terms`() {
         val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
-        val x = lowering.bindIntName("x", lowering.newIntVar(IntDomain(-2, 2)))
+        val x = lowering.newInt(-2, 2, "x")
         val expression = IntSum(listOf(IntRef("x"), IntRef("x"), IntLit(1)))
 
         val result = lowering.materializeIntVar(lowering.lift(expression))
@@ -196,7 +196,7 @@ class CompilerLiftTest {
     fun `wide integer sums should preserve cancellation before narrowing`() {
         val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
         for ((name, value) in listOf("x" to Long.MAX_VALUE, "y" to 1L, "z" to -Long.MAX_VALUE)) {
-            lowering.bindIntName(name, lowering.newIntVar(IntDomain(value, value)))
+            lowering.newInt(value, value, name)
         }
         val sum = IntSum(listOf(IntRef("x"), IntRef("y"), IntRef("z")))
 

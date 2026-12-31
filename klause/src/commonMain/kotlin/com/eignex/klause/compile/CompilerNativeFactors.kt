@@ -37,8 +37,8 @@ internal fun Lowering.declareIntDomain(spec: IntDomainSpec): Int {
             },
         )
     }
-    val id = newIntVar(domain)
-    if (spec.lower == null || spec.upper == null) markOpenInt(id, spec.lower == null, spec.upper == null)
+    val id = newInt(domain)
+    if (spec.lower == null || spec.upper == null) markOpen(id, spec.lower == null, spec.upper == null)
     return id
 }
 

@@ -10,6 +10,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
@@ -27,10 +28,9 @@ import com.eignex.util.numbers.unaryMinus
 inline fun ProblemBuilder.newIntExpression(
     expression: IntComb,
     domain: IntDomain,
-    freshInt: (IntDomain) -> Int = { newInt(it) },
     define: (Int, LongArray, IntArray, Long) -> Unit = { _, _, _, _ -> },
 ): Int {
-    val result = freshInt(domain)
+    val result = newInt(domain)
     val narrow = expression as? IntComb.Narrow
     if (narrow == null || Long.MIN_VALUE in narrow.coeffs.values) {
         val wide = expression.toWide()
@@ -52,38 +52,45 @@ inline fun ProblemBuilder.newIntExpression(
 }
 
 @InternalKlauseApi
-inline fun ProblemBuilder.newBooleanInt(
-    literal: Int,
-    freshInt: (IntDomain) -> Int = { newInt(it) },
-): Int {
-    val result = freshInt(IntDomain(0, 1))
-    factors += Linear.reified(
-        Lit.make(Lit.variable(literal), true), intArrayOf(1), intArrayOf(result), LinearOp.EQ,
-        if (Lit.isPositive(literal)) 1 else 0,
-    )
+fun ProblemBuilder.newBooleanInt(literal: Int): Int {
+    val result = newInt(0L, 1L)
+    channelBoolTo01(factors, Lit.variable(literal), result, whenTrue = Lit.isPositive(literal))
     return result
 }
 
+// An ordinary use must promote a channel first emitted for an implied constraint.
 @InternalKlauseApi
-inline fun ProblemBuilder.newIntSelection(
+fun ProblemBuilder.sharedBooleanInt(
+    literal: Int,
+    columns: MutableIntIntMap,
+    implied: ImpliedFactors,
+    classified: Boolean,
+): Int {
+    val start = factors.size
+    val existing = columns.getOrDefault(literal, -1)
+    val column = if (existing >= 0) existing else newBooleanInt(literal).also { columns.put(literal, it) }
+    implied.define(column, start, factors.size, classified)
+    return column
+}
+
+@InternalKlauseApi
+fun ProblemBuilder.newIntSelection(
     index: Int,
     entries: LongArray,
     domain: IntDomain,
-    freshInt: (IntDomain) -> Int = { newInt(it) },
 ): Int {
-    val result = freshInt(domain)
+    val result = newInt(domain)
     factors += Element(index, result, entries, arrIsVars = true, indexOffset = 0)
     return result
 }
 
 @InternalKlauseApi
-inline fun ProblemBuilder.newIntExtreme(
+fun ProblemBuilder.newIntExtreme(
     entries: IntArray,
     max: Boolean,
     domain: IntDomain,
-    freshInt: (IntDomain) -> Int = { newInt(it) },
 ): Int {
-    val result = freshInt(domain)
+    val result = newInt(domain)
     factors += ArrayMinMax(result, entries, max)
     return result
 }
@@ -94,13 +101,12 @@ fun ProblemBuilder.intAbs(operand: Int, result: Int) {
 }
 
 @InternalKlauseApi
-inline fun ProblemBuilder.newIntProduct(
+fun ProblemBuilder.newIntProduct(
     left: Int,
     right: Int,
     domain: IntDomain,
-    freshInt: (IntDomain) -> Int = { newInt(it) },
 ): Int {
-    val result = freshInt(domain)
+    val result = newInt(domain)
     factors += Product(left, right, result)
     return result
 }

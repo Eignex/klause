@@ -18,7 +18,7 @@ internal fun Compiler.Builder.selectionTerm(condition: Int, whenTrue: Int, whenF
     val index = litTo01(condition)
     val domain = IntDomain(minOf(domains[whenTrue].min, domains[whenFalse].min),
         maxOf(domains[whenTrue].max, domains[whenFalse].max))
-    val result = problemBuilder.newIntSelection(index, longArrayOf(whenFalse.toLong(), whenTrue.toLong()), domain)
+    val result = newIntSelection(index, longArrayOf(whenFalse.toLong(), whenTrue.toLong()), domain)
     definedVars.add(result)
     return intVariableTerm(result)
 }
@@ -102,9 +102,9 @@ internal fun Compiler.Builder.elementConstantMatrix(
     var offset = 0L
     val starts = LongArray(rows.size) { position -> offset.also { offset += rows[position].size } }
     val lengths = LongArray(rows.size) { rows[it].size.toLong() }
-    val start = newAuxVar(starts.min(), starts.max())
-    val length = newAuxVar(lengths.min(), lengths.max())
-    val index = newAuxVar(0, cells - 1)
+    val start = newInt(starts.min(), starts.max())
+    val length = newInt(lengths.min(), lengths.max())
+    val index = newInt(0, cells - 1)
     definedVars.add(start)
     definedVars.add(length)
     definedVars.add(index)

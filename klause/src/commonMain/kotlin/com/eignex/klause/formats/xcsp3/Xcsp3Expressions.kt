@@ -85,7 +85,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
             val row = relationParts(node)
             row.constantOutcome()?.let {
                 val value = if (it) 1L else 0L
-                return@resolveTerm newAuxVar(value, value)
+                return@resolveTerm newInt(value, value)
             }
             if (shareIndicators && row is LinRelation.LongRel && row.op == LinearOp.EQ) {
                 row.withUnitCoefficient { variable, _, bound -> return@resolveTerm eqValue01(variable, bound) }
@@ -93,7 +93,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
             return@resolveTerm litTo01(reifyLinear(row))
         }
         val term = linear(node)
-        if (term is IntComb.Narrow && term.coeffs.isEmpty()) newAuxVar(term.constant, term.constant)
+        if (term is IntComb.Narrow && term.coeffs.isEmpty()) newInt(term.constant, term.constant)
         else materializeVar(term)
     }
 
@@ -105,7 +105,7 @@ private inline fun Compiler.Builder.resolveTerm(token: String, expression: (FExp
     varIds[token]?.let { return it }
     return when (val node = FExpr.parse(token)) {
         is FExpr.Ref -> ref(node.name)
-        is FExpr.Num -> constVar(node.value.toLong())
+        is FExpr.Num -> constInt(node.value.toLong())
         else -> expression(node)
     }
 }
@@ -440,7 +440,7 @@ private fun Compiler.Builder.directProduct(vSide: FExpr, mulSide: FExpr): Produc
     if (boolean < 0) return null
     val other = when (val operand = mulSide.args[1 - boolean]) {
         is FExpr.Ref -> ref(operand.name)
-        is FExpr.Num -> if (operand.value > 0) constVar(operand.value.toLong()) else return null
+        is FExpr.Num -> if (operand.value > 0) constInt(operand.value.toLong()) else return null
         else -> return null
     }
     val channel = litTo01(compileBool(mulSide.args[boolean]))

@@ -375,7 +375,7 @@ private fun expandTableLifted(lifted: List<IntExpr>, rawTuples: List<List<Int>>,
 
 internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     val form = affine(expr)
-    return form.coeffs.keys.none(problemBuilder::isOpen) && linearDomain(form, intDomains) != null
+    return form.coeffs.keys.none(::isOpen) && linearDomain(form, intDomains) != null
 }
 
 internal fun Lowering.lowerCardinality(lits: IntArray, min: Long, max: Long, reified: Boolean): Int {
@@ -496,7 +496,7 @@ private fun Lowering.lowerCircuit(succ: List<IntExpr>, valueOffset: Int, sub: Bo
 
 // The auxiliary column `source - valueOffset` over domain.
 private fun Lowering.shiftedColumn(source: Int, valueOffset: Int, domain: IntDomain): Int {
-    val shifted = newIntVar(domain)
+    val shifted = newInt(domain)
     factors += Linear(intArrayOf(1, -1), intArrayOf(source, shifted), LinearOp.EQ, valueOffset)
     return shifted
 }
@@ -533,7 +533,7 @@ internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
         val ids = IntArray(lifted.size) { i ->
             val column = materializeIntVar(lifted[i])
             if (seen.add(column)) column else {
-                val copy = newIntVar(intDomains[column])
+                val copy = newInt(intDomains[column])
                 factors += Linear(intArrayOf(1, -1), intArrayOf(copy, column), LinearOp.EQ, 0)
                 copy
             }

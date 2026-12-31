@@ -28,7 +28,7 @@ internal fun Lowering.assertFalse() = factors.postContradiction(newBool())
 private fun Lowering.materializeBoundedMddTerm(expr: IntExpr, bounds: IntDomain): Int {
     val lifted = lift(expr)
     if (canMaterializeFiniteIntTerm(lifted)) return materializeIntVar(lifted)
-    val aux = newIntVar(bounds)
+    val aux = newInt(bounds)
     assertExpr(IntCompare(IntColumn(aux), IntCmpOp.EQ, lifted))
     return aux
 }

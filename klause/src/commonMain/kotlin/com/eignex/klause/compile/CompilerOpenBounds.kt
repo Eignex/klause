@@ -17,27 +17,27 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal fun Lowering.markOpenDivision(a: Int, b: Int, relation: DivModRelation) {
-    val below = problemBuilder.isOpenLower(a)
-    val above = problemBuilder.isOpenUpper(a)
+    val below = isOpenLower(a)
+    val above = isOpenUpper(a)
     val negative = intDomains[b].min < 0L
     val positive = intDomains[b].max > 0L
     val overflow = Long.MIN_VALUE in intDomains[a] && -1L in intDomains[b]
     val lower = (below && positive) || (above && negative)
     val upper = (above && positive) || (below && negative) || overflow
-    markOpenInt(relation.quotient, lower, upper)
-    if (problemBuilder.isOpen(b)) markOpenInt(relation.remainder, below, above)
+    markOpen(relation.quotient, lower, upper)
+    if (isOpen(b)) markOpen(relation.remainder, below, above)
 }
 
 internal fun Lowering.materializeOpenAffine(form: IntComb): Int {
     val wide = form.toWide()
     val lower = wide.coeffs.any { (id, c) ->
-        if (c.signum() > 0) problemBuilder.isOpenLower(id) else problemBuilder.isOpenUpper(id)
+        if (c.signum() > 0) isOpenLower(id) else isOpenUpper(id)
     }
     val upper = wide.coeffs.any { (id, c) ->
-        if (c.signum() > 0) problemBuilder.isOpenUpper(id) else problemBuilder.isOpenLower(id)
+        if (c.signum() > 0) isOpenUpper(id) else isOpenLower(id)
     }
     val (lo, hi) = exactLinearBounds(wide, intDomains)
-    return defineOpen(lo.takeUnless { lower }, hi.takeUnless { upper }) { problemBuilder.newIntExpression(form, it) }
+    return defineOpen(lo.takeUnless { lower }, hi.takeUnless { upper }) { newIntExpression(form, it) }
 }
 
 internal fun Lowering.liftOpenProduct(a: Int, b: Int): IntColumn {
@@ -52,21 +52,21 @@ internal fun Lowering.liftOpenProduct(a: Int, b: Int): IntColumn {
     // The box corners determine only the sides that neither operand can drive to infinity.
     val lo = lower.takeUnless { fallsWithoutBound(a, b) || fallsWithoutBound(b, a) }
     val hi = upper.takeUnless { growsWithoutBound(a, b) || growsWithoutBound(b, a) }
-    return IntColumn(defineOpen(lo, hi) { problemBuilder.newIntProduct(a, b, it) })
+    return IntColumn(defineOpen(lo, hi) { newIntProduct(a, b, it) })
 }
 
 private fun Lowering.fallsWithoutBound(x: Int, y: Int): Boolean =
-    (problemBuilder.isOpenLower(x) && intDomains[y].max > 0L) ||
-        (problemBuilder.isOpenUpper(x) && intDomains[y].min < 0L)
+    (isOpenLower(x) && intDomains[y].max > 0L) ||
+        (isOpenUpper(x) && intDomains[y].min < 0L)
 
 private fun Lowering.growsWithoutBound(x: Int, y: Int): Boolean =
-    (problemBuilder.isOpenLower(x) && intDomains[y].min < 0L) ||
-        (problemBuilder.isOpenUpper(x) && intDomains[y].max > 0L)
+    (isOpenLower(x) && intDomains[y].min < 0L) ||
+        (isOpenUpper(x) && intDomains[y].max > 0L)
 
 private inline fun Lowering.defineOpen(lo: BigInt?, hi: BigInt?, define: (IntDomain) -> Int): Int {
     val lower = lo?.takeIf { it.fitsLong() }?.toLongExact()
     val upper = hi?.takeIf { it.fitsLong() }?.toLongExact()
     val result = define(IntDomain(lower ?: Long.MIN_VALUE, upper ?: Long.MAX_VALUE))
-    markOpenInt(result, lower == null, upper == null)
+    markOpen(result, lower == null, upper == null)
     return result
 }

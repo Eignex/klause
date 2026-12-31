@@ -14,7 +14,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.lowering.Automaton
-import com.eignex.klause.lowering.CnfLowering
+import com.eignex.klause.lowering.DivModRelationIndex
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.ProblemBuilder
@@ -115,17 +115,15 @@ internal class ArrayShape(val dims: IntArray, val startIndex: Int) {
 
 internal object Compiler {
     internal class Builder(
-        private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        private val semantics: EffectiveSourceSemantics = xcsp3Semantics.resolve(),
-    ) : CnfLowering {
-        internal val varIds = LinkedHashMap<String, Int>() // resolved name (incl. array cells) -> int var id
+        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+        semantics: EffectiveSourceSemantics = xcsp3Semantics.resolve(),
+    ) : ProblemBuilder(settings, semantics) {
+        internal val varIds get() = intVarIdByName // resolved name (incl. array cells) -> int var id
         internal val arrayShapes = HashMap<String, ArrayShape>() // array id -> declared dimension sizes and start index
-        internal val problemBuilder = ProblemBuilder(settings, semantics)
-        internal val domains get() = problemBuilder.intDomains
+        internal val domains get() = intDomains
         private val divModOperands = HashMap<FExpr, Int>()
-        private val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
+        private val divModRelations = DivModRelationIndex(this) { newInt(it.min, it.max) }
         internal val elementSelections = HashMap<ElementSelectionKey, ElementSelection>()
-        override val factors get() = problemBuilder.factors
         internal val classes = Xcsp3ConstraintClasses(factors)
         internal var objective: LinearObjectiveSpec? = null
         internal var objectiveMaximize = false
@@ -151,15 +149,6 @@ internal object Compiler {
 
         private fun operands(vars: IntArray): Array<DefinitionHint.Operand> =
             Array(vars.size) { DefinitionHint.Operand.Variable(vars[it]) }
-
-        // A `<list>` can repeat a constant many times, and a fixed var is never branched, so sharing it is
-        // solve-neutral.
-        private val constVars = MutableLongIntMap()
-        internal fun constVar(value: Long): Int {
-            val existing = constVars.getOrDefault(value, -1)
-            if (existing != -1) return existing
-            return newAuxVar(value, value).also { constVars.put(value, it) }
-        }
 
         internal val automata = GroupCache<Automaton>()
         internal val mddResults = GroupCache<MddResult>()
@@ -311,10 +300,8 @@ internal object Compiler {
         }
 
         internal fun addVar(name: String, dom: IntDomain) {
-            varIds[name] = problemBuilder.newInt(dom)
+            newInt(dom, name)
         }
-        internal fun newAuxVar(lo: Long, hi: Long): Int = problemBuilder.newInt(IntDomain(lo, hi, settings.storage))
-        override fun newBool(): Int = problemBuilder.newBool()
 
         private fun aliasDomain(alias: String): IntDomain? {
             if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
@@ -420,12 +407,6 @@ internal object Compiler {
             }
         }
 
-        override var trueLitCache: Int
-            get() = problemBuilder.trueLitCache
-            set(value) {
-                problemBuilder.trueLitCache = value
-            }
-
         fun objective(e: XmlElement) {
             require(e.tag == "minimize" || e.tag == "maximize") { "objective kind '${e.tag}'" }
             requireSupportedTree(e)
@@ -455,7 +436,7 @@ internal object Compiler {
 
             for (i in termVars.indices) {
                 termVars[i] = when (val coefficient = coeffs[i]) {
-                    0 -> constVar(0L)
+                    0 -> constInt(0L)
                     1 -> termVars[i]
                     else -> materializeVar(scaleIntComb(intVariableTerm(termVars[i]), coefficient.toLong()))
                 }
@@ -573,13 +554,13 @@ internal object Compiler {
         }
 
         internal fun litTo01(lit: Int): Int {
-            val ch = problemBuilder.newBooleanInt(lit)
+            val ch = newBooleanInt(lit)
             definedVars.add(ch)
             return ch
         }
 
         private fun extreme(vars: IntArray, max: Boolean): Int {
-            val result = problemBuilder.newIntExtreme(vars, max, selectionBounds(vars, domains))
+            val result = newIntExtreme(vars, max, selectionBounds(vars, domains))
             definedVars.add(result)
             return result
         }
@@ -592,7 +573,7 @@ internal object Compiler {
                     val reason = if (divisor is IntComb.Narrow) "zero" else "an over-64-bit constant"
                     throw UnsupportedXcsp3Exception("div/mod by $reason divisor")
                 }
-                constVar(divisor.constant)
+                constInt(divisor.constant)
             } else {
                 val variable = divModOperand(args[1]) { divisor }
                 if (domains[a].min < 0L || domains[variable].min < 1L) {
@@ -611,19 +592,8 @@ internal object Compiler {
         }
 
         private fun retainedDivMod(a: Int, b: Int, mod: Boolean): IntComb {
-            val relation = divModRelations.retain(
-                a,
-                b,
-                domains[a],
-                domains[b],
-                quotient = null,
-                remainder = null,
-                freshInt = { domain -> newAuxVar(domain.min, domain.max) },
-                requireQuotient = !mod,
-                freshBool = ::newBool,
-            )
             val start = factors.size
-            factors.addAll(relation.factors)
+            val relation = divModRelations.retain(a, b, requireQuotient = !mod)
             if (relation.quotient >= 0) classes.define(relation.quotient, start)
             else classes.define(relation.remainder, start)
             return intVariableTerm(if (mod) relation.remainder else relation.quotient)
@@ -634,8 +604,8 @@ internal object Compiler {
             val absolute = domain?.let(::absBounds)
             if (absolute != null) {
                 val operand = materializeVar(lin, domain)
-                val result = problemBuilder.newInt(absolute)
-                problemBuilder.intAbs(operand, result)
+                val result = newInt(absolute)
+                intAbs(operand, result)
                 return intVariableTerm(result)
             }
             val affine = lin.toWide()
@@ -643,7 +613,7 @@ internal object Compiler {
             return when {
                 lower.signum() >= 0 -> lin
                 upper.signum() <= 0 -> scaleIntComb(lin, -1L)
-                else -> problemBuilder.newWideIntAbs(affine, maxOf(-lower, upper))
+                else -> newWideIntAbs(affine, maxOf(-lower, upper))
             }
         }
 
@@ -653,7 +623,7 @@ internal object Compiler {
                 ?: throw UnsupportedXcsp3Exception(
                     "cannot materialise an integer expression outside the signed 64-bit range into one variable",
                 )
-            return problemBuilder.newIntExpression(lin, domain,
+            return newIntExpression(lin, domain,
                 define = { output, coefficients, variables, bound ->
                     definedVars.add(output)
                     defineLinear(output, coefficients, variables, bound)
@@ -661,7 +631,7 @@ internal object Compiler {
         }
 
         internal fun productTerm(left: IntComb, right: IntComb): IntComb =
-            problemBuilder.newIntProductTerm(left, right, ::materializeVar)
+            newIntProductTerm(left, right, ::materializeVar)
 
         internal fun listText(e: XmlElement): String = e.child("list")?.textContent ?: e.textContent
 
@@ -939,7 +909,7 @@ internal object Compiler {
                 }
             }?.takeIf { mask -> mask.any { it } }
             return Xcsp3Problem(
-                problemBuilder.build(impliedFactorMask = implied, hasSymmetryBreaking = classes.hasSymmetryBreaking),
+                build(impliedFactorMask = implied, hasSymmetryBreaking = classes.hasSymmetryBreaking),
                 objective,
                 intVarNames = LinkedHashMap(varIds),
                 sense = if (objectiveMaximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
