@@ -67,10 +67,10 @@ jobs:
         run: bash klause-bench/scripts/run-verified-gradle.sh -p buildSrc test
 
       - name: Compile release library metadata
-        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Ptargets.full :klause:compileCommonMainKotlinMetadata
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Ptargets.full compileReleaseLibraryMetadata
 
       - name: Run JVM tests with coverage
-        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test -x :klause:checkKotlinAbi koverXmlReport :klause-cli:installJvmDist
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x linuxX64Test -x checkKotlinAbi koverXmlReport :klause-cli:installJvmDist
 
       - name: Start the installed JVM CLI
         run: |
@@ -103,12 +103,21 @@ jobs:
             **/build/test-results/
           if-no-files-found: ignore
 
-      - name: Upload results to Codecov (main only)
+      - name: Collect coverage reports (main only)
+        id: coverage-reports
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          shopt -s nullglob
+          reports=(*/build/reports/kover/report.xml)
+          IFS=,
+          echo "files=${reports[*]}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload results to Codecov (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.coverage-reports.outputs.files != ''
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: klause/build/reports/kover/report.xml
+          files: ${{ steps.coverage-reports.outputs.files }}
           fail_ci_if_error: false
 
   native-test:
@@ -128,16 +137,16 @@ jobs:
         if: (!inputs.native-cold-build) && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache@v6
         with:
-          path: klause/build/kotlin-native-ic-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-kn-ic-${{ hashFiles('klause/src/commonMain/**/*.kt', 'klause/src/nativeMain/**/*.kt', '**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties') }}
+          path: "*/build/kotlin-native-ic-cache"
+          key: ${{ runner.os }}-${{ runner.arch }}-kn-ic-${{ hashFiles('**/src/commonMain/**/*.kt', '**/src/nativeMain/**/*.kt', '**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-kn-ic-
 
       - name: Restore Kotlin/Native incremental link cache
         if: (!inputs.native-cold-build) && (github.event_name != 'push' || github.ref != 'refs/heads/main')
         uses: actions/cache/restore@v6
         with:
-          path: klause/build/kotlin-native-ic-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-kn-ic-${{ hashFiles('klause/src/commonMain/**/*.kt', 'klause/src/nativeMain/**/*.kt', '**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties') }}
+          path: "*/build/kotlin-native-ic-cache"
+          key: ${{ runner.os }}-${{ runner.arch }}-kn-ic-${{ hashFiles('**/src/commonMain/**/*.kt', '**/src/nativeMain/**/*.kt', '**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-kn-ic-
 
       - name: Run Linux native tests
@@ -174,7 +183,7 @@ jobs:
           # Leave time for Gradle to flush partial reports and for the artifact upload.
           # The runner signals timeout directly so cancellation reaches Gradle's process group.
           # Pull requests skip the release links, so the CLI compiles for native here.
-          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 :klause:linuxX64TestParallel > >(tee native-diagnostics/gradle.log) 2>&1
+          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 linuxX64TestAll > >(tee native-diagnostics/gradle.log) 2>&1
 
       - name: Upload native test reports
         if: always()
@@ -213,14 +222,14 @@ jobs:
           native-toolchain: restore
 
       - name: Run linter
-        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames checkTestFileLength :klause:checkKotlinAbi
+        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames checkTestFileLength checkAllKotlinAbi
 
       - name: Upload the ABI dump
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: abi-dump
-          path: klause/build/kotlin/abi/
+          path: "**/build/kotlin/abi/"
           if-no-files-found: ignore
 
       - name: Test snapshot publication verification

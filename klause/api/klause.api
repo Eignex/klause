@@ -1,3 +1,6 @@
+public abstract interface annotation class com/eignex/klause/InternalKlauseApi : java/lang/annotation/Annotation {
+}
+
 public final class com/eignex/klause/arithmetic/json/ExactRealJson {
 	public static final field INSTANCE Lcom/eignex/klause/arithmetic/json/ExactRealJson;
 	public final fun decodeFromJsonElement (Lkotlinx/serialization/json/JsonElement;)Lcom/eignex/klause/util/ExactRealValue;

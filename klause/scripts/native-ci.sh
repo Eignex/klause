@@ -18,7 +18,7 @@ options=(
 tasks=("$@")
 repeat_tasks=(:klause:linuxX64Test)
 for task in "${tasks[@]}"; do
-  if [[ "$task" == ":klause:linuxX64TestParallel" ]]; then
+  if [[ "$task" == ":klause:linuxX64TestParallel" || "$task" == "linuxX64TestAll" ]]; then
     repeat_tasks=(
       :klause:linuxX64TestShard1
       :klause:linuxX64TestShard2
