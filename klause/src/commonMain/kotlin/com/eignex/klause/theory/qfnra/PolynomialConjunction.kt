@@ -22,48 +22,27 @@ internal fun preparePolynomialConjunction(
     arithmetic: PolynomialArithmetic,
     initialSources: List<IntArray>? = null,
 ): Iterator<PolynomialConjunction?> = sequence {
-    val initial = awaitResult(prepareMergedConjunction(atoms, initialSources, arithmetic))
-    var current = initial.atoms
-    var currentSources = if (initialSources != null) initial.sources else null
-    var inconsistent = initial.inconsistent
-    var changed = initial.changed
-    var conflictCore = initial.conflictCore
-    var equationCount = if (inconsistent) 0 else countEquations(current, arithmetic)
-    while (!inconsistent) {
-        val reduced = awaitResult(prepareEqualityRemainders(current, currentSources, arithmetic))
-        if (reduced.inconsistent) {
-            inconsistent = true
-            changed = true
-            conflictCore = reduced.conflictCore
-            break
-        }
+    var current = awaitResult(prepareMergedConjunction(atoms, initialSources, arithmetic))
+    var equationCount = if (current.inconsistent) 0 else countEquations(current.atoms, arithmetic)
+    while (!current.inconsistent) {
+        val sources = current.sources.takeIf { initialSources != null }
+        val reduced = awaitResult(prepareEqualityRemainders(current.atoms, sources, arithmetic))
         if (!reduced.changed) break
-        changed = true
-        val remerged = awaitResult(
-            prepareMergedConjunction(reduced.atoms, if (currentSources != null) reduced.sources else null, arithmetic),
+        current = if (reduced.inconsistent) reduced else awaitResult(
+            prepareMergedConjunction(reduced.atoms, reduced.sources.takeIf { sources != null }, arithmetic,
+                alreadyChanged = true),
         )
-        if (remerged.inconsistent) {
-            inconsistent = true
-            conflictCore = remerged.conflictCore
-            break
-        }
-        current = remerged.atoms
-        if (currentSources != null) currentSources = remerged.sources
-        val nextEquations = countEquations(current, arithmetic)
+        if (current.inconsistent) break
+        val nextEquations = countEquations(current.atoms, arithmetic)
         if (nextEquations <= equationCount) break
         equationCount = nextEquations
     }
     arithmetic.step()
-    yield(
-        PolynomialConjunction(
-            atoms = if (inconsistent) emptyList() else current,
-            inconsistent = inconsistent,
-            changed = changed,
-            sources = if (inconsistent || currentSources == null) emptyList() else currentSources,
-            conflictCore = conflictCore,
-        ),
-    )
+    yield(current)
 }.iterator()
+
+private fun contradiction(core: IntArray?) =
+    PolynomialConjunction(emptyList(), inconsistent = true, changed = true, conflictCore = core)
 
 private fun countEquations(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): Int {
     var count = 0
@@ -79,9 +58,10 @@ private fun prepareMergedConjunction(
     atoms: List<PolynomialAtom>,
     sources: List<IntArray>?,
     arithmetic: PolynomialArithmetic,
+    alreadyChanged: Boolean = false,
 ): Iterator<PolynomialConjunction?> = sequence {
     val groups = LinkedHashMap<Polynomial, ConjunctiveSigns>()
-    var changed = false
+    var changed = alreadyChanged
     for (idx in atoms.indices) {
         arithmetic.step()
         val atom = atoms[idx]
@@ -90,12 +70,7 @@ private fun prepareMergedConjunction(
         if (polynomial.variables.isEmpty()) {
             if (!atom.constantTruth()) {
                 arithmetic.step()
-                yield(
-                    PolynomialConjunction(
-                        emptyList(), inconsistent = true, changed = true,
-                        conflictCore = if (sources != null) atomSource else null,
-                    ),
-                )
+                yield(contradiction(atomSource.takeIf { sources != null }))
                 return@sequence
             }
             changed = true
@@ -112,12 +87,7 @@ private fun prepareMergedConjunction(
                 changed = true
                 if (previous.signs == 0) {
                     arithmetic.step()
-                    yield(
-                        PolynomialConjunction(
-                            emptyList(), inconsistent = true, changed = true,
-                            conflictCore = if (sources != null) previous.sources else null,
-                        ),
-                    )
+                    yield(contradiction(previous.sources.takeIf { sources != null }))
                     return@sequence
                 }
             }
@@ -165,12 +135,7 @@ private fun prepareEqualityRemainders(
         arithmetic.step()
         val atom = atoms[idx]
         val atomSource = sources?.get(idx) ?: EMPTY_ATOM_SOURCES
-        if (atom.relation == PolynomialRelation.EQ) {
-            result.add(atom)
-            resultSources?.add(atomSource)
-            continue
-        }
-        val polynomial = try {
+        val polynomial = if (atom.relation == PolynomialRelation.EQ) atom.polynomial else try {
             awaitResult(remainders.prepare(atom.polynomial))
         } catch (_: PolynomialResourceLimit) {
             atom.polynomial
@@ -185,12 +150,7 @@ private fun prepareEqualityRemainders(
         val reduced = PolynomialAtom(polynomial, atom.relation)
         if (polynomial.variables.isEmpty()) {
             if (!reduced.constantTruth()) {
-                yield(
-                    PolynomialConjunction(
-                        emptyList(), inconsistent = true, changed = true,
-                        conflictCore = if (sources != null) combinedSource else null,
-                    ),
-                )
+                yield(contradiction(combinedSource.takeIf { sources != null }))
                 return@sequence
             }
         } else {

@@ -80,7 +80,6 @@ private sealed interface SingleCellInit {
 }
 
 private class SpecializedPoly(
-    val original: Polynomial,
     val effectiveDegree: Int,
     val effectiveReductum: Polynomial,
     val effectiveLeadingCoeff: Polynomial?,
@@ -563,7 +562,6 @@ private class SingleCellCadSolver(
             }
         }
         val spec = SpecializedPoly(
-            original = polynomial,
             effectiveDegree = effectiveDegree,
             effectiveReductum = reductum,
             effectiveLeadingCoeff = leadingCoeff,

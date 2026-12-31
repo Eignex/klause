@@ -7,7 +7,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.work.awaitResult
-import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 
 internal class PreparedPolynomialRoot(
@@ -82,20 +81,6 @@ internal class PolynomialFormulaReduction private constructor(
         }
         return current
     }
-
-    fun reconstruct(
-        assignment: QfNraAssignment,
-        arithmetic: PolynomialArithmetic,
-        algebraic: AlgebraicArithmetic,
-    ): Map<Int, AlgebraicReal> = prepareReconstruction(assignment, arithmetic, algebraic).complete()
-
-    fun prepareReconstruction(
-        assignment: QfNraAssignment,
-        arithmetic: PolynomialArithmetic,
-        algebraic: AlgebraicArithmetic,
-    ): Iterator<Map<Int, AlgebraicReal>?> = prepareReconstruction(
-        (0 until assignment.realCount).associateWith { assignment.realValue(it) }, arithmetic, algebraic,
-    )
 
     fun prepareReconstruction(
         initial: Map<Int, AlgebraicReal>,

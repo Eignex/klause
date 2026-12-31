@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,11 +36,11 @@ class PolynomialFormulaReductionTest {
             assertTrue(snapshots.last().finished)
             assertEquals(length, snapshots.last().eliminatedCount)
             for (snapshot in snapshots.drop(1)) {
-                val values = (0 until source.realCount).map { id ->
+                val values = (0 until source.realCount).associateWith { id ->
                     val active = snapshot.formula.atoms.any { id in it.polynomial.variables }
                     algebraic.rational(BigFraction.ofLong(if (active) (length - id).toLong() else 0))
                 }
-                val point = snapshot.reconstruct(QfNraAssignment(booleanArrayOf(), values), arithmetic, algebraic)
+                val point = snapshot.prepareReconstruction(values, arithmetic, algebraic).complete()
                 for (id in 0 until length) {
                     assertEquals(BigFraction.ONE,
                         point.getValue(id).rational!! - point.getValue(id + 1).rational!!)
@@ -285,9 +286,8 @@ class PolynomialFormulaReductionTest {
         assertFalse(reduction.inconsistent)
         assertEquals(chainLength, reduction.eliminatedCount)
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
-        val baseValues = List(source.realCount) { algebraic.rational(BigFraction.ZERO) }
-        val point = reduction.reconstruct(QfNraAssignment(booleanArrayOf(true), baseValues),
-            PolynomialArithmetic(), algebraic)
+        val baseValues = (0 until source.realCount).associateWith { algebraic.rational(BigFraction.ZERO) }
+        val point = reduction.prepareReconstruction(baseValues, PolynomialArithmetic(), algebraic).complete()
         for (i in 0 until chainLength) {
             assertEquals(BigFraction.ONE, point.getValue(i).rational!! - point.getValue(i + 1).rational!!)
         }

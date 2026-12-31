@@ -8,7 +8,6 @@ import com.eignex.util.collections.MutableIntIntMap
 internal class PolynomialEquationalProjection(
     val variable: Int,
     val replacement: Polynomial,
-    val equation: Polynomial,
     val slot: Int = -1,
 )
 
@@ -70,6 +69,6 @@ internal class SectionPivot(
         }
         // A nonzero rational coefficient makes the section total, including singular base points.
         val replacement = arithmetic.scale(Polynomial.of(remainder), pivot.term.coefficient.reciprocal().negated())
-        return PolynomialEquationalProjection(pivot.variable, replacement, polynomial, slot)
+        return PolynomialEquationalProjection(pivot.variable, replacement, slot)
     }
 }
