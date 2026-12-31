@@ -10,26 +10,11 @@ import com.eignex.klause.propagation.funded
 internal fun chargeTableWork(state: PropagationState, units: Long) {
     if (units <= 0L) return
     val room = state.workLimit - state.work
-    if (units <= room && units <= Int.MAX_VALUE.toLong()) {
-        state.finiteWork.check(units.toInt())
-        state.work += units
-        return
-    }
-    chargeTableWorkSlow(state, units)
-}
-
-private fun chargeTableWorkSlow(state: PropagationState, units: Long) {
-    var remaining = units
-    while (remaining > 0L) {
-        val room = state.workLimit - state.work
-        if (room <= 0L) throw FinitePropagationInterrupted()
-        val step = minOf(remaining, room)
-        val chunk = minOf(step, Int.MAX_VALUE.toLong()).toInt()
-        state.finiteWork.check(chunk)
-        state.work += chunk
-        remaining -= chunk
-        if (remaining > 0L) throw FinitePropagationInterrupted()
-    }
+    if (room <= 0L) throw FinitePropagationInterrupted()
+    val chunk = minOf(units, room, Int.MAX_VALUE.toLong()).toInt()
+    state.finiteWork.check(chunk)
+    state.work += chunk
+    if (chunk.toLong() < units) throw FinitePropagationInterrupted()
 }
 
 internal suspend fun SequenceScope<Boolean?>.chargeTableWorkFunded(state: PropagationState, units: Long) {
