@@ -71,10 +71,6 @@ internal class ContinuousPresolve(
     // Only the first cheap visits hold back expensive probing. Other passes can still fill the pool.
     private fun mayStart(pass: PresolvePass): Boolean {
         if (key(pass) in active || !host.isEligible(pass)) return false
-        // Both eliminations rewrite the clause set and require their own reconstruction steps.
-        // A publication by either invalidates the other pass's elimination plan.
-        if (pass == PresolvePass.ELIMINATE_BLOCKED_CLAUSES && PresolvePass.ELIMINATE_BOOL_VARS in active) return false
-        if (pass == PresolvePass.ELIMINATE_BOOL_VARS && PresolvePass.ELIMINATE_BLOCKED_CLAUSES in active) return false
         if (pass != PresolvePass.PROBE && pass != PresolvePass.PROBE_OPEN_RANGES) return true
         return beforeProbing.none { it in active || (it in pending && host.isEligible(it)) }
     }
