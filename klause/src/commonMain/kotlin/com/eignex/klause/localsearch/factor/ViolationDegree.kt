@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch.factor
 
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.NonChannelingInvariant
 import kotlin.math.ceil
 
 internal const val DEFAULT_VIOLATION_SOFT_CAP: Int = 16
@@ -25,7 +25,7 @@ internal fun LocalSearchState.violationChange(before: Long, after: Long): Int =
     compressViolation(after, violationSoftCap) - compressViolation(before, violationSoftCap)
 
 // Keeps its raw violation in the factor's integer payload.
-internal abstract class CountedInvariant : Invariant {
+internal abstract class CountedInvariant : NonChannelingInvariant {
     final override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.intPayload[factorId] > 0
 
     final override fun violationDegree(state: LocalSearchState, factorId: Int): Int =

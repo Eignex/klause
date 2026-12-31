@@ -98,5 +98,7 @@ interface Invariant {
     fun updateIntBreakMakeForIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {}
 }
 
+internal interface NonChannelingInvariant : Invariant
+
 /** The absence of a local-search role: the factor only propagates and is dropped from local-search occurrence lists. */
 object NoInvariant : Invariant

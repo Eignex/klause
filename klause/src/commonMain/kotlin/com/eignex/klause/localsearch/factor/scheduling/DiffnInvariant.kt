@@ -5,9 +5,9 @@ import com.eignex.klause.factor.scheduling.DIFFN_REPAIR_PAIR_CAP
 import com.eignex.klause.factor.scheduling.SCHEDULING_STRUCTURED_SWAP_CAP
 import com.eignex.klause.factor.scheduling.SCHEDULING_SWAP_ATTEMPT_STRIDE
 import com.eignex.klause.factor.scheduling.beforeDiffnEnd
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.NonChannelingInvariant
 import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.factor.compressViolation
 import com.eignex.klause.localsearch.factor.violationChange
@@ -24,7 +24,7 @@ internal class DiffnInvariant(
     private val nonStrict: Boolean,
     private val n: Int,
     private val varToRectOf: (Int) -> Int,
-) : Invariant {
+) : NonChannelingInvariant {
 
     // Rectangle components under an optional single-variable override (ov → nv).
     private fun rx(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = read(s, xs[i], ov, nv)
