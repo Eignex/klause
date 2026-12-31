@@ -568,7 +568,7 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `spare overflow tail pool should stay bounded at its limit and ignore oversized tails`() {
+    fun `spare overflow tail pool should stay bounded at its limit`() {
         val extra = 4
         val litCount = (NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) * 2
         val watches = NativeWatchLists(emptyArray(), litCount)
@@ -591,20 +591,25 @@ class NativeWatchListsTest {
         for (dropped in NATIVE_WATCH_SPARE_TAIL_LIMIT until released.size) {
             assertNotSame(released[dropped], fresh)
         }
+    }
 
-        val oversizedLit = NATIVE_WATCH_SPARE_TAIL_LIMIT + 1
+    @Test
+    fun `releasing an oversized overflow tail should not pool it`() {
+        val watches = NativeWatchLists(emptyArray(), 8)
         val count = NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE + 1
-        for (i in 0 until count) watches.append(oversizedLit, packNativeWatch(i, 0))
-        val oversized = assertNotNull(watches.borrowOverflow(oversizedLit))
+        for (i in 0 until count) watches.append(0, packNativeWatch(i, 0))
+        val oversized = assertNotNull(watches.borrowOverflow(0))
         assertTrue(oversized.size > NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
-        for (i in count downTo 1) {
-            watches.swapRemoveScanned(oversizedLit, 0, i, 0, oversized)
-        }
-        assertNull(watches.borrowOverflow(oversizedLit))
+        watches.append(2, packNativeWatch(count, 0))
 
-        val probeLit = NATIVE_WATCH_SPARE_TAIL_LIMIT + 2
-        watches.append(probeLit, packNativeWatch(1, 0))
-        assertNotSame(oversized, watches.borrowOverflow(probeLit))
-        assertEquals(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, assertNotNull(watches.borrowOverflow(probeLit)).size)
+        for (i in count downTo 1) {
+            watches.swapRemoveScanned(0, 0, i, 0, oversized)
+        }
+        assertNull(watches.borrowOverflow(0))
+
+        watches.append(4, packNativeWatch(count + 1, 0))
+        val reopened = assertNotNull(watches.borrowOverflow(4))
+        assertNotSame(oversized, reopened)
+        assertEquals(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, reopened.size)
     }
 }
