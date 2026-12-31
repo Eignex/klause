@@ -7,9 +7,12 @@ import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.runWithin
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
@@ -44,6 +47,7 @@ import com.eignex.klause.solver.plan.projectGroup
 import com.eignex.klause.solver.plan.projectGroups
 import com.eignex.klause.solver.plan.weighs
 import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
 import com.eignex.klause.solver.source.partitionBlockHints
 import com.eignex.klause.solver.source.partitionForBlocks
@@ -304,6 +308,9 @@ internal fun FinitePipeline.executeIndependent(
 
     val activeBlocks = layout.selection.projectGroups(compactedGroups, stop, weighted)
         ?: return execute(request, callbacks)
+    if (!request.blocksPreserveSourceAcceptance(activeBlocks, stop)) {
+        return if (stop()) finishInterrupted() else execute(request, callbacks)
+    }
     val blockHints = when {
         request.sourceInvocation == null -> null
         request.sourceBlockHints != null -> request.sourceBlockHints.partitionForBlocks(
@@ -346,6 +353,7 @@ internal fun FinitePipeline.executeIndependent(
                 return false
             }
         }
+        toleranceDeclined = false
         retainedSample = candidate
         retainedValue = candidateValue
         publishedCount++
@@ -393,6 +401,9 @@ internal fun FinitePipeline.executeIndependent(
         }
         return finish(if (request.optimize) FiniteSolveVerdict.OPTIMAL else FiniteSolveVerdict.SAT, sample)
     }
+    val singleBlockTolerance = if (states.size == 1) {
+        request.toleranceCheck?.liftedForSingleBlock(states[0].block, joined.sample(), baseBound)
+    } else null
 
     val companions = request.numericalCompanionParams?.independentShare(states.size)
     val satStates = states.filter { !it.hasObjective }
@@ -515,7 +526,7 @@ internal fun FinitePipeline.executeIndependent(
             allBlocksDecided = false
             break
         }
-        val child = request.child(state, root, companions, optimize = false) ?: run {
+        val child = request.child(state, root, companions, optimize = false, singleBlockTolerance) ?: run {
             allBlocksDecided = false
             break
         }
@@ -595,7 +606,7 @@ internal fun FinitePipeline.executeIndependent(
     if (optStates.size == 1) {
         val state = optStates[0]
         if (!stop() && request.nodeBudget?.exhausted() != true) {
-            val child = request.child(state, root, companions, optimize = true)
+            val child = request.child(state, root, companions, optimize = true, singleBlockTolerance)
             if (child != null) {
                 var lastSample: Sample? = null
                 val execution = execute(
@@ -792,12 +803,122 @@ internal fun FinitePipeline.executeIndependent(
         val gapBound = if (proved < value) BigFraction.ofDouble(proved.floorDouble()) else null
         return finish(FiniteSolveVerdict.OPTIMAL, sample, gapBound)
     }
-    reason = reason ?: interruptedReason()
+    reason = if (toleranceDeclined) TerminationReason.RepresentationDeclined else reason ?: interruptedReason()
     return finish(FiniteSolveVerdict.BEST_FOUND, sample)
 }
 
 // A separable request never asks for a dry run.
 private fun FiniteExecution.completed(): FiniteSolveOutcome.Completed = outcome as FiniteSolveOutcome.Completed
+
+// A lone active block lifts the parent source check directly onto its coordinates; any other split relies on
+// local `capturedRealAcceptance(baked)`, which is sound only when the parent check reads the same untransformed
+// model and every block that reads row tolerances keeps the source's equilibrated row exponents.
+private fun FiniteExecutionRequest.blocksPreserveSourceAcceptance(
+    blocks: List<IndependentSourceProjection>,
+    stop: ExecutionControl,
+): Boolean {
+    if (toleranceCheck == null) return true
+    if (problem.semantics.effective.feasibilityTolerance?.isExact != false) return true
+    val linear = sourceInvocation?.linearSource
+    if (blocks.size != 1) {
+        val mapping = sourceMapping
+        if (mapping != null &&
+            (!mapping.rebuild.isEmpty || mapping.stages.any { it.opaqueReconstruction } ||
+                !problem.sameModelAs(mapping.source))
+        ) return false
+        val sourceProblem = linear?.view?.model ?: sourceInvocation?.source?.problem
+        if (sourceProblem != null && !problem.sameModelAs(sourceProblem)) return false
+    }
+    if (linear != null) {
+        return if (blocks.size == 1) {
+            val parentScale = problem.toleranceRowScale(stop) ?: return false
+            val own = blocks[0].selection.problem.toleranceRowScale(stop)
+            own != null && parentScale.projectGroups(blocks[0].factors).sameExponents(own)
+        } else {
+            linear.blocksMatchSourceScale(problem, blocks, stop)
+        }
+    }
+    val floatsTyped = problem.semantics.effective.floats != null
+    if (blocks.none { it.reals.isNotEmpty() || !floatsTyped }) return true
+    val parentScale = problem.toleranceRowScale(stop) ?: return false
+    return blocks.all { block ->
+        if (block.reals.isEmpty() && floatsTyped) {
+            true
+        } else {
+            val own = block.selection.problem.toleranceRowScale(stop)
+            own != null && parentScale.projectGroups(block.factors).sameExponents(own)
+        }
+    }
+}
+
+private fun PreparedLinearSource.blocksMatchSourceScale(
+    parent: BakedProblem,
+    blocks: List<IndependentSourceProjection>,
+    stop: ExecutionControl,
+): Boolean {
+    val sourceScale = view.source.toleranceRowScale(stop) ?: return false
+    var workingScale: ToleranceRowScale? = null
+    return blocks.all { block ->
+        val own = block.selection.problem.toleranceRowScale(stop) ?: return@all false
+        val factors = block.selection.problem.factors
+        factors.indices.all { local ->
+            val count = factors[local].toleranceRows.size
+            if (count == 0) return@all true
+            val origIdx = block.factors[local]
+            val sourceRowIdx = view.sourceRowIndex(origIdx)
+            if (sourceRowIdx >= 0 && view.sourceRowScale(origIdx) == BIG_ONE) {
+                val expected = sourceScale.exponent(sourceRowIdx, 0)
+                (0 until count).all { pos -> own.exponent(local, pos) == expected }
+            } else {
+                val fallback = workingScale
+                    ?: (parent.toleranceRowScale(stop) ?: return@all false).also { workingScale = it }
+                (0 until count).all { pos -> own.exponent(local, pos) == fallback.exponent(origIdx, pos) }
+            }
+        }
+    }
+}
+
+private fun Problem.sameModelAs(other: Problem): Boolean =
+    numBoolVars == other.numBoolVars &&
+        numIntVars == other.numIntVars &&
+        numRealVars == other.numRealVars &&
+        numFactors == other.numFactors &&
+        realLower.contentEquals(other.realLower) &&
+        realUpper.contentEquals(other.realUpper) &&
+        factors.indices.all { factors[it] === other.factors[it] }
+
+private fun ((Sample) -> Boolean).liftedForSingleBlock(
+    block: IndependentSourceProjection,
+    base: Sample,
+    baseOffset: BigFraction?,
+): (Sample) -> Boolean {
+    fun lift(local: Sample): Sample {
+        val bools = base.bools.copyOf()
+        val ints = base.ints.copyOf()
+        val reals = base.reals.copyOf()
+        val baseExact = base.exactReals
+        val localExact = local.exactReals
+        val exact = if (baseExact != null && localExact != null) {
+            baseExact.toMutableList().also { list ->
+                block.reals.forEachIndexed { i, id -> list[id] = localExact[i] }
+            }
+        } else null
+        block.bools.forEachIndexed { i, id -> bools[id] = local.boolValue(i) }
+        block.ints.forEachIndexed { i, id -> ints[id] = local.intValue(i) }
+        block.reals.forEachIndexed { i, id -> reals[id] = local.approximateRealValue(i) }
+        return Sample(bools, ints, reals, exact)
+    }
+    val acceptance = this as? FiniteSourceAcceptance ?: return { local -> this(lift(local)) }
+    val offset = baseOffset ?: BigFraction.ZERO
+    return FiniteSourceAcceptance(
+        { local -> acceptance(lift(local)) },
+        acceptance.permitsToleranceOptimum,
+        objective = acceptance.objective?.let { score ->
+            { local -> score(lift(local))?.let { it - offset } }
+        },
+        unscaledAccept = acceptance.unscaledAccept?.let { strict -> { local -> strict(lift(local)) } },
+    )
+}
 
 private fun composeCoreGuidedLowerBound(
     baseBound: BigFraction?,
@@ -1042,6 +1163,7 @@ private fun FiniteExecutionRequest.child(
     root: PropagationResult.Implied,
     companions: TheoryParams?,
     optimize: Boolean,
+    blockToleranceCheck: ((Sample) -> Boolean)? = null,
 ): FiniteExecutionRequest? {
     val childBudget = nodeBudget?.trackedChild()
     val baked = state.block.bakeFrom(problem, root, cancellation)
@@ -1069,7 +1191,9 @@ private fun FiniteExecutionRequest.child(
         executionOptions, randomSeed, defaultArms, lpConfig, cancellation,
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
-        toleranceCheck = capturedRealAcceptance(baked, cancellation),
+        toleranceCheck = blockToleranceCheck ?: if (toleranceCheck != null) {
+            capturedRealAcceptance(baked, cancellation)
+        } else null,
         sourceInvocation = sourceInvocation.takeIf { state.blockHints != null },
         sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),

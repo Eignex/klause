@@ -18,6 +18,7 @@ internal class NativeWatchSeed private constructor(
     val unitCount: Int get() = units.size
     val postingCount: Long get() = starts[literalCount].toUInt().toLong()
     val pageCount: Int get() = handles.pageCount
+    val isCompact: Boolean get() = handles.compact
 
     constructor(factors: Array<out Factor>, literalCount: Int, shared: Boolean = false) :
         this(Builder(factors, literalCount, shared).apply { buildClausal() })
@@ -31,11 +32,14 @@ internal class NativeWatchSeed private constructor(
     fun start(literal: Int): Int = starts[literal]
     fun capacity(literal: Int): Int = starts[literal + 1] - starts[literal]
     fun pageSize(page: Int): Int = handles.pageSize(page)
+    fun handlePage(offset: Int): IntArray = handles.page(offset)
+    fun handleAt(offset: Int): Int = handles[offset]
 
     fun posting(literal: Int, offset: Int): Long {
         val handle = handles[offset]
         val row = (factors[handle] as Clause).literals
-        return packNativeWatch(handle, row[if (row[0] == literal) 1 else 0], binary = row.size == 2)
+        val first = row[0]
+        return packNativeWatch(handle, if (first == literal) row[1] else first, binary = row.size == 2)
     }
 
     private class Builder(val factors: Array<out Factor>, val literalCount: Int, val shared: Boolean) {
@@ -128,7 +132,7 @@ internal class NativeWatchSeed private constructor(
 
 internal class NativePostingHandles private constructor(
     private val count: Long,
-    private val compact: Boolean,
+    val compact: Boolean,
     private val pages: Array<IntArray>,
 ) {
     constructor(count: Long, compact: Boolean) : this(count, compact, Array(pageCount(count)) { page ->
@@ -138,6 +142,8 @@ internal class NativePostingHandles private constructor(
     val pageCount: Int get() = pages.size
 
     fun pageSize(page: Int): Int = pageSize(count, page)
+
+    fun page(offset: Int): IntArray = pages[offset ushr NATIVE_POSTING_SHIFT]
 
     fun writeFresh(offset: Int, handle: Int) {
         val page = pages[offset ushr NATIVE_POSTING_SHIFT]
@@ -156,12 +162,7 @@ internal class NativePostingHandles private constructor(
     operator fun get(offset: Int): Int {
         val page = pages[offset ushr NATIVE_POSTING_SHIFT]
         val entry = offset and NATIVE_POSTING_MASK
-        if (!compact) return page[entry]
-        val byte = 3 * entry
-        val word = byte ushr 2
-        val shift = (byte and 3) shl 3
-        val head = page[word] ushr shift
-        return (if (shift > 8) head or (page[word + 1] shl (32 - shift)) else head) and 0xffffff
+        return if (compact) readCompactPostingHandle(page, entry) else page[entry]
     }
 
     companion object {
@@ -195,3 +196,11 @@ internal class NativePostingHandles private constructor(
 internal const val NATIVE_POSTING_SHIFT = 10
 internal const val NATIVE_POSTING_SIZE = 1 shl NATIVE_POSTING_SHIFT
 internal const val NATIVE_POSTING_MASK = NATIVE_POSTING_SIZE - 1
+
+internal fun readCompactPostingHandle(page: IntArray, slot: Int): Int {
+    val byte = slot + (slot shl 1)
+    val word = byte ushr 2
+    val shift = (byte and 3) shl 3
+    val head = page[word] ushr shift
+    return (if (shift > 8) head or (page[word + 1] shl (32 - shift)) else head) and 0xffffff
+}

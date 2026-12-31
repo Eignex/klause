@@ -286,4 +286,66 @@ class NativeSatStateCancellationTest {
         assertFalse(state.runCancelled)
         assertEquals(true, session.boolValue(1))
     }
+
+    @Test
+    fun `multi page source scans with moves and overflow should match across pauses and compact seeds`() {
+        val prefixCount = NATIVE_POSTING_SIZE + NATIVE_REPLACEMENT_SIZE + 19
+        val movedIndex = NATIVE_REPLACEMENT_SIZE + 5
+        val unitIndex = NATIVE_POSTING_SIZE + 7
+        val clauses = buildList {
+            for (i in 0 until prefixCount) {
+                when (i) {
+                    movedIndex -> add(Clause(intArrayOf(0, 14, 6)))
+                    unitIndex -> add(Clause(intArrayOf(0, 8, 2)))
+                    prefixCount - 1 -> add(Clause(intArrayOf(0, 12)))
+                    else -> add(Clause(intArrayOf(0, 4)))
+                }
+            }
+            add(Clause(intArrayOf(10, 14)))
+            add(Clause(intArrayOf(16, 14)))
+        }
+        val numVars = 9
+        val problem = Problem(numVars, 0, emptyArray(), clauses)
+        for (shared in listOf(false, true)) {
+            val projection = if (shared) {
+                checkNotNull(PropagationProblem.forNativeWorkers(problem.bake()))
+            } else {
+                PropagationProblem(problem)
+            }
+            val direct = PropagationSession(projection, nativeSat = true)
+            val resumed = PropagationSession(projection, nativeSat = true)
+            for (s in listOf(direct, resumed)) {
+                s.addLearnedClause(Clause(intArrayOf(0, 10)), lbd = 2)
+                s.addLearnedClause(Clause(intArrayOf(0, 16)), lbd = 2)
+                s.pinBool(1, false)
+                s.pinBool(2, true)
+            }
+
+            assertTrue(direct.explanationState.pinBool(0, false))
+            assertNull(direct.explanationState.runToFixpoint(false, cancellation = ExecutionControl.Never))
+
+            val state = resumed.explanationState
+            assertTrue(state.pinBool(0, false))
+            var paused = 0
+            do {
+                var polls = 0
+                state.runCancelled = false
+                val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
+                assertNull(state.runToFixpoint(false, cancellation = stop))
+                if (state.runCancelled) paused++
+            } while (state.runCancelled && paused < 32)
+
+            assertTrue(paused > 0, "shared=$shared")
+            assertFalse(state.runCancelled, "shared=$shared")
+            assertEquals(direct.work, resumed.work, "shared=$shared")
+            for (v in 0 until numVars) {
+                assertEquals(direct.boolValue(v), resumed.boolValue(v), "shared=$shared v=$v")
+            }
+            assertNull(resumed.boolValue(3), "shared=$shared")
+            assertEquals(true, resumed.boolValue(4), "shared=$shared")
+            assertEquals(true, resumed.boolValue(5), "shared=$shared")
+            assertEquals(true, resumed.boolValue(6), "shared=$shared")
+            assertEquals(true, resumed.boolValue(8), "shared=$shared")
+        }
+    }
 }
