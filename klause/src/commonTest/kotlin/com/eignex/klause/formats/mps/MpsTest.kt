@@ -342,10 +342,16 @@ class MpsTest {
 
     @Test
     fun `numeric fields must be finite in binary64`() {
-        val prefix = "ROWS\n L C1\nCOLUMNS\n X1 C1 "
-        Mps.parse(prefix + "1e40\nENDATA")
+        val valid = """
+            ROWS
+             L C1
+            COLUMNS
+             X1 C1 1e40
+            ENDATA
+        """.trimIndent()
+        Mps.parse(valid)
         for (value in listOf("NaN", "1e400")) {
-            assertFailsWith<MpsFormatException>(value) { Mps.parse(prefix + value + "\nENDATA") }
+            assertFailsWith<MpsFormatException>(value) { Mps.parse(valid.replace("1e40", value)) }
         }
     }
 

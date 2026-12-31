@@ -8,7 +8,12 @@ class OznLexerTest {
 
     @Test
     fun `malformed tokens should fail during lexing`() {
-        for ((invalid, valid) in listOf("\"abc" to "\"abc\"", "/* comment" to "/* comment */", "x @ y" to "x + y")) {
+        val cases = listOf(
+            """"abc""" to """"abc"""",
+            "/* comment" to "/* comment */",
+            "x @ y" to "x + y",
+        )
+        for ((invalid, valid) in cases) {
             assertFailsWith<OznParseException>(invalid) { OznLexer(invalid).tokenize() }
             OznLexer(valid).tokenize()
         }

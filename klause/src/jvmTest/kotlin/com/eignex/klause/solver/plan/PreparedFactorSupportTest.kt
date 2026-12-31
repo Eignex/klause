@@ -33,6 +33,7 @@ import kotlin.test.assertTrue
 class PreparedFactorSupportTest(
     private val name: String,
     private val factor: Factor,
+    private val engine: FiniteEngine,
 ) {
     companion object {
         @JvmStatic
@@ -40,9 +41,9 @@ class PreparedFactorSupportTest(
         fun initializeRuntime() = FiniteTranscendentalWorkerTest.initializeRuntime()
 
         @JvmStatic
-        @Parameterized.Parameters(name = "{0}")
-        fun factors(): List<Array<Any>> = factorCodecSamples().mapIndexed { index, (key, factor) ->
-            arrayOf("$key-$index", factor)
+        @Parameterized.Parameters(name = "{0} {2}")
+        fun factors(): List<Array<Any>> = factorCodecSamples().flatMapIndexed { index, (key, factor) ->
+            FiniteEngine.entries.map { arrayOf("$key-$index", factor, it) }
         }
     }
 
@@ -53,7 +54,7 @@ class PreparedFactorSupportTest(
 
         val plan = source.prepareExecutionPlan()
 
-        assertSatisfaction(plan) { factor !is ExactRealEquality && factor !is RealFunction }
+        assertSatisfaction(plan, factor !is ExactRealEquality && factor !is RealFunction)
         assertOwner(plan)
     }
 
@@ -61,7 +62,7 @@ class PreparedFactorSupportTest(
     fun `bounded factors should retain enforcing owners beside polynomial arithmetic`() {
         val plan = source(arrayOf(factor, Product.real(2, 2, 3))).prepareExecutionPlan()
 
-        assertSatisfaction(plan) { factor !is ExactRealEquality && factor !is RealFunction }
+        assertSatisfaction(plan, factor !is ExactRealEquality && factor !is RealFunction)
         assertOwner(plan)
     }
 
@@ -70,12 +71,10 @@ class PreparedFactorSupportTest(
         val plan = source(arrayOf(factor, Product.real(2, 2, 3))).prepareExecutionPlan()
             .withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
 
-        for (engine in FiniteEngine.entries) {
-            for (operation in ExecutionOperation.entries) {
-                val admission = plan.capabilities.admission(engine, operation)
-                val expected = factor !is ExactRealEquality && factor !is RealFunction && operation in sourceOperations
-                assertEquals(expected, admission.runnable, "$name $engine $operation")
-            }
+        for (operation in ExecutionOperation.entries) {
+            val admission = plan.capabilities.admission(engine, operation)
+            val expected = factor !is ExactRealEquality && factor !is RealFunction && operation in sourceOperations
+            assertEquals(expected, admission.runnable, "$name $engine $operation")
         }
     }
 
@@ -92,14 +91,12 @@ class PreparedFactorSupportTest(
 
         val plan = function.prepareExecutionPlan()
 
-        assertSatisfaction(plan) { true }
+        assertSatisfaction(plan, true)
         assertOwner(plan)
-        for (engine in FiniteEngine.entries) {
-            for (operation in ExecutionOperation.entries - ExecutionOperation.SATISFY) {
-                val admission = plan.capabilities.admission(engine, operation)
-                assertFalse(admission.runnable, "$name $engine $operation")
-                assertTrue(admission.declines.isNotEmpty())
-            }
+        for (operation in ExecutionOperation.entries - ExecutionOperation.SATISFY) {
+            val admission = plan.capabilities.admission(engine, operation)
+            assertFalse(admission.runnable, "$name $engine $operation")
+            assertTrue(admission.declines.isNotEmpty())
         }
     }
 
@@ -120,10 +117,8 @@ class PreparedFactorSupportTest(
         val plan = source.prepareExecutionPlan()
 
         val finitePeer = kind in setOf("xor", "gaussianXor", "reifiedCardinality")
-        assertSatisfaction(plan) { engine ->
-            val traversesFinite = engine in setOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)
-            completeEncoding || (finitePeer && traversesFinite)
-        }
+        val traversesFinite = engine in setOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)
+        assertSatisfaction(plan, completeEncoding || (finitePeer && traversesFinite))
         assertOwner(plan)
         if (finitePeer) {
             assertEquals(ComponentResponsibility.FINITE, plan.factorOwner(0).responsibility)
@@ -137,14 +132,12 @@ class PreparedFactorSupportTest(
         openIntLo = BooleanArray(6) { open }, openIntHi = BooleanArray(6) { open },
         numRealVars = 4, realLower = DoubleArray(4) { -5.0 }, realUpper = DoubleArray(4) { 5.0 })
 
-    private fun assertSatisfaction(plan: PreparedSourcePlan, expected: (FiniteEngine) -> Boolean) {
-        for (engine in FiniteEngine.entries) {
-            val admission = plan.capabilities.admission(engine)
-            assertEquals(expected(engine), admission.runnable, "$name $engine ${plan.kind} ${plan.decline}")
-            if (!admission.runnable) {
-                assertTrue(admission.declines.isNotEmpty())
-                assertTrue(admission.claimAuthorities.isEmpty())
-            }
+    private fun assertSatisfaction(plan: PreparedSourcePlan, expected: Boolean) {
+        val admission = plan.capabilities.admission(engine)
+        assertEquals(expected, admission.runnable, "$name $engine ${plan.kind} ${plan.decline}")
+        if (!expected) {
+            assertTrue(admission.declines.isNotEmpty())
+            assertTrue(admission.claimAuthorities.isEmpty())
         }
     }
 

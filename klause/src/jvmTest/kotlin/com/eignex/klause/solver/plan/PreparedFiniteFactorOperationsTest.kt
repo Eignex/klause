@@ -16,6 +16,7 @@ import kotlin.test.assertTrue
 class PreparedFiniteFactorOperationsTest(
     private val name: String,
     private val factor: Factor,
+    private val engine: FiniteEngine,
 ) {
     companion object {
         @JvmStatic
@@ -23,9 +24,11 @@ class PreparedFiniteFactorOperationsTest(
         fun initializeRuntime() = FiniteTranscendentalWorkerTest.initializeRuntime()
 
         @JvmStatic
-        @Parameterized.Parameters(name = "{0}")
+        @Parameterized.Parameters(name = "{0} {2}")
         fun cases(): List<Array<Any>> = factorCodecSamples().filter { it.second.variables.reals.isEmpty() }
-            .mapIndexed { index, (key, factor) -> arrayOf("$key-$index", factor) }
+            .flatMapIndexed { index, (key, factor) ->
+                FiniteEngine.entries.map { arrayOf("$key-$index", factor, it) }
+            }
     }
 
     @Test
@@ -34,11 +37,9 @@ class PreparedFiniteFactorOperationsTest(
         val plan = source.prepareExecutionPlan(preferFinite = true)
             .withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
 
-        for (engine in FiniteEngine.entries) {
-            for (operation in ExecutionOperation.entries) {
-                val admission = plan.capabilities.admission(engine, operation)
-                assertTrue(admission.runnable, "$name $engine $operation")
-            }
+        for (operation in ExecutionOperation.entries) {
+            val admission = plan.capabilities.admission(engine, operation)
+            assertTrue(admission.runnable, "$name $engine $operation")
         }
     }
 }

@@ -507,7 +507,6 @@ class AmplNlModeTest {
         }
     }
 
-
     private fun optimizeUnary(
         opcode: Int,
         bounds: String,

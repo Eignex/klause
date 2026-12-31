@@ -73,8 +73,22 @@ class MpsCompilerLoweringTest {
         )
         for ((x, y, expected) in cases) {
             val compiled = Mps.parse(
-                "ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R $x\n Y R $y\n" +
-                    " M2 'MARKER' 'INTEND'\nRHS\n RHS R $x\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA",
+                """
+                ROWS
+                 N COST
+                 L R
+                COLUMNS
+                 M1 'MARKER' 'INTORG'
+                 X R $x
+                 Y R $y
+                 M2 'MARKER' 'INTEND'
+                RHS
+                 RHS R $x
+                BOUNDS
+                 UP BND X 1
+                 UP BND Y 1
+                ENDATA
+                """.trimIndent(),
                 SemanticOverrides(feasibilityTolerance = SourceTolerance()),
             ).toProblem()
 
