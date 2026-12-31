@@ -28,6 +28,7 @@ plugins {
 val publishedLibraryModules = listOf(
     ":klause-core",
     ":klause-simplex",
+    ":klause-simplex-exact",
     ":klause",
 )
 

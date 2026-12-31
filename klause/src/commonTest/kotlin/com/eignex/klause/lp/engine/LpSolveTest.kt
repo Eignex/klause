@@ -267,8 +267,9 @@ class LpSolveTest {
         val rejected = solveAndCertify(working, context = decline)
 
         assertEquals(LpVerdict.INFEASIBLE, accepted.verdict)
-        assertEquals(7L, assertNotNull(accepted.boundConflict).lower.witness)
-        assertEquals(-2L, accepted.boundConflict.upper.witness)
+        val boundConflict = assertNotNull(accepted.boundConflict)
+        assertEquals(7L, boundConflict.lower.witness)
+        assertEquals(-2L, boundConflict.upper.witness)
         assertEquals(trail.state, assertNotNull(accepted.conflictSupport).state)
         assertEquals(LpVerdict.INDETERMINATE, rejected.verdict)
         assertNull(rejected.boundConflict)
@@ -482,8 +483,9 @@ class LpSolveTest {
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
         assertNull(result.witness)
         assertNull(result.bound)
-        assertTrue(assertNotNull(result.reconstruction).pointSuccesses > 0)
-        assertTrue(result.reconstruction.dualSuccesses > 0)
+        val reconstruction = assertNotNull(result.reconstruction)
+        assertTrue(reconstruction.pointSuccesses > 0)
+        assertTrue(reconstruction.dualSuccesses > 0)
     }
 
     @Test

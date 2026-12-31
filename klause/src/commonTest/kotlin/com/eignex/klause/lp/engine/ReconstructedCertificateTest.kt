@@ -105,8 +105,9 @@ class ReconstructedCertificateTest {
                 emptyList(),
             )
 
-            assertEquals(listOf(value), assertNotNull(result.witness).primal)
-            assertEquals(value, result.witness.objective)
+            val witness = assertNotNull(result.witness)
+            assertEquals(listOf(value), witness.primal)
+            assertEquals(value, witness.objective)
             assertEquals(value, result.bound?.value)
         }
     }

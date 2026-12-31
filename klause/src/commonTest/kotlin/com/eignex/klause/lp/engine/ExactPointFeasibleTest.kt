@@ -48,8 +48,8 @@ class ExactPointFeasibleTest {
             )
 
             assertEquals(2, result.repairs)
-            assertNotNull(result.witness)
-            assertNotNull(checkedLpWitness(model, result.witness.primal))
+            val witness = assertNotNull(result.witness)
+            assertNotNull(checkedLpWitness(model, witness.primal))
         }
     }
 
