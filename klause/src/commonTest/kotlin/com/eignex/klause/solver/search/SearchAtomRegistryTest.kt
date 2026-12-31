@@ -594,6 +594,54 @@ class SearchAtomRegistryTest {
         assertTrue(spent >= 32L)
     }
 
+    @Test
+    fun `allocateBooleanRaw should return -1 without a registry`() {
+        val session = SearchSession(emptyList(), atoms = null)
+        assertEquals(-1, session.allocateBooleanRaw())
+    }
+
+    @Test
+    fun `allocateBooleanRaw should reserve sequential ids up to maxAtoms without charging past the limit`() {
+        var spent = 0L
+        val registry = SearchAtomRegistry(sourceBooleanCount = 3, maxAtoms = 2)
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = com.eignex.klause.util.WorkMeter { spent += it },
+        )
+        val session = SearchSession(
+            emptyList(),
+            cancellation = control,
+            atoms = registry,
+            executionControls = SearchExecutionControlAdapter(control),
+        )
+
+        assertEquals(3, session.allocateBooleanRaw())
+        assertEquals(4, session.allocateBooleanRaw())
+        val spentAtLimit = spent
+        assertEquals(-1, session.allocateBooleanRaw())
+        assertEquals(spentAtLimit, spent)
+        assertEquals(5, registry.booleanCount)
+    }
+
+    @Test
+    fun `allocateBooleanRaw should return -1 without advancing booleanCount when admission cancels`() {
+        var cancelled = false
+        val registry = SearchAtomRegistry(sourceBooleanCount = 0)
+        val control = ExecutionControl(
+            cancellationPredicate = { cancelled },
+            accounting = com.eignex.klause.util.WorkMeter { cancelled = true },
+        )
+        val session = SearchSession(
+            emptyList(),
+            cancellation = control,
+            atoms = registry,
+            executionControls = SearchExecutionControlAdapter(control),
+        )
+
+        assertEquals(-1, session.allocateBooleanRaw())
+        assertEquals(0, registry.booleanCount)
+    }
+
     private fun sharedPremise(): SearchAtomPremise {
         var premise = SearchAtomPremise.All(listOf(0, 2).map { SearchAtomPremise.Asserted(SearchDecision.Bool(it)) })
         repeat(12) { premise = SearchAtomPremise.All(listOf(premise, premise)) }

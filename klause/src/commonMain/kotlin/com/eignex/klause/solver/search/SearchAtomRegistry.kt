@@ -68,11 +68,17 @@ class SearchAtomRegistry(
     }
 
     internal fun allocateBoolean(admitAllocation: () -> Boolean = { true }): Int? {
-        if (dynamicBooleanCount >= maxAtoms) return null
-        val variable = sourceBooleanCount.toLong() + dynamicBooleanCount
-        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
+        if (!canAllocateBoolean() || !admitAllocation()) return null
+        return allocateBooleanUnchecked()
+    }
+
+    internal fun canAllocateBoolean(): Boolean =
+        dynamicBooleanCount < maxAtoms && sourceBooleanCount.toLong() + dynamicBooleanCount < MAX_BOOLEAN_COUNT
+
+    internal fun allocateBooleanUnchecked(): Int {
+        val variable = sourceBooleanCount + dynamicBooleanCount
         dynamicBooleanCount++
-        return variable.toInt()
+        return variable
     }
 
     internal fun accepts(literal: Int): Boolean = literal >= 0 &&

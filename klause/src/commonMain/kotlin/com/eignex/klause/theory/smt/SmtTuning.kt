@@ -175,6 +175,14 @@ internal object SmtTuning {
     const val BV_DISTINCT_SORT_MIN_ARITY: Int = 32
 
     /**
+     * Initial power-of-two slot count for the open-addressed deduplication index in
+     * [IncrementalBitVectorOpComponent]. Matches the default 16-slot hash table size and doubles
+     * whenever occupancy exceeds half the table, keeping small models compact while bounding probe
+     * lengths on large deferred bit-vector graphs.
+     */
+    const val LAZY_BV_KEY_TABLE_INITIAL_CAPACITY: Int = 16
+
+    /**
      * Rolling gate-deduplication cap for the sorting network used by large-arity bit-vector
      * distinctness, matching the SMT-LIB bit-vector gate cache limit. Exceeding it rotates out the
      * older half of cached gates without affecting soundness or completeness.
