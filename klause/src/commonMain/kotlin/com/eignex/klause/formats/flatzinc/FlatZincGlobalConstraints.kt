@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.GlobalCardinality
+import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
@@ -13,6 +14,7 @@ import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -26,15 +28,13 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.addExactOrNull
 
-internal fun FlatZincCompiler.emitAllDifferentExceptZero(c: FznConstraint) {
+internal fun FlatZincCompiler.emitAllDifferent(c: FznConstraint, exceptZero: Boolean = false) {
     expectArity(c, 1)
     val vars = evalIntVarArray(c.args[0])
-    emitAllDifferentCore(vars, exceptSet = longArrayOf(0), boundsConsistent = false)
-}
-
-private fun FlatZincCompiler.emitAllDifferentCore(vars: IntArray, exceptSet: LongArray, boundsConsistent: Boolean) {
     if (vars.size < 2) return
-    factors.add(AllDifferent(vars, exceptSet = exceptSet, boundsConsistent = boundsConsistent))
+    val exceptSet = if (exceptZero) longArrayOf(0) else emptyLongArray()
+    val bounds = !exceptZero && c.annotations.any { it.name == "bounds" }
+    factors.add(AllDifferent(vars, exceptSet = exceptSet, boundsConsistent = bounds))
 }
 
 internal fun FlatZincCompiler.emitAllEqual(c: FznConstraint) {
@@ -164,22 +164,46 @@ internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
     factors.add(data.toMdd(seq))
 }
 
-internal fun FlatZincCompiler.emitTable(c: FznConstraint) {
-    expectArity(c, 2)
-    val xs = evalIntVarArray(c.args[0])
-    val tuples = evalIntConstArrayLong(c.args[1])
-    if (hasTableRows("table", xs.size, tuples.size)) factors.add(Table(xs, tuples))
+private fun FlatZincCompiler.discreteArray(e: FznExpr, bool: Boolean): IntArray =
+    if (bool) evalBoolVarArray(e) else evalIntVarArray(e)
+
+// Delay Boolean channels until all inputs have been read and the factor is known to be needed.
+private fun FlatZincCompiler.columns(ids: IntArray, bool: Boolean): IntArray =
+    if (bool) channelBoolsToInts(ids) else ids
+
+private fun FlatZincCompiler.discreteConstants(e: FznExpr, bool: Boolean): LongArray =
+    if (bool) evalBoolConstArray(e) else evalIntConstArrayLong(e)
+
+internal fun FlatZincCompiler.emitArrayElement(c: FznConstraint, varArray: Boolean) {
+    expectArity(c, 3)
+    val bool = c.name.endsWith("_bool_element")
+    val idx = resolveIntVar(c.args[0])
+    val result = if (bool) resolveBoolLit(c.args[2]) else resolveIntVar(c.args[2])
+    val arr = if (varArray) {
+        val ids = discreteArray(c.args[1], bool)
+        LongArray(ids.size) { (if (bool) booleanElementView(ids[it]) else ids[it]).toLong() }
+    } else {
+        discreteConstants(c.args[1], bool)
+    }
+    if (arr.isEmpty()) return postFalseFactor()
+    val column = if (bool) booleanElementView(result) else result
+    factors.add(Element(idx = idx, result = column, arr = arr, arrIsVars = varArray, indexOffset = 1))
 }
 
-// An empty table posts a contradiction in place of the factor.
-internal fun FlatZincCompiler.hasTableRows(name: String, arity: Int, cells: Int): Boolean {
+internal fun FlatZincCompiler.emitTable(c: FznConstraint) {
+    expectArity(c, 2)
+    val bool = c.name.endsWith("_bool")
+    val xs = discreteArray(c.args[0], bool)
+    val tuples = discreteConstants(c.args[1], bool)
+    val name = if (bool) "table_bool" else "table"
+    val arity = xs.size
+    val cells = tuples.size
     if (arity == 0) {
         if (cells != 0) failHere("$name: tuple table must be empty when variable array is empty")
         unsupportedHere("$name: empty variable array cannot distinguish empty from nonempty row sets")
     }
     if (cells % arity != 0) failHere("$name: tuples length $cells is not a multiple of arity $arity")
-    if (cells == 0) postFalseFactor()
-    return cells != 0
+    if (cells == 0) postFalseFactor() else factors.add(Table(columns(xs, bool), tuples))
 }
 
 internal fun FlatZincCompiler.emitDiffnK(c: FznConstraint, nonStrict: Boolean) {
@@ -247,11 +271,21 @@ internal fun FlatZincCompiler.emitValuePrecedeChain(c: FznConstraint) {
     factors.postValuePrecedence(xs, values)
 }
 
+internal fun FlatZincCompiler.emitMonotone(c: FznConstraint, op: MonotoneOp) {
+    expectArity(c, 1)
+    val bool = c.name.endsWith("_bool")
+    val ids = discreteArray(c.args[0], bool)
+    if (ids.size < 2) return
+    val xs = columns(ids, bool)
+    factors.add(Increasing(if (op.ascending) xs else xs.reversedArray(), strict = op.strict))
+}
+
 internal fun FlatZincCompiler.emitLexLess(c: FznConstraint, strict: Boolean) {
     expectArity(c, 2)
-    val xs = evalIntVarArray(c.args[0])
-    val ys = evalIntVarArray(c.args[1])
-    factors.add(LexLess(xs, ys, strict))
+    val bool = c.name.endsWith("_bool")
+    val xs = discreteArray(c.args[0], bool)
+    val ys = discreteArray(c.args[1], bool)
+    factors.add(LexLess(columns(xs, bool), columns(ys, bool), strict))
 }
 
 internal fun FlatZincCompiler.emitNValue(c: FznConstraint, mode: NValue.Mode) {
@@ -271,26 +305,12 @@ internal fun FlatZincCompiler.emitNValue(c: FznConstraint, mode: NValue.Mode) {
 }
 
 internal fun FlatZincCompiler.emitInverse(c: FznConstraint, withOffsets: Boolean) {
-    if (withOffsets) {
-        expectArity(c, 4)
-        val f = evalIntVarArray(c.args[0])
-        val fOff = checkedIntConstant(evalIntConst(c.args[1]))
-        val g = evalIntVarArray(c.args[2])
-        val gOff = checkedIntConstant(evalIntConst(c.args[3]))
-        factors.add(Inverse(f, g, fOff, gOff))
-    } else {
-        expectArity(c, 2)
-        val f = evalIntVarArray(c.args[0])
-        val g = evalIntVarArray(c.args[1])
-        factors.add(Inverse(f, g, fOffset = 1, gOffset = 1))
-    }
-}
-
-internal fun FlatZincCompiler.emitAllDifferent(c: FznConstraint) {
-    expectArity(c, 1)
-    val vars = evalIntVarArray(c.args[0])
-    val bc = c.annotations.any { it.name == "bounds" }
-    emitAllDifferentCore(vars, exceptSet = emptyLongArray(), boundsConsistent = bc)
+    expectArity(c, if (withOffsets) 4 else 2)
+    val f = evalIntVarArray(c.args[0])
+    val fOff = if (withOffsets) checkedIntConstant(evalIntConst(c.args[1])) else 1
+    val g = evalIntVarArray(c.args[if (withOffsets) 2 else 1])
+    val gOff = if (withOffsets) checkedIntConstant(evalIntConst(c.args[3])) else 1
+    factors.add(Inverse(f, g, fOff, gOff))
 }
 
 // Successor values refer to FlatZinc positions, independently of their declared bounds.
