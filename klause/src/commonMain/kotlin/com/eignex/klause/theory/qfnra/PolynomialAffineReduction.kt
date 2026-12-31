@@ -163,7 +163,7 @@ internal class PolynomialAffineReduction private constructor(
             while (!inconsistent) {
                 val variable = affineCoordinate(current, realCount, arithmetic)
                 if (variable < 0) break
-                val monomial = Monomial.of(mapOf(variable to 1))
+                val monomial = Monomial.variable(variable)
                 val coordinate = Polynomial.variable(variable)
                 val lower = ArrayList<AffineBound>()
                 val upper = ArrayList<AffineBound>()

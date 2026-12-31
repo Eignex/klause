@@ -165,7 +165,7 @@ internal class PolynomialEnvelopeColumns(
     init {
         for (variable in 0 until variables) {
             arithmetic.step()
-            monomials[Monomial.of(mapOf(variable to 1))] = variable
+            monomials[Monomial.variable(variable)] = variable
         }
     }
 
@@ -179,11 +179,11 @@ internal class PolynomialEnvelopeColumns(
             }
         }
         var current = factors[0]
-        var represented = Monomial.of(mapOf(factors[0] to 1))
+        var represented = Monomial.variable(factors[0])
         for (index in 1 until factors.size) {
             arithmetic.step()
             val next = factors[index]
-            represented = represented.times(Monomial.of(mapOf(next to 1)))
+            represented = represented.times(Monomial.variable(next))
             val pair = minOf(current, next) to maxOf(current, next)
             current = products.getOrPut(pair) { addProduct(pair.first, pair.second, represented) }
             if (represented !in monomials) monomials[represented] = current

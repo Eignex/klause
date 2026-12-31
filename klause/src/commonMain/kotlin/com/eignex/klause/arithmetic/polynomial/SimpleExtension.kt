@@ -252,8 +252,8 @@ private fun adjoinPrimitive(
         }
         val replacement = Polynomial.of(
             listOf(
-                PolynomialTerm(Monomial.of(mapOf(1 to 1)), BigFraction.ONE),
-                PolynomialTerm(Monomial.of(mapOf(0 to 1)), BigFraction.ofLong(-t)),
+                PolynomialTerm(Monomial.variable(1), BigFraction.ONE),
+                PolynomialTerm(Monomial.variable(0), BigFraction.ofLong(-t)),
             ),
         )
         val substituted = arithmetic.substitute(algebraic.liftPolynomial(alpha.definingPolynomial, 0), 0, replacement)

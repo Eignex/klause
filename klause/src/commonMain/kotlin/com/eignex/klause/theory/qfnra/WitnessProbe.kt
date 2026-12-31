@@ -744,7 +744,7 @@ internal class WitnessProbe(
             Array(variables.size + 1) { column ->
                 arithmetic.step()
                 if (column == variables.size) polynomial.coefficient(Monomial.ONE).negated()
-                else polynomial.coefficient(Monomial.of(mapOf(variables[column] to 1)))
+                else polynomial.coefficient(Monomial.variable(variables[column]))
             }
         }.toMutableList()
         var rank = 0
