@@ -642,7 +642,7 @@ class FiniteBnbAdapterCutsTest {
         val open = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             sink = SolveStatsSink(backend = "bnb"),
