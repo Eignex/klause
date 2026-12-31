@@ -9,89 +9,26 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
-// Per-session in-search GaussianXor component attached to a live PropagationState at a safe root.
-// Fires alongside native or general clause propagation and explains deductions and conflicts with
-// minimal assigned-support clauses over the original Boolean namespace.
-internal class AttachedParity(val factor: GaussianXor) {
-    internal val seed: AffineXorSeed = checkNotNull(factor.affineSeed) {
-        "in-search GaussianXor requires an affine seed"
-    }
-    private val propagator = AffineXorPropagator(seed)
-    private val cache = AffineXorPropagator.Cache(seed)
-
-    val isValid: Boolean get() = cache.valid
-    val needsDeduction: Boolean get() = cache.queriedRank != cache.rank
-
-    fun hasWork(pinOrderSize: Int): Boolean = !cache.valid || cache.trailHead < pinOrderSize
-
-    fun propagate(state: PropagationState, cancellation: ExecutionControl): IntArray? {
-        if (cache.valid && cache.trailHead >= state.boolPinOrder.size) return null
-        val previousCancellation = state.finiteWork.cancellation
-        state.finiteWork.cancellation = cancellation
-        state.currentFactor = -1
-        state.currentLevel = state.levelToDecisionVar.size
-        try {
-            if (propagator.propagate(state, cache)) return null
-            return recordConflict(state)
-        } catch (_: FinitePropagationInterrupted) {
-            state.runCancelled = true
-            cache.valid = false
-            return null
-        } finally {
-            state.finiteWork.cancellation = previousCancellation
-            state.currentFactor = -1
-        }
-    }
-
-    fun ingestAssigned(state: PropagationState, local: Int): IntArray? =
-        if (propagator.ingestAssigned(state, cache, local)) null else recordConflict(state)
-
-    fun propagateDirty(state: PropagationState): IntArray? =
-        if (propagator.propagateDirty(state, cache)) null else recordConflict(state)
-
-    fun invalidate() {
-        cache.valid = false
-    }
-
-    fun onBoolUnassigned(variable: Int) {
-        val local = seed.localIndex(variable)
-        if (local >= 0 && seed.localCoordinates[local] != Int.MIN_VALUE) cache.valid = false
-    }
-
-    fun onTrailTruncated(pinOrderSize: Int) {
-        if (cache.trailHead > pinOrderSize) cache.trailHead = pinOrderSize
-    }
-
-    private fun recordConflict(state: PropagationState): IntArray {
-        val reason = cache.conflict
-        state.nativeConflictClause = -1
-        state.nativeConflictReason = reason
-        val levels = conflictLevelsOf(state, reason)
-        state.conflictLevels = levels
-        return levels
-    }
-
-    private fun conflictLevelsOf(state: PropagationState, reason: IntArray?): IntArray {
-        if (reason == null || reason.isEmpty()) return emptyIntArray()
-        return state.distinctLevels(reason.size) { state.booleanReasons.levelAt(Lit.variable(reason[it])) }
-    }
-}
-
 // Routes Boolean trail assignments and retractions only to the attached parity systems containing
-// each variable. When a single system is attached, delegates directly to it with no routing index.
+// each variable. When a single system is attached, skips building the CSR routing index.
 internal class AttachedParities(
     parities: List<GaussianXor>,
     initialPinOrderSize: Int,
 ) {
-    private val systems = Array(parities.size) { AttachedParity(parities[it]) }
-    private val single: AttachedParity? = if (systems.size == 1) systems[0] else null
-    private val routing: ParityRoutingIndex? = if (systems.size > 1) ParityRoutingIndex.build(systems) else null
+    private class ParitySystem(factor: GaussianXor) {
+        val seed: AffineXorSeed = checkNotNull(factor.affineSeed) {
+            "in-search GaussianXor requires an affine seed"
+        }
+        val propagator = AffineXorPropagator(seed)
+        val cache = AffineXorPropagator.Cache(seed)
+    }
 
-    // Shared trail cursor and dirty-system queue used when multiple parity systems are attached.
+    private val systems = Array(parities.size) { ParitySystem(parities[it]) }
+    private val routing: ParityRoutingIndex? = if (systems.size > 1) buildRoutingIndex(systems) else null
     private var trailHead: Int = initialPinOrderSize
     private val dirtySystems: IntArray = if (systems.size > 1) IntArray(systems.size) { it } else emptyIntArray()
     private val isDirty: BooleanArray = if (systems.size > 1) BooleanArray(systems.size) { true } else BooleanArray(0)
-    private var dirtyCount: Int = if (systems.size > 1) systems.size else 0
+    private var dirtyCount: Int = systems.size
     private var activeSystem: Int = -1
 
     init {
@@ -100,45 +37,34 @@ internal class AttachedParities(
 
     val size: Int get() = systems.size
 
-    fun hasWork(pinOrderSize: Int): Boolean {
-        val one = single
-        if (one != null) return one.hasWork(pinOrderSize)
-        return dirtyCount > 0 || trailHead < pinOrderSize
-    }
+    fun hasWork(pinOrderSize: Int): Boolean = dirtyCount > 0 || trailHead < pinOrderSize
 
     fun onBoolUnassigned(variable: Int) {
-        val one = single
-        if (one != null) {
-            one.onBoolUnassigned(variable)
+        val router = routing
+        if (router == null) {
+            val seed = systems[0].seed
+            val local = seed.localIndex(variable)
+            if (local >= 0 && seed.localCoordinates[local] != Int.MIN_VALUE) {
+                systems[0].cache.valid = false
+                dirtyCount = 1
+            }
             return
         }
-        val router = routing ?: return
         val slot = router.slotOf(variable)
         if (slot < 0) return
-        val start = router.varOffsets[slot]
-        val end = router.varOffsets[slot + 1]
-        for (k in start until end) {
+        for (k in router.varOffsets[slot] until router.varOffsets[slot + 1]) {
             val s = router.postingSystem[k]
-            systems[s].invalidate()
+            systems[s].cache.valid = false
             markDirty(s)
         }
     }
 
     fun onTrailTruncated(pinOrderSize: Int) {
-        val one = single
-        if (one != null) {
-            one.onTrailTruncated(pinOrderSize)
-            return
-        }
         if (trailHead > pinOrderSize) trailHead = pinOrderSize
     }
 
     fun propagate(state: PropagationState, cancellation: ExecutionControl): IntArray? {
-        val one = single
-        if (one != null) return one.propagate(state, cancellation)
-        val router = routing ?: return null
-        if (dirtyCount == 0 && trailHead >= state.boolPinOrder.size) return null
-
+        if (!hasWork(state.boolPinOrder.size)) return null
         val previousCancellation = state.finiteWork.cancellation
         state.finiteWork.cancellation = cancellation
         state.currentFactor = -1
@@ -147,14 +73,16 @@ internal class AttachedParities(
         activeSystem = -1
         try {
             state.finiteWork.checkNow()
+            val router = routing
+            if (router == null) return propagateSingle(state)
             routeTrailSuffix(state, router)?.let { return it }
             return drainDirty(state)
         } catch (_: FinitePropagationInterrupted) {
             state.runCancelled = true
             val interrupted = activeSystem
             if (interrupted >= 0) {
-                systems[interrupted].invalidate()
-                markDirty(interrupted)
+                systems[interrupted].cache.valid = false
+                if (routing == null) dirtyCount = 1 else markDirty(interrupted)
             }
             return null
         } finally {
@@ -164,31 +92,58 @@ internal class AttachedParities(
         }
     }
 
+    private fun propagateSingle(state: PropagationState): IntArray? {
+        val s0 = systems[0]
+        val trail = state.boolPinOrder
+        if (!s0.cache.valid) {
+            trailHead = trail.size
+        } else {
+            while (trailHead < trail.size) {
+                state.checkFiniteWork()
+                val local = s0.seed.localIndex(trail[trailHead])
+                if (local >= 0) {
+                    ingestOne(state, 0, local)?.let { return it }
+                }
+                trailHead++
+            }
+        }
+        if (dirtyCount > 0) {
+            activeSystem = 0
+            val ok = s0.propagator.propagateDirty(state, s0.cache)
+            activeSystem = -1
+            if (!ok) return recordConflict(state, s0.cache.conflict)
+            dirtyCount = 0
+            trailHead = trail.size
+        }
+        return null
+    }
+
     private fun routeTrailSuffix(state: PropagationState, router: ParityRoutingIndex): IntArray? {
         val trail = state.boolPinOrder
         while (trailHead < trail.size) {
             state.checkFiniteWork()
             val slot = router.slotOf(trail[trailHead])
             if (slot >= 0) {
-                ingestSlot(state, router, slot)?.let { return it }
+                for (k in router.varOffsets[slot] until router.varOffsets[slot + 1]) {
+                    val s = router.postingSystem[k]
+                    if (systems[s].cache.valid) {
+                        ingestOne(state, s, router.postingLocal[k])?.let { return it }
+                    }
+                }
             }
             trailHead++
         }
         return null
     }
 
-    private fun ingestSlot(state: PropagationState, router: ParityRoutingIndex, slot: Int): IntArray? {
-        val start = router.varOffsets[slot]
-        val end = router.varOffsets[slot + 1]
-        for (k in start until end) {
-            val s = router.postingSystem[k]
-            val parity = systems[s]
-            if (!parity.isValid) continue
-            activeSystem = s
-            val conflict = parity.ingestAssigned(state, router.postingLocal[k])
-            activeSystem = -1
-            if (conflict != null) return conflict
-            if (parity.needsDeduction) markDirty(s)
+    private fun ingestOne(state: PropagationState, s: Int, local: Int): IntArray? {
+        val parity = systems[s]
+        activeSystem = s
+        val ok = parity.propagator.ingestAssigned(state, parity.cache, local)
+        activeSystem = -1
+        if (!ok) return recordConflict(state, parity.cache.conflict)
+        if (parity.cache.queriedRank != parity.cache.rank) {
+            if (routing == null) dirtyCount = 1 else markDirty(s)
         }
         return null
     }
@@ -199,16 +154,16 @@ internal class AttachedParities(
         while (index < dirtyCount) {
             val s = dirtySystems[index]
             activeSystem = s
-            val conflict = try {
-                systems[s].propagateDirty(state)
+            val ok = try {
+                systems[s].propagator.propagateDirty(state, systems[s].cache)
             } catch (interrupted: FinitePropagationInterrupted) {
                 compactDirtyFrom(index)
                 throw interrupted
             }
             activeSystem = -1
-            if (conflict != null) {
+            if (!ok) {
                 compactDirtyFrom(index)
-                return conflict
+                return recordConflict(state, systems[s].cache.conflict)
             }
             isDirty[s] = false
             index++
@@ -231,6 +186,73 @@ internal class AttachedParities(
         }
         dirtyCount = remaining
     }
+
+    private fun recordConflict(state: PropagationState, reason: IntArray?): IntArray {
+        state.nativeConflictClause = -1
+        state.nativeConflictReason = reason
+        val levels = if (reason == null || reason.isEmpty()) {
+            emptyIntArray()
+        } else {
+            state.distinctLevels(reason.size) { state.booleanReasons.levelAt(Lit.variable(reason[it])) }
+        }
+        state.conflictLevels = levels
+        return levels
+    }
+
+    private inline fun forEachActiveVar(systems: Array<ParitySystem>, action: (Int, Int, Int) -> Unit) {
+        for (s in systems.indices) {
+            val seed = systems[s].seed
+            val coords = seed.localCoordinates
+            val vars = seed.variables
+            for (local in vars.indices) if (coords[local] != Int.MIN_VALUE) action(s, local, vars[local])
+        }
+    }
+
+    private fun buildRoutingIndex(systems: Array<ParitySystem>): ParityRoutingIndex {
+        var totalPostings = 0
+        var maxVar = -1
+        forEachActiveVar(systems) { _, _, v ->
+            totalPostings++
+            if (v > maxVar) maxVar = v
+        }
+        if (totalPostings == 0) {
+            return ParityRoutingIndex(0, null, emptyIntArray(), emptyIntArray(), emptyIntArray())
+        }
+        val dense = maxVar.toLong() <=
+            totalPostings.toLong() * PARITY_ROUTING_DENSE_FACTOR + PARITY_ROUTING_DENSE_SLACK
+        val sparse: MutableIntIntMap?
+        val offsets: IntArray
+        if (dense) {
+            sparse = null
+            offsets = IntArray(maxVar + 2)
+            forEachActiveVar(systems) { _, _, v -> offsets[v + 1]++ }
+        } else {
+            sparse = MutableIntIntMap(totalPostings * 2)
+            val counts = IntArrayList()
+            forEachActiveVar(systems) { _, _, v ->
+                val id = sparse.getOrDefault(v, -1)
+                if (id < 0) {
+                    sparse.put(v, counts.size)
+                    counts.add(1)
+                } else {
+                    counts[id] = counts[id] + 1
+                }
+            }
+            offsets = IntArray(counts.size + 1)
+            for (id in 0 until counts.size) offsets[id + 1] = counts[id]
+        }
+        for (i in 1 until offsets.size) offsets[i] += offsets[i - 1]
+        val postSys = IntArray(totalPostings)
+        val postLoc = IntArray(totalPostings)
+        forEachActiveVar(systems) { s, local, v ->
+            val pos = offsets[sparse?.getOrDefault(v, -1) ?: v]++
+            postSys[pos] = s
+            postLoc[pos] = local
+        }
+        for (i in offsets.size - 2 downTo 1) offsets[i] = offsets[i - 1]
+        offsets[0] = 0
+        return ParityRoutingIndex(if (dense) maxVar + 1 else 0, sparse, offsets, postSys, postLoc)
+    }
 }
 
 // Compact CSR posting index from Boolean variable id to `(systemIndex, localIndex)` pairs.
@@ -245,103 +267,5 @@ private class ParityRoutingIndex(
         val sparse = sparseVarId
         if (sparse != null) return sparse.getOrDefault(variable, -1)
         return if (variable in 0 until denseLimit) variable else -1
-    }
-
-    companion object {
-        fun build(systems: Array<AttachedParity>): ParityRoutingIndex {
-            var totalPostings = 0
-            var maxVar = -1
-            for (s in systems.indices) {
-                val seed = systems[s].seed
-                val coords = seed.localCoordinates
-                val vars = seed.variables
-                for (local in vars.indices) {
-                    if (coords[local] == Int.MIN_VALUE) continue
-                    totalPostings++
-                    val v = vars[local]
-                    if (v > maxVar) maxVar = v
-                }
-            }
-            if (totalPostings == 0) {
-                return ParityRoutingIndex(0, null, emptyIntArray(), emptyIntArray(), emptyIntArray())
-            }
-            val dense = maxVar.toLong() <=
-                totalPostings.toLong() * PARITY_ROUTING_DENSE_FACTOR + PARITY_ROUTING_DENSE_SLACK
-            return if (dense) buildDense(systems, totalPostings, maxVar) else buildSparse(systems, totalPostings)
-        }
-
-        private fun buildDense(
-            systems: Array<AttachedParity>,
-            totalPostings: Int,
-            maxVar: Int,
-        ): ParityRoutingIndex {
-            val offsets = IntArray(maxVar + 2)
-            for (s in systems.indices) {
-                val seed = systems[s].seed
-                val coords = seed.localCoordinates
-                val vars = seed.variables
-                for (local in vars.indices) {
-                    if (coords[local] != Int.MIN_VALUE) offsets[vars[local] + 1]++
-                }
-            }
-            for (v in 1 until offsets.size) offsets[v] += offsets[v - 1]
-            val postSys = IntArray(totalPostings)
-            val postLoc = IntArray(totalPostings)
-            for (s in systems.indices) {
-                val seed = systems[s].seed
-                val coords = seed.localCoordinates
-                val vars = seed.variables
-                for (local in vars.indices) {
-                    if (coords[local] == Int.MIN_VALUE) continue
-                    val pos = offsets[vars[local]]++
-                    postSys[pos] = s
-                    postLoc[pos] = local
-                }
-            }
-            for (v in maxVar downTo 1) offsets[v] = offsets[v - 1]
-            offsets[0] = 0
-            return ParityRoutingIndex(maxVar + 1, null, offsets, postSys, postLoc)
-        }
-
-        private fun buildSparse(systems: Array<AttachedParity>, totalPostings: Int): ParityRoutingIndex {
-            val map = MutableIntIntMap(totalPostings * 2)
-            val counts = IntArrayList()
-            for (s in systems.indices) {
-                val seed = systems[s].seed
-                val coords = seed.localCoordinates
-                val vars = seed.variables
-                for (local in vars.indices) {
-                    if (coords[local] == Int.MIN_VALUE) continue
-                    val v = vars[local]
-                    val id = map.getOrDefault(v, -1)
-                    if (id < 0) {
-                        map.put(v, counts.size)
-                        counts.add(1)
-                    } else {
-                        counts[id] = counts[id] + 1
-                    }
-                }
-            }
-            val distinct = counts.size
-            val offsets = IntArray(distinct + 1)
-            for (id in 0 until distinct) offsets[id + 1] = offsets[id] + counts[id]
-            val postSys = IntArray(totalPostings)
-            val postLoc = IntArray(totalPostings)
-            for (s in systems.indices) {
-                val seed = systems[s].seed
-                val coords = seed.localCoordinates
-                val vars = seed.variables
-                for (local in vars.indices) {
-                    if (coords[local] == Int.MIN_VALUE) continue
-                    val id = map.getOrDefault(vars[local], -1)
-                    val pos = offsets[id]++
-                    postSys[pos] = s
-                    postLoc[pos] = local
-                }
-            }
-            for (id in distinct - 1 downTo 1) offsets[id] = offsets[id - 1]
-            offsets[0] = 0
-            return ParityRoutingIndex(0, map, offsets, postSys, postLoc)
-        }
     }
 }

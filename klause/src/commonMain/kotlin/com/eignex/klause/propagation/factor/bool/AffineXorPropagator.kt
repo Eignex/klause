@@ -19,42 +19,7 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) {
         var rank = 0
         var valid = false
         var queriedRank = -1
-        var trailHead = 0
         var conflict: IntArray? = null
-    }
-
-    // When `cache.valid` holds (undo marks it invalid on parity-variable retraction), scans only the newly pinned
-    // trail suffix.
-    fun propagate(state: PropagationState, cache: Cache): Boolean {
-        state.finiteWork.begin()
-        state.finiteWork.checkNow()
-        cache.conflict = null
-        val trail = state.boolPinOrder
-        if (!cache.valid) {
-            reset(state, cache)
-            for (local in 0 until seed.localCount) {
-                state.checkFiniteWork()
-                if (!ingestLocal(state, cache, local)) return false
-            }
-            cache.valid = true
-            cache.trailHead = trail.size
-        } else {
-            var cursor = cache.trailHead
-            while (cursor < trail.size) {
-                state.checkFiniteWork()
-                val variable = trail[cursor++]
-                val local = seed.localIndex(variable)
-                if (local < 0) continue
-                if (!ingestLocal(state, cache, local)) {
-                    cache.trailHead = cursor
-                    return false
-                }
-            }
-            cache.trailHead = cursor
-        }
-        val consistent = deducePins(state, cache)
-        cache.trailHead = trail.size
-        return consistent
     }
 
     // Ingests one routed local assignment into an already-valid cache without scanning the trail.
