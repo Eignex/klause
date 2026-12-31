@@ -15,8 +15,7 @@ import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.counting
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.Volatile
@@ -60,7 +59,7 @@ internal class SmtLiveSession(
     // What the session spent in the units of a portfolio, where a decision is one and other steps have the rate of
     // propagation.
     val nodeWork: Long get() = saturatedAdd(decisions, work / PROPAGATION_WORK_PER_NODE)
-    private val sessionStop = turn.counting { work = saturatedAdd(work, it) }.bindStopControl()
+    private val sessionStop = turn.counting { work = saturatedAdd(work, it) }.withBoundedPolling()
     private var loweringWork = 0L
 
     private var state = SmtLiveState.Paused

@@ -449,8 +449,7 @@ internal fun prescanSession(
     val state = SmtPrescanState()
     var result: SmtScriptPrescan? = null
     while (result == null) {
-        cancellation.charge(1)
-        if (cancellation()) throw CancellationException("SMT session interrupted")
+        if (cancellation.stoppedAfter()) throw CancellationException("SMT session interrupted")
         val expr = try {
             reader.readCommandOrNull()
         } catch (_: UnsupportedSmtException) {

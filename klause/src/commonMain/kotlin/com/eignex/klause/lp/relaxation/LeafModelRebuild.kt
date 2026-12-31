@@ -6,7 +6,6 @@ import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 

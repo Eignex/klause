@@ -19,7 +19,6 @@ import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.plan.componentSource
 import com.eignex.klause.solver.source.IndependentOpenComponent
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.includingStop
 
 internal fun checkIndependentComponents(
     projections: PreparedFactorProjections,

@@ -2,6 +2,7 @@ package com.eignex.klause.ir
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class ConstListTest {
@@ -19,6 +20,15 @@ class ConstListTest {
         val negated = constsOf(longArrayOf(Int.MIN_VALUE.toLong())).negated()
 
         assertEquals(-Int.MIN_VALUE.toLong(), negated.at(0))
+    }
+
+    @Test
+    fun `negated should reject a coefficient whose opposite exceeds Long range`() {
+        val values = longArrayOf(1, Long.MIN_VALUE)
+
+        assertFailsWith<ArithmeticException> { constsOf(values).negated() }
+        values[1]++
+        assertEquals(Long.MAX_VALUE, constsOf(values).negated().at(1))
     }
 
     @Test

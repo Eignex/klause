@@ -4,9 +4,9 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions

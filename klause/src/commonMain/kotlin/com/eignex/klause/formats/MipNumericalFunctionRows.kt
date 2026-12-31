@@ -26,7 +26,6 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

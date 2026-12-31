@@ -4,7 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.DEFAULT_EQUILIBRATION_PASSES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.equilibrateByPowersOfTwo
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.withinNoScalingWindow
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -157,8 +156,7 @@ fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction = when {
 }
 
 // One group per source row, over declaration-order columns; null once `control` stops.
-@InternalKlauseApi
-fun LinearSourceProblem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? =
+internal fun LinearSourceProblem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? =
     ToleranceRowScale.of(variableValues.size, rowValues.size, { 1 }, control) { group, _, entry ->
         val row = rowValues[group]
         val cols = row.doubleColumns
@@ -188,8 +186,7 @@ val Factor.toleranceRows: List<LinearRow>
 
 // One group per factor holding its `toleranceRows`, over Boolean, then integer, then real columns; null once
 // `control` stops.
-@InternalKlauseApi
-fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? {
+internal fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? {
     val rows = Array<List<LinearRow>>(factors.size) { emptyList() }
     for (index in factors.indices) {
         if (control.stoppedAfter()) return null

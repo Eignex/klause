@@ -2,8 +2,8 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.suppressing
 import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.ExecutionScope
 import kotlin.time.TimeSource
@@ -44,14 +44,11 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     private fun tryOpenLane(): Lane<A>? {
         check(!closed && owned.size < (scope?.parallelism ?: 1))
         val adapter = create(owned.size, owned.firstOrNull()?.adapter) ?: return null
-        try {
+        cleanupOnFailure({ (adapter as? AutoCloseable)?.close() }) {
             val engine = BnbEngine(
                 adapter, config, shared.pseudocosts, clock, shared, retainPausedNode = scope != null,
             )
             return Lane(adapter, engine).also { owned.add(it) }
-        } catch (failure: Throwable) {
-            failure.suppressing { (adapter as? AutoCloseable)?.close() }
-            throw failure
         }
     }
 

@@ -10,47 +10,7 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.signum
 import kotlin.math.abs
 
-@InternalKlauseApi
-fun ExactComparison.rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
-    rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
-
-// `direction` is read only for a `≠`. An integer disequality tightens by one; a continuous one turns
-// strict, because no next value exists below a real bound.
-@InternalKlauseApi
-fun ExactComparison.rowsInto(
-    rows: MutableList<ExactRationalInequality>,
-    direction: LinearOp? = null,
-    retainConstant: Boolean = false,
-) {
-    if (ordered.isEmpty() && !retainConstant) {
-        if (!op.holds(-bound.signum(), strict)) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
-        return
-    }
-    when (op) {
-        LinearOp.LE -> rows += ordered.row(bound, strict)
-
-        LinearOp.GE -> rows += ordered.negatedRow(bound.negated(), strict)
-
-        LinearOp.EQ -> {
-            rows += ordered.row(bound, strict = false)
-            rows += ordered.negatedRow(bound.negated(), strict = false)
-        }
-
-        LinearOp.NE -> when (requireNotNull(direction) { "exact disequality direction is missing" }) {
-            LinearOp.LE -> rows += ordered.row(if (hasReals) bound else bound - BigFraction.ONE, hasReals)
-
-            LinearOp.GE -> rows += ordered.negatedRow(
-                if (hasReals) bound.negated() else bound.negated() - BigFraction.ONE,
-                hasReals,
-            )
-
-            else -> error("exact disequality direction must be an inequality")
-        }
-    }
-}
-
-@InternalKlauseApi
-fun ExactOrderedTerms.row(bound: BigFraction, strict: Boolean): ExactRationalInequality =
+internal fun ExactOrderedTerms.row(bound: BigFraction, strict: Boolean): ExactRationalInequality =
     ExactRationalInequality(columns, coefficients, bound, strict)
 
 @InternalKlauseApi

@@ -28,8 +28,6 @@ import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.countingAdmitted
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.IntHashSet
@@ -119,11 +117,7 @@ internal class LpSourceRowTemplate(
         val coefficient = requireNotNull(coefficients)[0]
         if (coefficient == 1L) return LpSourceBoundRow(integers[0], row.relation, bound)
         if (coefficient != -1L || bound == Long.MIN_VALUE) return null
-        val relation = when (row.relation) {
-            LinearOp.LE -> LinearOp.GE
-            LinearOp.GE -> LinearOp.LE
-            else -> row.relation
-        }
+        val relation = row.relation.mirrored()
         return LpSourceBoundRow(integers[0], relation, -bound)
     }
 
@@ -328,8 +322,7 @@ internal class LpPreparationTemplates private constructor(
                 fun visit(count: Long = 1L): Boolean {
                     if (workLimit != null && count > workLimit - units) return false
                     units = saturatedAdd(units, count)
-                    token.charge(count)
-                    return !token()
+                    return !token.stoppedAfter(count)
                 }
                 fun unchanged(): Boolean {
                     if (old == null || (compileBoundRows && !old.boundRowsCompiled) ||

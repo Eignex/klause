@@ -2,7 +2,6 @@ package com.eignex.klause.solver.execution
 
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.util.includingStop
 
 // The share of the solve's limits one portfolio slot may spend.
 internal fun TheoryParams.within(slot: PortfolioWorkerSlot): TheoryParams = copy(

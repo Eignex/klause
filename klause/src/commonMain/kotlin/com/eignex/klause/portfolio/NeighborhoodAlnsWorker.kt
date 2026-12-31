@@ -12,8 +12,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.withBoundedPolling
 
 // A pause/resume handle over a neighborhood search, which keeps the first result a slice reaches.
 private abstract class NeighborhoodHandle<R : Any>(
@@ -48,7 +47,7 @@ internal fun neighborhoodAlnsWorker(
     open: () -> NeighborhoodAlns,
 ): PortfolioWorker {
     fun stop(global: ExecutionControl) = lifetime.includingStop(global) or ExecutionControl(exhausted)
-    fun slice(allowance: SliceAllowance) = (stop(allowance.global) or allowance.deadline()).bindStopControl()
+    fun slice(allowance: SliceAllowance) = (stop(allowance.global) or allowance.deadline()).withBoundedPolling()
     fun reason(global: ExecutionControl) = when {
         timeout() -> TerminationReason.Timeout
         lifetime.includingStop(global)() -> TerminationReason.Cancelled
@@ -69,7 +68,7 @@ internal fun neighborhoodAlnsWorker(
         },
         solve = { global, budget ->
             open().use { search ->
-                search.advance(stop(global).bindStopControl(), budget ?: Long.MAX_VALUE)
+                search.advance(stop(global).withBoundedPolling(), budget ?: Long.MAX_VALUE)
                 search.solveResult(reason(global))
             }
         },
@@ -103,7 +102,7 @@ internal fun neighborhoodAlnsWorker(
         },
         improvements = { _, _, global, budget ->
             open().use { search ->
-                search.advance(stop(global).bindStopControl(), budget ?: Long.MAX_VALUE)
+                search.advance(stop(global).withBoundedPolling(), budget ?: Long.MAX_VALUE)
                 sequenceOf(search.minimizeResult(reason(global)))
             }
         },

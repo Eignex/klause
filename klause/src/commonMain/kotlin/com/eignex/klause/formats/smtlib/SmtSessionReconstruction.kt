@@ -102,8 +102,7 @@ internal class SmtRetainedValues(
     fun under(control: ExecutionControl) = SmtRetainedValues(captured, freeSorts, datatypes, control, authorities)
 
     override fun checkpoint(units: Long) {
-        cancellation.charge(units)
-        if (cancellation()) throw CancellationException("SMT retained interpretation interrupted")
+        if (cancellation.stoppedAfter(units)) throw CancellationException("SMT retained interpretation interrupted")
     }
     override fun value(name: String): SmtValue {
         checkpoint()

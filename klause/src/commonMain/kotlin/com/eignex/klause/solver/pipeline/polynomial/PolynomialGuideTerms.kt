@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.children
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.TWO_POW_63
 import com.eignex.util.graph.postOrder

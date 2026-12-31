@@ -206,8 +206,7 @@ private fun combine(
             n++
         }
     }
-    cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, pending))
-    if (cancellation()) return null
+    if (cancellation.stoppedAfter(saturatedMul(LATTICE_WORK_WEIGHT, pending))) return null
     if (n == 0) return SparseIntRow.Zero
     return SparseIntRow(index.copyOf(n), Array(n) { value[it]!! })
 }
@@ -223,8 +222,7 @@ private fun content(row: SparseIntRow, extra: BigInt?, cancellation: ExecutionCo
     for (v in row.value) {
         val w = bigWords(v)
         if (w > 1L) {
-            cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, saturatedMul(w, bigWords(g))))
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(saturatedMul(LATTICE_WORK_WEIGHT, saturatedMul(w, bigWords(g))))) return null
         }
         g = g.gcd(v)
         if (g == BIG_ONE) return BIG_ONE
@@ -238,8 +236,7 @@ private fun divide(row: SparseIntRow, by: BigInt, cancellation: ExecutionControl
         val v = row.value[i]
         val w = bigWords(v)
         if (w > 1L || byWords > 1L) {
-            cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, saturatedMul(w, byWords)))
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(saturatedMul(LATTICE_WORK_WEIGHT, saturatedMul(w, byWords)))) return null
         }
         v / by
     }

@@ -6,7 +6,6 @@ import com.eignex.klause.factor.table.internals.PathWeightExtrema
 import com.eignex.klause.factor.table.internals.WidePathWeightExtrema
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt

@@ -91,7 +91,7 @@ class Abs private constructor(
         }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.ABS, ::buildKey)
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.ABS, build = ::buildKey)
 
     override fun remapStructuralHash(mapping: VarRemap): Int = when (storage) {
         is AbsStorage.WideAffine -> remap(mapping).structuralKey().hashCode()

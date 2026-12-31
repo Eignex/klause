@@ -12,7 +12,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -47,7 +46,7 @@ internal class MonotoneClausePrimal private constructor(
     private var trialSample: Sample? = null
     private var bestValue = Double.POSITIVE_INFINITY
     private val phaseToken = object : ExecutionControl() {
-        override val workScheduled: Boolean get() = lifetime.workScheduled()
+        override val workScheduled: Boolean get() = lifetime.workScheduled
         override fun isCancelled(): Boolean = lifetime() || params.nodeBudget?.allowance?.exhausted() == true
         override fun deadline() = lifetime.deadline()
     }
@@ -82,7 +81,7 @@ internal class MonotoneClausePrimal private constructor(
     ): Sample? {
         if (lifetime()) return null
         val startWork = work
-        val start = if (lifetime.workScheduled() || sliceMillis == Long.MAX_VALUE) {
+        val start = if (lifetime.workScheduled || sliceMillis == Long.MAX_VALUE) {
             null
         } else {
             TimeSource.Monotonic.markNow()

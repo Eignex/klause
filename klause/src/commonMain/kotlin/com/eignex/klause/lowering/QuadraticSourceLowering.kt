@@ -14,7 +14,6 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 // Link working coordinates after source tolerances have been applied to declarations and row sides.

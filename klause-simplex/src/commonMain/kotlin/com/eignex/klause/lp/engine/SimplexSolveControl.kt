@@ -4,7 +4,6 @@ import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.pollStop
 
 internal class SimplexSolveControl(
     private val iterationLimit: Int,

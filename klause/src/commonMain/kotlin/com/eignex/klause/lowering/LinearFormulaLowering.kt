@@ -3,7 +3,6 @@ package com.eignex.klause.lowering
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 
 internal class LinearFormulaLowering(private val cancellation: ExecutionControl) {
     private val accounting = cancellation.accounting

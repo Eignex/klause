@@ -357,13 +357,7 @@ internal class ProblemRecorder(
             strict: Boolean,
         ): Pair<Long?, Long?> {
             val rhs = rhsBound * coeff.reciprocal()
-            val effectiveOp = if (coeff.signum() < 0) {
-                when (relation) {
-                    LinearOp.LE -> LinearOp.GE
-                    LinearOp.GE -> LinearOp.LE
-                    else -> relation
-                }
-            } else relation
+            val effectiveOp = if (coeff.signum() < 0) relation.mirrored() else relation
             val upper = if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) {
                 val bound = if (strict) rhs.ceilInteger() - BIG_ONE else rhs.floorInteger()
                 if (bound.fitsLong()) bound.toLongExact() else null

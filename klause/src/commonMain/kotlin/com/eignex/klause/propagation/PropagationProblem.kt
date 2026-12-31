@@ -11,7 +11,6 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.propagation.factor.scheduling.DiffnPropagator

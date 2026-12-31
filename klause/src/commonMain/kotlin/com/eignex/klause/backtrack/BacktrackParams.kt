@@ -26,8 +26,6 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.forInvocation
-import com.eignex.klause.util.withLifetime
 
 /**
  * Per-call params for [BacktrackSolver].

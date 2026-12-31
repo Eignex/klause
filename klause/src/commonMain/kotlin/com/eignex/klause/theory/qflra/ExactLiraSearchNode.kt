@@ -10,7 +10,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.exactRow
-import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.solver.search.RegisteredTheoryDecision

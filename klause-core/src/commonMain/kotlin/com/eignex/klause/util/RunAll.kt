@@ -1,26 +1,32 @@
 package com.eignex.klause.util
 
 import com.eignex.klause.InternalKlauseApi
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.InvocationKind
+import kotlin.contracts.contract
 
 // Runs every action, then throws the first failure with the later ones suppressed.
-@Suppress("TooGenericExceptionCaught")
 @InternalKlauseApi
 inline fun <T> Iterable<T>.runAll(action: (T) -> Unit) {
     var failure: Throwable? = null
-    for (item in this) {
-        try {
-            action(item)
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else if (failure !== caught) failure.addSuppressed(caught)
-        }
-    }
+    for (item in this) failure = failure.orFailureOf { action(item) }
     failure?.let { throw it }
 }
 
-// Runs `action`, then `last` however `action` ends. A failure of `last` is suppressed into that of `action`.
+// A cleanup failure must leave the action failure primary.
+@OptIn(ExperimentalContracts::class)
+@InternalKlauseApi
+inline fun <T> cleanupOnFailure(cleanup: () -> Unit, action: () -> T): T {
+    contract { callsInPlace(action, InvocationKind.EXACTLY_ONCE) }
+    return withFinalizer({ it?.suppressing(cleanup) }, action)
+}
+
+// A non-local return must run the finalizer just like an ordinary return, with no primary failure.
+@OptIn(ExperimentalContracts::class)
 @Suppress("TooGenericExceptionCaught")
 @InternalKlauseApi
-inline fun <T> runFinally(last: () -> Unit, action: () -> T): T {
+inline fun <T> withFinalizer(finish: (Throwable?) -> Unit, action: () -> T): T {
+    contract { callsInPlace(action, InvocationKind.EXACTLY_ONCE) }
     var failure: Throwable? = null
     try {
         return action()
@@ -28,9 +34,13 @@ inline fun <T> runFinally(last: () -> Unit, action: () -> T): T {
         failure = primary
         throw primary
     } finally {
-        failure.suppressing(last)
+        finish(failure)
     }
 }
+
+@InternalKlauseApi
+inline fun <T> runFinally(last: () -> Unit, action: () -> T): T =
+    withFinalizer({ it.suppressing(last) }, action)
 
 // Runs `cleanup` while this failure, if any, is on its way out. The failure stays primary; a throwable cannot suppress
 // itself.
@@ -41,7 +51,7 @@ inline fun Throwable?.suppressing(cleanup: () -> Unit) {
         cleanup()
     } catch (caught: Throwable) {
         if (this == null) throw caught
-        if (caught !== this) addSuppressed(caught)
+        suppressSafely(caught)
     }
 }
 

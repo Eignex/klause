@@ -16,29 +16,45 @@ class NonlinearIntegerProblem @InternalKlauseApi constructor(
     /** Effective source declaration semantics captured before lowering. */
     override val semantics: EffectiveSourceSemantics = defaultIrSemantics,
 ) : SourceSemanticsOwner {
-    private val integers = intVarNames.toMap()
-    private val reals = realVarNames.toMap()
-    private val booleans = boolVarNames.toMap()
+    private val declarations = NumericDeclarations(intVarNames, realVarNames, boolVarNames, boolCount)
 
     @InternalKlauseApi
-    val integerCoordinates: List<Int> = integers.values.toList()
+    val integerCoordinates: List<Int> get() = declarations.integerCoordinates
 
     @InternalKlauseApi
-    val realCoordinates: List<Int> = reals.values.toList()
+    val realCoordinates: List<Int> get() = declarations.realCoordinates
 
     init {
-        require(integers.isNotEmpty()) { "nonlinear integer source requires an integer declaration" }
-        require((integers.values + reals.values).toSet() == (0 until integers.size + reals.size).toSet())
-        require(booleans.values.toSet() == (0 until boolCount).toSet())
+        require(integerCoordinates.isNotEmpty()) { "nonlinear integer source requires an integer declaration" }
         formula.requireVariableCounts(boolCount, numericCount)
     }
 
     /** Original integer names mapped to declaration-ordered integer output identities. */
-    val intVarNames: Map<String, Int> get() = integers.keys.withIndex().associate { it.value to it.index }
+    val intVarNames: Map<String, Int> get() = declarations.integers.outputNames()
 
     /** Original real names mapped to declaration-ordered real output identities. */
-    val realVarNames: Map<String, Int> get() = reals.keys.withIndex().associate { it.value to it.index }
+    val realVarNames: Map<String, Int> get() = declarations.reals.outputNames()
 
     /** Independent original Boolean declaration identities. */
-    val boolVarNames: Map<String, Int> get() = booleans.toMap()
+    val boolVarNames: Map<String, Int> get() = declarations.booleans.toMap()
 }
+
+internal class NumericDeclarations(
+    intVarNames: Map<String, Int>,
+    realVarNames: Map<String, Int>,
+    boolVarNames: Map<String, Int>,
+    boolCount: Int = boolVarNames.size,
+) {
+    val integers = intVarNames.toMap()
+    val reals = realVarNames.toMap()
+    val booleans = boolVarNames.toMap()
+    val integerCoordinates = integers.values.toList()
+    val realCoordinates = reals.values.toList()
+
+    init {
+        require((integerCoordinates + realCoordinates).toSet() == (0 until integers.size + reals.size).toSet())
+        require(booleans.values.toSet() == (0 until boolCount).toSet())
+    }
+}
+
+internal fun Map<String, Int>.outputNames(): Map<String, Int> = keys.withIndex().associate { it.value to it.index }

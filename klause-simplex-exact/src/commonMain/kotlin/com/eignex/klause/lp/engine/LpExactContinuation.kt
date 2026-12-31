@@ -13,7 +13,6 @@ import com.eignex.klause.simplex.exact.ExactContinuationInput
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
@@ -262,7 +261,7 @@ private fun runContinuation(
                     verification.preflight(value, authority.origins[j])
                     verification.fraction(value + authority.origins[j])
                 }
-                val token = if (cancellation.workScheduled()) {
+                val token = if (cancellation.workScheduled) {
                     cancellation
                 } else {
                     remaining.maxTimeNs?.let { cap ->

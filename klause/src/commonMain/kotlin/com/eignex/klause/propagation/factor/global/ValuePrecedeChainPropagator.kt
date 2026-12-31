@@ -4,7 +4,6 @@ import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.global.ValuePrecedeChainSpec
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator

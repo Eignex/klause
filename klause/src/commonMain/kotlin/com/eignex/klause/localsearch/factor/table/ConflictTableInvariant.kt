@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.factor.table
 
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.factor.CountedInvariant

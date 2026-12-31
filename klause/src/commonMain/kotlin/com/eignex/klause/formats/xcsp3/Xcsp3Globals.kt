@@ -21,8 +21,6 @@ import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence

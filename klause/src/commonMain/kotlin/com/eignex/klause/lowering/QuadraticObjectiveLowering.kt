@@ -4,7 +4,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
-import com.eignex.klause.ir.children
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.graph.foldGraph

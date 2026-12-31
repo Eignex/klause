@@ -11,6 +11,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.CompactIntList
 
 internal sealed interface PreparedExecution {
@@ -40,8 +41,7 @@ internal sealed interface PreparedExecution {
 }
 
 internal val PreparedExecution.model: Problem? get() = when (this) {
-    is PreparedExecution.FiniteLinear -> model
-    is PreparedExecution.Polynomial -> completion.source
+    is PreparedExecution.Factor -> model
     is PreparedExecution.Declined -> model
     is PreparedExecution.NonlinearInteger -> projection?.model
     is PreparedExecution.Transcendental -> completion?.source
@@ -49,21 +49,11 @@ internal val PreparedExecution.model: Problem? get() = when (this) {
 
 internal val PreparedExecution.componentPlan: ComponentPlan? get() = finiteLinear?.ownership
 
-internal val PreparedExecution.finiteLinear: PreparedExecution.FiniteLinear? get() = when (this) {
-    is PreparedExecution.FiniteLinear -> this
-    is PreparedExecution.Declined -> retained as? PreparedExecution.FiniteLinear
-    is PreparedExecution.Polynomial, is PreparedExecution.NonlinearInteger, is PreparedExecution.Transcendental -> null
-}
+private val PreparedExecution.factor: PreparedExecution.Factor?
+    get() = if (this is PreparedExecution.Declined) retained else this as? PreparedExecution.Factor
 
-internal val PreparedExecution.polynomial: PreparedExecution.Polynomial? get() = when (this) {
-    is PreparedExecution.Polynomial -> this
-
-    is PreparedExecution.Declined -> retained as? PreparedExecution.Polynomial
-
-    is PreparedExecution.FiniteLinear, is PreparedExecution.NonlinearInteger,
-    is PreparedExecution.Transcendental,
-    -> null
-}
+internal val PreparedExecution.finiteLinear get() = factor as? PreparedExecution.FiniteLinear
+internal val PreparedExecution.polynomial get() = factor as? PreparedExecution.Polynomial
 
 internal val PreparedExecution.kind: PreparedExecutionKind get() = when (this) {
     is PreparedExecution.FiniteLinear -> PreparedExecutionKind.FINITE_LINEAR
@@ -166,54 +156,39 @@ internal inline fun validateComponentOwnership(
     requireComplete: Boolean = false,
     indices: (ExecutionComponentDescriptor) -> CompactIntList,
 ): Int {
-    var nonEmptyCount = 0
     var singleOwner = -1
+    var owners = 0
     var total = 0
-    var allContiguous = true
-    for (i in components.indices) {
-        val owned = indices(components[i])
+    var contiguous = true
+    for ((index, component) in components.withIndex()) {
+        val owned = indices(component)
         if (owned.isEmpty()) continue
-        nonEmptyCount++
-        singleOwner = i
+        require(owned.allInRange(size)) { "$kind ownership is outside the model" }
+        contiguous = contiguous && owned.isContiguous
+        singleOwner = index
+        owners++
         total += owned.size
-        if (!owned.isContiguous || !owned.allInRange(size)) allContiguous = false
     }
-    if (allContiguous) {
-        if (nonEmptyCount >= 2) {
-            val ranges = LongArray(nonEmptyCount)
-            var count = 0
-            for (i in components.indices) {
-                val owned = indices(components[i])
-                if (owned.isEmpty()) continue
-                ranges[count++] =
-                    (owned.rangeStart.toLong() shl 32) or (owned.rangeEndExclusive.toLong() and 0xFFFF_FFFFL)
-            }
-            ranges.sort()
-            var prevEnd = ranges[0].toInt()
-            for (i in 1 until count) {
-                val start = (ranges[i] ushr 32).toInt()
-                require(start >= prevEnd) { "$kind $start has multiple primary owners" }
-                prevEnd = ranges[i].toInt()
+
+    // Disjoint in-range sets cover the model exactly when their sizes sum to the coordinate count.
+    if (contiguous && owners > 1) {
+        val ranges = components.map(indices).filterNot { it.isEmpty() }.sortedBy { it.rangeStart }
+        var end = 0
+        for (range in ranges) {
+            require(range.rangeStart >= end) { "$kind ${range.rangeStart} has multiple primary owners" }
+            end = range.rangeEndExclusive
+        }
+    } else if (!contiguous) {
+        val seen = Bits(size)
+        for (component in components) {
+            indices(component).forEachValue { index ->
+                require(!seen.get(index)) { "$kind $index has multiple primary owners" }
+                seen.set(index)
             }
         }
-        if (requireComplete) require(total == size) { "every canonical $kind requires a primary owner" }
-        return if (nonEmptyCount == 1) singleOwner else -1
     }
-    // Transient bitset avoids retaining an O(size) owner array on every prepared plan.
-    val seen = if (size == 0) LongArray(0) else LongArray(((size - 1) ushr 6) + 1)
-    var ownedCount = 0
-    for (i in components.indices) {
-        indices(components[i]).forEachValue { index ->
-            require(index in 0 until size) { "$kind ownership is outside the model" }
-            val word = index ushr 6
-            val bit = 1L shl (index and 63)
-            require((seen[word] and bit) == 0L) { "$kind $index has multiple primary owners" }
-            seen[word] = seen[word] or bit
-            ownedCount++
-        }
-    }
-    if (requireComplete) require(ownedCount == size) { "every canonical $kind requires a primary owner" }
-    return if (nonEmptyCount == 1) singleOwner else -1
+    if (requireComplete) require(total == size) { "every canonical $kind requires a primary owner" }
+    return if (owners == 1) singleOwner else -1
 }
 
 internal class PreparedOperationBinding(

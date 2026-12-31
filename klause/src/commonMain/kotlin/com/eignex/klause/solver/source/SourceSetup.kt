@@ -21,8 +21,6 @@ import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
-import com.eignex.klause.util.withPreparationStop
 
 /** One operation binding over an attached source and its containing preparation allowance. */
 class SourceSetupRequest private constructor(

@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.addKnownClause

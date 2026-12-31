@@ -84,6 +84,14 @@ interface LinearRow {
 @InternalKlauseApi
 val LinearRow.authoredSize: Int get() = (constants as? RealConstants)?.sourceSize ?: size
 
+private fun IntegralConstants.requireSize(size: Int) {
+    val coefficients = when (this) {
+        is IntegerConstants -> coefficients
+        is WideConstants -> coefficients
+    }
+    require(coefficients.size == size) { "row term and coefficient counts differ" }
+}
+
 private class ColumnLinearRow(
     private val ints: IntArray,
     private val reals: IntArray,
@@ -94,14 +102,7 @@ private class ColumnLinearRow(
     init {
         require(activator >= LinearRow.ALWAYS) { "invalid row activator" }
         when (constants) {
-            is IntegerConstants -> require(
-                size == constants.coefficients.size,
-            ) { "row term and coefficient counts differ" }
-
-            is WideConstants -> require(
-                size == constants.coefficients.size,
-            ) { "row term and coefficient counts differ" }
-
+            is IntegralConstants -> constants.requireSize(size)
             is RealConstants -> require(
                 ints.size == constants.intCoefficients.size && reals.size == constants.realCoefficients.size,
             ) { "row term and coefficient counts differ" }
@@ -120,11 +121,7 @@ private class BooleanLinearRow(
     override val activator: Int,
 ) : LinearRow {
     init {
-        val coefficients = when (constants) {
-            is IntegerConstants -> constants.coefficients
-            is WideConstants -> constants.coefficients
-        }
-        require(literals.size == coefficients.size) { "row term and coefficient counts differ" }
+        constants.requireSize(literals.size)
         require(activator >= LinearRow.ALWAYS) { "invalid row activator" }
     }
 

@@ -4,7 +4,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 

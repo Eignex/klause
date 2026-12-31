@@ -9,7 +9,6 @@ import com.eignex.klause.simplex.exact.ExactContinuationInput
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
@@ -115,7 +114,7 @@ private class ExactOptimizationRun(
         }
         val remaining = cache.remaining(liveLimits())
         val started = TimeSource.Monotonic.markNow()
-        val deadline = if (cancellation.workScheduled()) {
+        val deadline = if (cancellation.workScheduled) {
             null
         } else {
             remaining.maxTimeNs?.let { ExecutionControl.until(started + it.nanoseconds) }

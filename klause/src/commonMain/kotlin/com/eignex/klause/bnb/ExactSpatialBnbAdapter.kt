@@ -34,7 +34,6 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.addTerm
-import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.MutableIntObjectMap

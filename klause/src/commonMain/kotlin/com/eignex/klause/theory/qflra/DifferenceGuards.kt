@@ -10,7 +10,6 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 
 // Theory propagation of open difference guards whose edge would close a negative cycle (or whose
@@ -296,8 +295,7 @@ internal class DifferenceGuards private constructor(
         stop: ExecutionControl,
     ): Boolean {
         for (step in path) {
-            stop.charge(1)
-            if (stop() || step !in base.edges.indices || !engine.isActive(step)) return false
+            if (stop.stoppedAfter() || step !in base.edges.indices || !engine.isActive(step)) return false
             if (!premises.addHeld(base.edges[step].guard, context)) return false
         }
         return true

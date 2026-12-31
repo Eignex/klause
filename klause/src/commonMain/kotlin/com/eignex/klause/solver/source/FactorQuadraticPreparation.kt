@@ -16,7 +16,6 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.observedPolynomialPlan
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.withPreparationStop
 
 internal fun prepareFactorQuadratic(
     request: SourceSetupRequest,

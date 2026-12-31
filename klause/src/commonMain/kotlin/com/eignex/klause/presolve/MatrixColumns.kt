@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.ir.intdomain.runBounds
 import com.eignex.klause.propagation.BakedProblem

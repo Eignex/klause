@@ -12,7 +12,6 @@ import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
 import com.eignex.klause.solver.validation.checkNumericalSourceWitness
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 

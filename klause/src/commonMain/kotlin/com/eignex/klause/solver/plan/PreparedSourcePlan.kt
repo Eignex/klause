@@ -36,7 +36,6 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.conditionedLinearSupported
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.CompactIntList
 
 /** Execution data selected from a source, before any mutable search state is allocated. */

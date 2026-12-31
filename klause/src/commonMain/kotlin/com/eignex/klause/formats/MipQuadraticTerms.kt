@@ -7,7 +7,6 @@ import com.eignex.klause.lowering.QuadraticSourceActivities
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 
 // Resolve terms as the activity visits them so named matrices need no second, indexed copy.
 internal class MipQuadraticTerms<T>(

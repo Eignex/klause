@@ -6,7 +6,7 @@ import com.eignex.klause.InternalKlauseApi
 // `calls` calls or `units` charged work units have passed, whichever comes first, so the latency of a stop stays
 // bounded by the work between checks while most calls skip the read.
 @InternalKlauseApi
-class PollStride(private val calls: Int = 64, private val units: Long = 4096L) {
+class PollStride(private val calls: Int = POLL_STRIDE_CALLS, private val units: Long = POLL_STRIDE_UNITS) {
     private var callsLeft = 0
     private var unitsLeft = 0L
 

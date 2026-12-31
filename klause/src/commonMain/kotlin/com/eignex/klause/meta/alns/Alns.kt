@@ -49,10 +49,9 @@ import com.eignex.klause.stats.AlnsStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
-import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
 import com.eignex.util.numbers.BigFraction
@@ -249,15 +248,7 @@ internal class Alns(
                 ?: return MinimizeResult.Unknown(TerminationReason.Cancelled, SolveStats(alns = telemetry.snapshot()))
         }
         val search = NeighborhoodSearch(objective, params, initialSample, telemetry, seeds, initialCost)
-        var primaryFailure: Throwable? = null
-        try {
-            return search.advance(params)
-        } catch (failure: Throwable) {
-            primaryFailure = failure
-            throw failure
-        } finally {
-            primaryFailure.suppressing { search.close() }
-        }
+        return runFinally(search::close) { search.advance(params) }
     }
 
     override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
@@ -305,7 +296,7 @@ internal class Alns(
         private var closed = false
         private var currentCancellation = params.cancellation
         private val repairCancellation = cancelledWhen({ currentCancellation.deadline() },
-            { currentCancellation.workScheduled() },
+            { currentCancellation.workScheduled },
             { currentCancellation.stopPolling }) {
             currentCancellation() || backtrackParams?.cancellation?.invoke() == true
         }
@@ -410,7 +401,7 @@ internal class Alns(
                 )
                 val perIterParams = params.copy(
                     maxFlips = iterFlips,
-                    randomSeed = if (params.randomSeed != null || params.cancellation.workScheduled()) {
+                    randomSeed = if (params.randomSeed != null || params.cancellation.workScheduled) {
                         rng.nextLong()
                     } else null,
                     // The iteration's allowance is charged below, whatever its repair spends.
@@ -597,7 +588,7 @@ internal class Alns(
             }
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
             telemetry.repairCpNodes += step.nodes
-            if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
+            if (params.cancellation.workScheduled) telemetry.repairDebt = repair.debt
             val charged = connectedCharge(step.work, params, instructionsPerWork)
             telemetry.outerAllowance += charged
             if (step.sample != null && adopt(step.sample)) {

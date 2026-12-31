@@ -4,8 +4,6 @@ import com.eignex.klause.factor.table.TABLE_JUMP_ATTEMPT_STRIDE
 import com.eignex.klause.factor.table.TABLE_STRUCTURED_JUMP_CAP
 import com.eignex.klause.factor.table.internals.ExtensionalSupportIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState

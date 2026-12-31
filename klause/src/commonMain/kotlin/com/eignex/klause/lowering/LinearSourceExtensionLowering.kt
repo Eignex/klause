@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceProblem.extensionsWithFixedZeroCounts(stop: ExecutionControl): List<LinearSourceExtension>? {

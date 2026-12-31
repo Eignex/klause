@@ -14,7 +14,6 @@ import com.eignex.klause.localsearch.scoreCandidate
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.pow

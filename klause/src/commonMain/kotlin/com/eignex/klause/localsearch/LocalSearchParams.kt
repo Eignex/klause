@@ -10,8 +10,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.forInvocation
-import com.eignex.klause.util.withLifetime
 
 /**
  * Per-call params for [LocalSearchSolver]; strategy and restart policy live on the solver.

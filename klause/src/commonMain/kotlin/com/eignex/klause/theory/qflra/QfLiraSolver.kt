@@ -65,7 +65,6 @@ import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
@@ -866,8 +865,7 @@ class ExactLiraSearchComponent internal constructor(
             node.sourceBranches.isNotEmpty() || node.rowAssertions.isNotEmpty() ||
             node.disequalityDirections.isNotEmpty()
         ) return true
-        lpStop.charge(preparedRows.size.toLong() + 1L)
-        if (lpStop()) return false
+        if (lpStop.stoppedAfter(preparedRows.size.toLong() + 1L)) return false
         stableSourceMatrix = true
         sourceInstalled = false
         lp.reset()

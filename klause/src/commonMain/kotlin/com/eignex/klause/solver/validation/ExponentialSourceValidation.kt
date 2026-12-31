@@ -39,8 +39,7 @@ internal fun SourceLogisticFunction.valueBounds(values: List<BigFraction>, stop:
 }
 
 private fun exponentialValueBounds(argument: FloatInterval, stop: ExecutionControl): RationalInterval? {
-    stop.charge(1L)
-    if (stop()) return null
+    if (stop.stoppedAfter()) return null
     val left = numericalExponential(argument.lo) { stop.charge(1L) }
     val right = if (argument.isSingleton) left else numericalExponential(argument.hi) { stop.charge(1L) }
     if (stop()) return null

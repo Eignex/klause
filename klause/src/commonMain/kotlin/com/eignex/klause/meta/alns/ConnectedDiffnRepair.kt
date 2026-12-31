@@ -9,7 +9,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
 internal class ConnectedDiffnRepair(
@@ -31,7 +30,7 @@ internal class ConnectedDiffnRepair(
         override fun deadline() = cancellation.deadline()
         override val accounting get() = cancellation.accounting
         override val admission get() = admissionFrom(cancellation)
-        override val workScheduled get() = cancellation.workScheduled()
+        override val workScheduled get() = cancellation.workScheduled
         override val stopPolling get() = cancellation.stopPolling
     }
     private var handle: RepairSearch? = null

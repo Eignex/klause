@@ -409,8 +409,7 @@ fun Sample.exactly(): Sample? {
     return copy(reals = values, exactReals = values.map { BigFraction.ofDouble(it) ?: return null })
 }
 
-@InternalKlauseApi
-class SnapshotValues<T>(values: List<T>) : AbstractList<T>() {
+private class SnapshotValues<T>(values: List<T>) : AbstractList<T>() {
     private val snapshot = values.toList()
     override val size: Int get() = snapshot.size
     override fun get(index: Int): T = snapshot[index]

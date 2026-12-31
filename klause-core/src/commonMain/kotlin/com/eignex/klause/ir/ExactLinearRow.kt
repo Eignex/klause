@@ -1,8 +1,10 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.ExactRationalInequality
+import com.eignex.klause.util.columnOrder
+import com.eignex.klause.util.mergeColumns
 import com.eignex.klause.util.sortedRowTerms
-import com.eignex.util.collections.heapSort
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.Volatile
 
@@ -50,13 +52,40 @@ class ExactComparison(
     // strengthening it.
     fun directionAt(values: ExactColumnValues): LinearOp = if (activityAt(values) < bound) LinearOp.LE else LinearOp.GE
 
+    fun rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
+        rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
+
+    // Disequalities choose one side. Discrete activity advances by one, continuous activity excludes the endpoint.
+    fun rowsInto(
+        rows: MutableList<ExactRationalInequality>,
+        direction: LinearOp? = null,
+        retainConstant: Boolean = false,
+    ) {
+        if (ordered.isEmpty() && !retainConstant) {
+            if (!op.holds(-bound.signum(), strict)) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
+            return
+        }
+        val side = resolvedSide(direction)
+        val open = if (op == LinearOp.NE) hasReals else strict && op != LinearOp.EQ
+        fun endpoint(value: BigFraction) = if (op == LinearOp.NE && !hasReals) value - BigFraction.ONE else value
+        if (side != LinearOp.GE) rows += ordered.row(endpoint(bound), open)
+        if (side != LinearOp.LE) rows += ordered.negatedRow(endpoint(bound.negated()), open)
+    }
+
+    internal fun resolvedSide(direction: LinearOp?): LinearOp {
+        if (op != LinearOp.NE) return op
+        return requireNotNull(direction).also {
+            check(it == LinearOp.LE || it == LinearOp.GE) { "disequality requires an inequality direction" }
+        }
+    }
+
     // Integral terms take no value between a strict integer bound and its neighbour, so an LP over the tightened row
     // cannot rest on an endpoint the strict row excludes.
     fun integerTightened(): ExactComparison {
         if (!strict || hasReals || !ordered.coefficients.all { it.isInteger }) return this
         val tightened = when (op) {
-            LinearOp.LE -> bound.ceil() - BigFraction.ONE
-            LinearOp.GE -> bound.floor() + BigFraction.ONE
+            LinearOp.LE -> bound.integerUpperBound(strict)
+            LinearOp.GE -> bound.integerLowerBound(strict)
             LinearOp.EQ, LinearOp.NE -> return this
         }
         return ExactComparison(ordered, tightened, op, strict = false, hasReals = false)
@@ -84,11 +113,8 @@ class ExactRowTermPool {
 // operator, so one form serves the row under every assignment.
 @InternalKlauseApi
 class ExactRowForm(
-    @InternalKlauseApi
     val rhs: BigFraction,
-    @InternalKlauseApi
     val booleanLiterals: IntArray,
-    @InternalKlauseApi
     val booleanCoefficients: List<BigFraction>,
     val relation: LinearOp,
     val strict: Boolean,
@@ -134,14 +160,12 @@ class ExactRowForm(
             val literal = booleanLiterals[k]
             if (booleanValue(Lit.variable(literal)) == Lit.isPositive(literal)) bound -= booleanCoefficients[k]
         }
-        return ExactComparison(
-            ordered,
-            bound,
-            if (truth) relation else relation.complemented(),
-            strict = if (truth) strict else !strict,
-            hasReals = hasReals,
-        )
+        return comparison(ordered, bound, truth)
     }
+
+    private fun comparison(terms: ExactOrderedTerms, bound: BigFraction, truth: Boolean) =
+        ExactComparison(terms, bound, if (truth) relation else relation.complemented(),
+            if (truth) strict else !strict, hasReals)
 
     // The comparison with each Boolean term over its 0/1 column instead of folded into the bound.
     fun columnComparison(truth: Boolean, column: (Int) -> Int): ExactComparison {
@@ -158,13 +182,7 @@ class ExactRowForm(
                 terms.add(column(Lit.variable(literal)), coefficient.negated())
             }
         }
-        return ExactComparison(
-            terms,
-            bound,
-            if (truth) relation else relation.complemented(),
-            strict = if (truth) strict else !strict,
-            hasReals = hasReals,
-        )
+        return comparison(ExactOrderedTerms(terms), bound, truth)
     }
 }
 
@@ -251,58 +269,17 @@ fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = null): Exact
 private fun requireTypedCoefficients(values: Array<BigFraction?>): Array<BigFraction> = values as Array<BigFraction>
 
 private fun canonicalOrderedTerms(columns: IntArray, coefficients: Array<BigFraction>): ExactOrderedTerms {
-    sortTermArrays(columns, coefficients)
-    var write = 0
-    var read = 0
-    while (read < columns.size) {
-        val column = columns[read]
-        var sum = coefficients[read++]
-        while (read < columns.size && columns[read] == column) {
-            sum += coefficients[read++]
-        }
-        if (!sum.isZero) {
-            columns[write] = column
-            coefficients[write] = sum
-            write++
-        }
-    }
-    if (write == 0) return ExactOrderedTerms.EMPTY
-    val finalColumns = if (write == columns.size) columns else columns.copyOf(write)
-    val finalCoefficients = if (write == coefficients.size) coefficients else Array(write) { coefficients[it] }
-    return ExactOrderedTerms(finalColumns, finalCoefficients.asList())
-}
-
-private fun sortTermArrays(columns: IntArray, coefficients: Array<BigFraction>) {
-    val n = columns.size
-    if (n <= 1) return
-    if (n <= 16) {
-        for (i in 1 until n) {
-            val column = columns[i]
-            val coeff = coefficients[i]
-            var j = i - 1
-            while (j >= 0 && columns[j] > column) {
-                columns[j + 1] = columns[j]
-                coefficients[j + 1] = coefficients[j]
-                j--
-            }
-            columns[j + 1] = column
-            coefficients[j + 1] = coeff
-        }
-        return
-    }
-    // Heapsort avoids recursion and extra allocations for wide unsorted rows.
-    heapSort(
-        n,
-        follows = { a, b -> columns[a] > columns[b] },
-        swap = { a, b ->
-            val column = columns[a]
-            columns[a] = columns[b]
-            columns[b] = column
-            val coefficient = coefficients[a]
-            coefficients[a] = coefficients[b]
-            coefficients[b] = coefficient
-        },
+    val sorted = IntArray(columns.size)
+    val sums = coefficients.copyOf()
+    val size = mergeColumns(
+        columns, columnOrder(columns), sorted,
+        place = { to, from -> sums[to] = coefficients[from] },
+        add = { to, from -> sums[to] += coefficients[from] },
+        isZero = { sums[it].isZero },
     )
+    if (size == 0) return ExactOrderedTerms.EMPTY
+    if (size == sorted.size) return ExactOrderedTerms(sorted, sums.asList())
+    return ExactOrderedTerms(sorted.copyOf(size), sums.copyOfRange(0, size).asList())
 }
 
 // Shared by every row stated over the same terms. Negated coefficients are materialized lazily.

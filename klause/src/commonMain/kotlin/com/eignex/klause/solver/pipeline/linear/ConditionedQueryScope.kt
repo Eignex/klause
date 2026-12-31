@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 
 internal class ConditionedQueryScope(private val lifetime: ExecutionControl) : AutoCloseable {
     private val conditions = ArrayList<NeighborhoodCondition>()

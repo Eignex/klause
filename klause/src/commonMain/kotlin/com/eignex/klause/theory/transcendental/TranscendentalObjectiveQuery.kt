@@ -8,7 +8,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
@@ -51,7 +50,7 @@ internal class TranscendentalObjectiveQuery(
             val application = exposedObjective(source.formula, step) as? TranscendentalExpression.Function
             if (application != null) {
                 val ordered = when {
-                    application.function == TranscendentalFunction.LOGISTIC ->
+                    application.function == ExactRealFunction.LOGISTIC ->
                         arithmetic.logisticArgument(rational)?.expression?.closedExpression(step)?.let {
                             application.copy(argument = it)
                         }
@@ -67,7 +66,7 @@ internal class TranscendentalObjectiveQuery(
 
     // Keep an ordered function comparison in the proof even when the incumbent publishes rational zero.
     private fun TranscendentalExpression.Function.zeroCutoff(): TranscendentalExpression.Function? {
-        val input = function.exactFunction.inverseCircularZeroArgument ?: return null
+        val input = function.inverseCircularZeroArgument ?: return null
         val constant = PolynomialExpression.Constant.of(input)
         return copy(argument = TranscendentalExpression.Constant(constant))
     }
@@ -116,21 +115,10 @@ private fun ExactRealExpression.closedExpression(step: () -> Unit): Transcendent
             is ExactRealExpression.Root -> TranscendentalExpression.ExactValue(ExactRealValue(node, certified = false))
             ExactRealExpression.Pi -> TranscendentalExpression.Pi
             is ExactRealExpression.Function -> TranscendentalExpression.Function(
-                node.function.sourceFunction(), operands.single(),
+                node.function, operands.single(),
             )
             is ExactRealExpression.Sum -> TranscendentalExpression.Sum(operands)
             is ExactRealExpression.Product -> TranscendentalExpression.Product(operands)
             is ExactRealExpression.Power -> TranscendentalExpression.Power(operands.single(), node.exponent)
         }
     }
-
-private fun ExactRealFunction.sourceFunction(): TranscendentalFunction = when (this) {
-    ExactRealFunction.EXP -> TranscendentalFunction.EXP
-    ExactRealFunction.LOG -> TranscendentalFunction.LOG
-    ExactRealFunction.SIN -> TranscendentalFunction.SIN
-    ExactRealFunction.COS -> TranscendentalFunction.COS
-    ExactRealFunction.ATAN -> TranscendentalFunction.ATAN
-    ExactRealFunction.ASIN -> TranscendentalFunction.ASIN
-    ExactRealFunction.ACOS -> TranscendentalFunction.ACOS
-    ExactRealFunction.LOGISTIC -> TranscendentalFunction.LOGISTIC
-}

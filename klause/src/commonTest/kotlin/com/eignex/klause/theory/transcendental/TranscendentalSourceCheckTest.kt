@@ -8,7 +8,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 class TranscendentalSourceCheckTest {
     @Test
     fun `negating an invalid log should not create a witness`() {
-        val logarithm = TranscendentalExpression.Function(TranscendentalFunction.LOG, constant(0))
+        val logarithm = TranscendentalExpression.Function(ExactRealFunction.LOG, constant(0))
         val equality = TranscendentalFormula.Atom(logarithm, PolynomialRelation.EQ, constant(1))
         val source = TranscendentalFormula.Not(equality)
 
@@ -28,7 +28,7 @@ class TranscendentalSourceCheckTest {
 
     @Test
     fun `inactive numeric conditional branch should not impose a log domain`() {
-        val logarithm = TranscendentalExpression.Function(TranscendentalFunction.LOG, constant(0))
+        val logarithm = TranscendentalExpression.Function(ExactRealFunction.LOG, constant(0))
         val choice = TranscendentalExpression.Conditional(
             TranscendentalFormula.BooleanVariable(SourceBoolId(0)),
             constant(1),
@@ -43,7 +43,7 @@ class TranscendentalSourceCheckTest {
 
     @Test
     fun `disjunction should require defined arithmetic in each atom`() {
-        val logarithm = TranscendentalExpression.Function(TranscendentalFunction.LOG, constant(-1))
+        val logarithm = TranscendentalExpression.Function(ExactRealFunction.LOG, constant(-1))
         val equality = TranscendentalFormula.Atom(logarithm, PolynomialRelation.EQ, constant(1))
         val source = TranscendentalFormula.Or(listOf(TranscendentalFormula.Constant(true), equality))
 
@@ -54,7 +54,7 @@ class TranscendentalSourceCheckTest {
 
     @Test
     fun `inactive Boolean conditional branch should not impose a log domain`() {
-        val logarithm = TranscendentalExpression.Function(TranscendentalFunction.LOG, constant(0))
+        val logarithm = TranscendentalExpression.Function(ExactRealFunction.LOG, constant(0))
         val equality = TranscendentalFormula.Atom(logarithm, PolynomialRelation.EQ, constant(1))
         val source = TranscendentalFormula.Conditional(
             TranscendentalFormula.BooleanVariable(SourceBoolId(0)),
@@ -69,12 +69,12 @@ class TranscendentalSourceCheckTest {
 
     @Test
     fun `undecided equality should not block a high precision disjunct`() {
-        val sin2 = TranscendentalExpression.Function(TranscendentalFunction.SIN, constant(2))
-        val sin1 = TranscendentalExpression.Function(TranscendentalFunction.SIN, constant(1))
-        val cos1 = TranscendentalExpression.Function(TranscendentalFunction.COS, constant(1))
+        val sin2 = TranscendentalExpression.Function(ExactRealFunction.SIN, constant(2))
+        val sin1 = TranscendentalExpression.Function(ExactRealFunction.SIN, constant(1))
+        val cos1 = TranscendentalExpression.Function(ExactRealFunction.COS, constant(1))
         val doubled = TranscendentalExpression.Product(listOf(constant(2), sin1, cos1))
         val equalAtom = TranscendentalFormula.Atom(sin2, PolynomialRelation.EQ, doubled)
-        val exp1 = TranscendentalExpression.Function(TranscendentalFunction.EXP, constant(1))
+        val exp1 = TranscendentalExpression.Function(ExactRealFunction.EXP, constant(1))
         val approx = TranscendentalExpression.Constant(
             PolynomialExpression.Constant.of(
                 parseBigInt("2718281828459045235360287471352662497757247093699959574966967"),

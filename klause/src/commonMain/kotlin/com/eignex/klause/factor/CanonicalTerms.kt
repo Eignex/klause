@@ -2,7 +2,8 @@ package com.eignex.klause.factor
 
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.RealConsts
-import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.klause.util.columnOrder
+import com.eignex.klause.util.mergeColumns
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.plus
@@ -33,42 +34,28 @@ internal fun coalesceLinearTerms(vars: IntArray, coeffs: LongArray): CoalescedTe
 // Keep zero sums so callers can retain membership and represent a constant comparison.
 internal fun coalesceLongTerms(vars: IntArray, coeffs: LongArray): CoalescedTerms? {
     require(vars.size == coeffs.size) { "coeffs/vars length mismatch" }
-    if (vars.areStrictlyIncreasing()) return CoalescedTerms(vars, coeffs)
-
-    val order = argsortByIntKey(vars.size) { vars[it] }
+    val order = columnOrder(vars) ?: return CoalescedTerms(vars, coeffs)
     val columns = IntArray(vars.size)
     val sums = LongArray(vars.size)
-    var size = 0
-    for (index in order) {
-        val variable = vars[index]
-        if (size == 0 || columns[size - 1] != variable) {
-            columns[size] = variable
-            sums[size++] = coeffs[index]
-        } else {
-            sums[size - 1] = addExactOrNull(sums[size - 1], coeffs[index]) ?: return null
-        }
-    }
+    val size = mergeColumns(
+        vars, order, columns,
+        place = { to, from -> sums[to] = coeffs[from] },
+        add = { to, from -> sums[to] = addExactOrNull(sums[to], coeffs[from]) ?: return null },
+    )
     return if (size == vars.size) CoalescedTerms(columns, sums)
     else CoalescedTerms(columns.copyOf(size), sums.copyOf(size))
 }
 
 internal fun coalesceWideTerms(vars: IntArray, coeffs: Array<BigInt>): WideTerms {
     require(vars.size == coeffs.size) { "coeffs/vars length mismatch" }
-    if (vars.areStrictlyIncreasing()) return WideTerms(vars.copyOf(), coeffs.copyOf())
-
-    val order = argsortByIntKey(vars.size) { vars[it] }
+    val order = columnOrder(vars) ?: return WideTerms(vars.copyOf(), coeffs.copyOf())
     val columns = IntArray(vars.size)
     val sums = coeffs.copyOf()
-    var size = 0
-    for (index in order) {
-        val variable = vars[index]
-        if (size == 0 || columns[size - 1] != variable) {
-            columns[size] = variable
-            sums[size++] = coeffs[index]
-        } else {
-            sums[size - 1] += coeffs[index]
-        }
-    }
+    val size = mergeColumns(
+        vars, order, columns,
+        place = { to, from -> sums[to] = coeffs[from] },
+        add = { to, from -> sums[to] += coeffs[from] },
+    )
     return if (size == vars.size) WideTerms(columns, sums)
     else WideTerms(columns.copyOf(size), sums.copyOfRange(0, size))
 }
@@ -77,23 +64,24 @@ internal fun coalesceWideTerms(vars: IntArray, coeffs: Array<BigInt>): WideTerms
 // loses their residual or changes their absolute activity.
 internal fun coalesceRealTerms(vars: IntArray, coeffs: DoubleArray): RealTerms {
     require(vars.size == coeffs.size) { "coeffs/vars length mismatch" }
-    if (vars.areStrictlyIncreasing()) return RealTerms(vars.copyOf(), RealConsts(coeffs.copyOf()))
-    val order = argsortByIntKey(vars.size) { vars[it] }
+    val order = columnOrder(vars) ?: return RealTerms(vars.copyOf(), RealConsts(coeffs.copyOf()))
     val columns = IntArray(vars.size)
-    val sourceCoeffs = DoubleArray(coeffs.size) { coeffs[order[it]] }
+    val sourceCoeffs = DoubleArray(coeffs.size)
     val totals = DoubleArray(vars.size)
     val starts = IntArray(vars.size + 1)
-    var size = 0
-    for (position in order.indices) {
-        val variable = vars[order[position]]
-        if (size == 0 || columns[size - 1] != variable) {
-            columns[size] = variable
-            starts[size] = position
-            totals[size++] = sourceCoeffs[position]
-        } else {
-            totals[size - 1] += sourceCoeffs[position]
-        }
-    }
+    var position = 0
+    val size = mergeColumns(
+        vars, order, columns,
+        place = { to, from ->
+            starts[to] = position
+            sourceCoeffs[position++] = coeffs[from]
+            totals[to] = coeffs[from]
+        },
+        add = { to, from ->
+            sourceCoeffs[position++] = coeffs[from]
+            totals[to] += coeffs[from]
+        },
+    )
     if (size == vars.size) return RealTerms(columns, RealConsts(sourceCoeffs))
     starts[size] = vars.size
     return RealTerms(columns.copyOf(size), RealConsts(totals.copyOf(size), sourceCoeffs, starts.copyOf(size + 1)))

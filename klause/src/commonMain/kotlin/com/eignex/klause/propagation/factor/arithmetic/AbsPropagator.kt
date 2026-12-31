@@ -3,8 +3,6 @@ package com.eignex.klause.propagation.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.ABS_FILTER_LIMIT
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.absenceLiteral

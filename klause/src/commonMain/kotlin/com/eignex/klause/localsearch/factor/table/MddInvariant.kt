@@ -8,9 +8,6 @@ import com.eignex.klause.factor.table.internals.WidePathWeightExtrema
 import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.factor.table.mddBlock
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.LocalSearchStepBatch
 import com.eignex.klause.localsearch.MoveSink

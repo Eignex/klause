@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation.factor.table
 
 import com.eignex.klause.factor.table.CONFLICT_TABLE_INTERIOR_PRUNE_CAP
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState

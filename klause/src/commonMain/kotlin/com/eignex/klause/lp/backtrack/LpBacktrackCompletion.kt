@@ -42,7 +42,6 @@ import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.workScheduled
 
 internal fun openLpCompletion(
     request: BacktrackCompletionRequest,
@@ -92,7 +91,7 @@ internal class LpFeasibilityComponent(
     private var activeSink: SolveStatsSink? = request.sink
     private var preparationToken: ExecutionControl? = null
     private val cancellation = cancelledWhen(
-        { params.cancellation.deadline() }, { params.cancellation.workScheduled() },
+        { params.cancellation.deadline() }, { params.cancellation.workScheduled },
         { params.cancellation.stopPolling },
     ) {
         params.cancellation() || preparationToken?.invoke() == true

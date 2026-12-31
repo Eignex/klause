@@ -7,30 +7,24 @@ import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
-@InternalKlauseApi
-val ZERO_COUNT: SumResult = SumResult(sum = 0.0)
+internal val ZERO_COUNT: SumResult = SumResult(sum = 0.0)
 
-@InternalKlauseApi
-val NO_MAX: MaxResult = MaxResult(Double.NEGATIVE_INFINITY)
+internal val NO_MAX: MaxResult = MaxResult(Double.NEGATIVE_INFINITY)
 
-@InternalKlauseApi
-operator fun SumResult.plus(other: SumResult): SumResult = SumResult(sum + other.sum)
+internal operator fun SumResult.plus(other: SumResult): SumResult = SumResult(sum + other.sum)
 
-@InternalKlauseApi
-fun mergeCounts(first: Map<String, Long>, second: Map<String, Long>): Map<String, Long> =
+internal fun mergeCounts(first: Map<String, Long>, second: Map<String, Long>): Map<String, Long> =
     (first.keys + second.keys).associateWith { (first[it] ?: 0L) + (second[it] ?: 0L) }
 
 // NaN means unpopulated and defers to the other reading.
-@InternalKlauseApi
-inline fun naNDeferring(a: Double, b: Double, reduce: (Double, Double) -> Double): Double = when {
+internal inline fun naNDeferring(a: Double, b: Double, reduce: (Double, Double) -> Double): Double = when {
     a.isNaN() -> b
     b.isNaN() -> a
     else -> reduce(a, b)
 }
 
 // Picks the objective with the lower violation; a NaN violation defers and ties keep the left objective.
-@InternalKlauseApi
-fun pickByViolation(violA: Double, objA: Double, violB: Double, objB: Double): Double = when {
+internal fun pickByViolation(violA: Double, objA: Double, violB: Double, objB: Double): Double = when {
     violA.isNaN() -> objB
     violB.isNaN() -> objA
     violB < violA -> objB
@@ -133,7 +127,6 @@ class SolveStatsSink(var backend: String, val lpProbeRoute: LpRoute = LpRoute.NO
     val search: SearchStatsSink = SearchStatsSink()
     val ca: ConflictAnalysisStatsSink = ConflictAnalysisStatsSink()
 
-    @InternalKlauseApi
     var lpCollector: LpStatsCollector? = null
     val scheduling: SchedulingStatsSink = SchedulingStatsSink()
     val ls: LocalSearchStatsSink = LocalSearchStatsSink()

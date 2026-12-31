@@ -8,7 +8,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList

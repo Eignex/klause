@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 /** One exact coefficient over an existing source integer or real variable id. */
