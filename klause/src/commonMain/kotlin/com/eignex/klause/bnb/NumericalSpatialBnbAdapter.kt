@@ -6,9 +6,7 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
-import com.eignex.klause.lp.bnb.NodeInfeasibleCheck
 import com.eignex.klause.lp.bnb.ReducedCostFixing
-import com.eignex.klause.lp.bnb.confirmInfeasibleRay
 import com.eignex.klause.lp.bnb.interpretFloatNodeLp
 import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.bnb.relaxedDualBound
@@ -302,7 +300,6 @@ internal class NumericalSpatialBnbAdapter(
         lastPauseCallback = shouldPause
         val outcome = driver.solveNodeFloat(
             node, warmBasis, stop, sink.lp, shouldPause, allowance = allowance,
-            checkInfeasible = ::checkInfeasibleRay,
         )
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
         yieldedNodeLp = node.takeIf {
@@ -316,7 +313,6 @@ internal class NumericalSpatialBnbAdapter(
             outcome.result,
             outcome.pivots,
             stop,
-            outcome.infeasibleCheck,
             outcome.basisDiscarded,
         )
     }
@@ -328,7 +324,6 @@ internal class NumericalSpatialBnbAdapter(
         floatRes: FloatLpResult?,
         iters: Int,
         stop: ExecutionControl,
-        infeasibleCheck: NodeInfeasibleCheck? = null,
         basisDiscarded: Boolean = false,
     ): BnbNodeLpResult = interpretFloatNodeLp(
         driver = driver,
@@ -340,28 +335,9 @@ internal class NumericalSpatialBnbAdapter(
         hasObjective = true,
         objectiveConstant = 0.0,
         stop = stop,
-        // Nonlinear envelopes over wide boxes mix magnitudes the simplex tolerances cannot resolve, so only a
-        // checked ray that still contradicts the tolerance-relaxed rows closes the node; otherwise it keeps its
-        // inherited bound, tests the node box midpoint, and splits.
-        onInfeasible = { _, count ->
-            confirmInfeasibleRay(
-                infeasibleCheck = infeasibleCheck,
-                basisDiscarded = basisDiscarded,
-                iters = count,
-                sink = sink,
-                stop = stop,
-                classify = ::checkInfeasibleRay,
-                fallback = { retainWarmBasis ->
-                    fallbackNodeResult(
-                        node,
-                        null,
-                        count,
-                        stop,
-                        boxMidpointPrimal(),
-                        retainWarmBasis = retainWarmBasis,
-                    )
-                },
-            )
+        onInfeasible = { count ->
+            sink.lp.observeInfeasiblePrune()
+            BnbNodeLpResult.Infeasible(exactCertified = false, iterations = count)
         },
         fallback = { res, count ->
             fallbackNodeResult(node, res, count, stop, retainWarmBasis = !basisDiscarded)
@@ -398,7 +374,6 @@ internal class NumericalSpatialBnbAdapter(
         result.lpBasis,
         iterationLimit,
         stop,
-        refutes = ::floatRayRefutesWithinTolerance,
         restartLimit = config.tuning.spatialNodeLpMaxRestarts,
     )
 
@@ -482,7 +457,6 @@ internal class NumericalSpatialBnbAdapter(
         // containing solve budget so no deduction is dropped while solve work remains.
         val outcome = driver.solveNodeFloat(
             node, warm = null, stop = stop, stats = sink.lp, pause = pause, allowance = null,
-            checkInfeasible = ::checkInfeasibleRay,
         )
         if (outcome.paused) return BnbIncumbentCheck.Paused
         val solved = interpretNumericalLpResult(
@@ -491,7 +465,6 @@ internal class NumericalSpatialBnbAdapter(
             outcome.result,
             outcome.pivots,
             stop,
-            outcome.infeasibleCheck,
             outcome.basisDiscarded,
         )
         val optimum = solved as? BnbNodeLpResult.Optimal
@@ -1285,12 +1258,6 @@ internal class NumericalSpatialBnbAdapter(
         }
     }
 
-    private fun floatRayRefutesWithinTolerance(stop: ExecutionControl): Boolean =
-        driver.floatRayRefutes(stop, if (hasAnyToleranceSlack) currentRowSlack() else null)
-
-    private fun checkInfeasibleRay(stop: ExecutionControl): NodeInfeasibleCheck =
-        driver.checkInfeasibleRay(stop, if (hasAnyToleranceSlack) currentRowSlack() else null)
-
     // Without an LP bound the propagated ranges still bound the objective. A box far beyond the incumbent would
     // otherwise keep its parent's bound and be split ahead of the boxes that can improve on it.
     @Suppress("LongParameterList")
@@ -1299,7 +1266,6 @@ internal class NumericalSpatialBnbAdapter(
         floatRes: FloatLpResult?,
         iters: Int,
         stop: ExecutionControl,
-        fallbackPrimal: DoubleArray? = null,
         retainWarmBasis: Boolean = true,
     ): BnbNodeLpResult.Optimal {
         val stoppedBound = if (floatRes != null && floatRes.duals.isNotEmpty()) {
@@ -1312,7 +1278,7 @@ internal class NumericalSpatialBnbAdapter(
             objective = bound,
             certifiedBound = bound,
             exactBound = node.exactDualBound,
-            primal = floatRes?.primal ?: fallbackPrimal ?: DoubleArray(0),
+            primal = floatRes?.primal ?: DoubleArray(0),
             duals = DoubleArray(0),
             basis = floatRes?.basis ?: if (retainWarmBasis) node.warmBasis else null,
             iterations = iters,

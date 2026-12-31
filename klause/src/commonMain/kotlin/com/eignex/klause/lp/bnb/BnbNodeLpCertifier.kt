@@ -237,12 +237,12 @@ internal inline fun interpretFloatNodeLp(
     hasObjective: Boolean,
     objectiveConstant: Double,
     stop: ExecutionControl,
-    onInfeasible: (workingModel: LpModel?, iters: Int) -> BnbNodeLpResult,
+    onInfeasible: (iters: Int) -> BnbNodeLpResult,
     fallback: (floatRes: FloatLpResult?, iters: Int) -> BnbNodeLpResult.Optimal,
 ): BnbNodeLpResult {
     val workingModel = driver.solver.state.ownerWorkingModel()
     return when (term) {
-        LpFloatTermination.INFEASIBLE_CANDIDATE -> onInfeasible(workingModel, iters)
+        LpFloatTermination.INFEASIBLE_CANDIDATE -> onInfeasible(iters)
         LpFloatTermination.OPTIMAL_CANDIDATE -> {
             val res = floatRes ?: return fallback(null, iters)
             val (certBound, exactBound) = certifier.computeDualBound(workingModel, res, hasObjective, stop)
@@ -256,29 +256,6 @@ internal inline fun interpretFloatNodeLp(
         }
         LpFloatTermination.CANCELLED -> cancelledNodeLp(iters)
         else -> if (stop()) cancelledNodeLp(iters) else fallback(floatRes, iters)
-    }
-}
-
-// Confirms a numerical `INFEASIBLE_CANDIDATE` against an optional pre-classified `NodeInfeasibleCheck`,
-// preserving warm-basis reuse on unwidened-refuted slack-open nodes unless the driver discarded it.
-@Suppress("LongParameterList")
-internal inline fun confirmInfeasibleRay(
-    infeasibleCheck: NodeInfeasibleCheck?,
-    basisDiscarded: Boolean,
-    iters: Int,
-    sink: SolveStatsSink,
-    stop: ExecutionControl,
-    classify: (ExecutionControl) -> NodeInfeasibleCheck,
-    fallback: (retainWarmBasis: Boolean) -> BnbNodeLpResult.Optimal,
-): BnbNodeLpResult {
-    val check = infeasibleCheck ?: classify(stop)
-    return when {
-        check == NodeInfeasibleCheck.REFUTED -> {
-            sink.lp.observeInfeasiblePrune()
-            BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
-        }
-        stop() -> cancelledNodeLp(iters)
-        else -> fallback(check == NodeInfeasibleCheck.UNWIDENED_REFUTED && !basisDiscarded)
     }
 }
 

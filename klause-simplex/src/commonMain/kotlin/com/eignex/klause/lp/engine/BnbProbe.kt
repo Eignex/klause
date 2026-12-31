@@ -23,8 +23,7 @@ data class LpProbeResult(
 // float dual simplex from `warmBasis` in its own scope, capped at `iterationLimit` iterations and never certified.
 // Returns null when either side could not be tried. `warmBasis` sees the model with the side's bound asserted, and
 // `workAllowance` is read before each side's solve: 0 leaves its work uncapped, null abandons the probe. `onSolved`
-// receives the metrics of each solve for the caller to charge. With `refutes` a side the simplex calls infeasible
-// counts as infeasible only when that check confirms it.
+// receives the metrics of each solve for the caller to charge.
 @Suppress("LongParameterList")
 @InternalKlauseApi
 fun LpScopedSolver.probeColumn(
@@ -35,7 +34,6 @@ fun LpScopedSolver.probeColumn(
     nextWitness: () -> Long,
     warmBasis: (ExactLpModel) -> Basis?,
     workAllowance: () -> Long?,
-    refutes: ((ExecutionControl) -> Boolean)? = null,
     restartLimit: Int = 0,
     onSolved: (LpSolveMetrics) -> Unit,
 ): LpProbeResult? {
@@ -60,7 +58,7 @@ fun LpScopedSolver.probeColumn(
             when (lastFloatTermination) {
                 LpFloatTermination.INFEASIBLE_CANDIDATE -> LpProbeSide(
                     objective = null,
-                    infeasible = refutes == null || refutes(stop),
+                    infeasible = true,
                     iterations = metrics.pivots,
                 )
                 // The dual simplex objective at an iteration or work stop is still a lower bound estimate.

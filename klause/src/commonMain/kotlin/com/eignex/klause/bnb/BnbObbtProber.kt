@@ -57,9 +57,7 @@ internal object BnbObbtProber {
             val attempt = solver.solveFloat(warm = null, token = stop, allowance = allowance)
             totalPivots += solver.lastMetrics.pivots
             val term = solver.lastFloatTermination
-            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) {
-                return driver.floatRayRefutes(stop, rowSlack) to null
-            }
+            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return true to null
             if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
                 val res = attempt?.second
                 val wm = solver.state.ownerWorkingModel()
