@@ -6,18 +6,15 @@ import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.validateComponentOwnership
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
 
 internal class SearchComponentOpening(
     val cancellation: ExecutionControl,
-    val smtStats: SmtStatsSink?,
     val theorySolveStop: ExecutionControl?,
     private val resources: SearchInvocationResources,
 ) {
@@ -45,7 +42,6 @@ internal class PlannedSearch(
     val components: List<SearchComponent>,
     val completions: List<SearchComponent>,
     private val resources: SearchInvocationResources,
-    val openedCandidateHints: SearchCandidateHints = SearchCandidateHints.None,
 ) : AutoCloseable {
     override fun close() = resources.close()
 
@@ -97,12 +93,10 @@ internal class PreparedSearchRegistrations(
         maxChecks: Long,
         cancellation: ExecutionControl,
         learnedDb: SearchLearnedDbParams,
-        smtStats: SmtStatsSink?,
         theorySolveStop: ExecutionControl?,
-        hints: SearchComponentOpening.(SearchComponent?) -> SearchCandidateHints = { SearchCandidateHints.None },
     ): PlannedSearch {
         val resources = SearchInvocationResources()
-        val opening = SearchComponentOpening(cancellation, smtStats, theorySolveStop, resources)
+        val opening = SearchComponentOpening(cancellation, theorySolveStop, resources)
         try {
             val groups = registrations.map { it.open(opening) }
             val components = groups.flatten()
@@ -110,8 +104,7 @@ internal class PreparedSearchRegistrations(
                 maxChecks, cancellation, learnedDb, SearchAtomRegistry(boolCount),
             )
             val completions = arithmetic.flatMap { groups[it] }
-            val hintsOwner = completions.singleOrNull()?.takeIf { source.numRealVars > 0 || source.numIntVars > 0 }
-            return PlannedSearch(session, components, completions, resources, opening.hints(hintsOwner))
+            return PlannedSearch(session, components, completions, resources)
         } catch (failure: Throwable) {
             resources.closeAfter(failure)
             throw failure

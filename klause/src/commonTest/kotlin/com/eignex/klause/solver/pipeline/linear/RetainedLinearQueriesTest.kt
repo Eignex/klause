@@ -11,7 +11,6 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.execution.PreparedSearchRegistration
@@ -24,15 +23,10 @@ import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -43,7 +37,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -67,7 +60,7 @@ class RetainedLinearQueriesTest {
     }
 
     private fun PreparedSearchRegistrations.openWithin(stop: ExecutionControl): PlannedSearch =
-        open(Long.MAX_VALUE, stop, SearchLearnedDbParams(), null, null)
+        open(Long.MAX_VALUE, stop, SearchLearnedDbParams(), null)
 
     @Test
     fun `point checking should debit and retain its containing work allowance`() {
@@ -144,88 +137,6 @@ class RetainedLinearQueriesTest {
             assertIs<Verification.Accepted<*, *>>(it.checkPoint(point, ExecutionControl.Never))
             assertIs<Verification.Indeterminate>(it.checkPoint(point, ExecutionControl.Never))
         }
-    }
-
-    @Test
-    fun `unpinned retained query should select its prepared component preference`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
-            numBoolVars = 1,
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(0.0, 0.0),
-        )
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, state ->
-            plan.search(model, emptyMap(), Long.MAX_VALUE, stop, SearchLearnedDbParams(), state.smt)
-        }
-
-        queries.use {
-            val result = it.check(unrestricted, ExecutionControl.Never)
-
-            assertEquals(true, assertIs<NeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertTrue(it.stats.openHints.componentSelections > 0)
-        }
-    }
-
-    @Test
-    fun `retained query should search the complement of a refuted component preference`() {
-        val model = Problem(1, 0, emptyArray(), emptyArray())
-        val checked = ArrayList<Boolean>()
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                val value = requireNotNull(context.boolValue(0))
-                checked += value
-                return if (value) ComponentCheck.Infeasible() else ComponentCheck.Feasible
-            }
-        }
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { _, _ ->
-            PlannedSearch(SearchSession(listOf(component)), emptyList(), emptyList(),
-                SearchInvocationResources(),
-                SearchCandidateHints { true })
-        }
-
-        queries.use {
-            val result = it.check(unrestricted, ExecutionControl.Never)
-
-            assertEquals(false, assertIs<NeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(listOf(true, false), checked)
-        }
-    }
-
-    @Test
-    fun `retained component preferences should not outlive a query point or owner`() {
-        val model = Problem(1, 0, emptyArray(), emptyArray())
-        lateinit var search: PlannedSearch
-        var live = false
-        val component = object : SearchComponent, AutoCloseable {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                live = true
-                return ComponentResult.Consistent
-            }
-            override fun retract(decisionLevel: Int) {
-                live = false
-            }
-            override fun close() {
-                live = false
-            }
-        }
-        val resources = SearchInvocationResources().apply { ownComponent(component) }
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            PlannedSearch(SearchSession(listOf(component)), emptyList(), emptyList(),
-                resources,
-                SearchCandidateHints { true.takeIf { live && !stop() } }).also { search = it }
-        }
-        val first = assertIs<NeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
-
-        assertEquals(true, first.sample.boolValue(0))
-        assertNull(search.candidateHints.preferredBool(0))
-        assertIs<NeighborhoodResult.Undecided>(queries.check(unrestricted, ExecutionControl { true }))
-        val second = assertIs<NeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
-        queries.close()
-
-        assertEquals(true, second.sample.boolValue(0))
-        assertNull(search.candidateHints.preferredBool(0))
     }
 
     @Test

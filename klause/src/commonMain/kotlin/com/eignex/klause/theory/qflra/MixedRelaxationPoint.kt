@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
@@ -15,14 +14,9 @@ internal fun recoverRelaxationPoint(
     primal: DoubleArray,
     rows: List<ExactRationalInequality>,
     stop: ExecutionControl,
-    onStage: ((String) -> Unit)? = null,
     onContradiction: ((RefutedIntegerGuess) -> Unit)? = null,
 ): List<BigFraction>? {
-    onStage?.invoke("RELAXATION_ATTEMPT")
-    if (columns < 1 || primal.size < columns) {
-        onStage?.invoke("RELAXATION_LIMIT")
-        return null
-    }
+    if (columns < 1 || primal.size < columns) return null
     val work = MixedPointArithmetic(stop)
     val tight = collectTightEqualities(columns, primal, rows, work, stop) ?: return null
     val guess = ArrayList<BigFraction>()
@@ -31,13 +25,9 @@ internal fun recoverRelaxationPoint(
         guess += reconstructRational(primal[column], onStep = { stop.charge(1L) })?.fraction()
             ?: BigFraction.ofDouble(primal[column]) ?: return null
     }
-    val elimination = eliminateTight(columns, tight, rows, work, stop, onStage, onContradiction) ?: return null
-    val point = MixedEqualityRepair(elimination, stop, null, null).point(guess)
-    if (point == null || stop() || !work.satisfies(point, rows)) {
-        onStage?.invoke("RELAXATION_REJECTED")
-        return null
-    }
-    onStage?.invoke("RELAXATION_POINT")
+    val elimination = eliminateTight(columns, tight, rows, work, stop, onContradiction) ?: return null
+    val point = MixedEqualityRepair(elimination, stop).point(guess)
+    if (point == null || stop() || !work.satisfies(point, rows)) return null
     return point
 }
 
@@ -50,43 +40,31 @@ private fun eliminateTight(
     rows: List<ExactRationalInequality>,
     work: MixedPointArithmetic,
     stop: ExecutionControl,
-    onStage: ((String) -> Unit)?,
     onContradiction: ((RefutedIntegerGuess) -> Unit)?,
 ): EqualityElimination? {
     val stated = tight.count { it.paired }
     while (true) {
-        if (stop.stoppedAfter(columns.toLong() + tight.size + 1L)) {
-            onStage?.invoke("RELAXATION_DECLINED")
-            return null
-        }
+        if (stop.stoppedAfter(columns.toLong() + tight.size + 1L)) return null
         val elimination = EqualityElimination(columns, work, stop)
-        val eliminator = SparseEqualityEliminator(elimination, work, stop, null)
+        val eliminator = SparseEqualityEliminator(elimination, work, stop)
         var exchange: Pair<PairedEquality, PairedEquality>? = null
         for (equality in tight) {
             val result = eliminator.eliminate(equality)
-            if (result == EliminationOutcome.DECLINED) {
-                onStage?.invoke("RELAXATION_DECLINED")
-                return null
-            }
+            if (result == EliminationOutcome.DECLINED) return null
             if (result != EliminationOutcome.FALSE) continue
             val reversed = eliminator.bound > BigFraction.ZERO
             val combination = elimination.combine(equality, reversed, eliminator.steps)
             val contradiction = combination?.let { refuteIntegerGuess(it, rows, columns, emptyList(), work) }
             if (contradiction != null) {
-                onStage?.invoke("RELAXATION_CONTRADICTION")
                 onContradiction?.invoke(contradiction)
                 return null
             }
-            if (stop()) {
-                onStage?.invoke("RELAXATION_DECLINED")
-                return null
-            }
+            if (stop()) return null
             // A stated equality has both signs, so blocking on one means combination stopped or overflowed.
             exchange = elimination.blocking?.takeUnless { it.paired }?.let { it to equality } ?: continue
             break
         }
         val (leaving, entering) = exchange ?: return elimination
-        onStage?.invoke("RELAXATION_EXCHANGE")
         tight.remove(entering)
         tight.remove(leaving)
         tight.add(stated, entering)

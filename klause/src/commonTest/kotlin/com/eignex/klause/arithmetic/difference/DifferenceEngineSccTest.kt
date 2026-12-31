@@ -295,7 +295,7 @@ class DifferenceEngineSccTest {
                 fragment.longScale(),
                 ExecutionControl.Never,
                 exactEdgeBound = { idx ->
-                    if (idx < edges.size) fragment.exactBound(idx) else dynamicBounds[idx - edges.size]
+                    if (idx < edges.size) edges[idx].bound else dynamicBounds[idx - edges.size]
                 },
             ),
         )

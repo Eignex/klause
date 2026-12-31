@@ -3,16 +3,16 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.numbers.BigFraction
 
+// One constraint `target - source <= bound`, or `<` when `strict`, that holds while the literal `guard` does.
 internal class RealDifferenceEdge(
-    source: Int,
-    target: Int,
+    val source: Int,
+    val target: Int,
     val bound: BigFraction,
-    strict: Boolean = false,
-    guard: Int = ALWAYS,
-    domainBound: Boolean = false,
-) : DifferenceConstraint(source, target, strict, guard, domainBound) {
+    val strict: Boolean = false,
+    val guard: Int = ALWAYS,
+) {
     internal companion object {
-        const val ALWAYS: Int = DifferenceEdge.ALWAYS
+        const val ALWAYS: Int = -1
     }
 }
 
@@ -30,10 +30,9 @@ internal fun appendRealDifferenceEdges(
     op: LinearOp,
     bound: BigFraction,
     strict: Boolean,
-    zero: Int,
     guard: Int,
     out: MutableList<RealDifferenceEdge>,
-    disequalities: MutableList<RealDifferenceDisequality>? = null,
+    disequalities: MutableList<RealDifferenceDisequality>,
 ): Boolean {
     if (strict && (op == LinearOp.EQ || op == LinearOp.NE)) return false
     var varA = -1
@@ -72,10 +71,10 @@ internal fun appendRealDifferenceEdges(
     if (varB == -1) {
         if (coeffA.signum() > 0) {
             hi = varA
-            lo = zero
+            lo = RealDifferenceFragment.ZERO
             scale = coeffA
         } else {
-            hi = zero
+            hi = RealDifferenceFragment.ZERO
             lo = varA
             scale = coeffA.negated()
         }
@@ -104,7 +103,7 @@ private fun emitRealDifferenceRelation(
     strict: Boolean,
     guard: Int,
     out: MutableList<RealDifferenceEdge>,
-    disequalities: MutableList<RealDifferenceDisequality>?,
+    disequalities: MutableList<RealDifferenceDisequality>,
 ): Boolean = when (op) {
     LinearOp.LE -> {
         out.add(RealDifferenceEdge(lo, hi, scaledBound, strict, guard))
@@ -123,40 +122,7 @@ private fun emitRealDifferenceRelation(
     }
 
     LinearOp.NE -> {
-        if (disequalities == null) {
-            false
-        } else {
-            disequalities.add(RealDifferenceDisequality(lo, hi, scaledBound, guard))
-            true
-        }
+        disequalities.add(RealDifferenceDisequality(lo, hi, scaledBound, guard))
+        true
     }
-}
-
-@Suppress("LongParameterList")
-internal fun appendNegatedRealDifferenceEdges(
-    vars: IntArray,
-    coeff: (Int) -> BigFraction,
-    op: LinearOp,
-    bound: BigFraction,
-    strict: Boolean,
-    zero: Int,
-    guard: Int,
-    out: MutableList<RealDifferenceEdge>,
-    disequalities: MutableList<RealDifferenceDisequality>? = null,
-): Boolean = when (op) {
-    LinearOp.LE -> appendRealDifferenceEdges(
-        vars, coeff, LinearOp.GE, bound, !strict, zero, guard, out, disequalities,
-    )
-
-    LinearOp.GE -> appendRealDifferenceEdges(
-        vars, coeff, LinearOp.LE, bound, !strict, zero, guard, out, disequalities,
-    )
-
-    LinearOp.EQ -> appendRealDifferenceEdges(
-        vars, coeff, LinearOp.NE, bound, false, zero, guard, out, disequalities,
-    )
-
-    LinearOp.NE -> appendRealDifferenceEdges(
-        vars, coeff, LinearOp.EQ, bound, false, zero, guard, out, disequalities,
-    )
 }

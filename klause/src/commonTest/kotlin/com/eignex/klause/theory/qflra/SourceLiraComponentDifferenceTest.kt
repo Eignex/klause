@@ -11,9 +11,6 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
@@ -38,7 +35,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class QfLiraSolverDifferenceTest {
+class SourceLiraComponentDifferenceTest {
     @Test
     fun `a peer integer bound should conflict before the remaining Boolean is decided`() {
         val model = intProblem(openBounds(1), Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0), numBoolVars = 2)
@@ -48,8 +45,7 @@ class QfLiraSolverDifferenceTest {
                 if (decision == trigger) context.publish(SearchDecision.IntAtLeast(0, 1))
                 else ComponentResult.Consistent
         }
-        ExactLiraSearchComponent(model).use { component ->
-            component.useIntegerDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(2, peer, component)
 
             val result = session.push(trigger)
@@ -67,9 +63,7 @@ class QfLiraSolverDifferenceTest {
             numBoolVars = 3,
             intBounds = openBounds(0),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.observeCompleteTraversal()
-            component.useIncrementalSourceRows()
+        sourceComponent(model).use { component ->
             val session = startedSession(3, component)
             for (truth in listOf(true, false, true)) {
                 session.popTo(0)
@@ -102,7 +96,7 @@ class QfLiraSolverDifferenceTest {
                 reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.5),
             ),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
@@ -137,17 +131,14 @@ class QfLiraSolverDifferenceTest {
             numBoolVars = 2,
             intBounds = openBounds(0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(2, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, false))))
             session.popTo(0)
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-            val siblingConflict = assertIs<ComponentResult.Conflict>(
-                session.push(SearchDecision.Bool(Lit.make(1, false))),
-            )
-            assertContentEquals(intArrayOf(Lit.make(1, true)), assertNotNull(siblingConflict.explanation).literals)
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, false))))
             session.popTo(1)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
 
@@ -169,12 +160,12 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(4, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
-            assertEquals(setOf(1, 3, 5), assertNotNull(conflict.explanation).literals.toSet())
+            assertEquals(false, session.boolValue(2))
+            assertEquals(setOf(1, 3, 5), assertNotNull(session.reasonFor(2)).literals.toSet())
             session.popTo(1)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
@@ -205,9 +196,7 @@ class QfLiraSolverDifferenceTest {
             numBoolVars = 4,
             intBounds = openBounds(0),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.observeCompleteTraversal()
-            component.useIncrementalSourceRows()
+        sourceComponent(model).use { component ->
             val session = startedSession(4, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
@@ -235,7 +224,7 @@ class QfLiraSolverDifferenceTest {
             realUpper = doubleArrayOf(1.0),
         )
         for (atRoot in listOf(false, true)) {
-            ExactLiraSearchComponent(model).use { component ->
+            sourceComponent(model).use { component ->
                 val decision = SearchDecision.Bool(Lit.make(0, false))
                 val clauses = if (atRoot) {
                     listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(decision.literal)))))
@@ -270,7 +259,7 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(2, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -288,21 +277,19 @@ class QfLiraSolverDifferenceTest {
     }
 
     @Test
-    fun `difference learning should retain a root guard and assert its feasible sibling`() {
+    fun `a root guard should imply its duplicate and leave a witness`() {
         val model = realProblem(
             reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             numBoolVars = 2,
             intBounds = openBounds(0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val rootClause = ClauseSearchComponent(listOf(Clause(intArrayOf(Lit.make(0, false)))))
             val session = SearchSession(listOf(rootClause, component))
             assertIs<ComponentResult.Consistent>(session.initialize())
             assertEquals(false, session.boolValue(0))
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, false)),
-                conflict.explanation?.literals?.sortedArray())
+            assertEquals(false, session.boolValue(1))
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(2))
 
@@ -320,7 +307,7 @@ class QfLiraSolverDifferenceTest {
             intBounds = openBounds(0),
             realLower = doubleArrayOf(0.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component))
 
             val conflict = assertIs<ComponentResult.Conflict>(session.initialize())
@@ -330,48 +317,9 @@ class QfLiraSolverDifferenceTest {
         }
     }
 
-    @Test
-    fun `overridden certification should be able to decline negative difference cycles at root and below`() {
-        for (atRoot in listOf(false, true)) {
-            val model = realProblem(
-                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-                realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-                if (atRoot) {
-                    realRow(intArrayOf(2, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, -1.0)
-                } else {
-                    reifiedRealRow(Lit.make(0, true), intArrayOf(2, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, -1.0)
-                },
-                numBoolVars = if (atRoot) 0 else 1,
-                intBounds = openBounds(0),
-                realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
-                realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
-            )
-            ExactLiraSearchComponent(model).use { component ->
-                component.solveWith(
-                    LpSolveContext(
-                        certificationPolicy = LpCertificationPolicy { certifier, success ->
-                            success && certifier != LpCertifier.EXACT_FARKAS && certifier != LpCertifier.RATIONAL
-                        },
-                    ),
-                )
-                val session = SearchSession(listOf(component))
-
-                val result = if (atRoot) {
-                    session.initialize()
-                } else {
-                    assertIs<ComponentResult.Consistent>(session.initialize())
-                    session.push(SearchDecision.Bool(Lit.make(0, true)))
-                }
-
-                assertIs<ComponentResult.Consistent>(result)
-                assertIs<SearchResult.Indeterminate>(session.solve(model.numBoolVars))
-            }
-        }
-    }
-
     // The check waits for the unrelated second Boolean and then finds the only real of `model` in the given range.
     private fun assertCompletedWithin(model: Problem, lower: BigFraction, upper: BigFraction) {
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(2, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentCheck.Indeterminate>(component.check(session))

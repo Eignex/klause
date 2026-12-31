@@ -1,8 +1,6 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.ExactOrderedTerms
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.util.ExecutionControl
@@ -151,8 +149,8 @@ internal class LiraPointChecks(
         if (core.hasPendingColumns && !core.flushPendingColumns(stop)) return false
         val state = core.lp.state ?: return false
         if (point.size != core.structuralCount || state.conflict != null || stop()) return false
-        if (core.usesStrictMargin && core.activeStrictCount > 0) {
-            val margin = point[core.marginColumnIndex]
+        if (core.activeStrictCount > 0) {
+            val margin = point[LIRA_MARGIN_COLUMN]
             if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return false
         }
         if (point === checkedFloatPoint && floatPointChecks.stillRejectedIn(state)) return false
@@ -230,23 +228,6 @@ internal class LiraPointChecks(
         if (stop()) return false
         if (satisfied) floatPointChecks.accept(state) else floatPointChecks.reject(state, failedColumn)
         return satisfied
-    }
-
-    fun checkedPointSatisfies(
-        comparison: ExactComparison,
-        direction: LinearOp?,
-        stop: ExecutionControl,
-    ): Boolean {
-        val point = checkedPoint ?: return false
-        val ordered = comparison.ordered
-        val arithmetic = MixedPointArithmetic(stop)
-        if (!arithmetic.admitted(comparison.bound)) return false
-        val value = sourcePoint[ordered] ?: ordered.valueAt(point, arithmetic)?.also { sourcePoint[ordered] = it }
-            ?: return false
-        val order = value.compareTo(comparison.bound)
-        val side = direction.takeIf { comparison.op == LinearOp.NE }
-        return if (side == LinearOp.LE || side == LinearOp.GE) side.holds(order, strict = true)
-        else comparison.op.holds(order, comparison.strict)
     }
 
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)

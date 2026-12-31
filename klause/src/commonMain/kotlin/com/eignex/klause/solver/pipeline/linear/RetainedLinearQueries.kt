@@ -20,7 +20,6 @@ import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
-import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
@@ -168,8 +167,6 @@ internal class RetainedLinearQueries(
                     restart = SearchRestart.Never),
                 decisionBudget = state.decisionBudget,
                 nodePolicy = policy, booleanBranching = BooleanBranching.SourceOrder(model.numBoolVars),
-                candidateHints = observedCandidateHints(SearchCandidateHints.None, search.candidateHints,
-                    state.smt.hintUsage),
                 observer = SearchRunObserver.None)
             when (val event = run.next()) {
                 is SearchRunEvent.Satisfied -> {
@@ -236,7 +233,7 @@ internal class RetainedLinearQueries(
         upper: Boolean,
         strict: Boolean = false,
     ): ComponentResult {
-        val atom = SourceBoundAtom.rationalSplit(session, terms, threshold, strict = if (upper) strict else !strict)
+        val atom = SourceBoundAtom.boundSplit(session, terms, threshold, upper, strict)
             ?: return ComponentResult.Indeterminate
         return session.push(SearchDecision.Theory(if (upper) atom.positive else atom.negative))
     }

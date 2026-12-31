@@ -3,9 +3,11 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
 import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.asFraction
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
@@ -15,6 +17,7 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
@@ -52,10 +55,9 @@ import com.eignex.util.numbers.BigInt
  * Incremental exact linear integer and real arithmetic component supporting dynamic variable and row
  * addition during a live [com.eignex.klause.solver.search.SearchSession].
  *
- * Unlike [ExactLiraSearchComponent], this component owns its own growing column and row tables rather
- * than a fixed factor model, allowing peer components (congruence closure, strings, quantifiers, or
- * persistent sessions) to introduce fresh real/integer coordinates and linear constraints at any
- * decision level while sharing one exact LP state.
+ * This component owns its own growing column and row tables rather than a fixed factor model, allowing
+ * peer components (congruence closure, strings, quantifiers, or persistent sessions) to introduce fresh
+ * real/integer coordinates and linear constraints at any decision level while sharing one exact LP state.
  */
 class IncrementalLiraComponent : SearchComponent,
     SearchBrancher,
@@ -64,6 +66,8 @@ class IncrementalLiraComponent : SearchComponent,
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private var solveContext: LpSolveContext = LpSolveContext.Production
+    private var lpTuning: LpTuning = LpTuning.DEFAULT
+    private var lpObserver: LpCertificationObserver? = null
     private var context: SearchContext? = null
     private var operationStop = ExecutionControl.Never
     private var pollContextStop = true
@@ -85,20 +89,30 @@ class IncrementalLiraComponent : SearchComponent,
             cancellation = lpStop,
             certificationObserver = object : LpCertificationObserver {
                 override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                    lpObserver?.observe(certifier, success, cost)
                     if (cost is LpCertifierCost.Metered) chargeRelaxation(cost.work)
                 }
 
-                override fun observeExactInput(accepted: Boolean) = Unit
+                override fun observeExactInput(accepted: Boolean) {
+                    lpObserver?.observeExactInput(accepted)
+                }
+
+                override fun observePhase(metrics: LpPhaseMetrics) {
+                    lpObserver?.observePhase(metrics)
+                }
 
                 override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
+                    lpObserver?.observeSolve(metrics, component)
                     chargeRelaxation(metrics.workOps)
                 }
 
                 override fun observeBasisVerification(metrics: ExactBasisMetrics) {
+                    lpObserver?.observeBasisVerification(metrics)
                     chargeRelaxation(metrics.work)
                 }
 
                 override fun observeContinuation(metrics: ExactContinuationMetrics) {
+                    lpObserver?.observeContinuation(metrics)
                     chargeRelaxation(metrics.work)
                 }
             },
@@ -110,22 +124,24 @@ class IncrementalLiraComponent : SearchComponent,
     private val coreDelegate: Lazy<IncrementalLiraCore> = lazy {
         IncrementalLiraCore(
             lp = lp,
-            modelKey = Any(),
-            marginPosition = MarginPosition.Leading,
             solveContext = { solveContext },
+            lpTuning = lpTuning,
             onWork = { stats ->
                 lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork)
             },
-        ).apply {
-            enableTableauGmi()
-            enableMixedPointCompletion()
-        }
+        )
     }
     internal val core: IncrementalLiraCore by coreDelegate
 
-    internal fun solveWith(context: LpSolveContext) {
+    internal fun solveWith(
+        context: LpSolveContext,
+        tuning: LpTuning = LpTuning.DEFAULT,
+        observer: LpCertificationObserver? = null,
+    ) {
         check(this.context == null && !lpDelegate.isInitialized() && !coreDelegate.isInitialized())
         solveContext = context
+        lpTuning = tuning
+        lpObserver = observer
     }
 
     /** Number of real variables currently registered with this component. */
@@ -138,6 +154,66 @@ class IncrementalLiraComponent : SearchComponent,
     private var lpInitialized = false
     internal val lpUsed: Boolean get() = lpInitialized || (coreDelegate.isInitialized() && core.installed)
     private val differences = IncrementalDifferences()
+    private var implications: BoundImplications? = null
+
+    // Fixes open guards below the root too, from the difference graph and from the bounds the trail holds.
+    internal fun implyOpenGuards() {
+        differences.sweepsEveryLevel = true
+        implications = BoundImplications()
+    }
+
+    private val splitRelations = MutableIntObjectMap<NormalizedLinearRelation>()
+
+    // Lets propagation see [holds] while it is open, instead of from its first assertion on.
+    internal fun registerSplit(holds: RegisteredTheoryDecision) {
+        val atom = (holds.payload as SourceBoundPredicate).sourceBound
+        val op = if (atom.upper) LinearOp.LE else LinearOp.GE
+        val normalized = core.normalizeRelation(atom.terms, op, atom.threshold, atom.strict) ?: return
+        val relation = reducedOrContradiction(core.reducePureInteger(normalized)) ?: return
+        splitRelations.put(holds.literal, relation)
+        if (holds.literal !in registeredTheoryGuards && differences.register(relation, holds.literal, null)) {
+            registeredTheoryGuards.add(holds.literal)
+        }
+        implications?.register(holds.literal, relation)
+    }
+
+    // Whether every row is a difference, so that the graph alone decides the arithmetic.
+    internal val pureDifferences: Boolean get() = !differences.mixed
+
+    // The truth of a Boolean whose rows the last point of the relaxation satisfies, when only one of them does.
+    internal fun preferredTruth(variable: Int): Boolean? {
+        val rows = guardedByBoolVar[variable] ?: return null
+        val holds = satisfiedAtPoint(rows, Lit.make(variable, true)) ?: return null
+        val fails = satisfiedAtPoint(rows, Lit.make(variable, false)) ?: return null
+        return holds.takeIf { holds != fails }
+    }
+
+    internal fun literalHoldsAtPoint(literal: Int): Boolean = splitRelations[literal]?.let(::satisfiedAtPoint)
+        ?: (preferredTruth(Lit.variable(literal)) == Lit.isPositive(literal))
+
+    // Whether the point satisfies every row [literal] enforces, or null when it leaves one undecided.
+    private fun satisfiedAtPoint(rows: List<GuardedRow>, literal: Int): Boolean? {
+        for (row in rows) {
+            val enforced = row.enforcedBy(literal) ?: continue
+            if (!(satisfiedAtPoint(enforced) ?: return null)) return false
+        }
+        return true
+    }
+
+    private fun satisfiedAtPoint(relation: NormalizedLinearRelation): Boolean? {
+        val columns = relation.ordered.columns
+        if (columns.isEmpty()) return relation.op.holds(-relation.rhs.signum(), relation.strict)
+        val exact = core.candidatePoint ?: retainedExactPoint
+        if (exact != null) {
+            return if (columns.last() < exact.size) core.relationSatisfied(relation, exact) else null
+        }
+        val float = core.currentFloatCandidate ?: retainedFloatPoint ?: return null
+        if (columns.last() >= float.size) return null
+        var activity = 0.0
+        relation.ordered.forEach { column, coefficient -> activity += coefficient.toDouble() * float[column] }
+        return relation.op.holds(activity.compareTo(relation.rhs.toDouble()), relation.strict)
+    }
+
     private val registeredTheoryGuards = IntHashSet()
     private val untrackedAssertionLevels = IntArrayList()
     internal var watchedBooleans: BooleanWatchHandle? = null
@@ -243,6 +319,14 @@ class IncrementalLiraComponent : SearchComponent,
         val negative = if (reified) reducedOrContradiction(core.reducePureInteger(normalized.complemented())) else null
         positive?.let { differences.register(it, literal, context) }
         negative?.let { differences.register(it, literal xor 1, context) }
+        implications?.let { implied ->
+            // A row its literal merely enforces may hold while the literal is false.
+            if (reified) positive?.let { implied.register(literal, it) }
+            val failing = negative ?: if (reified) null else {
+                reducedOrContradiction(core.reducePureInteger(normalized.complemented()))
+            }
+            failing?.let { implied.register(literal xor 1, it) }
+        }
         val row = GuardedRow(literal, positive, negative, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also {
@@ -283,8 +367,7 @@ class IncrementalLiraComponent : SearchComponent,
     internal fun beginQuery(context: SearchContext, stop: ExecutionControl, useDifferences: Boolean): Boolean {
         clearVerifiedLeaf()
         val structuralCount = if (coreDelegate.isInitialized()) core.structuralCount else 0
-        val marginColumn = if (coreDelegate.isInitialized()) core.marginColumnIndex else -1
-        return differences.beginQuery(context, stop, useDifferences, structuralCount, marginColumn)
+        return differences.beginQuery(context, stop, useDifferences, structuralCount)
     }
 
     internal fun comparisonValue(literal: Int): Boolean {
@@ -477,6 +560,7 @@ class IncrementalLiraComponent : SearchComponent,
             untrackedAssertionLevels.truncateTo(untrackedAssertionLevels.size - 1)
         }
         val coreChanged = core.retract(decisionLevel)
+        implications?.retract(core.assertedCount)
         var lateChanged = false
         lateGuardedRows.retractLate(decisionLevel) { row ->
             if (!row.pendingRecheck) {
@@ -499,7 +583,7 @@ class IncrementalLiraComponent : SearchComponent,
         this.context = context
         return withinOperation(context) {
             if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
-            val propagated = differences.propagate(context, lpStop, core.structuralCount, core.marginColumnIndex)
+            val propagated = differences.propagate(context, lpStop, core.structuralCount)
             if (propagated !is ComponentResult.Consistent) return@withinOperation propagated
             if (canUseDifferenceModel()) {
                 core.clearFloatCandidate()
@@ -507,13 +591,14 @@ class IncrementalLiraComponent : SearchComponent,
             }
             val prepared = prepareRelaxation(context)
             if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
+            implications?.takeIf { !it.isEmpty && lp.state?.conflict == null }?.let { implied ->
+                val settled = implied.propagate(context, core, lp, lpStop)
+                if (settled !is ComponentResult.Consistent) return@withinOperation settled
+            }
             if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate || needsExactPoint)) {
                 return@withinOperation ComponentResult.Consistent
             }
-            core.solvePendingConflict(
-                context,
-                fallbackPremises = { core.allActivePremise() },
-            )?.let { return@withinOperation it }
+            core.solvePendingConflict(context)?.let { return@withinOperation it }
             if (acceptsRetainedPoint()) return@withinOperation ComponentResult.Consistent
             val partial = solveContext.certificationPolicy === ProductionLpCertificationPolicy
             // The graph checks active differences on the trail. Keep the full LP check at the root
@@ -553,9 +638,7 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.candidatePoint == null && core.hasFloatCandidate) {
             val recovered = withinOperation(context) {
                 val rows = core.collectActiveCompactInequalities()
-                core.recoverFromFloatCandidate(
-                    rows, context, lpStop, fallbackPremises = { core.allActivePremise() },
-                )
+                core.recoverFromFloatCandidate(rows, context, lpStop)
             }
             when (recovered) {
                 is MixedRecoveryOutcome.Conflict -> {
@@ -735,7 +818,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private fun tryDifferenceBranch(context: SearchContext): Boolean = withinOperation(context) {
         if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
-        val propagated = differences.propagate(context, lpStop, core.structuralCount, core.marginColumnIndex)
+        val propagated = differences.propagate(context, lpStop, core.structuralCount)
         when (propagated) {
             ComponentResult.Consistent -> {
                 val point = differences.extractStructuralPoint(core, integralOnly = true, lpStop)
@@ -762,7 +845,7 @@ class IncrementalLiraComponent : SearchComponent,
     private fun tryDifferenceLeafCheck(context: SearchContext): ComponentCheck? = withinOperation(context) {
         if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
         val point = if (core.dirty || needsExactPoint || differences.hasPendingWork || core.candidatePoint == null) {
-            val propagated = differences.propagate(context, lpStop, core.structuralCount, core.marginColumnIndex)
+            val propagated = differences.propagate(context, lpStop, core.structuralCount)
             when (propagated) {
                 ComponentResult.Consistent -> Unit
                 is ComponentResult.Conflict -> return@withinOperation ComponentCheck.Infeasible(propagated.explanation)
@@ -817,10 +900,7 @@ class IncrementalLiraComponent : SearchComponent,
     private fun ensureExactCandidate(context: SearchContext): ComponentResult = withinOperation(context) {
         val prepared = prepareRelaxation(context)
         if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
-        core.solvePendingConflict(
-            context,
-            fallbackPremises = { core.allActivePremise() },
-        )?.let { return@withinOperation it }
+        core.solvePendingConflict(context)?.let { return@withinOperation it }
         if (acceptsRetainedPoint()) return@withinOperation ComponentResult.Consistent
         solveCurrentRelaxation(context, partialConflictOnly = false)
     }
@@ -906,27 +986,17 @@ class IncrementalLiraComponent : SearchComponent,
     }
 
     private fun solveCurrentRelaxation(context: SearchContext, partialConflictOnly: Boolean): ComponentResult {
-        core.solvePendingConflict(
-            context,
-            fallbackPremises = { core.allActivePremise() },
-        )?.let { return it }
+        core.solvePendingConflict(context)?.let { return it }
         if (!context.consumeCheck()) return ComponentResult.Indeterminate
         val hasStrict = core.activeStrictCount > 0
-        val solved = core.solveRelaxation(
-            context = context,
-            partialConflictOnly = partialConflictOnly,
-            requirePositiveMargin = hasStrict,
-            stop = lpStop,
-            onZeroMarginCandidate = { result ->
-                result.exactPrimal?.take(core.structuralCount)?.let(core::satisfiesActiveStrict) == true
-            },
-            fallbackPremises = { core.allActivePremise() },
-        )
+        val solved = core.solveRelaxation(context, partialConflictOnly, lpStop)
         return when (solved) {
             is RelaxationSolveOutcome.Conflict -> ComponentResult.Conflict(solved.explanation)
             is RelaxationSolveOutcome.Indeterminate -> {
                 if (partialConflictOnly) {
                     if (context.cancelled() || lpStop()) return ComponentResult.Indeterminate
+                    // The root rows stay for the whole search, so a solver that cannot take them cannot certify a leaf.
+                    if (solved.certified == null && context.decisionLevel == 0) return ComponentResult.Indeterminate
                     retainPartialFloat(solved.certified?.float, hasStrict)
                     settled(null, exactPending = true)
                 } else {
@@ -957,8 +1027,8 @@ class IncrementalLiraComponent : SearchComponent,
         if (floatRes == null || !floatRes.optimal) return
         val coords = core.structuralCount
         if (floatRes.primal.size < coords) return
-        if (hasStrict && core.usesStrictMargin) {
-            val margin = floatRes.primal[core.marginColumnIndex]
+        if (hasStrict) {
+            val margin = floatRes.primal[LIRA_MARGIN_COLUMN]
             if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return
         }
         val copy = floatRes.primal.copyOf(coords)

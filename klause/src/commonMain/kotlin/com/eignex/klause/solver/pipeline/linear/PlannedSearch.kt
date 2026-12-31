@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.execution.PreparedSearchRegistration
 import com.eignex.klause.solver.execution.PreparedSearchRegistrations
-import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.CpProblemProjection
@@ -22,46 +21,23 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.search.CardinalitySearchComponent
 import com.eignex.klause.solver.search.ClauseSearchComponent
-import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchLearnedDbParams
-import com.eignex.klause.stats.SmtStatsSink
-import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 
 internal val PlannedSearch.cp: CpSearchComponent? get() = components.filterIsInstance<CpSearchComponent>().firstOrNull()
 internal val PlannedSearch.theory: SearchComponent? get() = completions.singleOrNull()
-internal val PlannedSearch.candidateHints: SearchCandidateHints
-    get() = if ((theory as? ExactLiraSearchComponent)?.defaultPointHintsRetired == true)
-        SearchCandidateHints.None else openedCandidateHints
-
-internal fun SearchComponentOpening.candidateHints(defaultComponent: SearchComponent? = null): SearchCandidateHints {
-    var accounted = false
-    try {
-        val component = defaultComponent as? ExactLiraSearchComponent
-        val direct = component?.partialPointHints(cancellation, defaultOpening = true)?.second?.also {
-            component.useDefaultDisjunctionHints()
-        }
-        accounted = true
-        if (direct == null) smtStats?.hintUsage?.providerMissing()
-        return direct ?: SearchCandidateHints.None
-    } finally {
-        if (!accounted) smtStats?.hintUsage?.indexAborted()
-    }
-}
-
 internal fun ComponentPlan.search(
     spec: Problem,
     cpDomains: Map<Int, IntDomain>,
     maxChecks: Long = Long.MAX_VALUE,
     cancellation: ExecutionControl = ExecutionControl.Never,
     learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
-    smtStats: SmtStatsSink? = null,
     theorySolveStop: ExecutionControl? = null,
 ): PlannedSearch = PreparedSearchComponents(this, spec, cpDomains).open(
-    maxChecks, cancellation, learnedDb, smtStats, theorySolveStop,
+    maxChecks, cancellation, learnedDb, theorySolveStop,
 )
 
 internal class PreparedSearchComponents private constructor(
@@ -145,11 +121,8 @@ internal class PreparedSearchComponents private constructor(
         maxChecks: Long = Long.MAX_VALUE,
         cancellation: ExecutionControl = ExecutionControl.Never,
         learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
-        smtStats: SmtStatsSink? = null,
         theorySolveStop: ExecutionControl? = null,
-    ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop) {
-        candidateHints(it)
-    }
+    ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, theorySolveStop)
 
     companion object {
         // Null once [stop] fires, which the root propagation of the finite part asks.

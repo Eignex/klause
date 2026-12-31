@@ -141,10 +141,6 @@ class SearchExecutionControlAdapter(
     }
 }
 
-// The default allowance only shortens its parent's deadline. Other implementations may stop on anything.
-internal val SearchExecutionControls.allowanceSharesDeadline: Boolean
-    get() = this is SearchExecutionControlAdapter && usesDefaultAllowance
-
 // A session binds its controls before search. Custom contexts may change them between checkpoints.
 internal val SearchContext.hasUnlimitedNativeAccounting: Boolean
     get() = this is SearchSession &&

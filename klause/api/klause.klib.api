@@ -12689,26 +12689,6 @@ final class com.eignex.klause.theory.qflra/ExactLiraAssignment { // com.eignex.k
     final fun toString(): kotlin/String // com.eignex.klause.theory.qflra/ExactLiraAssignment.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.theory.qflra/ExactLiraSearchComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent, kotlin/AutoCloseable { // com.eignex.klause.theory.qflra/ExactLiraSearchComponent|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.projection/PreparedFactorProjections, kotlin/IntArray = ..., kotlin/Function2<com.eignex.klause.theory.qflra/ExactLiraAssignment, com.eignex.klause.solver.search/SearchModel, kotlin/Unit>? = ...) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.projection.PreparedFactorProjections;kotlin.IntArray;kotlin.Function2<com.eignex.klause.theory.qflra.ExactLiraAssignment,com.eignex.klause.solver.search.SearchModel,kotlin.Unit>?){}[0]
-    constructor <init>(com.eignex.klause.ir/Problem, kotlin/Function2<com.eignex.klause.theory.qflra/ExactLiraAssignment, com.eignex.klause.solver.search/SearchModel, kotlin/Unit>? = ...) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.Function2<com.eignex.klause.theory.qflra.ExactLiraAssignment,com.eignex.klause.solver.search.SearchModel,kotlin.Unit>?){}[0]
-
-    final val assignmentKey // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assignmentKey|{}assignmentKey[0]
-        final fun <get-assignmentKey>(): com.eignex.klause.solver.search/SearchModelKey<com.eignex.klause.theory.qflra/ExactLiraAssignment> // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assignmentKey.<get-assignmentKey>|<get-assignmentKey>(){}[0]
-    final val branchKind // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.branchKind|{}branchKind[0]
-        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
-
-    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun close() // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.close|close(){}[0]
-    final fun contributeModel(com.eignex.klause.solver.search/SearchModel, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.contributeModel|contributeModel(com.eignex.klause.solver.search.SearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun retract(kotlin/Int) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.retract|retract(kotlin.Int){}[0]
-}
-
 final class com.eignex.klause.theory.qflra/IncrementalLiraComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent, kotlin/AutoCloseable { // com.eignex.klause.theory.qflra/IncrementalLiraComponent|null[0]
     constructor <init>() // com.eignex.klause.theory.qflra/IncrementalLiraComponent.<init>|<init>(){}[0]
 
@@ -12736,6 +12716,22 @@ final class com.eignex.klause.theory.qflra/IncrementalLiraComponent : com.eignex
     final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/IncrementalLiraComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/IncrementalLiraComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun retract(kotlin/Int) // com.eignex.klause.theory.qflra/IncrementalLiraComponent.retract|retract(kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.theory.qflra/SourceLiraComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent, kotlin/AutoCloseable { // com.eignex.klause.theory.qflra/SourceLiraComponent|null[0]
+    final val branchKind // com.eignex.klause.theory.qflra/SourceLiraComponent.branchKind|{}branchKind[0]
+        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.qflra/SourceLiraComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
+
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/SourceLiraComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun assertBoolean(kotlin/Int, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/SourceLiraComponent.assertBoolean|assertBoolean(kotlin.Int;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.qflra/SourceLiraComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun close() // com.eignex.klause.theory.qflra/SourceLiraComponent.close|close(){}[0]
+    final fun contributeModel(com.eignex.klause.solver.search/SearchModel, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/SourceLiraComponent.contributeModel|contributeModel(com.eignex.klause.solver.search.SearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/SourceLiraComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.theory.qflra/SourceLiraComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/SourceLiraComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/SourceLiraComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun retract(kotlin/Int) // com.eignex.klause.theory.qflra/SourceLiraComponent.retract|retract(kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.theory.qfnra/ExactNraAssignment { // com.eignex.klause.theory.qfnra/ExactNraAssignment|null[0]

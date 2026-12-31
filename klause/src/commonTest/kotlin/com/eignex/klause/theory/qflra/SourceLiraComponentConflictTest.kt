@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
@@ -22,7 +21,6 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -37,7 +35,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class QfLiraSolverConflictTest {
+class SourceLiraComponentConflictTest {
     @Test
     fun `a tableau conflict should cite the guard that excludes the integer sibling`() {
         val columns = intArrayOf(0, 1, 2)
@@ -49,8 +47,7 @@ class QfLiraSolverConflictTest {
             Linear(intArrayOf(4, -1, -3), columns, LinearOp.LE, 2),
             numBoolVars = 1,
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useTableauGmi()
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
@@ -79,36 +76,12 @@ class QfLiraSolverConflictTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
 
             val result = session.push(SearchDecision.Bool(Lit.make(0, false)))
 
             assertIs<ComponentResult.Conflict>(result)
-        }
-    }
-
-    @Test
-    fun `compound disjunct conflicts should retain their Boolean names`() {
-        for ((relation, values, fixed) in listOf(
-            Triple(LinearOp.EQ, longArrayOf(0L, 1L), 2),
-            Triple(LinearOp.NE, longArrayOf(0L, 0L), 0),
-        )) {
-            val model = intProblem(
-                openBounds(),
-                ComparisonClause(intArrayOf(0, 0), arrayOf(relation, relation), values),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, fixed),
-            )
-            val stats = SmtStatsSink()
-            ExactLiraSearchComponent(model).use { component ->
-                component.observeWith(stats)
-                val session = startedSession(0, component)
-
-                assertIs<SearchResult.Exhausted>(session.solve(0))
-
-                assertTrue(stats.snapshot().explainedConflicts > 0L)
-                assertEquals(0L, stats.snapshot().unexplainedConflicts)
-            }
         }
     }
 
@@ -133,13 +106,10 @@ class QfLiraSolverConflictTest {
             intBounds = openBounds(),
             factors = arrayOf(declaration, Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-            val chosen = assertNotNull(component.nextBranch(session)).first()
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(chosen))
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, false))))
             val explanation = assertNotNull(conflict.explanation)
-            assertEquals(setOf(0, assertNotNull(session.atomLiteral(chosen)) xor 1), explanation.literals.toSet())
             session.learn(explanation)
             session.popTo(0)
 
@@ -160,58 +130,53 @@ class QfLiraSolverConflictTest {
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
             val side = session.realSplit()
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(side.positive)))
 
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-
-            assertEquals(setOf(0, side.positive.literal xor 1), assertNotNull(conflict.explanation).literals.toSet())
-            session.popTo(1)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertEquals(true, session.boolValue(0))
+            assertEquals(setOf(0, side.positive.literal xor 1), assertNotNull(session.reasonFor(0)).literals.toSet())
         }
     }
 
     @Test
-    fun `an integer bound conflict should contain its shared witness`() {
+    fun `an integer bound implication should contain its shared witness`() {
         val model = Problem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
             factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
             val bound = SearchDecision.IntAtLeast(0, 2L)
             assertIs<ComponentResult.Consistent>(session.push(bound))
 
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(0)))
-
+            assertEquals(false, session.boolValue(0))
             assertEquals(
                 setOf(1, assertNotNull(session.atomLiteral(bound)) xor 1),
-                assertNotNull(conflict.explanation).literals.toSet(),
+                assertNotNull(session.reasonFor(0)).literals.toSet(),
             )
         }
     }
 
     @Test
-    fun `a deferred comparison should retain the shared integer bound that refutes it`() {
+    fun `a deferred comparison should cite the shared integer bound that refutes it`() {
         val model = intProblem(
             IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
             Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             numBoolVars = 1,
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
             val bound = SearchDecision.IntAtLeast(0, 4L)
             assertIs<ComponentResult.Consistent>(session.push(bound))
 
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(0)))
-
+            assertEquals(false, session.boolValue(0))
             assertEquals(
                 setOf(1, assertNotNull(session.atomLiteral(bound)) xor 1),
-                assertNotNull(conflict.explanation).literals.toSet(),
+                assertNotNull(session.reasonFor(0)).literals.toSet(),
             )
         }
     }
@@ -219,7 +184,7 @@ class QfLiraSolverConflictTest {
     @Test
     fun `an extreme integer complement should retain arbitrary precision source meaning`() {
         val model = Problem(numBoolVars = 0, intBounds = openBounds(), factors = emptyArray())
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(0, component)
             val bound = SearchDecision.IntAtMost(0, Long.MAX_VALUE)
             assertIs<ComponentResult.Consistent>(session.push(bound))

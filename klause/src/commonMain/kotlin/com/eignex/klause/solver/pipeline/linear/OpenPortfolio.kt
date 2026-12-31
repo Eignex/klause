@@ -79,7 +79,6 @@ import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.resources.NodeBudget
@@ -482,7 +481,6 @@ internal class OpenPortfolio(
         }
         private val search = ResumableOpenTheory(
             OpenTheoryPipeline.engineFor(request, tuning.lp), params,
-            automaticRealLinearScheduling = request.route == ProblemPipeline.EXACT_LRA,
             clauseExchange = exchange,
         )
         override val isDone: Boolean get() = search.isDone

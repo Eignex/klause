@@ -1,7 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactComparison
-import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
@@ -19,7 +17,6 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
-import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -40,7 +37,7 @@ class IncrementalLiraCoreTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(3))
@@ -77,7 +74,7 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val conflict = core.solvePendingConflict(session)
-                ?: when (val relaxed = core.solveRelaxation(session, requirePositiveMargin = true)) {
+                ?: when (val relaxed = core.solveRelaxation(session)) {
                     is RelaxationSolveOutcome.Conflict -> ComponentResult.Conflict(relaxed.explanation)
                     else -> null
                 }
@@ -91,7 +88,7 @@ class IncrementalLiraCoreTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
@@ -117,46 +114,10 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = true),
+                core.solveRelaxation(session),
             )
             val sum = solved.primal[core.realColumn(x)] + solved.primal[core.realColumn(y)]
             assertTrue(sum > BigFraction.ZERO && sum < BigFraction.ONE)
-        }
-    }
-
-    @Test
-    fun `active disequality should derive a forced side from live LP bounds`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
-            val x = core.addRealVariable()
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(1))
-            val boundRel = assertNotNull(
-                core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false),
-            )
-            core.enqueueAssertion(boundRel, SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))), 1)
-            assertIs<ComponentResult.Consistent>(core.flushPending(session))
-
-            val derived = assertNotNull(
-                core.disequalitySide(
-                    ExactComparison(
-                        ExactOrderedTerms(intArrayOf(core.realColumn(x)), listOf(BigFraction.ONE)),
-                        BigFraction.ZERO,
-                        LinearOp.NE,
-                        strict = false,
-                        hasReals = true,
-                    ),
-                ),
-            )
-            assertEquals(LinearOp.GE, derived.direction)
-            val derivedClause = assertNotNull(session.explainAtoms(derived.premise))
-            assertEquals(setOf(Lit.make(0, false)), derivedClause.literals.toSet())
         }
     }
 
@@ -274,7 +235,7 @@ class IncrementalLiraCoreTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val z = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))

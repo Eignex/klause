@@ -12635,27 +12635,6 @@ public final class com/eignex/klause/theory/qflra/ExactLiraAssignment {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/theory/qflra/ExactLiraSearchComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent, java/lang/AutoCloseable {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[ILkotlin/jvm/functions/Function2;)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[ILkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lkotlin/jvm/functions/Function2;)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
-	public fun close ()V
-	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
-	public final fun getAssignmentKey ()Lcom/eignex/klause/solver/search/SearchModelKey;
-	public fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
-	public fun getRetainsOwnExplanations ()Z
-	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
-	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
-	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
-	public fun retract (I)V
-}
-
 public final class com/eignex/klause/theory/qflra/IncrementalLiraComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent, java/lang/AutoCloseable {
 	public fun <init> ()V
 	public final fun addGuardedRow (ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZZ)Z
@@ -12678,6 +12657,22 @@ public final class com/eignex/klause/theory/qflra/IncrementalLiraComponent : com
 	public fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
 	public final fun getIntVarCount ()I
 	public final fun getRealVarCount ()I
+	public fun getRetainsOwnExplanations ()Z
+	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
+	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
+	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
+	public fun retract (I)V
+}
+
+public final class com/eignex/klause/theory/qflra/SourceLiraComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent, java/lang/AutoCloseable {
+	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
+	public fun close ()V
+	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
+	public fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
 	public fun getRetainsOwnExplanations ()Z
 	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;

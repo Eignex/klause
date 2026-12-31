@@ -242,7 +242,7 @@ class OpenExactNeighborhoodTest {
 
         val interrupted = adapter.check(
             NeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()),
-            ExecutionControl { adapter.work > before + 1 },
+            ExecutionControl { adapter.work > before },
         )
         val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ZERO))
 

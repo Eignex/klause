@@ -10,6 +10,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -34,9 +35,9 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.sourceRoute
-import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
@@ -98,37 +99,15 @@ class OpenTheorySolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(premise)))
             assertEquals(false, session.boolValue(1))
             assertEquals(setOf(Lit.negate(premise), implied), session.reasonFor(1)?.literals?.toSet())
-            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
-            val first = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
-            assertEquals(false, assertNotNull(first.model.valueOf(component.assignmentKey)).boolValue(1))
+            assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
 
             session.popTo(0)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(premise))))
             assertNull(session.boolValue(1))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.negate(implied))))
             val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(model.numBoolVars).next())
-            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
-            assertTrue(witness.intValue(0) > witness.intValue(2))
-        }
-    }
-
-    @Test
-    fun `unconditional integer paths should fix a finite peer at root`() {
-        val upperOpen = Bits(2).also { it.set(1) }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(7, 0), null, upperOpen),
-            factors = arrayOf(
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 7),
-            ),
-        )
-        val plan = model.componentPlan()
-
-        plan.search(model, plan.cpSourceDomains(model)).use { planned ->
-            assertIs<ComponentResult.Consistent>(planned.session.initialize())
-            assertEquals(7L, planned.session.intLowerBound(0))
-            assertEquals(7L, planned.session.intUpperBound(0))
+            val values = List(3) { assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(it)))) }
+            assertTrue(values[0] > values[2])
         }
     }
 
@@ -170,8 +149,7 @@ class OpenTheorySolverTest {
             assertIs<ComponentResult.Consistent>(session.push(guard))
 
             val result = assertIs<SearchRunEvent.Satisfied>(session.openRun(1).next())
-            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
-            assertTrue(assertNotNull(result.model.valueOf(component.assignmentKey)).intValue(0) <= BIG_ZERO)
+            assertTrue(assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(0)))) <= BIG_ZERO)
         }
     }
 

@@ -65,17 +65,17 @@ class DifferencePropagationComponentTest {
         val openDiseq = Lit.make(3, true)
         val fragment = RealDifferenceFragment(
             listOf(
-                RealDifferenceEdge(0, 1, BigFraction.ZERO),
                 RealDifferenceEdge(1, 2, BigFraction.ZERO),
                 RealDifferenceEdge(2, 3, BigFraction.ZERO),
-                RealDifferenceEdge(3, 0, BigFraction.ZERO),
-                RealDifferenceEdge(0, 2, BigFraction.ZERO, guard = chordA),
-                RealDifferenceEdge(1, 3, BigFraction.ZERO, guard = chordB),
+                RealDifferenceEdge(3, 4, BigFraction.ZERO),
+                RealDifferenceEdge(4, 1, BigFraction.ZERO),
+                RealDifferenceEdge(1, 3, BigFraction.ZERO, guard = chordA),
+                RealDifferenceEdge(2, 4, BigFraction.ZERO, guard = chordB),
             ),
             listOf(
-                RealDifferenceDisequality(0, 1, BigFraction.ofLong(2L)),
-                RealDifferenceDisequality(0, 2, BigFraction.ZERO, guard = conflictDiseq),
-                RealDifferenceDisequality(0, 2, BigFraction.ONE, guard = openDiseq),
+                RealDifferenceDisequality(1, 2, BigFraction.ofLong(2L)),
+                RealDifferenceDisequality(1, 3, BigFraction.ZERO, guard = conflictDiseq),
+                RealDifferenceDisequality(1, 3, BigFraction.ONE, guard = openDiseq),
             ),
         )
         val graph = assertNotNull(DifferencePropagation.prepare(fragment, 4, ExecutionControl.Never))
@@ -110,8 +110,8 @@ class DifferencePropagationComponentTest {
         trail.add(3)
         values[3] = LIRA_TRUE
         assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
-        val point = assertNotNull(graph.sourcePoint(4, { null }, { null }, unlimited))
-        assertEquals(point[0], point[2])
+        val point = assertNotNull(graph.sourcePoint(5, { null }, { null }, unlimited))
+        assertEquals(point[1], point[3])
     }
 
     @Test

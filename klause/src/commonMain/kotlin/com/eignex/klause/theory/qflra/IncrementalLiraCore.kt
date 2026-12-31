@@ -2,11 +2,9 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.ExactOrderedTerms
-import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.ExactRowTermPool
 import com.eignex.klause.ir.IntegerRowRounding
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.exactColumnLower
 import com.eignex.klause.ir.exactColumnUpper
@@ -22,16 +20,13 @@ import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.ExponentialAttemptBackoff
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
@@ -52,7 +47,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
-import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SearchValueKey
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
@@ -65,7 +59,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
-// Shared exact linear-arithmetic core backing both IncrementalLiraComponent and ExactLiraSearchComponent.
+// Exact linear-arithmetic core of IncrementalLiraComponent.
 // Owns structural and slack column layout, canonical term interning and fixed-column substitution,
 // strict-margin / symbolic-strict bound assertion, batched LP flushing, Farkas conflict explanations,
 // active disequality derivation and splitting, retained-point rechecks, trail retraction,
@@ -76,8 +70,6 @@ import com.eignex.util.numbers.BigInt
 // https://doi.org/10.1007/11817963_11.
 internal class IncrementalLiraCore(
     val lp: LpPropagator,
-    private val modelKey: Any = Any(),
-    private val marginPosition: MarginPosition = MarginPosition.Leading,
     private val solveContext: () -> LpSolveContext = { LpSolveContext.Production },
     lpTuning: LpTuning = LpTuning.DEFAULT,
     onWork: (SourceLpWorkStats) -> Unit = {},
@@ -88,19 +80,18 @@ internal class IncrementalLiraCore(
     private val declaredBounds = ArrayList<DeclaredColumnBounds>()
     private val declaredFixed = HashMap<Int, FixedSmtColumn>()
 
-    var marginColumnIndex: Int = -1
-        private set
-
-    val usesStrictMargin: Boolean get() = marginColumnIndex >= 0
     val realVarCount: Int get() = realColumns.size
     val intVarCount: Int get() = intColumns.size
     val structuralCount: Int get() = declaredBounds.size
-    val hasDeclaredFixed: Boolean get() = declaredFixed.isNotEmpty()
     val activeStrictCount: Int get() = activeStrictLevels.size
     val intBranchDepth: Int get() = intBranchLevels.size
     val activeDisequalities: List<ActiveDisequality> get() = activeDisequalityStack
     val unconditionalRowCount: Int get() = unconditionalRows.size
     val assertedCount: Int get() = assertedStack.size
+
+    fun assertedRelation(index: Int): NormalizedLinearRelation = assertedStack[index].relation
+
+    fun assertedPremise(index: Int): SearchAtomPremise = assertedStack[index].premise
 
     var installed: Boolean = false
         private set
@@ -117,9 +108,9 @@ internal class IncrementalLiraCore(
             gmiAttempted = false
         }
 
-    var mixedPointCompletionEnabled: Boolean = false
-        private set
-    private var gmiTrialGate: LpSeparatorGate? = null
+    private val gmiTrialGate = solveContext().takeIf {
+        !it.numericalDeductions && it.certificationPolicy === ProductionLpCertificationPolicy
+    }?.let { LpSeparatorGate(count = 1, warmup = 1, window = 1) }
 
     // Backs off exact bound reconstruction on a zero margin while the reconstructed dual keeps being rejected;
     // direct bound checks stay active.
@@ -163,11 +154,8 @@ internal class IncrementalLiraCore(
     )
 
     init {
-        if (marginPosition == MarginPosition.Leading) {
-            marginColumnIndex = 0
-            columnToVarId.add(-1)
-            declaredBounds.add(DeclaredColumnBounds(BigFraction.ZERO, BigFraction.ONE, integral = false))
-        }
+        columnToVarId.add(-1)
+        declaredBounds.add(DeclaredColumnBounds(BigFraction.ZERO, BigFraction.ONE, integral = false))
     }
 
     fun realColumn(variable: Int): Int = realColumns[variable]
@@ -178,21 +166,8 @@ internal class IncrementalLiraCore(
 
     fun declaredUpper(column: Int): BigFraction? = declaredBounds[column].upper
 
-    fun isDeclaredFixed(column: Int): Boolean = column in declaredFixed
-
     fun observeSearchWork(work: Long) {
         latticeFunding.observeSearch(work)
-    }
-
-    fun enableMixedPointCompletion() {
-        mixedPointCompletionEnabled = true
-    }
-
-    fun enableTableauGmi() {
-        val ctx = solveContext()
-        if (!ctx.numericalDeductions && ctx.certificationPolicy === ProductionLpCertificationPolicy) {
-            gmiTrialGate = LpSeparatorGate(count = 1, warmup = 1, window = 1)
-        }
     }
 
     fun captureGmiBasis(floatResult: FloatLpResult?) {
@@ -206,37 +181,12 @@ internal class IncrementalLiraCore(
     }
 
     fun captureFloatCandidate(floatRes: FloatLpResult?, stop: ExecutionControl): Boolean {
-        if (!mixedPointCompletionEnabled || floatRes == null || !floatRes.optimal || intVarCount == 0) return false
+        if (floatRes == null || !floatRes.optimal || intVarCount == 0) return false
         if (solveContext().certificationPolicy !== ProductionLpCertificationPolicy) return false
-        val coordinates = if (marginPosition == MarginPosition.None) realVarCount + intVarCount else structuralCount
+        val coordinates = structuralCount
         if (stop.stoppedAfter(coordinates.toLong()) || floatRes.primal.size < coordinates) return false
         floatCandidate = floatRes.primal.copyOf(coordinates)
         return true
-    }
-
-    fun resetGmiAttempt() {
-        gmiAttempted = false
-    }
-
-    // Pre-register every real and integer coordinate of a static Problem in source column order.
-    fun registerStaticProblemColumns(problem: Problem) {
-        check(!installed) { "static columns must be registered before installation" }
-        check(marginPosition != MarginPosition.Leading) { "static layout cannot use a leading margin column" }
-        for (real in 0 until problem.numRealVars) {
-            val lo = problem.realLower[real].takeIf(Double::isFinite)?.asFraction()
-            val hi = problem.realUpper[real].takeIf(Double::isFinite)?.asFraction()
-            registerColumn(lo, hi, integral = false)
-        }
-        for (integer in 0 until problem.numIntVars) {
-            val lo = problem.intBounds.lowerAsBigInteger(integer)?.asFraction()
-            val hi = problem.intBounds.upperAsBigInteger(integer)?.asFraction()
-            registerColumn(lo, hi, integral = true)
-        }
-        if (marginPosition == MarginPosition.Trailing) {
-            marginColumnIndex = declaredBounds.size
-            columnToVarId.add(-1)
-            declaredBounds.add(DeclaredColumnBounds(BigFraction.ZERO, BigFraction.ONE, integral = false))
-        }
     }
 
     // Append a real variable dynamically, returning its zero-based real variable id.
@@ -249,9 +199,6 @@ internal class IncrementalLiraCore(
 
     private fun appendVariable(lower: BigFraction?, upper: BigFraction?, integral: Boolean): Int {
         check(!closed) { "incremental linear core is closed" }
-        check(marginPosition != MarginPosition.Trailing || !installed) {
-            "cannot append columns past a trailing margin after installation"
-        }
         val variable = registerColumn(lower, upper, integral)
         if (installed && !declined) releasePoint()
         dirty = true
@@ -279,7 +226,7 @@ internal class IncrementalLiraCore(
                 bounds.upper?.let { ExactLpSide(ExactLpNumber.of(it)) },
             ),
             integral = bounds.integral,
-            tag = if (column == marginColumnIndex) -1 else column,
+            tag = if (column == LIRA_MARGIN_COLUMN) -1 else column,
         )
     }
 
@@ -309,85 +256,22 @@ internal class IncrementalLiraCore(
         return true
     }
 
-    // Adds to [terms] what a source row needs a slack for: its own term and, with a margin column, the one that each
-    // strict side of [strictSides] bounds.
-    fun preInternRow(form: ExactRowForm, strictSides: List<LinearOp>, terms: MutableSet<ExactOrderedTerms>) {
-        val ordered = form.ordered
-        if (ordered.isEmpty()) return
-        fun include(term: NormalizedSmtTerm) {
-            if (term.ordered.size != 1) terms.add(term.ordered)
-        }
-        include(preInternTerm(ordered))
-        for (side in strictSides) {
-            val reversed = side == LinearOp.GE
-            val oriented = if (reversed) ordered.negated() else ordered
-            preInternStrictMarginTerm(oriented, ordered, reversed)?.let(::include)
-        }
-    }
-
-    // Pre-intern and normalize a term against declared fixed columns for static initial rows.
-    fun preInternTerm(ordered: ExactOrderedTerms): NormalizedSmtTerm {
-        val slot = normalized.getOrPut(ordered) { SmtTermSlot(intern(ordered, declaredFixed)) }
-        return slot.term
-    }
-
-    // Pre-intern a strict-margin shifted variant of positive for a trailing margin column.
-    fun preInternStrictMarginTerm(
-        ordered: ExactOrderedTerms,
-        positive: ExactOrderedTerms,
-        reversed: Boolean,
-    ): NormalizedSmtTerm? {
-        val margin = marginColumnIndex
-        if (margin < 0 || ordered.isEmpty()) return null
-        val interior = withMarginTerm(ordered, BigFraction.ONE)
-        val slot = normalized.getOrPut(interior) {
-            val baseTerm = if (marginPosition == MarginPosition.Trailing) {
-                normalized[positive]?.term?.withMargin(margin, reversed = reversed)
-            } else {
-                null
-            }
-            SmtTermSlot(baseTerm?.let(::intern) ?: intern(interior, declaredFixed))
-        }
-        return slot.term
-    }
-
-    // Install the initial ExactLpModel with all registered columns and optional initial slack rows.
-    fun install(
-        initialTerms: List<ExactOrderedTerms> = emptyList(),
-        stop: ExecutionControl? = null,
-    ): Boolean {
+    // Install the LP over the registered columns. Rows follow with the bounds that use them.
+    fun install(stop: ExecutionControl? = null): Boolean {
         if (installed) return !declined
         if (stop?.invoke() == true) return false
-        val structural = List(declaredBounds.size, ::declaredColumn)
-        val logical = List(initialTerms.size) { ExactLpColumn(ExactLpBounds(), integral = false) }
-        val entries = List(structural.size) { ArrayList<ExactLpEntry>() }
-        initialTerms.forEachIndexed { row, term ->
-            term.forEach { column, coefficient ->
-                if (column in entries.indices && !coefficient.isZero) {
-                    entries[column] += ExactLpEntry(row, ExactLpNumber.of(coefficient.negated()))
-                }
-            }
-        }
         val model = ExactLpModel(
-            matrix = entries,
-            rhs = List(initialTerms.size) { ExactLpNumber.of(0L) },
-            columns = structural + logical,
-            rows = List(initialTerms.size) { ExactLpRow() },
-            objective = ExactLpObjective(List(structural.size + initialTerms.size) {
-                ExactLpNumber.of(if (it == marginColumnIndex) -1L else 0L)
+            matrix = List(declaredBounds.size) { emptyList() },
+            rhs = emptyList(),
+            columns = List(declaredBounds.size, ::declaredColumn),
+            rows = emptyList(),
+            objective = ExactLpObjective(List(declaredBounds.size) {
+                ExactLpNumber.of(if (it == LIRA_MARGIN_COLUMN) -1L else 0L)
             }),
         )
-        val installedOk = if (stop == null) lp.install(modelKey, model) else lp.install(modelKey, model, stop)
-        if (!installedOk) {
+        if (!(if (stop == null) lp.install(this, model) else lp.install(this, model, stop))) {
             declined = true
             return false
-        }
-        slackRowIndexByTerm.clear()
-        slackTermsByRowIndex.clear()
-        for (rowIndex in initialTerms.indices) {
-            val term = initialTerms[rowIndex]
-            slackRowIndexByTerm[term] = rowIndex
-            slackTermsByRowIndex.add(term)
         }
         installedStructuralCount = declaredBounds.size
         installed = true
@@ -622,7 +506,7 @@ internal class IncrementalLiraCore(
                 ?: return ComponentResult.Indeterminate
         }
         bounds.forEach(out::add)
-        if (strict && usesStrictMargin) strictLevels.add(level)
+        if (strict) strictLevels.add(level)
         return null
     }
 
@@ -646,95 +530,10 @@ internal class IncrementalLiraCore(
         )
     }
 
-    fun assertRow(row: ExactRationalInequality, premise: SearchAtomPremise): Boolean = assertTerms(
-        ExactOrderedTerms(row.columns, row.coefficients),
-        upper = true,
-        threshold = row.rhs,
-        strict = row.strict,
-        premise = premise,
-    )
-
-    fun assertComparison(comparison: ExactComparison, direction: LinearOp?, premise: SearchAtomPremise): Boolean {
-        val rows = ArrayList<ExactRationalInequality>(2)
-        comparison.integerTightened().rowsInto(rows, direction)
-        for ((index, row) in rows.withIndex()) {
-            val negated = comparison.op == LinearOp.GE ||
-                (comparison.op == LinearOp.NE && direction == LinearOp.GE) ||
-                (comparison.op == LinearOp.EQ && index == 1)
-            val ordered = if (negated) comparison.ordered.negated() else comparison.ordered
-            if (!assertTerms(ordered, upper = true, row.rhs, row.strict, premise)) return false
-        }
-        return true
-    }
-
-    fun assertComparisons(
-        comparisons: List<PremisedSmtComparison>,
-        stop: ExecutionControl,
-        committed: (Int) -> Unit,
-    ): Boolean = try {
-        assertEach(comparisons, stop, committed)
-    } finally {
-        forgetUndefinedRows()
-    }
-
-    private fun assertEach(
-        comparisons: List<PremisedSmtComparison>,
-        stop: ExecutionControl,
-        committed: (Int) -> Unit,
-    ): Boolean {
-        if (stop() || (hasPendingColumns && !flushPendingColumns(stop)) || lp.state == null) return false
-        val batch = CoreSourceBoundBatch(lp, { defineRows(stop) }) { index, strict ->
-            if (strict && usesStrictMargin) activeStrictLevels.add(lp.state?.depth ?: 0)
-            committed(index)
-        }
-        for ((index, input) in comparisons.withIndex()) {
-            if (stop.pollStop()) return false
-            if (lp.state?.conflict != null) return true
-            require(input.comparison.op != LinearOp.NE)
-            // Direct source bounds can expose root fixings to the next comparison's normalization.
-            if (lp.state?.depth == 0 && batch.hasBoundsBelow(structuralCount) && !batch.flush()) return batch.conflict
-            val comparison = input.comparison
-            val rows = ArrayList<ExactRationalInequality>(2)
-            comparison.integerTightened().rowsInto(rows)
-            var hasStrictRow = false
-            for ((side, row) in rows.withIndex()) {
-                if (stop.pollStop()) return false
-                if (row.strict) hasStrictRow = true
-                val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && side == 1)
-                val ordered = if (negated) comparison.ordered.negated() else comparison.ordered
-                val bounds = prepareBounds(ordered, upper = true, row.rhs, row.strict, input.premise) ?: return false
-                val consistent = bounds.all(batch::add)
-                if (!consistent) {
-                    if (side == rows.lastIndex) batch.complete(index, hasStrictRow)
-                    return !stop() && (batch.flush() || batch.conflict)
-                }
-            }
-            batch.complete(index, hasStrictRow)
-        }
-        return !stop() && (batch.flush() || batch.conflict)
-    }
-
     fun assertAtom(atom: SourceBoundAtom, premise: SearchAtomPremise): Boolean {
         val terms = atom.terms
-        if (marginPosition == MarginPosition.Leading) {
-            val combined = combine(terms) ?: return false
-            return assertTerms(ExactOrderedTerms(combined), atom.upper, atom.threshold, atom.strict, premise)
-        }
-        // Canonical source terms sort each typed segment; static LP columns place real coordinates first.
-        val columns = IntArray(terms.size)
-        val coefficients = MutableList(terms.size) { BigFraction.ZERO }
-        var real = 0
-        var integer = terms.count { it.source is SearchRealValue }
-        for (term in terms) {
-            val column = columnOf(term.source)
-            if (column < 0) return false
-            val index = if (term.source is SearchIntValue) integer++ else real++
-            columns[index] = column
-            coefficients[index] = term.coefficient
-        }
-        return assertTerms(
-            ExactOrderedTerms(columns, coefficients), atom.upper, atom.threshold, atom.strict, premise,
-        )
+        val combined = combine(terms) ?: return false
+        return assertTerms(ExactOrderedTerms(combined), atom.upper, atom.threshold, atom.strict, premise)
     }
 
     // The structural column of a registered variable, or -1.
@@ -793,7 +592,7 @@ internal class IncrementalLiraCore(
     }
 
     fun columnToSourceKey(column: Int): SearchValueKey? {
-        if (column !in 0 until declaredBounds.size || column == marginColumnIndex) return null
+        if (column !in 0 until declaredBounds.size || column == LIRA_MARGIN_COLUMN) return null
         val id = columnToVarId[column]
         if (id < 0) return null
         return if (declaredBounds[column].integral) SearchIntValue(id) else SearchRealValue(id)
@@ -806,14 +605,9 @@ internal class IncrementalLiraCore(
     }
 
     fun withMarginTerm(ordered: ExactOrderedTerms, marginCoeff: BigFraction): ExactOrderedTerms {
-        val margin = marginColumnIndex
-        check(margin >= 0) { "margin column is not configured" }
-        if (marginPosition == MarginPosition.Trailing) {
-            return ordered.withAppended(margin, marginCoeff)
-        }
         val columns = IntArray(ordered.size + 1)
         val coeffs = ArrayList<BigFraction>(ordered.size + 1)
-        columns[0] = margin
+        columns[0] = LIRA_MARGIN_COLUMN
         coeffs.add(marginCoeff)
         for (i in 0 until ordered.size) {
             columns[i + 1] = ordered.columnAt(i)
@@ -822,20 +616,16 @@ internal class IncrementalLiraCore(
         return ExactOrderedTerms(columns, coeffs)
     }
 
-    fun hasPositiveMargin(point: List<BigFraction>?): Boolean = if (usesStrictMargin && activeStrictCount > 0) {
-        point?.getOrNull(marginColumnIndex)?.signum()?.let { it > 0 } == true
+    fun hasPositiveMargin(point: List<BigFraction>?): Boolean = if (activeStrictCount > 0) {
+        point?.getOrNull(LIRA_MARGIN_COLUMN)?.signum()?.let { it > 0 } == true
     } else {
         point != null
     }
 
     // Explain an LP conflict using its exact Farkas support when present, falling back to direct
-    // contradictory bound support or the caller's complete active premises only when the LP produced
-    // no support object (preserving null when a cited support bound has an unavailable premise).
-    fun explainLpConflict(
-        support: LpExactSupport?,
-        context: SearchContext,
-        fallbackPremises: (() -> SearchAtomPremise?)? = null,
-    ): SearchExplanation? {
+    // contradictory bound support or all active premises only when the LP produced no support object
+    // (preserving null when a cited support bound has an unavailable premise).
+    fun explainLpConflict(support: LpExactSupport?, context: SearchContext): SearchExplanation? {
         if (support != null) {
             return lp.explainConflict(support, context)
         }
@@ -843,7 +633,7 @@ internal class IncrementalLiraCore(
         val current = lp.state
         val directConflict = current?.conflict
         if (directConflict != null) return lp.explainConflict(directConflict.support(current), context)
-        return fallbackPremises?.invoke()?.let(context::explainAtoms)
+        return explainAllActivePremises(context)
     }
 
     fun allActivePremise(): SearchAtomPremise {
@@ -856,24 +646,14 @@ internal class IncrementalLiraCore(
         context.explainAtoms(allActivePremise())
 
     // If the LP already holds an immediate bound conflict, certify and explain it.
-    fun solvePendingConflict(
-        context: SearchContext,
-        sparsePointRecovery: Boolean = false,
-        onQueryComplete: (() -> Unit)? = null,
-        fallbackPremises: (() -> SearchAtomPremise?)? = null,
-    ): ComponentResult? {
+    fun solvePendingConflict(context: SearchContext): ComponentResult? {
         if (hasPendingColumns && !flushPendingColumns()) return ComponentResult.Indeterminate
         val state = lp.state ?: return ComponentResult.Indeterminate
         if (state.conflict == null) return null
-        val certified = lp.solve(
-            sparsePointRecovery = sparsePointRecovery,
-            claim = LpClaim.CONTRADICTION,
-            boundTarget = BigFraction.ZERO.takeIf { usesStrictMargin },
-        )
-        onQueryComplete?.invoke()
-        if (certified == null) return ComponentResult.Indeterminate
+        val certified = lp.solve(claim = LpClaim.CONTRADICTION, boundTarget = BigFraction.ZERO)
+            ?: return ComponentResult.Indeterminate
         if (certified.verdict == LpVerdict.INFEASIBLE) {
-            return ComponentResult.Conflict(explainLpConflict(certified.conflictSupport, context, fallbackPremises))
+            return ComponentResult.Conflict(explainLpConflict(certified.conflictSupport, context))
         }
         return null
     }
@@ -882,16 +662,11 @@ internal class IncrementalLiraCore(
     fun solveRelaxation(
         context: SearchContext,
         partialConflictOnly: Boolean = false,
-        sparsePointRecovery: Boolean = false,
-        requirePositiveMargin: Boolean = usesStrictMargin,
         stop: ExecutionControl = ExecutionControl.Never,
-        onQueryComplete: (() -> Unit)? = null,
-        onZeroMarginCandidate: ((CertifiedLpResult) -> Boolean)? = null,
-        fallbackPremises: (() -> SearchAtomPremise?)? = null,
     ): RelaxationSolveOutcome {
         if (hasPendingColumns && !flushPendingColumns(stop)) return RelaxationSolveOutcome.Indeterminate()
-        val enforceMargin = usesStrictMargin && requirePositiveMargin && activeStrictCount > 0
-        val marginCol = if (enforceMargin) marginColumnIndex else -1
+        val enforceMargin = activeStrictCount > 0
+        val marginCol = if (enforceMargin) LIRA_MARGIN_COLUMN else -1
         val allowBoundReconstruction = enforceMargin && strictMarginBoundBackoff.shouldAttempt()
         var result = if (partialConflictOnly) {
             lp.solvePartialConflict(
@@ -900,14 +675,12 @@ internal class IncrementalLiraCore(
             )
         } else {
             lp.solve(
-                sparsePointRecovery = sparsePointRecovery,
                 claim = LpClaim.FEASIBLE_COMPLETION,
                 boundTarget = BigFraction.ZERO.takeIf { enforceMargin },
                 strictMarginColumn = marginCol,
                 allowBoundReconstruction = allowBoundReconstruction,
             )
         }
-        onQueryComplete?.invoke()
         if (result == null || stop()) return RelaxationSolveOutcome.Indeterminate(result)
         val attemptedFullMarginBound = observeInitialMarginBound(result, enforceMargin, allowBoundReconstruction)
         // If single-solve bound escalation did not prove margin <= 0 (e.g. a tiny positive margin within float
@@ -917,12 +690,10 @@ internal class IncrementalLiraCore(
             !repeatsDeclinedRefutation(result) && !stop()
         ) {
             val recovered = lp.solve(
-                sparsePointRecovery = sparsePointRecovery,
                 claim = LpClaim.FEASIBLE_COMPLETION,
                 boundTarget = BigFraction.ZERO,
                 strictMarginColumn = -1,
             )
-            onQueryComplete?.invoke()
             if (recovered != null) result = recovered
         }
         if (stop()) return RelaxationSolveOutcome.Indeterminate(result)
@@ -932,15 +703,13 @@ internal class IncrementalLiraCore(
             result.lowerBound?.let { it >= BigFraction.ZERO } != true &&
             !repeatsDeclinedRefutation(result) && !stop()
         ) {
-            if (onZeroMarginCandidate?.invoke(result) == true) {
+            if (result.exactPrimal?.take(structuralCount)?.let(::satisfiesActiveStrict) == true) {
                 marginAccepted = true
             } else if (!attemptedFullMarginBound && (allowBoundReconstruction || result.exactPrimal != null)) {
                 val escalated = lp.solve(
-                    sparsePointRecovery = sparsePointRecovery,
                     claim = LpClaim.BOUND,
                     boundTarget = BigFraction.ZERO,
                 )
-                onQueryComplete?.invoke()
                 if (escalated != null) {
                     if (escalated.reconstruction != null) {
                         recordMarginReconstruction(escalated)
@@ -956,7 +725,7 @@ internal class IncrementalLiraCore(
             result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
-            val explanation = explainLpConflict(support, context, fallbackPremises)
+            val explanation = explainLpConflict(support, context)
             return RelaxationSolveOutcome.Conflict(explanation, result)
         }
         val primal = result.exactPrimal?.take(structuralCount)
@@ -993,96 +762,14 @@ internal class IncrementalLiraCore(
 
     private fun isZeroFloatMargin(result: CertifiedLpResult): Boolean {
         val floatRes = result.float ?: return false
-        if (!floatRes.optimal || marginColumnIndex !in floatRes.primal.indices) return false
-        return floatRes.primal[marginColumnIndex] <= lpIntegralityTolerance(solveContext().feasibilityTolerance)
+        if (!floatRes.optimal || LIRA_MARGIN_COLUMN !in floatRes.primal.indices) return false
+        return floatRes.primal[LIRA_MARGIN_COLUMN] <= lpIntegralityTolerance(solveContext().feasibilityTolerance)
     }
 
     // A bound query over the same rows ends on the same float ray, which the feasibility query could not certify.
     private fun repeatsDeclinedRefutation(result: CertifiedLpResult): Boolean =
         result.float == null && result.exactPrimal == null &&
             lp.floatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
-
-    fun affineInputSides(comparison: ExactComparison, stop: ExecutionControl): List<PartialLinearSide?>? {
-        stop.charge(comparison.ordered.size.toLong() + 1L)
-        if (stop.pollStop()) return null
-        if (hasPendingColumns && !flushPendingColumns(stop)) return null
-        val state = lp.state ?: return null
-        val slot = preparedAffineSlot(comparison.ordered)
-        val column = slot?.let { affineColumn(it, state) }
-        if (column == null) return EMPTY_AFFINE_INPUTS
-        val lower = state.activeSide(column, false)
-        val upper = state.activeSide(column, true)
-        val retained = slot.inputSides
-        if (retained != null && lower === slot.inputLower && upper === slot.inputUpper) return retained
-        val sides = listOf(lower, upper).mapIndexed { index, active ->
-            if (active == null) return@mapIndexed null
-            val premise = lp.activeBoundPremise(column, index == 1) ?: return null
-            if (premise === SearchAtomPremise.Unavailable) return null
-            PartialLinearSide(active.side.number.value, active.side.strict)
-        }
-        slot.inputLower = lower
-        slot.inputUpper = upper
-        slot.inputSides = sides
-        return sides
-    }
-
-    fun affineImplication(comparison: ExactComparison, stop: ExecutionControl): PartialLinearImplication? {
-        if (stop.stoppedAfter(comparison.ordered.size.toLong() + 1L)) return null
-        if (hasPendingColumns && !flushPendingColumns(stop)) return null
-        val state = lp.state ?: return null
-        val slot = preparedAffineSlot(comparison.ordered) ?: return null
-        val term = slot.term
-        if (term.ordered.size < 2) return null
-        if (stop.stoppedAfter(term.ordered.size.toLong() + 1L)) return null
-        val column = affineColumn(slot, state) ?: return null
-        val arithmetic = PartialImplicationArithmetic(stop)
-        if (!arithmetic.admit(comparison.bound)) return null
-        return partialLinearActivityImplication(comparison, { upper ->
-            val columnUpper = if (term.scale.signum() > 0) upper else !upper
-            val active = state.activeSide(column, columnUpper) ?: return@partialLinearActivityImplication null
-            val value = arithmetic.affineValue(active.side.number.value, term.scale, term.offset)
-                ?: return@partialLinearActivityImplication null
-            val premise = lp.activeBoundPremise(column, columnUpper)
-                ?: return@partialLinearActivityImplication null
-            if (premise === SearchAtomPremise.Unavailable) return@partialLinearActivityImplication null
-            ExplainedLinearBound(value, active.side.strict, term.premise(premise))
-        }, stop)
-    }
-
-    fun disequalitySide(comparison: ExactComparison): DerivedDisequalitySide? {
-        if (hasPendingColumns && !flushPendingColumns()) return null
-        val state = lp.state ?: return null
-        val ordered = comparison.ordered
-        val fixed = rootFixedColumns(ordered.columns)
-        val slot = if (fixed.isEmpty()) {
-            normalized[ordered] ?: run {
-                val term = intern(ordered, declaredFixed)
-                val resolvedRow = if (term.ordered.size == 1) -1 else slackRowIndexByTerm[term.ordered] ?: return null
-                SmtTermSlot(term).also {
-                    it.slackRowIndex = resolvedRow
-                    normalized[ordered] = it
-                }
-            }
-        } else {
-            SmtTermSlot(intern(ordered, declaredFixed + fixed))
-        }
-        val term = slot.term
-        if (term.ordered.isEmpty()) {
-            val direction = if (term.offset > comparison.bound) LinearOp.GE else LinearOp.LE
-            return DerivedDisequalitySide(direction, term.premise(SearchAtomPremise.All(emptyList())))
-        }
-        val column = resolveExistingColumn(slot, state) ?: return null
-        val threshold = term.bound(comparison.bound)
-        for (sourceUpper in listOf(true, false)) {
-            val upper = if (term.scale.signum() < 0) !sourceUpper else sourceUpper
-            val active = state.activeSide(column, upper) ?: continue
-            val bound = active.side.number.value
-            if (if (upper) bound > threshold else bound < threshold) continue
-            val premise = lp.activeBoundPremise(column, upper) ?: return null
-            return DerivedDisequalitySide(if (sourceUpper) LinearOp.LE else LinearOp.GE, term.premise(premise))
-        }
-        return null
-    }
 
     // The premise of a live bound at least as strong as row, or null when the asserted state does not hold one.
     fun entailingPremise(row: ExactRationalInequality): SearchAtomPremise? {
@@ -1117,33 +804,16 @@ internal class IncrementalLiraCore(
     // Emit a disequality splitting lemma: premise => (lhs < rhs) \/ (lhs > rhs).
     fun splitDisequalityLemma(disequality: ActiveDisequality, context: SearchContext): ComponentCheck {
         val rel = disequality.relation
-        val integral = rel.allInteger && rel.rhs.isInteger
-        val lowerAtom = disequalitySplitAtom(rel.ordered, rel.rhs, hasReals = !integral, context)
+        val terms = orderedToSourceTerms(rel.ordered) ?: return ComponentCheck.Indeterminate
+        val lowerAtom = SourceBoundAtom.boundSplit(context, terms, rel.rhs, upper = true, strict = true)
             ?: return ComponentCheck.Indeterminate
-        val sourceTerms = orderedToSourceTerms(rel.ordered) ?: return ComponentCheck.Indeterminate
-        val upperAtom = (if (integral) SourceBoundAtom.integerSplit(context, sourceTerms, rel.rhs)
-        else SourceBoundAtom.rationalSplit(context, sourceTerms, rel.rhs, strict = false))
+        val upperAtom = SourceBoundAtom.boundSplit(context, terms, rel.rhs, upper = false, strict = true)
             ?: return ComponentCheck.Indeterminate
         val ltLit = lowerAtom.positive.literal
         val gtLit = upperAtom.negative.literal
         val premiseClause = context.explainAtoms(disequality.premise)
             ?: return ComponentCheck.Indeterminate
         return context.addLemma(SearchExplanation(premiseClause.literals + intArrayOf(ltLit, gtLit))).toCheck()
-    }
-
-    // Register the canonical binary split atom for a source disequality ordered != bound.
-    fun disequalitySplitAtom(
-        ordered: ExactOrderedTerms,
-        bound: BigFraction,
-        hasReals: Boolean,
-        context: SearchContext,
-    ): SearchTheoryAtom? {
-        val terms = orderedToSourceTerms(ordered) ?: return null
-        return if (hasReals) {
-            SourceBoundAtom.rationalSplit(context, terms, bound, strict = true)
-        } else {
-            SourceBoundAtom.integerSplit(context, terms, bound - BigFraction.ONE)
-        }
     }
 
     fun mostFractionalInteger(point: List<BigFraction>): Int {
@@ -1182,33 +852,6 @@ internal class IncrementalLiraCore(
         return SourceBoundAtom.integerSplit(context, terms, value)?.alternatives()
     }
 
-    fun sourceIntegerSplit(
-        point: List<BigFraction>,
-        context: SearchContext,
-        finiteIntVars: IntArray = IntArray(0),
-        onStage: ((String) -> Unit)? = null,
-    ): List<SearchDecision>? {
-        val requiredSize = if (marginPosition == MarginPosition.Leading) structuralCount else realVarCount + intVarCount
-        if (point.size < requiredSize) return null
-        for (integer in 0 until intColumns.size) {
-            val value = point[intColumns[integer]]
-            if (value.isInteger) continue
-            if (finiteIntVars.isNotEmpty() && integer in finiteIntVars) {
-                val threshold = value.floorLongOrNull()?.takeIf { it < Long.MAX_VALUE } ?: return null
-                val lower = context.intLowerBound(integer) ?: return null
-                val upper = context.intUpperBound(integer) ?: return null
-                if (threshold < lower || threshold >= upper) return null
-                onStage?.invoke("INTEGER_SPLIT_FINITE")
-                return listOf(
-                    SearchDecision.IntAtMost(integer, threshold),
-                    SearchDecision.IntAtLeast(integer, threshold + 1),
-                )
-            }
-            return splitInteger(integer, value, context)?.also { onStage?.invoke("INTEGER_SPLIT_SOURCE") }
-        }
-        return null
-    }
-
     fun splitInteger(variable: Int, value: BigFraction, context: SearchContext): List<SearchDecision>? =
         SourceBoundAtom.integerSplit(context, integerTerm(variable), value)?.alternatives()
 
@@ -1216,7 +859,6 @@ internal class IncrementalLiraCore(
         context: SearchContext,
         point: List<BigFraction>,
         stop: ExecutionControl,
-        onStage: (String, Long) -> Unit = { _, _ -> },
     ): SmtGmiFeasibility? {
         val basis = retainedGmiBasis ?: return null
         if (gmiTrialGate == null || gmiAttempted || intColumns.isEmpty()) return null
@@ -1231,8 +873,7 @@ internal class IncrementalLiraCore(
             }
         }
         if (!hasFractional) return null
-        val result = prepareSmtGmi(lp, basis, point, context, solveContext(), stop.shorten(0.25), onStage)
-        if (result == null) onStage("GMI_FALLBACK", 1L)
+        val result = prepareSmtGmi(lp, basis, point, context, solveContext(), stop.shorten(0.25))
         return result
     }
 
@@ -1240,34 +881,23 @@ internal class IncrementalLiraCore(
         trial: SmtGmiFeasibility.Trial,
         context: SearchContext,
         stop: ExecutionControl,
-        onStage: (String, Long) -> Unit = { _, _ -> },
     ): SmtGmiFeasibility.Decision? {
         val gate = gmiTrialGate ?: return null
         if (stop() || !context.executionControls.canCommitDecision()) return null
-        if (!gate.shouldRun(0)) {
-            onStage("GMI_TRIAL_BACKOFF", 1L)
-            return null
-        }
+        if (!gate.shouldRun(0)) return null
         val decision = trial.solve()
         gate.record(0, productive = decision != null)
         return decision
     }
-
-    fun recordGmiTrialProductive(productive: Boolean) {
-        gmiTrialGate?.record(0, productive = productive)
-    }
-
-    fun shouldRunGmiTrial(): Boolean = gmiTrialGate?.shouldRun(0) == true
 
     // One-shot tableau GMI separation and gated trial for incremental callers.
     fun tryTableauGmi(
         context: SearchContext,
         point: List<BigFraction>,
         stop: ExecutionControl,
-        onStage: (String, Long) -> Unit = { _, _ -> },
-    ): SmtGmiFeasibility.Decision? = when (val prepared = prepareCompleteGmi(context, point, stop, onStage)) {
+    ): SmtGmiFeasibility.Decision? = when (val prepared = prepareCompleteGmi(context, point, stop)) {
         is SmtGmiFeasibility.Decision -> prepared
-        is SmtGmiFeasibility.Trial -> runGmiTrial(prepared, context, stop, onStage)
+        is SmtGmiFeasibility.Trial -> runGmiTrial(prepared, context, stop)
         null -> null
     }
 
@@ -1275,8 +905,7 @@ internal class IncrementalLiraCore(
         columns: Int,
         rows: List<ExactRationalInequality>,
         stop: ExecutionControl,
-        onStage: (String) -> Unit = {},
-    ): List<BigFraction>? = completeMixedRealComponents(columns, rows, completionBudget, stop, onStage)
+    ): List<BigFraction>? = completeMixedRealComponents(columns, rows, completionBudget, stop)
 
     // Recover an exact mixed witness, relaxation point, explained conflict, or integer split from
     // the retained optimal float LP primal when exact LP reconstruction declined.
@@ -1284,8 +913,6 @@ internal class IncrementalLiraCore(
         rows: List<ExactRationalInequality>,
         context: SearchContext,
         stop: ExecutionControl,
-        onStage: (String) -> Unit = {},
-        fallbackPremises: (() -> SearchAtomPremise?)? = null,
     ): MixedRecoveryOutcome {
         val retained = floatCandidate ?: return MixedRecoveryOutcome.Unavailable
         floatCandidate = null
@@ -1297,16 +924,15 @@ internal class IncrementalLiraCore(
             compactPrimal,
             rows,
             stop,
-            onStage = onStage,
-            realCompletion = { cols, residual, token -> completeReals(cols, residual, token, onStage) },
+            realCompletion = { cols, residual, token -> completeReals(cols, residual, token) },
             onRefuted = { refuted = it },
         )
         if (completed != null) {
             return MixedRecoveryOutcome.FoundPoint(compactToStructural(completed))
         }
         refuted?.let { guess ->
-            refutedLeaf(guess, rows, context, stop, fallbackPremises)?.let { conflict ->
-                return MixedRecoveryOutcome.Conflict(conflict.explanation, "INTEGER_GUESS_CONFLICT")
+            refutedLeaf(guess, rows, context, stop)?.let { conflict ->
+                return MixedRecoveryOutcome.Conflict(conflict.explanation)
             }
         }
         if (!stop()) {
@@ -1316,11 +942,10 @@ internal class IncrementalLiraCore(
                 compactPrimal,
                 rows,
                 stop,
-                onStage,
             ) { contradiction = it }
             contradiction?.let { guess ->
-                refutedLeaf(guess, rows, context, stop, fallbackPremises)?.let { conflict ->
-                    return MixedRecoveryOutcome.Conflict(conflict.explanation, "RELAXATION_CONFLICT")
+                refutedLeaf(guess, rows, context, stop)?.let { conflict ->
+                    return MixedRecoveryOutcome.Conflict(conflict.explanation)
                 }
             }
             if (relaxed != null) {
@@ -1329,7 +954,7 @@ internal class IncrementalLiraCore(
         }
         val activeRefuted = refuted
         if (activeRefuted != null && !stop()) {
-            excludeGuess(activeRefuted, context, onStage)?.let { split ->
+            excludeGuess(activeRefuted, context)?.let { split ->
                 return MixedRecoveryOutcome.Split(split)
             }
         }
@@ -1343,7 +968,6 @@ internal class IncrementalLiraCore(
         rows: List<ExactRationalInequality>,
         context: SearchContext,
         stop: ExecutionControl,
-        fallbackPremises: (() -> SearchAtomPremise?)? = null,
     ): ComponentCheck.Infeasible? {
         val state = lp.state ?: return null
         val arithmetic = MixedPointArithmetic(stop)
@@ -1380,7 +1004,7 @@ internal class IncrementalLiraCore(
         } else {
             null
         }
-        val explanation = direct ?: fallbackPremises?.invoke()?.let(context::explainAtoms)
+        val explanation = direct ?: explainAllActivePremises(context)
         return ComponentCheck.Infeasible(explanation)
     }
 
@@ -1389,7 +1013,6 @@ internal class IncrementalLiraCore(
     private fun excludeGuess(
         refuted: RefutedIntegerGuess,
         context: SearchContext,
-        onStage: (String) -> Unit,
     ): List<SearchDecision>? {
         val state = lp.state ?: return null
         if (!context.executionControls.canCommitDecision()) return null
@@ -1405,7 +1028,6 @@ internal class IncrementalLiraCore(
             val threshold = if (decreasing) value - BigFraction.ONE else value
             if ((lower != null && threshold < lower) || (upper != null && threshold >= upper)) continue
             val split = splitInteger(intVar, threshold, context) ?: return null
-            onStage("INTEGER_GUESS_SPLIT")
             return if (decreasing) split else split.reversed()
         }
         return null
@@ -1502,16 +1124,11 @@ internal class IncrementalLiraCore(
         if (compact < realVarCount) realColumns[compact] else intColumns[compact - realVarCount]
 
     private fun compactRowToStructural(row: ExactRationalInequality): ExactRationalInequality {
-        if (marginPosition != MarginPosition.Leading) return row
         val terms = row.columns.indices.associate { compactToStructuralColumn(row.columns[it]) to row.coefficients[it] }
         return exactRow(terms, row.rhs, row.strict)
     }
 
     private fun structuralFloatToCompact(primal: DoubleArray): DoubleArray {
-        if (marginPosition != MarginPosition.Leading) {
-            val total = realVarCount + intVarCount
-            return if (primal.size == total) primal else primal.copyOf(total)
-        }
         val compact = DoubleArray(realVarCount + intVarCount)
         for (r in 0 until realVarCount) compact[r] = primal[realColumns[r]]
         for (i in 0 until intVarCount) compact[realVarCount + i] = primal[intColumns[i]]
@@ -1519,9 +1136,8 @@ internal class IncrementalLiraCore(
     }
 
     private fun compactToStructural(compact: List<BigFraction>): List<BigFraction> {
-        if (marginPosition == MarginPosition.None) return compact
         val structural = MutableList(declaredBounds.size) { BigFraction.ZERO }
-        if (usesStrictMargin) structural[marginColumnIndex] = BigFraction.ONE
+        structural[LIRA_MARGIN_COLUMN] = BigFraction.ONE
         for (r in 0 until realVarCount) structural[realColumns[r]] = compact[r]
         for (i in 0 until intVarCount) structural[intColumns[i]] = compact[realVarCount + i]
         return structural
@@ -1537,7 +1153,7 @@ internal class IncrementalLiraCore(
             ExactLiraReduction.Infeasible -> LatticeReductionOutcome.Infeasible(explainAllActivePremises(context))
             ExactLiraReduction.Interrupted -> LatticeReductionOutcome.Unavailable
             is ExactLiraReduction.Bounded -> try {
-                val solved = reduction.solver.solve(SearchNode(), stop)
+                val solved = reduction.solver.solve(stop)
                 val outcome = if (solved is ExactReducedSearchResult.Split && !splits) {
                     LatticeReductionOutcome.Unavailable
                 } else {
@@ -1570,42 +1186,6 @@ internal class IncrementalLiraCore(
                 ?.let { LatticeReductionOutcome.Split(it) } ?: LatticeReductionOutcome.Unavailable
     }
 
-    // Advance a cached bounded reduction artefact against node and optional candidate,
-    // producing a split, feasible point, or explained conflict.
-    fun solveReducedLattice(
-        reduced: ExactLiraReduction.Bounded,
-        node: SearchNode,
-        candidate: List<BigFraction>?,
-        context: SearchContext,
-        stop: ExecutionControl,
-        explainInfeasible: () -> SearchExplanation?,
-        beforeSplit: () -> Boolean = { false },
-    ): LatticeReductionOutcome {
-        if (candidate != null) {
-            for (integer in 0 until reduced.system.integerColumns) {
-                if (!reduced.system.boundedColumn(reduced.system.realColumns + integer)) continue
-                val coefficients = reduced.system.transformedIntegerCoefficients(integer)
-                var value = BigFraction.ZERO
-                for (entry in coefficients.index.indices) {
-                    value += coefficients.value[entry].asFraction() *
-                        candidate[intColumns[coefficients.index[entry]]]
-                }
-                if (!value.isInteger) {
-                    if (beforeSplit()) return LatticeReductionOutcome.Unavailable
-                    val split = registeredReducedSplit(reduced.system, integer, value, context)
-                        ?: return LatticeReductionOutcome.Unavailable
-                    return LatticeReductionOutcome.Split(split)
-                }
-            }
-        }
-        val extension = (0 until reduced.system.realColumns + reduced.system.integerColumns)
-            .any { !reduced.system.boundedColumn(it) }
-        if (!extension) return LatticeReductionOutcome.Unavailable
-        val bounded = reduced.solver.solve(node, stop)
-        if (bounded is ExactReducedSearchResult.Split && beforeSplit()) return LatticeReductionOutcome.Unavailable
-        return latticeOutcome(bounded, reduced.system, context, explainInfeasible)
-    }
-
     fun satisfiesActiveStrict(point: List<BigFraction>): Boolean {
         for (row in unconditionalRows) {
             if (row.relation.strict && !relationSatisfied(row.relation, point)) return false
@@ -1622,7 +1202,7 @@ internal class IncrementalLiraCore(
     fun verifyPointOrViolatedDisequality(point: List<BigFraction>): PointVerificationResult {
         if (point.size < declaredBounds.size) return PointVerificationResult.Invalid
         for (col in 0 until declaredBounds.size) {
-            if (col == marginColumnIndex) continue
+            if (col == LIRA_MARGIN_COLUMN) continue
             val value = point[col]
             val bounds = declaredBounds[col]
             if (bounds.integral && !value.isInteger) return PointVerificationResult.Invalid
@@ -1682,7 +1262,7 @@ internal class IncrementalLiraCore(
             return false
         }
         if (lp.assertBounds(bounds) is LpBoundBatchResult.Declined) return false
-        if (strict && usesStrictMargin) activeStrictLevels.add(lp.state?.depth ?: 0)
+        if (strict) activeStrictLevels.add(lp.state?.depth ?: 0)
         return true
     }
 
@@ -1717,20 +1297,10 @@ internal class IncrementalLiraCore(
         premise: SearchAtomPremise,
     ): List<LpPremisedBound>? {
         val original = prepareBound(ordered, upper, threshold, strict, premise) ?: return null
-        if (!usesStrictMargin || !strict) return listOf(original)
+        if (!strict) return listOf(original)
         val interior = withMarginTerm(ordered, if (upper) BigFraction.ONE else BigFraction.MINUS_ONE)
         val interiorBound = prepareBound(interior, upper, threshold, strict = false, premise) ?: return null
         return listOf(original, interiorBound)
-    }
-
-    private fun resolveExistingColumn(slot: SmtTermSlot, state: LpExactState): Int? {
-        val ordered = slot.term.ordered
-        if (ordered.size == 1) return ordered.columnAt(0)
-        val cachedRow = slot.slackRowIndex
-        if (cachedRow >= 0) return state.model.n + cachedRow
-        val row = slackRowIndexByTerm[ordered] ?: return null
-        slot.slackRowIndex = row
-        return state.model.n + row
     }
 
     // The column of a term, which [defineRows] still has to add when the term is new.
@@ -1776,24 +1346,6 @@ internal class IncrementalLiraCore(
         undefinedRows.clear()
     }
 
-    private fun preparedAffineSlot(ordered: ExactOrderedTerms): SmtTermSlot? {
-        normalized[ordered]?.let { return it }
-        if (slackRowIndexByTerm.isEmpty() || ordered.size < 2) return null
-        val term = intern(ordered, declaredFixed)
-        val row = slackRowIndexByTerm[term.ordered] ?: return null
-        return SmtTermSlot(term).also {
-            it.slackRowIndex = row
-            normalized[ordered] = it
-        }
-    }
-
-    private fun affineColumn(slot: SmtTermSlot, state: LpExactState): Int? {
-        val row = slot.slackRowIndex.takeIf { it >= 0 }
-            ?: slackRowIndexByTerm[slot.term.ordered]?.also { slot.slackRowIndex = it }
-            ?: return null
-        return state.model.n + row
-    }
-
     private fun intern(ordered: ExactOrderedTerms, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm =
         intern(normalizeSmtTerm(ordered, fixed))
 
@@ -1834,9 +1386,6 @@ internal class IncrementalLiraCore(
 
     private class SmtTermSlot(val term: NormalizedSmtTerm) {
         var slackRowIndex: Int = -1
-        var inputLower: LpBoundAssertion? = null
-        var inputUpper: LpBoundAssertion? = null
-        var inputSides: List<PartialLinearSide?>? = null
     }
 }
 
@@ -1856,5 +1405,3 @@ private fun IntArrayList.dropAbove(level: Int): Boolean {
     while (size > 0 && this[size - 1] > level) truncateTo(size - 1)
     return size < before
 }
-
-private val EMPTY_AFFINE_INPUTS: List<PartialLinearSide?> = listOf(null, null)

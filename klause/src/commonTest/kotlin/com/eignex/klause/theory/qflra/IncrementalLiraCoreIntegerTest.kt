@@ -40,7 +40,7 @@ class IncrementalLiraCoreIntegerTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addIntVariable()
             val y = core.addIntVariable()
             val z = core.addIntVariable()

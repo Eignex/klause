@@ -262,40 +262,13 @@ class DifferenceEngineTest {
         assertTrue(x1 - x0 != BigFraction.of(1L, 2L))
     }
 
-    private fun integerEngineOf(vararg edges: DifferenceEdge): Pair<DifferenceFragment, DifferenceEngine> {
-        val fragment = DifferenceFragment(edges.asList())
-        val engine = assertNotNull(DifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
-        return fragment to engine
-    }
-
-    @Test
-    fun `integer witnesses should be integral and satisfy cycles with incoming paths`() {
-        for (returnWeight in listOf(2L, 3L)) {
-            val (fragment, engine) = integerEngineOf(
-                DifferenceEdge(3, 2, -4L),
-                DifferenceEdge(2, 0, -3L),
-                DifferenceEdge(0, 1, -2L),
-                DifferenceEdge(1, 0, returnWeight),
-            )
-            for (edge in fragment.edges.indices) {
-                assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
-            }
-
-            val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
-
-            assertTrue(witness.all { it.isInteger })
-            for (edge in fragment.edges) {
-                val difference = witness[fragment.nodeOf(edge.target)] - witness[fragment.nodeOf(edge.source)]
-                assertTrue(difference <= BigFraction.ofLong(edge.bound))
-            }
-        }
-    }
-
     @Test
     fun `a negative cycle should be named without the edges beside it`() {
-        val (_, engine) = integerEngineOf(
-            DifferenceEdge(3, 2, -4L), DifferenceEdge(0, 1, -2L), DifferenceEdge(1, 0, 1L),
-        )
+        val (_, engine) = engineOf(listOf(
+            RealDifferenceEdge(3, 2, BigFraction.ofLong(-4L)),
+            RealDifferenceEdge(0, 1, BigFraction.ofLong(-2L)),
+            RealDifferenceEdge(1, 0, BigFraction.ofLong(1L)),
+        ))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
 
@@ -306,10 +279,12 @@ class DifferenceEngineTest {
 
     @Test
     fun `extreme integer bounds should not wrap into a false conflict`() {
-        val (fragment, engine) = integerEngineOf(
-            DifferenceEdge(0, 1, Long.MIN_VALUE), DifferenceEdge(1, 2, Long.MIN_VALUE),
-            DifferenceEdge(1, 0, Long.MAX_VALUE), DifferenceEdge(2, 1, Long.MAX_VALUE),
-        )
+        val (fragment, engine) = engineOf(listOf(
+            RealDifferenceEdge(0, 1, BigFraction.ofLong(Long.MIN_VALUE)),
+            RealDifferenceEdge(1, 2, BigFraction.ofLong(Long.MIN_VALUE)),
+            RealDifferenceEdge(1, 0, BigFraction.ofLong(Long.MAX_VALUE)),
+            RealDifferenceEdge(2, 1, BigFraction.ofLong(Long.MAX_VALUE)),
+        ))
         assertNull(fragment.longScale())
         for (edge in 0..1) {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
@@ -323,30 +298,12 @@ class DifferenceEngineTest {
     }
 
     @Test
-    fun `a later engine should accept the edges its predecessor satisfied`() {
-        val edges = listOf(DifferenceEdge(0, 1, -2L), DifferenceEdge(1, 2, -3L))
-        val (_, prior) = integerEngineOf(*edges.toTypedArray())
-        for (edge in edges.indices) {
-            assertIs<DifferenceActivation.Consistent>(prior.activateEdge(edge, 0, ExecutionControl.Never))
-        }
-        val extended = DifferenceFragment(edges + DifferenceEdge(2, 0, 4L))
-
-        val engine = assertNotNull(
-            DifferenceEngine.create(extended, extended.longScale(), ExecutionControl.Never, prior),
-        )
-
-        assertFalse(engine.isActive(0))
-        for (edge in edges.indices) {
-            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
-        }
-        assertIs<DifferenceActivation.Conflict>(engine.activateEdge(2, 0, ExecutionControl.Never))
-    }
-
-    @Test
     fun `a cancelled path query should withhold a previously completed path`() {
-        val (_, engine) = integerEngineOf(
-            DifferenceEdge(0, 1, -2L), DifferenceEdge(1, 2, -3L), DifferenceEdge(2, 0, 4L),
-        )
+        val (_, engine) = engineOf(listOf(
+            RealDifferenceEdge(0, 1, BigFraction.ofLong(-2L)),
+            RealDifferenceEdge(1, 2, BigFraction.ofLong(-3L)),
+            RealDifferenceEdge(2, 0, BigFraction.ofLong(4L)),
+        ))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
         val paths = DifferencePathScratch(engine.numNodes)

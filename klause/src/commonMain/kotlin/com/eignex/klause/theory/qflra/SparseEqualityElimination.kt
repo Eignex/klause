@@ -145,7 +145,6 @@ internal class SparseEqualityEliminator(
     private val elimination: EqualityElimination,
     private val work: MixedPointArithmetic,
     private val stop: ExecutionControl,
-    private val onStage: ((String) -> Unit)? = null,
     private val pivotsOnly: Boolean = false,
 ) {
     private val heap = IntMinHeap()
@@ -181,7 +180,6 @@ internal class SparseEqualityEliminator(
         val commitWork = (coefficients.size.toLong() + 1L) * (sortLogWeight(coefficients.size) + 1L)
         if (stop.stoppedAfter(commitWork)) return EliminationOutcome.DECLINED
         elimination.add(pivot, EliminatedEquality(exactRow(coefficients, bound), equality, steps))
-        onStage?.invoke("RECOVERY_EQUALITY_PIVOT")
         return EliminationOutcome.PIVOT
     }
 
