@@ -14,7 +14,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class AttachedParityTest {
+class AttachedParitiesTest {
     private fun xorSystem(a: Int, b: Int, c: Int, rhs: Int = 0): GaussianXor {
         val seed = AffineXorSeed(
             variables = intArrayOf(a, b, c),
