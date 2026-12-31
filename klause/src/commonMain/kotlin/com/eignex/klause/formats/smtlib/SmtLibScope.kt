@@ -487,7 +487,7 @@ internal class SmtLibScope(
                         hasBitVector = true
                         values.addLast(SmtSort.BitVector(width))
                     } else if (combine) {
-                        val args = List(node.items.size - 1) { values.removeLast() }.reversed()
+                        val args = values.popArguments(node.items.size - 1)
                         val alias = sortAliases[head]
                         values.addLast(when {
                             head == "Array" -> SmtSort.Array(args[0], args[1])
@@ -502,13 +502,16 @@ internal class SmtLibScope(
                         val arity = if (head == "Array") 2 else sortAliases[head]?.parameters?.size ?: freeSorts[head]
                         if (arity == null || node.items.size != arity + 1) smtUnsupported("invalid source sort '$head'")
                         work.addLast(node to true)
-                        for (argument in node.items.drop(1).asReversed()) work.addLast(argument to false)
+                        for (i in node.items.lastIndex downTo 1) work.addLast(node.items[i] to false)
                     }
                 }
             }
         }
         return values.single()
     }
+
+    private fun <T> ArrayDeque<T>.popArguments(count: Int): List<T> =
+        MutableList(count) { removeLast() }.apply { reverse() }
 
     private fun aliasParameter() = SmtSort.Uninterpreted(generateSequence {
         cancellation.polynomialSourceCheckpoint(1)
@@ -537,7 +540,9 @@ internal class SmtLibScope(
             if (stack.isEmpty()) localStacks.remove(name)
         }
         work.addLast(Frame.Evaluate(root))
-        fun pop(count: Int): List<Int> = List(count) { values.removeLast() }.reversed()
+        fun pushArguments(items: List<SExpr>, start: Int) {
+            for (i in items.lastIndex downTo start) work.addLast(Frame.Evaluate(items[i]))
+        }
         while (work.isNotEmpty()) {
             cancellation.polynomialSourceCheckpoint(1)
             val frame = work.removeLast()
@@ -571,9 +576,7 @@ internal class SmtLibScope(
                             work.addLast(if (tester) Frame.Combine(indexed.polynomialName(2), node.items.size - 1,
                                 null, qualification, tester = true)
                             else Frame.Combine("($key)", node.items.size - 1, null, qualification, indexed))
-                            for (argument in node.items.drop(1).asReversed()) {
-                                work.addLast(Frame.Evaluate(argument))
-                            }
+                            pushArguments(node.items, 1)
                             continue
                         }
                         val syntax = (selected as? SExpr.Atom)?.text ?: return null
@@ -640,17 +643,13 @@ internal class SmtLibScope(
                             val arguments = ArrayList<SExpr>()
                             val names = bindingNames(bindings) { arguments += it } ?: return null
                             work.addLast(Frame.Let(names, node.items[2]))
-                            for (argument in arguments.asReversed()) {
-                                work.addLast(Frame.Evaluate(argument))
-                            }
+                            pushArguments(arguments, 0)
                         } else {
                             val name = smtSymbol(head)
                             if (name in localStacks) return null
                             val signature = lookupGlobal(name)
                             work.addLast(Frame.Combine(head, node.items.size - 1, signature, qualification))
-                            for (argument in node.items.drop(1).asReversed()) {
-                                work.addLast(Frame.Evaluate(argument))
-                            }
+                            pushArguments(node.items, 1)
                         }
                     }
                 }
@@ -663,7 +662,7 @@ internal class SmtLibScope(
                     resultSorts!![SmtExpressionIdentity(frame.expression)] = result
                 }
                 is Frame.Let -> {
-                    val boundNodes = pop(frame.names.size)
+                    val boundNodes = values.popArguments(frame.names.size)
                     work.addLast(Frame.PopLocals(frame.names))
                     for (index in frame.names.indices) pushLocal(frame.names[index], boundNodes[index])
                     work.addLast(Frame.Evaluate(frame.body))
@@ -704,7 +703,7 @@ internal class SmtLibScope(
                     }
                 }
                 is Frame.MatchResult -> {
-                    val branches = pop(frame.cases.size)
+                    val branches = values.popArguments(frame.cases.size)
                     val sorts = branches.map(::nodeSort)
                     val result = if (sorts.all { it == sorts[0] }) sorts[0] else numericSmtResult(sorts) ?: return null
                     val instance = datatypes.instance(nodeSort(frame.scrutinee)) ?: return null
@@ -718,7 +717,7 @@ internal class SmtLibScope(
                     values.addLast(branch)
                 }
                 is Frame.Combine -> {
-                    val arguments = pop(frame.count)
+                    val arguments = values.popArguments(frame.count)
                     val args = arguments.map(::nodeSort)
                     val signature = frame.signature
                     val datatype = if (signature == null && frame.indexed == null)
