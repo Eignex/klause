@@ -720,7 +720,7 @@ class CongruenceClosureComponent : SearchComponent {
         val oldDiseqSizeB = diseqsB.size
         return mergeDiseqs.transfer(diseqsA, context) { idx ->
             val diseq = eqWatches[idx]
-            if (cc.areEqual(diseq.lhs, diseq.rhs)) {
+            if (cc.find(diseq.rhs) == repB && cc.find(diseq.lhs) == repB) {
                 buildDiseqConflict(diseq)
             } else {
                 if (diseqsB.size == oldDiseqSizeB) {
