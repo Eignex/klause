@@ -1,9 +1,7 @@
 package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.bnb.BnbBoundChange
-import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
-import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbLpAdapter
@@ -88,7 +86,7 @@ internal class NumericalLinearAdapter(
         return BnbPropagationOutcome.Consistent()
     }
 
-    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? {
         val condition = conditionOf(node)
         val open = booleans.firstOrNull { !condition.bools.containsKey(it) } ?: return null
         fun child(value: Boolean) = BnbBranchChild(
@@ -97,7 +95,7 @@ internal class NumericalLinearAdapter(
             branchColumn = open,
             branchUpper = !value,
         )
-        return BnbBranch(listOf(child(false), child(true)), BnbBranchSource.ADAPTER, open)
+        return listOf(child(false), child(true))
     }
 
     override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult {
@@ -157,7 +155,7 @@ internal class NumericalLinearAdapter(
         node: BnbNode,
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
-    ): BnbBranch? = search.splitUnboundedForBnb(conditionOf(node), result, stop)?.also { splits++ }
+    ): List<BnbBranchChild>? = search.splitUnboundedForBnb(conditionOf(node), result, stop)?.also { splits++ }
 
     override fun createIntegerChildren(
         node: BnbNode,
@@ -173,10 +171,10 @@ internal class NumericalLinearAdapter(
         )
     }
 
-    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
-        if (children.isEmpty()) return
-        pending += children.size - 1L
-        retained += children.size.toLong()
+    override fun onNodeSplit(node: BnbNode, childCount: Int) {
+        if (childCount == 0) return
+        pending += childCount - 1L
+        retained += childCount.toLong()
         peakPending = maxOf(peakPending, pending)
     }
 

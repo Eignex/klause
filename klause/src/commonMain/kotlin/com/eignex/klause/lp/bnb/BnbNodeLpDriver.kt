@@ -132,14 +132,9 @@ internal class BnbNodeLpDriver(
 
     // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
     // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    fun syncTo(
-        target: BnbNode,
-        extraBounds: List<BnbBoundChange> = emptyList(),
-        extraRows: List<BnbLocalRow> = emptyList(),
-        stop: ExecutionControl = ExecutionControl.Never,
-    ): Boolean? {
-        if (hasPendingFloat(target) && extraBounds.isEmpty() && extraRows.isEmpty()) return true
+    @Suppress("CyclomaticComplexMethod")
+    fun syncTo(target: BnbNode, stop: ExecutionControl = ExecutionControl.Never): Boolean? {
+        if (hasPendingFloat(target)) return true
         clearPendingFloat()
         var popLevels = 0
         var lcaDepth = 0
@@ -186,64 +181,57 @@ internal class BnbNodeLpDriver(
             if (step.depth > solver.state.depth && !solver.push(stop)) {
                 null
             } else {
-                applyNodeEdits(step.boundChanges, step.localRows, stop)
+                applyBounds(step.boundChanges, stop)
             }
         }
         if (synced != true) return synced
-        if (extraBounds.isNotEmpty() || extraRows.isNotEmpty()) {
-            val applied = applyNodeEdits(extraBounds, extraRows, stop)
-            if (applied != true) return applied
-        }
         return solver.state.conflict == null
     }
 
-    // Apply additional tightened bounds or local rows at the currently synced node's scope.
-    fun applyNodeEdits(
-        boundChanges: List<BnbBoundChange>,
-        localRows: List<BnbLocalRow>,
-        stop: ExecutionControl,
-    ): Boolean? {
-        if (boundChanges.isNotEmpty() || localRows.isNotEmpty()) clearPendingFloat()
-        if (boundChanges.isNotEmpty()) {
-            when (solver.assertBounds(buildBoundAssertions(boundChanges), stop)) {
-                is LpBoundBatchResult.Declined -> return null
-                is LpBoundBatchResult.Conflict -> return false
-                is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return false
+    fun applyBounds(boundChanges: List<BnbBoundChange>, stop: ExecutionControl): Boolean? {
+        if (boundChanges.isEmpty()) return solver.state.conflict == null
+        clearPendingFloat()
+        return when (solver.assertBounds(buildBoundAssertions(boundChanges), stop)) {
+            is LpBoundBatchResult.Declined -> null
+            is LpBoundBatchResult.Conflict -> false
+            is LpBoundBatchResult.Applied -> solver.state.conflict == null
+        }
+    }
+
+    fun applyRows(localRows: List<BnbLocalRow>, stop: ExecutionControl): Boolean? {
+        if (localRows.isEmpty()) return solver.state.conflict == null
+        clearPendingFloat()
+        val stamped = stampRows(localRows)
+        var permanentIds: HashSet<Long>? = null
+        for (i in localRows.indices) {
+            if (localRows[i].permanent) {
+                val set = permanentIds ?: HashSet<Long>().also { permanentIds = it }
+                set.add(stamped[i].id)
             }
         }
-        if (localRows.isNotEmpty()) {
-            val stamped = stampRows(localRows)
-            var permanentIds: HashSet<Long>? = null
-            for (i in localRows.indices) {
-                if (localRows[i].permanent) {
-                    val set = permanentIds ?: HashSet<Long>().also { permanentIds = it }
-                    set.add(stamped[i].id)
-                }
-            }
-            if (!solver.append(
-                    emptyList(),
-                    stamped,
-                    scoped = true,
-                    token = stop,
-                    permanentRows = permanentIds ?: emptySet(),
-                )
-            ) {
-                return null
-            }
-            // Monolithic LpScopedSolver.append extends and factorizes the live retained basis once via
-            // prepareBasis; keep live-reuse tracking so the subsequent solve avoids a redundant refactor.
-            if (!liveBasisReusable || !solver.hasRetainedFactors || solver.componentOwnerIdentity != null) {
-                forgetLiveBasis()
-            }
-            val depth = solver.state.depth
-            for (i in localRows.indices) {
-                val origin = localRows[i].origin ?: continue
-                val id = stamped[i].id
-                localRowOrigins.put(id, origin)
-                if (!localRows[i].permanent) {
-                    scopedOriginDepths.add(depth)
-                    scopedOriginIds.add(id)
-                }
+        if (!solver.append(
+                emptyList(),
+                stamped,
+                scoped = true,
+                token = stop,
+                permanentRows = permanentIds ?: emptySet(),
+            )
+        ) {
+            return null
+        }
+        // Monolithic LpScopedSolver.append extends and factorizes the live retained basis once via
+        // prepareBasis; keep live-reuse tracking so the subsequent solve avoids a redundant refactor.
+        if (!liveBasisReusable || !solver.hasRetainedFactors || solver.componentOwnerIdentity != null) {
+            forgetLiveBasis()
+        }
+        val depth = solver.state.depth
+        for (i in localRows.indices) {
+            val origin = localRows[i].origin ?: continue
+            val id = stamped[i].id
+            localRowOrigins.put(id, origin)
+            if (!localRows[i].permanent) {
+                scopedOriginDepths.add(depth)
+                scopedOriginIds.add(id)
             }
         }
         return solver.state.conflict == null

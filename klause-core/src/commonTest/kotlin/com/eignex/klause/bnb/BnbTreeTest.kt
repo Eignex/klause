@@ -16,9 +16,7 @@ class BnbTreeTest {
     ) = BnbNode(
         id = id,
         parent = null,
-        depth = 1,
         boundChanges = emptyList(),
-        localRows = emptyList(),
         dualBound = bound,
         exactDualBound = exactBound,
         warmBasis = null,

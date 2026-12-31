@@ -37,16 +37,8 @@ sealed interface BnbClaimResult {
 // LU factorization, and CP trail private.
 @InternalKlauseApi
 class BnbSharedTree(
-    dfsTieBreak: Boolean = false,
-    reliabilityThreshold: Int = 8,
-    integralityTolerance: Double = 0.0,
-    private val boundPruningTolerance: Double = 0.0,
+    val config: BnbConfig = BnbConfig(),
     val concurrent: Boolean = false,
-    val pseudocosts: PseudocostStore = PseudocostStore(
-        reliabilityThreshold,
-        integralityTolerance,
-        Mutex(concurrent),
-    ),
     private val onTerminal: (() -> Unit)? = null,
 ) {
     @InternalKlauseApi
@@ -76,7 +68,9 @@ class BnbSharedTree(
     }
 
     private val lock: Mutex = Mutex(concurrent)
-    val tree = BnbTree(dfsTieBreak)
+    val pseudocosts = PseudocostStore(config.integralityTolerance, Mutex(concurrent))
+    private val boundPruningTolerance = config.boundPruningTolerance
+    val tree = BnbTree(config.dfsTieBreak)
 
     private var rootInitialized: Boolean = false
     private var nextSlotId: Int = 0
@@ -107,7 +101,6 @@ class BnbSharedTree(
     val incumbentWitness: Any? get() = lock.guarded { _incumbentWitness }
     val terminal: BnbTerminal? get() = lock.guarded { _terminal }
     val globalDualBound: Double get() = lock.guarded { tree.globalDualBound }
-    val globalExactDualBound: BigFraction? get() = lock.guarded { tree.globalExactDualBound }
     val openCount: Int get() = lock.guarded { tree.openCount }
     val pendingNodes: Long get() = lock.guarded { tree.openCount.toLong() + pendingPlungeCount }
     val hasPendingPlunge: Boolean get() = lock.guarded { pendingPlungeCount != 0 }
@@ -241,7 +234,7 @@ class BnbSharedTree(
         exactObjective: BigFraction?,
         witness: Any,
         adapter: BnbNodeAdapter,
-        onPruned: (BnbNode, Boolean, Double, BigFraction?) -> Unit,
+        stats: BnbStats,
     ): Boolean {
         val accepted = lock.guarded {
             val better = when {
@@ -259,7 +252,7 @@ class BnbSharedTree(
         if (!accepted) return false
         adapter.onIncumbentFound(objective, exactObjective, witness)
         val info = effectiveCutoffInfo(adapter)
-        val pruned = pruneOpenTree(info, adapter, onPruned)
+        val pruned = pruneOpenTree(info, adapter, stats)
         if (pruned > 0) refreshDualBound(adapter)
         return true
     }
@@ -290,10 +283,10 @@ class BnbSharedTree(
     fun pruneOpenTree(
         info: BnbCutoffInfo,
         adapter: BnbNodeAdapter,
-        onPruned: (node: BnbNode, viaGapOnly: Boolean, bound: Double, exactBound: BigFraction?) -> Unit,
+        stats: BnbStats,
     ): Int {
         if (!info.cutoff.isFinite() && info.exactCutoff == null) return 0
-        val prunedNodes = ArrayList<Pair<BnbNode, Boolean>>()
+        val prunedNodes = ArrayList<BnbNode>()
         fun dominated(node: BnbNode): Boolean = isBoundPruned(
             node.dualBound, node.exactDualBound, info.cutoff, info.exactCutoff, boundPruningTolerance,
         )
@@ -311,12 +304,13 @@ class BnbSharedTree(
                 onPruned = { node ->
                     val viaGapOnly = !dominated(node)
                     recordPruneLocked(info, node.dualBound, node.exactDualBound, viaGapOnly)
-                    prunedNodes.add(node to viaGapOnly)
+                    prunedNodes.add(node)
                 },
             )
         }
-        for ((node, viaGapOnly) in prunedNodes) {
-            onPruned(node, viaGapOnly, node.dualBound, node.exactDualBound)
+        for (node in prunedNodes) {
+            stats.prunedByCutoffBeforeSolve++
+            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
         }
         return prunedNodes.size
     }
@@ -446,10 +440,7 @@ class BnbSharedTree(
                 ),
                 gapClosed = gapPruneBeatsIncumbent() || gapClosedNow,
             )
-            _terminal = result
-            clearOpenFrontierLocked()
-            onTerminal?.invoke()
-            result
+            finishLocked(result, clearFrontier = true)
         }
     }
 
@@ -485,12 +476,7 @@ class BnbSharedTree(
 
     fun finishDirect(result: BnbTerminal): BnbTerminal = lock.guarded {
         _terminal?.let { return@guarded it }
-        _terminal = result
-        if (result !is BnbTerminal.Stopped) {
-            clearOpenFrontierLocked()
-        }
-        onTerminal?.invoke()
-        result
+        finishLocked(result, clearFrontier = result !is BnbTerminal.Stopped)
     }
 
     fun finishExhausted(adapter: BnbNodeAdapter): BnbTerminal {
@@ -561,17 +547,24 @@ class BnbSharedTree(
             }
             else -> BnbTerminal.Infeasible
         }
-        _terminal = result
-        onTerminal?.invoke()
-        return result
+        return finishLocked(result, clearFrontier = false)
+    }
+
+    fun budgetTerminal(): BnbTerminal.Stopped = lock.guarded {
+        stoppedAt(TerminationReason.BudgetExhausted, tree.globalDualBound, tree.globalExactDualBound)
     }
 
     fun finishStopped(reason: TerminationReason): BnbTerminal = lock.guarded {
         _terminal?.let { return@guarded it }
         val result = stoppedAt(reason, tree.globalDualBound, tree.globalExactDualBound)
+        finishLocked(result, clearFrontier = false)
+    }
+
+    private fun finishLocked(result: BnbTerminal, clearFrontier: Boolean): BnbTerminal {
         _terminal = result
+        if (clearFrontier) clearOpenFrontierLocked()
         onTerminal?.invoke()
-        result
+        return result
     }
 
     private fun clearOpenFrontierLocked() {

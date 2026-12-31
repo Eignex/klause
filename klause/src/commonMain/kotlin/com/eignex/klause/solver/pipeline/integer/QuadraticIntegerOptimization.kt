@@ -4,9 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
-import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
-import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbIncumbentCheck
@@ -378,7 +376,7 @@ internal class QuadraticIntegerOptimization(
             return BnbPropagationOutcome.Consistent()
         }
 
-        override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+        override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? {
             val state = node.state
             val condition = state.condition
             val guard = relevantBooleans.firstOrNull { it !in condition.bools } ?: return null
@@ -536,9 +534,8 @@ internal class QuadraticIntegerOptimization(
             return id to (if (atLower) point.num else point.num - BIG_ONE)
         }
 
-        private fun branch(proof: SourceDerivation?, conditions: List<PolynomialCondition>) = BnbBranch(
-            conditions.map { BnbBranchChild(adapterState = IntegerNode(it, proof)) }, BnbBranchSource.ADAPTER,
-        )
+        private fun branch(proof: SourceDerivation?, conditions: List<PolynomialCondition>) =
+            conditions.map { BnbBranchChild(adapterState = IntegerNode(it, proof)) }
 
         // The ledger holds what the branch is worth, so the tree has nothing left in it.
         private fun closed(
@@ -573,7 +570,7 @@ internal class QuadraticIntegerOptimization(
             leave(node)
         }
 
-        override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) = leave(node)
+        override fun onNodeSplit(node: BnbNode, childCount: Int) = leave(node)
 
         // A decision is charged once its node is done, so the last permitted one still counts.
         private fun leave(node: BnbNode) {

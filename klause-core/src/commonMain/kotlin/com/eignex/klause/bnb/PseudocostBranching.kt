@@ -21,7 +21,6 @@ import kotlin.math.min
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
 @InternalKlauseApi
 class PseudocostStore(
-    val reliabilityThreshold: Int = 4,
     private val integralityTolerance: Double = 0.0,
     private val lock: Mutex = Mutex(false),
 ) {
@@ -66,10 +65,6 @@ class PseudocostStore(
         down.observations(column) > 0 || up.observations(column) > 0
     }
 
-    fun isReliable(column: Int): Boolean = lock.guarded {
-        down.observations(column) >= reliabilityThreshold && up.observations(column) >= reliabilityThreshold
-    }
-
     fun globalAvgDown(): Double = lock.guarded { down.average() }
     fun globalAvgUp(): Double = lock.guarded { up.average() }
     fun pseudocostDown(column: Int): Double = lock.guarded { down.pseudocost(column) }
@@ -111,7 +106,6 @@ sealed interface BranchSelection {
     data class DomainTightening(
         val boundChanges: List<BnbBoundChange>,
         val nodeInfeasible: Boolean,
-        val fallbackSplit: Split? = null,
     ) : BranchSelection
 
     @InternalKlauseApi
@@ -307,13 +301,15 @@ class ReliabilityBrancher(
             }
         }
 
+        if (tightenings.isNotEmpty()) return BranchSelection.DomainTightening(tightenings, nodeInfeasible = false)
+
         val bestIdx = selectBestCandidate(order, estScores, fractions, probed, reliable, hasHist)
         val chosenSource = when {
             probed[bestIdx] -> BnbBranchSource.PROBE
             reliable[bestIdx] || hasHist[bestIdx] -> BnbBranchSource.PSEUDOCOST
             else -> BnbBranchSource.FALLBACK
         }
-        val split = BranchSelection.Split(
+        return BranchSelection.Split(
             column = candidates[bestIdx],
             floorValue = floorLongs[bestIdx],
             fraction = fractions[bestIdx],
@@ -321,16 +317,6 @@ class ReliabilityBrancher(
             upGain = upGains[bestIdx],
             source = chosenSource,
         )
-
-        if (tightenings.isNotEmpty()) {
-            return BranchSelection.DomainTightening(
-                boundChanges = tightenings,
-                nodeInfeasible = false,
-                fallbackSplit = split,
-            )
-        }
-
-        return split
     }
 
     private class ProbeLimits(

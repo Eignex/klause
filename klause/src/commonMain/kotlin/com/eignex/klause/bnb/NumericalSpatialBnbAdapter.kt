@@ -248,17 +248,17 @@ internal class NumericalSpatialBnbAdapter(
         }
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         if (estimatorRows.isNotEmpty()) {
-            driver.applyNodeEdits(emptyList(), estimatorRows, stop).lpRejection(stop)?.let { return it }
+            driver.applyRows(estimatorRows, stop).lpRejection(stop)?.let { return it }
         }
         commitSyncedState(driver.solver.state.depth, refreshedCols, activated)
-        return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows, dualBoundCap)
+        return BnbPropagationOutcome.Consistent(extraBounds, dualBoundCap)
     }
 
     private fun applyBounds(changes: List<BnbBoundChange>, stop: ExecutionControl): BnbPropagationOutcome? {
         if (changes.isEmpty()) return null
         val pinned = if (session == null) true else applyBoundsToCp(session, changes)
         return when (pinned) {
-            true -> driver.applyNodeEdits(changes, emptyList(), stop).lpRejection(stop)
+            true -> driver.applyBounds(changes, stop).lpRejection(stop)
             false -> BnbPropagationOutcome.Infeasible()
             null -> BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
@@ -641,13 +641,13 @@ internal class NumericalSpatialBnbAdapter(
         }
     }
 
-    override fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
+    override fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): List<BnbBranchChild>? {
         val box = nodeBoxes[col]
         return chooseBoundedSplitPoint(box, primal.getOrElse(col) { box.midpoint() })
             ?.let { pivot -> buildRealSplitBranch(node, col, pivot, primal.getOrElse(col) { pivot }) }
     }
 
-    override fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
+    override fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): List<BnbBranchChild>? {
         val lpValue = primal.getOrElse(col) { 0.0 }
         return chooseOpenSplitPoint(nodeBoxes[col], lpValue)?.let { buildRealSplitBranch(node, col, it, lpValue) }
     }
@@ -671,7 +671,12 @@ internal class NumericalSpatialBnbAdapter(
         return if (safe.isFinite() && safe > lo && safe < hi) safe else null
     }
 
-    private fun buildRealSplitBranch(node: BnbNode, column: Int, pivot: Double, lpValue: Double): BnbBranch? {
+    private fun buildRealSplitBranch(
+        node: BnbNode,
+        column: Int,
+        pivot: Double,
+        lpValue: Double,
+    ): List<BnbBranchChild>? {
         val exactPivot = BigFraction.ofDouble(pivot) ?: return null
         return buildExactRealSplitBranch(node, column, exactPivot, preferLeft = lpValue <= pivot)
     }
@@ -1165,18 +1170,17 @@ internal class NumericalSpatialBnbAdapter(
         return result
     }
 
-    override fun findUnfixedGuardedActivatorBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
+    override fun findUnfixedGuardedActivatorBranch(node: BnbNode, primal: DoubleArray): List<BnbBranchChild>? {
         if (graph.guardedRows.isEmpty()) return null
         for (g in graph.guardedRows) {
             val col = g.activatorColumn
             val box = nodeBoxes[col]
             if (box.lower < 0.5 && box.upper > 0.5) {
                 val preferTrue = primal.getOrElse(col) { 0.5 } >= 0.5
-                val children = splitInteger(
+                return splitInteger(
                     node, col, value = 0.5, floorValue = 0L,
                     downEstimate = Double.NaN, upEstimate = Double.NaN, preferUpper = preferTrue,
                 )
-                return BnbBranch(children, BnbBranchSource.ADAPTER, col)
             }
         }
         return null

@@ -168,19 +168,14 @@ class SpatialBnbIncrementalTest {
             ),
         )
         adapter.use {
-            val root = BnbNode(
-                id = 0L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = Double.NaN, estimate = Double.NEGATIVE_INFINITY,
-            )
+            val root = BnbNode.root(lpObjective = Double.NaN)
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
             val lpRoot = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
 
             val left = BnbNode(
-                id = 1L, parent = root, depth = 1,
+                id = 1L, parent = root,
                 boundChanges = listOf(BnbBoundChange(2, upper = true, 0L)),
-                localRows = emptyList(), dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
                 warmBasis = null, branchColumn = 2, branchUpper = true, branchFraction = 0.5,
                 parentLpObjective = lpRoot.objective, estimate = lpRoot.objective,
             )
@@ -190,9 +185,9 @@ class SpatialBnbIncrementalTest {
             assertTrue(sepLeft.certifiedBound > lpLeft.certifiedBound + 1e-3)
 
             val right = BnbNode(
-                id = 2L, parent = root, depth = 1,
+                id = 2L, parent = root,
                 boundChanges = listOf(BnbBoundChange(2, upper = false, 1L)),
-                localRows = emptyList(), dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
                 warmBasis = null, branchColumn = 2, branchUpper = false, branchFraction = 0.5,
                 parentLpObjective = lpRoot.objective, estimate = lpRoot.objective,
             )
@@ -272,12 +267,7 @@ class SpatialBnbIncrementalTest {
             ),
         )
         adapter.use {
-            val root = BnbNode(
-                id = 0L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = Double.NaN, estimate = Double.NEGATIVE_INFINITY,
-            )
+            val root = BnbNode.root(lpObjective = Double.NaN)
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
             val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
             val rcf = assertIs<BnbPropagationOutcome.Consistent>(
@@ -401,12 +391,7 @@ class SpatialBnbIncrementalTest {
             ),
         )
         adapter.use {
-            val root = BnbNode(
-                id = 0L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = Double.NaN, estimate = Double.NEGATIVE_INFINITY,
-            )
+            val root = BnbNode.root(lpObjective = Double.NaN)
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
             val lpRoot = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
             val tightened = assertIs<BnbNodeLpResult.Optimal>(

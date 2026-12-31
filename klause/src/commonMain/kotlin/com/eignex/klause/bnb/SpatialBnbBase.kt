@@ -180,9 +180,9 @@ internal abstract class SpatialBnbAdapterBase(
         onOpen: (Int) -> Boolean,
     ): Int
 
-    protected abstract fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch?
+    protected abstract fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): List<BnbBranchChild>?
 
-    protected abstract fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch?
+    protected abstract fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): List<BnbBranchChild>?
 
     protected abstract fun probeColumnObbt(col: Int, stop: ExecutionControl): List<BnbBoundChange>?
 
@@ -265,7 +265,10 @@ internal abstract class SpatialBnbAdapterBase(
 
     protected open fun hasViolatedUnfixedGuardedRow(primal: DoubleArray): Boolean = false
 
-    protected open fun findUnfixedGuardedActivatorBranch(node: BnbNode, primal: DoubleArray): BnbBranch? = null
+    protected open fun findUnfixedGuardedActivatorBranch(
+        node: BnbNode,
+        primal: DoubleArray,
+    ): List<BnbBranchChild>? = null
 
     protected open fun unresolvedOrRetryYieldedLp(
         node: BnbNode,
@@ -423,7 +426,7 @@ internal abstract class SpatialBnbAdapterBase(
         node: BnbNode,
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
-    ): BnbBranch? {
+    ): List<BnbBranchChild>? {
         // 1. Branch an unfixed guarded-row activator first so conditional/disjunctive constraints activate
         //    and bound otherwise-unconstrained coordinates before splitting open continuous domains.
         findUnfixedGuardedActivatorBranch(node, result.primal)?.let { return it }
@@ -439,7 +442,7 @@ internal abstract class SpatialBnbAdapterBase(
                 val box = nodeBoxes[col]
                 val p = result.primal.getOrElse(col) { 0.0 }
                 val below = openIntegerSplit(col, box, p) ?: continue
-                return integerSplitBranch(node, col, below + 0.5, below, BnbBranchSource.ADAPTER)
+                return splitInteger(node, col, below + 0.5, below)
             }
             if (graph.columns[col].kind != BnbColumnKind.REAL) continue
             splitOpenRealColumn(node, col, result.primal)?.let { return it }
@@ -580,7 +583,11 @@ internal abstract class SpatialBnbAdapterBase(
         reason = TerminationReason.RepresentationDeclined,
     )
 
-    override fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? {
+    override fun fallbackBranch(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): List<BnbBranchChild>? {
         // First check unfixed discrete columns.
         for (col in 0 until graph.numColumns) {
             val kind = graph.columns[col].kind
@@ -589,11 +596,11 @@ internal abstract class SpatialBnbAdapterBase(
             val p = result.primal.getOrElse(col) { 0.0 }
             if (!box.isBounded) {
                 val fl = openIntegerSplit(col, box, p) ?: continue
-                return integerSplitBranch(node, col, fl + 0.5, fl, BnbBranchSource.FALLBACK)
+                return splitInteger(node, col, fl + 0.5, fl)
             }
             if (box.upper - box.lower >= 1.0 - integralityTolerance) {
                 val mid = boundedIntegerSplit(col, box, box.midpoint()) ?: continue
-                return integerSplitBranch(node, col, mid + 0.5, mid, BnbBranchSource.FALLBACK)
+                return splitInteger(node, col, mid + 0.5, mid)
             }
         }
         // Otherwise split any splittable nonlinear real argument (never purely linear real columns).
@@ -611,9 +618,9 @@ internal abstract class SpatialBnbAdapterBase(
         column: Int,
         value: Double,
         floorValue: Long,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
+        downEstimate: Double = node.dualBound,
+        upEstimate: Double = node.dualBound,
+        preferUpper: Boolean = false,
     ): List<BnbBranchChild> = integerBranchChildren(
         column = column,
         floorValue = floorValue,
@@ -624,18 +631,6 @@ internal abstract class SpatialBnbAdapterBase(
         downEstimate = downEstimate,
         upEstimate = upEstimate,
         dualBoundCap = node.dualBoundCap,
-    )
-
-    protected fun integerSplitBranch(
-        node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        source: BnbBranchSource,
-    ) = BnbBranch(
-        children = splitInteger(node, column, value, floorValue, node.dualBound, node.dualBound, preferUpper = false),
-        source = source,
-        column = column,
     )
 
     protected fun buildFeasibleOutcome(
@@ -829,7 +824,7 @@ internal abstract class SpatialBnbAdapterBase(
         violation: OpViolation,
         primal: DoubleArray,
         stop: ExecutionControl,
-    ): BnbBranch? {
+    ): List<BnbBranchChild>? {
         val op = graph.ops[violation.opIndex]
         var openCol = -1
         val bestCol = selectRealColumnIn(op.arguments.size, { op.arguments[it] }, primal) { open ->
@@ -841,7 +836,7 @@ internal abstract class SpatialBnbAdapterBase(
                 val obbt = probeColumnObbt(openCol, stop)
                 when {
                     obbt == null -> buildInfeasibleObbtBranch(openCol)
-                    obbt.isNotEmpty() -> tightenedBranch(node, obbt, openCol)
+                    obbt.isNotEmpty() -> tightenedBranch(node, obbt)
                     else -> splitOpenRealColumn(node, openCol, primal)
                 }
             }
@@ -851,7 +846,11 @@ internal abstract class SpatialBnbAdapterBase(
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    private fun buildIntegerOperandSplitBranch(node: BnbNode, op: SpatialOpNode, primal: DoubleArray): BnbBranch? {
+    private fun buildIntegerOperandSplitBranch(
+        node: BnbNode,
+        op: SpatialOpNode,
+        primal: DoubleArray,
+    ): List<BnbBranchChild>? {
         var bestCol = -1
         var bestSplit = 0L
         var bestWidth = -1.0
@@ -861,7 +860,7 @@ internal abstract class SpatialBnbAdapterBase(
             val p = primal.getOrElse(arg) { 0.0 }
             if (!b.isBounded) {
                 val fl = openIntegerSplit(arg, b, p) ?: continue
-                return integerSplitBranch(node, arg, fl + 0.5, fl, BnbBranchSource.ADAPTER)
+                return splitInteger(node, arg, fl + 0.5, fl)
             }
             val fl = boundedIntegerSplit(arg, b, p) ?: continue
             val w = b.width
@@ -872,7 +871,7 @@ internal abstract class SpatialBnbAdapterBase(
             }
         }
         if (bestCol < 0) return null
-        return integerSplitBranch(node, bestCol, bestSplit + 0.5, bestSplit, BnbBranchSource.ADAPTER)
+        return splitInteger(node, bestCol, bestSplit + 0.5, bestSplit)
     }
 
     private fun exactIntegerBounds(col: Int): Pair<BigFraction?, BigFraction?> {
@@ -1048,8 +1047,8 @@ internal abstract class SpatialBnbAdapterBase(
         return (loExact == null || big >= loExact) && (hiExact == null || big < hiExact)
     }
 
-    private fun findAnySplittableNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
-        var openBranch: BnbBranch? = null
+    private fun findAnySplittableNonlinearBranch(node: BnbNode, primal: DoubleArray): List<BnbBranchChild>? {
+        var openBranch: List<BnbBranchChild>? = null
         val bestCol = selectRealColumnIn(graph.numColumns, { it }, primal) { open ->
             openBranch = splitOpenRealColumn(node, open, primal)
             openBranch != null
@@ -1101,7 +1100,7 @@ internal abstract class SpatialBnbAdapterBase(
         column: Int,
         exactPivot: BigFraction,
         preferLeft: Boolean,
-    ): BnbBranch {
+    ): List<BnbBranchChild> {
         val box = nodeBoxes[column]
         val pivotDouble = exactPivot.toDouble()
         val fraction = boxFraction(box, pivotDouble)
@@ -1128,11 +1127,7 @@ internal abstract class SpatialBnbAdapterBase(
             dualBoundCap = node.dualBoundCap,
         )
         spatialSplits++
-        return BnbBranch(
-            children = listOf(child(upper = true), child(upper = false)),
-            source = BnbBranchSource.ADAPTER,
-            column = column,
-        )
+        return listOf(child(upper = true), child(upper = false))
     }
 
     private fun separateQuadraticCutRows(
@@ -1254,29 +1249,15 @@ internal abstract class SpatialBnbAdapterBase(
         return changes
     }
 
-    private fun tightenedBranch(node: BnbNode, changes: List<BnbBoundChange>, column: Int = -1) = BnbBranch(
-        children = listOf(
-            BnbBranchChild(
-                boundChanges = changes,
-                adapterState = node.adapterState,
-                preferred = true,
-                dualBoundCap = node.dualBoundCap,
-            ),
-        ),
-        source = BnbBranchSource.ADAPTER,
-        column = column,
-    )
+    private fun tightenedBranch(node: BnbNode, changes: List<BnbBoundChange>) =
+        listOf(applyDomainTightenings(node, changes))
 
-    private fun buildInfeasibleObbtBranch(col: Int): BnbBranch {
+    private fun buildInfeasibleObbtBranch(col: Int): List<BnbBranchChild> {
         val contradictory = listOf(
             BnbBoundChange(col, upper = false, 1L),
             BnbBoundChange(col, upper = true, 0L),
         )
-        return BnbBranch(
-            children = listOf(BnbBranchChild(boundChanges = contradictory, preferred = true)),
-            source = BnbBranchSource.ADAPTER,
-            column = col,
-        )
+        return listOf(BnbBranchChild(boundChanges = contradictory, preferred = true))
     }
 
     protected fun boxMidpointPrimal(): DoubleArray = DoubleArray(graph.numColumns) { col ->

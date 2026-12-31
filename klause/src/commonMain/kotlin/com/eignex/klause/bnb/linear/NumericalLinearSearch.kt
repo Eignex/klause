@@ -1,9 +1,7 @@
 package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.bnb.BnbBoundChange
-import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
-import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNodeLpResult
@@ -418,7 +416,7 @@ internal class NumericalLinearSearch(
         }
         if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
         distinctSplit(point, condition, ctx.box, stop)?.let {
-            return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, it))
+            return BnbIncumbentCheck.NeedsBranching(splitChildren(condition, it))
         }
         // Integral point did not satisfy strict rows or boundary tolerance: consult interior.
         val bound = result.exactBound
@@ -436,7 +434,7 @@ internal class NumericalLinearSearch(
         ctx: NodeLpContext,
         witness: NumericalLinearWitness,
         fractional: Boolean,
-        hole: BnbBranch?,
+        hole: List<BnbBranchChild>?,
     ): BnbIncumbentCheck.Feasible {
         val attainedLeaf = !fractional && hole == null
         // When the LP optimum is already integral and in-domain, exact linearValue matches the unrounded vertex;
@@ -473,7 +471,7 @@ internal class NumericalLinearSearch(
     ): BnbIncumbentCheck? =
         when (val step = interior(rows, ctx.solved, condition, ctx.box, bound, stop)) {
             NumericalLinearStep.Closed -> standingSatisfaction() ?: BnbIncumbentCheck.Infeasible
-            is NumericalLinearStep.Split -> BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
+            is NumericalLinearStep.Split -> BnbIncumbentCheck.NeedsBranching(splitChildren(condition, step))
             is NumericalLinearStep.Stopped -> {
                 stopReason = step.reason
                 BnbIncumbentCheck.Indeterminate(step.reason)
@@ -531,10 +529,10 @@ internal class NumericalLinearSearch(
         condition: SourceCondition,
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
-    ): BnbBranch? {
+    ): List<BnbBranchChild>? {
         val box = box(condition, stop) ?: return null
         val step = split(result.primal, condition, box, stop) as? NumericalLinearStep.Split ?: return null
-        return splitToBnbBranch(condition, step)
+        return splitChildren(condition, step)
     }
 
     private fun booleanObjectiveOffset(condition: SourceCondition): BigFraction =
@@ -597,7 +595,7 @@ internal class NumericalLinearSearch(
         return false
     }
 
-    private fun holeBranch(condition: SourceCondition, point: DoubleArray, box: BranchBox): BnbBranch? {
+    private fun holeBranch(condition: SourceCondition, point: DoubleArray, box: BranchBox): List<BnbBranchChild>? {
         val model = source.problem
         for (id in 0 until model.numIntVars) {
             val domain = model.intDomainOrNull(id) ?: continue
@@ -608,31 +606,22 @@ internal class NumericalLinearSearch(
             val thresholdLong = threshold.numeratorLongOrNull() ?: continue
             if (thresholdLong in domain) continue
             if (!box.splitsAt(id, threshold)) continue
-            return splitToBnbBranch(condition, NumericalLinearStep.Split(source.coordinate(id), threshold))
+            return splitChildren(condition, NumericalLinearStep.Split(source.coordinate(id), threshold))
         }
         return null
     }
 
-    private fun splitToBnbBranch(condition: SourceCondition, step: NumericalLinearStep.Split): BnbBranch {
+    private fun splitChildren(condition: SourceCondition, step: NumericalLinearStep.Split): List<BnbBranchChild> {
         val col = source.problem.numRealVars + step.coordinate.id
-        val downCond = condition.bound(step.coordinate, step.threshold, upper = true)
-        val upCond = condition.bound(step.coordinate, step.threshold + BigFraction.ONE, upper = false)
-        return BnbBranch(
-            children = listOf(
-                BnbBranchChild(
-                    boundChanges = listOf(BnbBoundChange(col, upper = true, step.threshold)),
-                    adapterState = downCond,
-                    preferred = true,
-                ),
-                BnbBranchChild(
-                    boundChanges = listOf(BnbBoundChange(col, upper = false, step.threshold + BigFraction.ONE)),
-                    adapterState = upCond,
-                    preferred = false,
-                ),
-            ),
-            source = BnbBranchSource.ADAPTER,
-            column = col,
-        )
+        fun child(upper: Boolean): BnbBranchChild {
+            val bound = if (upper) step.threshold else step.threshold + BigFraction.ONE
+            return BnbBranchChild(
+                boundChanges = listOf(BnbBoundChange(col, upper, bound)),
+                adapterState = condition.bound(step.coordinate, bound, upper = upper),
+                preferred = upper,
+            )
+        }
+        return listOf(child(upper = true), child(upper = false))
     }
 
     fun covers(value: BigFraction): Boolean = !retiredWithoutBound && closes(lowestRetiredBound, value)

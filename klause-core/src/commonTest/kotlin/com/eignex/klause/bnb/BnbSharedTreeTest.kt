@@ -201,7 +201,7 @@ class BnbSharedTreeTest {
     fun `checkGapClosed rejects local witness when exact external cutoff is tighter at same double`() {
         val localExact = BigFraction.ofLong(9_007_199_254_740_993L)
         val externalExact = BigFraction.ofLong(9_007_199_254_740_992L)
-        val shared = BnbSharedTree(boundPruningTolerance = 0.0)
+        val shared = BnbSharedTree()
         val slot = shared.registerWorker()
         val adapter = object : StubAdapter() {
             override fun externalIncumbentCutoff(): Double = externalExact.toDouble()
@@ -215,7 +215,7 @@ class BnbSharedTreeTest {
         }
 
         shared.claimNext(slot)
-        shared.acceptIncumbent(localExact.toDouble(), localExact, "local-worse", adapter) { _, _, _, _ -> }
+        shared.acceptIncumbent(localExact.toDouble(), localExact, "local-worse", adapter, BnbStats())
         shared.updateActiveBound(slot, localExact.toDouble(), localExact)
         shared.refreshDualBound(adapter)
 

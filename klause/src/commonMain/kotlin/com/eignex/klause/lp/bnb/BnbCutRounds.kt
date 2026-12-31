@@ -68,7 +68,7 @@ internal class BnbNodeCutRounds(
         stop: ExecutionControl,
         solve: (Basis?) -> BnbNodeLpResult,
     ): BnbNodeLpResult? {
-        driver.applyNodeEdits(emptyList(), cuts, stop).lpRejection(stop)
+        driver.applyRows(cuts, stop).lpRejection(stop)
             ?.let { return it.toRejectedLp(exactCertified = !numericalMode, iterations) }
         sink.lp.observeCuts(cuts.size)
         return absorb(solve(current.lpBasis), stop)

@@ -79,14 +79,7 @@ internal abstract class BnbSearchHandle<A>(
     protected open fun lpPause(sliceNodes: Long, pause: Cancellation): (() -> Boolean)? = null
     protected open fun stoppedReason(terminal: BnbTerminal.Stopped, stop: ExecutionControl) = terminal.reason
 
-    protected open fun budgetTerminal(engine: BnbEngine): BnbTerminal.Stopped = BnbTerminal.Stopped(
-        TerminationReason.BudgetExhausted,
-        engine.incumbentObjective.takeIf { it.isFinite() },
-        engine.exactIncumbentObjective,
-        engine.incumbentWitness,
-        engine.globalDualBound,
-        engine.globalExactDualBound,
-    )
+    protected fun budgetTerminal(engine: BnbEngine): BnbTerminal.Stopped = engine.shared.budgetTerminal()
 
     override fun runSlice(
         allowance: SliceAllowance,

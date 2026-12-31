@@ -8,10 +8,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
-import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchColumns
-import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbIncumbentCheck
@@ -349,12 +347,12 @@ private val NARROWEST_NONLINEAR = Comparator<CutoffColumn> { a, b ->
     if (bySpan != 0) bySpan else b.score.compareTo(a.score)
 }
 
-private class CadCutoffPoint(private val branch: BnbBranch) : BnbNodePoint {
+private class CadCutoffPoint(private val branch: List<BnbBranchChild>) : BnbNodePoint {
     override val objective get() = 0.0
     override val certifiedBound get() = 0.0
     override fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck =
         BnbIncumbentCheck.NeedsBranching(branch)
-    override fun fallback(node: BnbNode, stop: ExecutionControl): BnbBranch = branch
+    override fun fallback(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild> = branch
 }
 
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -824,7 +822,7 @@ private class NonlinearIntegerBnbAdapter(
     private sealed interface CutoffOutcome {
         data object Infeasible : CutoffOutcome
         data object NoSplit : CutoffOutcome
-        class Split(val branch: BnbBranch) : CutoffOutcome
+        class Split(val branch: List<BnbBranchChild>) : CutoffOutcome
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -879,7 +877,7 @@ private class NonlinearIntegerBnbAdapter(
                     cutoffChild(state.condition.withBool(boolId, false), finiteBudget, preferred = true),
                     cutoffChild(state.condition.withBool(boolId, true), finiteBudget),
                 )
-                return CutoffOutcome.Split(BnbBranch(children, BnbBranchSource.ADAPTER))
+                return CutoffOutcome.Split(children)
             }
         }
 
@@ -914,10 +912,7 @@ private class NonlinearIntegerBnbAdapter(
         exactFloor: BigInt,
         budget: CadBudget,
         preferUpper: Boolean = false,
-    ) = BnbBranch(
-        integerChildren(state, column, exactFloor, budget, fraction = 0.5, preferUpper), BnbBranchSource.ADAPTER,
-        column,
-    )
+    ) = integerChildren(state, column, exactFloor, budget, fraction = 0.5, preferUpper)
 
     private fun cutoffChild(
         condition: PolynomialCondition, budget: CadBudget, preferred: Boolean = false, column: Int = -1,
@@ -925,7 +920,11 @@ private class NonlinearIntegerBnbAdapter(
         adapterState = NonlinearBnbNode(condition, budget), preferred = preferred, branchColumn = column,
     )
 
-    private fun smallSpanEnumeration(state: NonlinearBnbNode, candidate: CutoffColumn, budget: CadBudget): BnbBranch {
+    private fun smallSpanEnumeration(
+        state: NonlinearBnbNode,
+        candidate: CutoffColumn,
+        budget: CadBudget,
+    ): List<BnbBranchChild> {
         val lo = requireNotNull(candidate.lower)
         if (candidate.span == BIG_ONE) return cutoffIntegerSplit(state, candidate.column, lo, budget)
         val coord = source.integerCoordinates[candidate.column]
@@ -940,10 +939,14 @@ private class NonlinearIntegerBnbAdapter(
             val fixed = state.condition.fixed(coord, BigFraction.ofInteger(value))
             cutoffChild(fixed, budget, preferred = index == 0, candidate.column)
         }
-        return BnbBranch(children, BnbBranchSource.ADAPTER, candidate.column)
+        return children
     }
 
-    private fun signPartition(state: NonlinearBnbNode, candidate: CutoffColumn, budget: CadBudget): BnbBranch {
+    private fun signPartition(
+        state: NonlinearBnbNode,
+        candidate: CutoffColumn,
+        budget: CadBudget,
+    ): List<BnbBranchChild> {
         val column = candidate.column
         val coord = source.integerCoordinates[column]
         val children = ArrayList<BnbBranchChild>(3)
@@ -958,7 +961,7 @@ private class NonlinearIntegerBnbAdapter(
             val negative = state.condition.bounded(coord, BigFraction.MINUS_ONE, upper = true)
             children.add(cutoffChild(negative, budget, column = column))
         }
-        return BnbBranch(children, BnbBranchSource.ADAPTER, column)
+        return children
     }
 
     private fun finishQuery(state: NonlinearBnbNode, finalStats: QfNraStats? = null) {
@@ -1024,14 +1027,11 @@ private class NonlinearIntegerBnbAdapter(
             selection.fraction, preferUpper = selection.upGain < selection.downGain,
         )
 
-        override fun fallback(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+        override fun fallback(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? {
             val column = firstFractional
             if (column < 0) return null
             val lower = requireNotNull(fractionalFloors[column])
-            return BnbBranch(
-                integerChildren(stateOf(node), column, lower, initialCadBudget, fraction = 0.5, preferUpper = false),
-                BnbBranchSource.ADAPTER, column,
-            )
+            return integerChildren(stateOf(node), column, lower, initialCadBudget, fraction = 0.5, preferUpper = false)
         }
     }
 
@@ -1156,7 +1156,7 @@ private class NonlinearIntegerBnbAdapter(
         completedNodes++
     }
 
-    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
+    override fun onNodeSplit(node: BnbNode, childCount: Int) {
         releaseNodeResources(node)
         completedNodes++
     }

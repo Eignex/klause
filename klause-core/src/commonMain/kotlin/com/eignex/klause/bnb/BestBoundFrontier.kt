@@ -37,18 +37,18 @@ internal class BestBoundFrontier(
     }
 
     inline fun split(
-        branch: BnbBranch,
+        branch: List<BnbBranchChild>,
         child: (BnbBranchChild) -> BnbNode,
-        register: (List<BnbNode>) -> Unit,
+        register: (Int) -> Unit,
     ) {
-        val nodes = ArrayList<BnbNode>(branch.children.size)
+        val nodes = ArrayList<BnbNode>(branch.size)
         var preferredChild: BnbNode? = null
-        for (spec in branch.children) {
+        for (spec in branch) {
             val node = child(spec)
             nodes.add(node)
             if (spec.preferred && preferredChild == null) preferredChild = node
         }
-        register(nodes)
+        register(nodes.size)
 
         val effectivePlungeLimit = if (!shared.incumbentObjective.isFinite()) {
             maxOf(config.plungeLimit, config.preIncumbentPlungeLimit)

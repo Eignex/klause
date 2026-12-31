@@ -172,7 +172,7 @@ class SpatialBnbBranchingTest {
                     ExecutionControl.Never,
                 )
                 val branch = assertIs<BnbIncumbentCheck.NeedsBranching>(outcome).branch
-                val children = requireNotNull(branch).children
+                val children = requireNotNull(branch)
                 assertEquals(2, children.size)
                 val downBound = children[0].boundChanges.single().bound
                 val upBound = children[1].boundChanges.single().bound
@@ -216,7 +216,7 @@ class SpatialBnbBranchingTest {
             val feasible = assertIs<BnbIncumbentCheck.Feasible>(check)
             assertFalse(feasible.canCloseLeaf)
             val followUp = assertIs<BnbIncumbentCheck.NeedsBranching>(feasible.followUp)
-            assertEquals(2, requireNotNull(followUp.branch).column)
+            assertEquals(listOf(2, 2), requireNotNull(followUp.branch).map { it.boundChanges.single().column })
         }
     }
 
@@ -238,9 +238,8 @@ class SpatialBnbBranchingTest {
         val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         val child = BnbNode(
-            id = 1L, parent = root, depth = 1,
+            id = 1L, parent = root,
             boundChanges = listOf(BnbBoundChange(1, upper = true, 5L)),
-            localRows = emptyList(),
             dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
             branchColumn = 1, branchUpper = true, branchFraction = 0.5,
             parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
@@ -283,21 +282,21 @@ class SpatialBnbBranchingTest {
                 adapter.checkPrimalPoint(root, lpAtRoundedLower, ExecutionControl.Never),
             )
             val branch = requireNotNull(check.branch)
-            assertEquals(2, branch.children.size)
-            val downBound = branch.children[0].boundChanges.single()
-            val upBound = branch.children[1].boundChanges.single()
+            assertEquals(2, branch.size)
+            val downBound = branch[0].boundChanges.single()
+            val upBound = branch[1].boundChanges.single()
             assertTrue(downBound.upper)
             assertFalse(upBound.upper)
             assertEquals(exactLo, downBound.bound)
             assertEquals(exactHi, upBound.bound)
 
             val fallback = requireNotNull(adapter.fallbackBranch(root, lpAtRoundedLower, ExecutionControl.Never))
-            assertEquals(exactLo, fallback.children[0].boundChanges.single().bound)
-            assertEquals(exactHi, fallback.children[1].boundChanges.single().bound)
+            assertEquals(exactLo, fallback[0].boundChanges.single().bound)
+            assertEquals(exactHi, fallback[1].boundChanges.single().bound)
 
             val fixedChild = BnbNode(
-                id = 1L, parent = root, depth = 1,
-                boundChanges = branch.children[0].boundChanges, localRows = emptyList(),
+                id = 1L, parent = root,
+                boundChanges = branch[0].boundChanges,
                 dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
                 branchColumn = 0, branchUpper = true, branchFraction = 0.5,
                 parentLpObjective = 0.0, estimate = 0.0,
@@ -329,14 +328,13 @@ class SpatialBnbBranchingTest {
                 adapter.checkPrimalPoint(root, lpPoint, ExecutionControl.Never),
             )
             val branch = requireNotNull(check.branch)
-            assertEquals(0, branch.column)
-            assertEquals(2, branch.children.size)
-            val pivot = branch.children[0].boundChanges.single().bound.toDouble()
+            assertEquals(listOf(0, 0), branch.map { it.boundChanges.single().column })
+            val pivot = branch[0].boundChanges.single().bound.toDouble()
             assertTrue(pivot.isFinite() && pivot > -1e308 && pivot < 1e308, "expected interior pivot, got $pivot")
 
             val fallback = requireNotNull(adapter.fallbackBranch(root, lpPoint, ExecutionControl.Never))
-            assertEquals(0, fallback.column)
-            val fallbackPivot = fallback.children[0].boundChanges.single().bound.toDouble()
+            assertEquals(listOf(0, 0), fallback.map { it.boundChanges.single().column })
+            val fallbackPivot = fallback[0].boundChanges.single().bound.toDouble()
             assertTrue(
                 fallbackPivot.isFinite() && fallbackPivot > -1e308 && fallbackPivot < 1e308,
                 "expected interior fallback pivot, got $fallbackPivot",

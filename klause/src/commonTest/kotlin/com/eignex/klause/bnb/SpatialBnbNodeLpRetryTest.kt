@@ -60,9 +60,7 @@ class SpatialBnbNodeLpRetryTest {
     ) = BnbNode(
         id = id,
         parent = parent,
-        depth = parent.depth + 1,
         boundChanges = listOf(BnbBoundChange(0, upper = upper, bound)),
-        localRows = emptyList(),
         dualBound = parentResult.certifiedBound,
         exactDualBound = null,
         warmBasis = warmBasis,

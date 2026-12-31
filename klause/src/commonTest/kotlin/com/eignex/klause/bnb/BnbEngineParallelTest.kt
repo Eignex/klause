@@ -10,7 +10,7 @@ class BnbEngineParallelTest {
     // Multi-constraint 0-1 packing MIP generating a non-trivial search tree for parallel stealing tests.
     @Test
     fun `shared tree preserves external cutoff dependency when a different worker exhausts the frontier`() {
-        val shared = BnbSharedTree(concurrent = true)
+        val shared = BnbSharedTree(firstFractional, concurrent = true)
         val cutoff = 5.0
         val workerA = object : IntegerNodeAdapter(numColumns = 1, upper = 1.0) {
             override fun externalIncumbentCutoff(): Double = cutoff
@@ -43,8 +43,8 @@ class BnbEngineParallelTest {
             override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
         }
 
-        BnbEngine(workerA, firstFractional, shared.pseudocosts, shared = shared).use { engineA ->
-            BnbEngine(workerB, firstFractional, shared.pseudocosts, shared = shared).use { engineB ->
+        BnbEngine(workerA, shared).use { engineA ->
+            BnbEngine(workerB, shared).use { engineB ->
                 // Worker A expands root (2 children) and closes left child under a cutoff-dependent deduction.
                 assertNull(engineA.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 2L))
                 // Worker B (without external cutoff dependency) steals the remaining child and exhausts the tree.

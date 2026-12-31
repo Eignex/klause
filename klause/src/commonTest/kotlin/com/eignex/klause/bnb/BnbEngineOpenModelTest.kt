@@ -35,9 +35,8 @@ class BnbEngineOpenModelTest {
                     override fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck {
                         if (node.depth > 0) return BnbIncumbentCheck.Feasible(1.0, null, "child", canCloseLeaf = true)
                         val children = listOf(BnbBranchChild(adapterState = 1), BnbBranchChild(adapterState = 2))
-                        val split = BnbBranch(children, BnbBranchSource.ADAPTER)
                         return BnbIncumbentCheck.Feasible(2.0, null, "root",
-                            followUp = BnbIncumbentCheck.NeedsBranching(split))
+                            followUp = BnbIncumbentCheck.NeedsBranching(children))
                     }
                 }
         }

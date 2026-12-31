@@ -23,22 +23,15 @@ import kotlin.time.TimeSource
 @InternalKlauseApi
 class BnbEngine(
     private val adapter: BnbNodeAdapter,
-    private val config: BnbConfig = BnbConfig(),
-    val pseudocosts: PseudocostStore = PseudocostStore(
-        config.reliabilityThreshold,
-        config.integralityTolerance,
-    ),
+    val shared: BnbSharedTree,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
-    val shared: BnbSharedTree = BnbSharedTree(
-        dfsTieBreak = config.dfsTieBreak,
-        reliabilityThreshold = config.reliabilityThreshold,
-        integralityTolerance = config.integralityTolerance,
-        boundPruningTolerance = config.boundPruningTolerance,
-        concurrent = false,
-        pseudocosts = pseudocosts,
-    ),
     retainPausedNode: Boolean = false,
 ) : AutoCloseable {
+    constructor(adapter: BnbNodeAdapter, config: BnbConfig = BnbConfig(), retainPausedNode: Boolean = false) :
+        this(adapter, BnbSharedTree(config), retainPausedNode = retainPausedNode)
+
+    private val config = shared.config
+    val pseudocosts = shared.pseudocosts
     val tree: BnbTree get() = shared.tree
     val stats = BnbStats()
     private val brancher = ReliabilityBrancher(pseudocosts, config)
@@ -52,18 +45,11 @@ class BnbEngine(
     val incumbentObjective: Double get() = shared.incumbentObjective
     val exactIncumbentObjective: BigFraction? get() = shared.exactIncumbentObjective
     val incumbentWitness: Any? get() = shared.incumbentWitness
-    val terminal: BnbTerminal? get() = shared.terminal
-
-    val isDone: Boolean get() = shared.terminal != null
     val globalDualBound: Double get() = shared.globalDualBound
-    val globalExactDualBound: BigFraction? get() = shared.globalExactDualBound
 
     // Record an external or local incumbent improvement and prune dominated open nodes.
     fun acceptIncumbent(objective: Double, exactObjective: BigFraction?, witness: Any): Boolean =
-        shared.acceptIncumbent(objective, exactObjective, witness, adapter) { node, _, _, _ ->
-            stats.prunedByCutoffBeforeSolve++
-            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
-        }
+        shared.acceptIncumbent(objective, exactObjective, witness, adapter, stats)
 
     // Run until completion or `stop`.
     fun run(stop: ExecutionControl): BnbTerminal {
@@ -136,7 +122,7 @@ class BnbEngine(
         override fun select(): SearchStep {
             checkGapClosed()?.let { return emit(it) }
             val cutoff = shared.effectiveCutoffInfo(adapter)
-            if (shared.shouldPruneOpenTree(cutoff)) pruneOpenTree(cutoff)
+            if (shared.shouldPruneOpenTree(cutoff)) shared.pruneOpenTree(cutoff, adapter, stats)
             return when (val claim = frontier.claim()) {
                 is BnbClaimResult.Terminated -> emit(claim.terminal)
                 BnbClaimResult.Exhausted -> SearchStep.Exhausted
@@ -242,7 +228,7 @@ class BnbEngine(
             val point = evaluated.point
             val branch = (check as? BnbIncumbentCheck.NeedsBranching)?.branch
             if (branch != null) {
-                if (branch.children.isEmpty()) {
+                if (branch.isEmpty()) {
                     stats.unresolvedLeaves++
                     return emit(shared.finishStopped(TerminationReason.BudgetExhausted))
                 }
@@ -347,7 +333,7 @@ class BnbEngine(
 
         // Some Boolean guards must be decided before the theory can evaluate this node.
         adapter.beforeEvaluation(node, sliceStop)?.let { branch ->
-            if (branch.children.isEmpty()) {
+            if (branch.isEmpty()) {
                 return interruptNode(
                     node, node.dualBound, node.exactDualBound, TerminationReason.BudgetExhausted, stop, sliceStop,
                 )
@@ -561,7 +547,7 @@ class BnbEngine(
             acceptIncumbent(it.objective, it.exactObjective, it.witness)
         }
         val relaxationBranch = ray.adapter.onUnboundedRelaxation(node, ray.result, sliceStop)
-        if (relaxationBranch != null && relaxationBranch.children.isNotEmpty()) {
+        if (relaxationBranch != null && relaxationBranch.isNotEmpty()) {
             return branchUnsolved(node, relaxationBranch, warmBasis = null)
         }
         if (sliceStop() && !stop()) return NodeOutcome.PauseSlice
@@ -593,7 +579,7 @@ class BnbEngine(
     }
 
     // The children of a node without an LP optimum keep the bounds of its parent.
-    private fun branchUnsolved(node: BnbNode, branch: BnbBranch, warmBasis: Any?): NodeOutcome {
+    private fun branchUnsolved(node: BnbNode, branch: List<BnbBranchChild>, warmBasis: Any?): NodeOutcome {
         stats.adapterDecisions++
         enqueueBranch(
             node, branch, node.dualBound, node.exactDualBound, warmBasis, node.parentLpObjective, node.dualBoundCap,
@@ -619,7 +605,7 @@ class BnbEngine(
         return true
     }
 
-    @Suppress("LongParameterList", "ReturnCount")
+    @Suppress("LongParameterList")
     private fun applySelection(
         node: BnbNode,
         point: BnbNodePoint,
@@ -632,7 +618,7 @@ class BnbEngine(
     ): NodeOutcome = when (selection) {
         BranchSelection.None -> {
             val fallback = point.fallback(node, sliceStop)
-            if (fallback != null && fallback.children.isNotEmpty()) {
+            if (fallback != null && fallback.isNotEmpty()) {
                 stats.adapterDecisions++
                 enqueueBranch(
                     node,
@@ -662,27 +648,11 @@ class BnbEngine(
                 NodeOutcome.Continue
             } else {
                 val tightened = adapter.applyDomainTightenings(node, selection.boundChanges)
-                if (tightened != null) {
-                    val child = childNode(
-                        node, tightened, nodeBound, nodeExactBound, point.warmBasis, point.objective,
-                        nodeDualBoundCap,
-                    )
-                    frontier.tighten(child)
-                    NodeOutcome.Continue
-                } else if (selection.fallbackSplit != null) {
-                    applySplit(node, point, nodeBound, nodeExactBound, nodeDualBoundCap, selection.fallbackSplit)
-                } else {
-                    applySelection(
-                        node,
-                        point,
-                        nodeBound,
-                        nodeExactBound,
-                        nodeDualBoundCap,
-                        BranchSelection.None,
-                        stop,
-                        sliceStop,
-                    )
-                }
+                val child = childNode(
+                    node, tightened, nodeBound, nodeExactBound, point.warmBasis, point.objective, nodeDualBoundCap,
+                )
+                frontier.tighten(child)
+                NodeOutcome.Continue
             }
         }
 
@@ -702,15 +672,13 @@ class BnbEngine(
             BnbBranchSource.PSEUDOCOST -> stats.pseudocostDecisions++
             BnbBranchSource.PROBE -> stats.probeDecisions++
             BnbBranchSource.FALLBACK -> stats.fallbackDecisions++
-            BnbBranchSource.ADAPTER -> stats.adapterDecisions++
         }
         val children = point.split(node, selection)
         if (children.isEmpty()) {
             stats.unresolvedLeaves++
             return NodeOutcome.Done(shared.finishStopped(TerminationReason.BudgetExhausted))
         }
-        val branch = BnbBranch(children, selection.source, selection.column)
-        enqueueBranch(node, branch, nodeBound, nodeExactBound, point.warmBasis, point.objective, nodeDualBoundCap)
+        enqueueBranch(node, children, nodeBound, nodeExactBound, point.warmBasis, point.objective, nodeDualBoundCap)
         return NodeOutcome.Continue
     }
 
@@ -725,9 +693,7 @@ class BnbEngine(
     ) = BnbNode(
         id = shared.allocateId(),
         parent = parent,
-        depth = parent.depth + 1,
         boundChanges = spec.boundChanges,
-        localRows = spec.localRows,
         dualBound = dualBound,
         exactDualBound = exactDualBound,
         warmBasis = warmBasis,
@@ -737,7 +703,6 @@ class BnbEngine(
         parentLpObjective = lpObjective,
         estimate = if (spec.estimatedBound.isFinite()) spec.estimatedBound else dualBound,
         adapterState = spec.adapterState,
-        decision = spec.decision,
         dualBoundCap = minOf(dualBoundCap, spec.dualBoundCap),
         ownerSlotId = frontier.workerId,
     )
@@ -745,7 +710,7 @@ class BnbEngine(
     @Suppress("LongParameterList")
     private fun enqueueBranch(
         parent: BnbNode,
-        branch: BnbBranch,
+        branch: List<BnbBranchChild>,
         parentDualBound: Double,
         parentExactDualBound: BigFraction?,
         warmBasis: Any?,
@@ -760,15 +725,9 @@ class BnbEngine(
                     parentDualBoundCap,
                 )
             },
-            register = { nodes -> adapter.onNodeSplit(parent, branch, nodes) },
+            register = { count -> adapter.onNodeSplit(parent, count) },
         )
     }
-
-    private fun pruneOpenTree(info: BnbCutoffInfo): Int =
-        shared.pruneOpenTree(info, adapter) { node, _, _, _ ->
-            stats.prunedByCutoffBeforeSolve++
-            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
-        }
 
     private fun leaveUnresolved(
         node: BnbNode,

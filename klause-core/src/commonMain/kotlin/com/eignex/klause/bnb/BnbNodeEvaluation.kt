@@ -32,7 +32,7 @@ interface BnbNodePoint : BnbNodeEvaluation {
     fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck
 
     fun split(node: BnbNode, selection: BranchSelection.Split): List<BnbBranchChild> = emptyList()
-    fun fallback(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
+    fun fallback(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? = null
 }
 
 @InternalKlauseApi

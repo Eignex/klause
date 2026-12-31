@@ -48,10 +48,10 @@ class BnbWorkersTest {
                     override val integralObjective = false
                     override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
 
-                    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? =
-                        if (node.depth > 0) null else BnbBranch(
-                            List(4) { BnbBranchChild(adapterState = it, preferred = it == 2) }, BnbBranchSource.ADAPTER,
-                        )
+                    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? =
+                        if (node.depth > 0) null else List(4) {
+                            BnbBranchChild(adapterState = it, preferred = it == 2)
+                        }
 
                     override fun evaluateNode(
                         node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?,
@@ -81,10 +81,10 @@ class BnbWorkersTest {
                     override val integralObjective = false
                     override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
 
-                    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? =
-                        if (node.depth > 0) null else BnbBranch(
-                            List(2) { BnbBranchChild(adapterState = it) }, BnbBranchSource.ADAPTER,
-                        )
+                    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? =
+                        if (node.depth > 0) null else List(2) {
+                            BnbBranchChild(adapterState = it)
+                        }
 
                     override fun evaluateNode(
                         node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?,

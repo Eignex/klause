@@ -238,16 +238,16 @@ internal class ExactSpatialBnbAdapter(
 
         val extraBounds = collectTightenedBounds()
         if (extraBounds.isNotEmpty()) {
-            driver.applyNodeEdits(extraBounds, emptyList(), stop).lpRejection(stop)?.let { return it }
+            driver.applyBounds(extraBounds, stop).lpRejection(stop)?.let { return it }
         }
         val refreshedCols = estimatorBoxes.refreshedColumns { old, next -> old != next }
         val estimatorRows = buildIncrementalEstimatorRows(refreshedCols, stop)
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         if (estimatorRows.isNotEmpty()) {
-            driver.applyNodeEdits(emptyList(), estimatorRows, stop).lpRejection(stop)?.let { return it }
+            driver.applyRows(estimatorRows, stop).lpRejection(stop)?.let { return it }
         }
         estimatorBoxes.commit(driver.solver.state.depth, refreshedCols)
-        return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows, node.dualBoundCap)
+        return BnbPropagationOutcome.Consistent(extraBounds, node.dualBoundCap)
     }
 
     override fun solveNodeLp(
@@ -379,7 +379,7 @@ internal class ExactSpatialBnbAdapter(
         exBox.upper?.let(tightenUpper)
     }
 
-    override fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
+    override fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): List<BnbBranchChild>? {
         val exBox = nodeExactBoxes[col]
         val lo = exBox.lower
         val hi = exBox.upper
@@ -391,7 +391,7 @@ internal class ExactSpatialBnbAdapter(
         )
     }
 
-    override fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
+    override fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): List<BnbBranchChild>? {
         val lpValue = primal.getOrElse(col) { 0.0 }
         val exBox = nodeExactBoxes[col]
         val exLo = exBox.lower

@@ -14,7 +14,7 @@ import kotlin.time.TimeSource
 // reading counters or deciding whether a containing slice has run out.
 @InternalKlauseApi
 class BnbWorkers<A : BnbNodeAdapter>(
-    private val config: BnbConfig,
+    config: BnbConfig,
     private val scope: ExecutionScope?,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val warmStartNodes: Long = 0L,
@@ -23,10 +23,7 @@ class BnbWorkers<A : BnbNodeAdapter>(
     private val finished = AtomicCells.newLong()
     val stopped: Boolean get() = scope != null && (scope.isCancelled || finished.load() != 0L)
     val shared = BnbSharedTree(
-        dfsTieBreak = config.dfsTieBreak,
-        reliabilityThreshold = config.reliabilityThreshold,
-        integralityTolerance = config.integralityTolerance,
-        boundPruningTolerance = config.boundPruningTolerance,
+        config,
         concurrent = scope != null,
         onTerminal = { finished.store(1) },
     )
@@ -48,9 +45,7 @@ class BnbWorkers<A : BnbNodeAdapter>(
         check(!closed && owned.size < (scope?.parallelism ?: 1))
         val adapter = create(owned.size, owned.firstOrNull()?.adapter) ?: return null
         cleanupOnFailure({ (adapter as? AutoCloseable)?.close() }) {
-            val engine = BnbEngine(
-                adapter, config, shared.pseudocosts, clock, shared, retainPausedNode = scope != null,
-            )
+            val engine = BnbEngine(adapter, shared, clock, retainPausedNode = scope != null)
             return Lane(adapter, engine).also { owned.add(it) }
         }
     }

@@ -256,7 +256,7 @@ class BnbEngineTest {
                     )
                     else -> return BnbIncumbentCheck.Infeasible
                 }
-                return BnbIncumbentCheck.NeedsBranching(BnbBranch(children, BnbBranchSource.ADAPTER))
+                return BnbIncumbentCheck.NeedsBranching(children)
             }
 
             override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()

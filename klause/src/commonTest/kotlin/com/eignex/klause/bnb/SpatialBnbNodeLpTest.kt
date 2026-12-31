@@ -334,8 +334,8 @@ class SpatialBnbNodeLpTest {
                 BnbNodeLpResult.Unbounded(doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.0, -1.0, 0.0)),
                 ExecutionControl.Never,
             )
-            val tightened = assertIs<BnbBranch>(branch)
-            val lowerChange = tightened.children.single().boundChanges.first { it.column == 0 && !it.upper }
+            val tightened = requireNotNull(branch)
+            val lowerChange = tightened.single().boundChanges.first { it.column == 0 && !it.upper }
             assertTrue(
                 lowerChange.bound.toDouble() <= -0.1,
                 "OBBT tightened x lower bound to ${lowerChange.bound.toDouble()}, cutting off -0.1",
@@ -376,10 +376,10 @@ class SpatialBnbNodeLpTest {
                 ),
                 ExecutionControl.Never,
             )
-            val spec = requireNotNull(branch).children.single()
+            val spec = requireNotNull(branch).single()
             val child = BnbNode(
-                id = 1L, parent = root, depth = 1,
-                boundChanges = spec.boundChanges, localRows = emptyList(),
+                id = 1L, parent = root,
+                boundChanges = spec.boundChanges,
                 dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
                 branchColumn = 0, branchUpper = false, branchFraction = Double.NaN,
                 parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
@@ -400,9 +400,8 @@ class SpatialBnbNodeLpTest {
         val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         val child = BnbNode(
-            id = 1L, parent = root, depth = 1,
+            id = 1L, parent = root,
             boundChanges = listOf(BnbBoundChange(0, upper = true, 2L)),
-            localRows = emptyList(),
             dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = true, branchFraction = 0.5,
             parentLpObjective = 1.0, estimate = 1.0,

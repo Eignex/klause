@@ -2,7 +2,6 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.MaxResult
@@ -71,13 +70,11 @@ enum class BnbBranchSource {
     PSEUDOCOST,
     PROBE,
     FALLBACK,
-    ADAPTER,
 }
 
 @InternalKlauseApi
 data class BnbBranchChild(
     val boundChanges: List<BnbBoundChange> = emptyList(),
-    val localRows: List<BnbLocalRow> = emptyList(),
     val adapterState: Any? = null,
     val preferred: Boolean = false,
     val branchColumn: Int = -1,
@@ -85,14 +82,6 @@ data class BnbBranchChild(
     val branchFraction: Double = Double.NaN,
     val estimatedBound: Double = Double.NaN,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
-    val decision: SearchDecision? = null,
-)
-
-@InternalKlauseApi
-data class BnbBranch(
-    val children: List<BnbBranchChild>,
-    val source: BnbBranchSource,
-    val column: Int = -1,
 )
 
 // The children `x[column] <= floorValue` and `x[column] >= floorValue + 1`, in that order. A null `floorValue` is a
@@ -125,15 +114,12 @@ fun integerBranchChildren(
     return listOf(child(upper = true), child(upper = false))
 }
 
-// One node in the branch-and-bound tree. Stores only incremental bound changes and local linear rows
-// relative to `parent`, plus `warmBasis` from the parent's optimal LP for warm-starting.
+// Each node carries the changes from its parent and the parent LP basis for warm starts.
 @InternalKlauseApi
 class BnbNode(
     val id: Long,
     val parent: BnbNode?,
-    val depth: Int,
     val boundChanges: List<BnbBoundChange>,
-    val localRows: List<BnbLocalRow>,
     var dualBound: Double,
     var exactDualBound: BigFraction?,
     val warmBasis: Any?,
@@ -145,8 +131,9 @@ class BnbNode(
     val adapterState: Any? = null,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
     val ownerSlotId: Int = -1,
-    val decision: SearchDecision? = null,
 ) {
+    val depth: Int = if (parent == null) 0 else parent.depth + 1
+
     // Monotonically tighten this node's inherited dual bound from a reprocessed root bound.
     fun raiseDualBound(floor: Double, exactFloor: BigFraction?): Boolean {
         var changed = false
@@ -165,18 +152,6 @@ class BnbNode(
         return changed
     }
 
-    // Reconstruct the path from root (index 0) to this node (last element).
-    fun pathFromRoot(): List<BnbNode> {
-        val result = ArrayList<BnbNode>(depth + 1)
-        var cursor: BnbNode? = this
-        while (cursor != null) {
-            result.add(cursor)
-            cursor = cursor.parent
-        }
-        result.reverse()
-        return result
-    }
-
     @InternalKlauseApi
     companion object {
         // The node every path starts from. A search that has solved the root LP states what it found.
@@ -190,9 +165,7 @@ class BnbNode(
         ): BnbNode = BnbNode(
             id = id,
             parent = null,
-            depth = 0,
             boundChanges = emptyList(),
-            localRows = emptyList(),
             dualBound = bound,
             exactDualBound = exactBound,
             warmBasis = basis,
@@ -208,8 +181,7 @@ class BnbNode(
 
 // Populates `pendingSteps` with the nodes strictly below the lowest common ancestor of `currentPath`
 // and `target` in bottom-up order (target at index 0), and returns the number of shared prefix nodes
-// in `currentPath`. Runs in O(distance to LCA) on canonical-depth trees without allocating.
-@Suppress("ReturnCount")
+// in `currentPath`. Runs in O(distance to LCA) without allocating.
 @InternalKlauseApi
 fun computePathTransition(
     currentPath: List<BnbNode>,
@@ -218,67 +190,10 @@ fun computePathTransition(
 ): Int {
     pendingSteps.clear()
     val currentSize = currentPath.size
-    if (currentSize == 0) {
-        collectToRoot(target, pendingSteps)
-        return 0
-    }
-    val last = currentPath[currentSize - 1]
-    if (target === last) return currentSize
-    if (target.parent === last) {
-        pendingSteps.add(target)
-        return currentSize
-    }
-    if (last.depth == currentSize - 1) {
-        val shared = walkUpToSharedPrefix(currentPath, target, pendingSteps)
-        if (shared >= 0) return shared
-    }
-    pendingSteps.clear()
-    val targetPath = target.pathFromRoot()
-    var shared = 0
-    val maxCommon = minOf(currentSize, targetPath.size)
-    while (shared < maxCommon && currentPath[shared] === targetPath[shared]) {
-        shared++
-    }
-    for (i in targetPath.lastIndex downTo shared) {
-        pendingSteps.add(targetPath[i])
-    }
-    return shared
-}
-
-private fun collectToRoot(target: BnbNode, out: ArrayList<BnbNode>) {
     var cursor: BnbNode? = target
     while (cursor != null) {
-        out.add(cursor)
-        cursor = cursor.parent
-    }
-}
-
-private fun BnbNode.hasCanonicalDepth(): Boolean {
-    val p = parent
-    return if (p == null) depth == 0 else depth == p.depth + 1
-}
-
-// Walks from `target` up to its LCA with `currentPath` (assumed canonical depth 0..size-1).
-// Returns the shared prefix length, or -1 if a non-canonical depth is encountered.
-@Suppress("ReturnCount")
-private fun walkUpToSharedPrefix(
-    currentPath: List<BnbNode>,
-    target: BnbNode,
-    pendingSteps: ArrayList<BnbNode>,
-): Int {
-    val currentSize = currentPath.size
-    var cursor: BnbNode? = target
-    while (cursor != null && cursor.depth >= currentSize) {
-        if (!cursor.hasCanonicalDepth()) return -1
-        pendingSteps.add(cursor)
-        cursor = cursor.parent
-    }
-    while (cursor != null) {
-        val idx = cursor.depth
-        if (idx in 0 until currentSize && currentPath[idx] === cursor) {
-            return idx + 1
-        }
-        if (!cursor.hasCanonicalDepth()) return -1
+        val depth = cursor.depth
+        if (depth < currentSize && currentPath[depth] === cursor) return depth + 1
         pendingSteps.add(cursor)
         cursor = cursor.parent
     }
@@ -290,7 +205,6 @@ sealed interface BnbPropagationOutcome {
     @InternalKlauseApi
     data class Consistent(
         val boundChanges: List<BnbBoundChange> = emptyList(),
-        val localRows: List<BnbLocalRow> = emptyList(),
         val dualBoundCap: Double = Double.POSITIVE_INFINITY,
     ) : BnbPropagationOutcome
 
@@ -368,8 +282,6 @@ sealed interface BnbNodeLpResult {
 
     @InternalKlauseApi
     data class Indeterminate(
-        val bound: Double? = null,
-        val exactBound: BigFraction? = null,
         val paused: Boolean = false,
         val reason: TerminationReason = TerminationReason.Unsupported,
         override val iterations: Int = 0,
@@ -401,7 +313,7 @@ sealed interface BnbIncumbentCheck {
     data class Unbounded(val witness: Any) : BnbIncumbentCheck
 
     @InternalKlauseApi
-    data class NeedsBranching(val branch: BnbBranch? = null) : BnbIncumbentCheck
+    data class NeedsBranching(val branch: List<BnbBranchChild>? = null) : BnbIncumbentCheck
 
     /**
      * Spatial leaf reached its minimum box width or an uncloseable open side without finding a
@@ -633,12 +545,10 @@ sealed interface BnbNodeAdapter {
     fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome
 
     // Optional extra branching candidates or pre-branching checks (e.g. unassigned Booleans outside LP).
-    fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
+    fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): List<BnbBranchChild>? = null
 
-    // Build a single tightened child for probe-discovered domain tightenings, updating any
-    // adapter-specific node state. Return `null` when the adapter cannot tighten in place and
-    // prefers falling back to a normal split.
-    fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? =
+    // A probe can tighten the node without a split. Carry the changes into the adapter state.
+    fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild =
         BnbBranchChild(
             boundChanges = boundChanges,
             adapterState = node.adapterState,
@@ -673,7 +583,7 @@ sealed interface BnbNodeAdapter {
     fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {}
 
     // Called when a node is split into children.
-    fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {}
+    fun onNodeSplit(node: BnbNode, childCount: Int) {}
 
     // Whether peer clauses or bounds imported into this adapter may rely on the pool's standing cutoff.
     fun mayDependOnExternalCutoff(): Boolean = false
@@ -759,7 +669,7 @@ interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
         node: BnbNode,
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
-    ): BnbBranch? = null
+    ): List<BnbBranchChild>? = null
 
     fun createIntegerChildren(
         node: BnbNode,
@@ -769,5 +679,9 @@ interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
 
     // Fallback branch when no fractional LP integer/Boolean columns exist yet the node cannot be
     // closed by bound (for example, unfixed non-LP CP variables, spatial real boxes, or fallback LPs).
-    fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? = null
+    fun fallbackBranch(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): List<BnbBranchChild>? = null
 }
