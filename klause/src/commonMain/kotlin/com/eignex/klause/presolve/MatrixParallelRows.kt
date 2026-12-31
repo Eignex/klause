@@ -547,8 +547,7 @@ internal class MatrixParallelRows {
     }
 
     private fun fullKey(factor: Factor, scan: PresolveScan): StructuralKey {
-        val weight = if (factor is Clause && !factor.tautological) factor.literals.size else factor.structuralKeyWeight
-        scan.charge(workWeight * (1L + weight))
+        scan.charge(workWeight * (1L + factor.structuralKeyWeight))
         return factor.structuralKey()
     }
 
@@ -597,9 +596,7 @@ internal class MatrixParallelRows {
             return true
         }
         if (singleFactor is Clause && factor is Clause && sameShortClause(singleFactor, factor)) {
-            val w1 = if (!singleFactor.tautological) singleFactor.literals.size else singleFactor.structuralKeyWeight
-            val w2 = if (!factor.tautological) factor.literals.size else factor.structuralKeyWeight
-            scan.charge(workWeight * (2L + w1 + w2))
+            scan.charge(workWeight * (2L + singleFactor.structuralKeyWeight + factor.structuralKeyWeight))
             scan.poll()
             return false
         }

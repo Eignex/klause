@@ -263,14 +263,12 @@ internal object SymmetryBreaking {
         )
     }
 
-    private fun factorDegree(f: Factor): Long =
-        f.intVars.size.toLong() + f.boolVars.size + f.variables.reals.size
-
     private fun portHashRoundWork(factors: List<Factor>): Long {
         var total = 0L
         for (f in factors) {
+            val degree = f.symmetryDegree()
             val factorWork = saturatedMul(
-                saturatedMul(factorDegree(f), f.symmetryKeyWeight()),
+                saturatedMul(degree, f.symmetryKeyWeight(degree)),
                 f.symmetryPortHashWeight(),
             )
             total = saturatedAdd(total, factorWork)
@@ -300,7 +298,7 @@ internal object SymmetryBreaking {
             // Boolean lex-leader constraints as clauses instead of posting a propagator-only SymmetryHandling factor.
             extra.addAll(scalarLex)
             var reservedWork = 0L
-            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + factorDegree(f))
+            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + f.symmetryDegree())
             val addedBools = emitClausalLexLeaderClauses(
                 problem.numBoolVars,
                 discovered.generators,
