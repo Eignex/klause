@@ -2,18 +2,14 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableHandle
-import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.ProblemProfile
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
@@ -106,14 +102,11 @@ internal class PortfolioInvocation(
     objective: LinearObjective? = null,
     onFault: ((ArmFault) -> Unit)? = null,
     private val optimizationIncumbents: PortfolioIncumbents<BigFraction>? = null,
-    preparationStages: Map<String, Long> = emptyMap(),
-    private val objectiveBound: (() -> SourceEvidence?)? = null,
     policy: (List<PortfolioWorker>) -> PortfolioInvocationPolicy = { PortfolioInvocationPolicy() },
 ) : PortfolioExecutor {
     private val factories = factories.toList()
     private val primaryFactories = this.factories.filter { it.descriptor?.standbyForLp != true }
     private val standbyFactories = this.factories.filter { it.descriptor?.standbyForLp == true }
-    private val preparationStages = preparationStages.toMap()
     private val started = TimeSource.Monotonic.markNow()
 
     init {
@@ -202,8 +195,6 @@ internal class PortfolioInvocation(
     }
     private var closed = false
 
-    val nativeObjectiveBound: SourceEvidence? get() = objectiveBound?.invoke()
-
     val completeSearchAdmitted: Boolean
         get() = workers.any {
             it.family == ArmFamily.Backtrack && !it.improvementOnly && !it.auxiliaryProof &&
@@ -220,22 +211,14 @@ internal class PortfolioInvocation(
         return controls.cancellation.includingStop(cancellation)
     }
 
-    private fun withPreparationStats(stats: SolveStats): SolveStats {
-        if (preparationStages.isEmpty()) return stats
-        val stages = stats.smt.completeSearchStages.orEmpty().toMutableMap()
-        for ((key, value) in preparationStages) stages[key] = (stages[key] ?: 0L) + value
-        return stats.copy(smt = stats.smt.copy(completeSearchStages = stages))
-    }
-
-    override fun solve(cancellation: ExecutionControl): SolveResult =
-        withPreparationStats(portfolio.solve(stopWith(cancellation)))
+    override fun solve(cancellation: ExecutionControl): SolveResult = portfolio.solve(stopWith(cancellation))
 
     override fun minimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
     ): MinimizeResult {
         val incumbents = optimizationIncumbents
-            ?: return withPreparationStats(portfolio.minimize(stopWith(cancellation), onImprovement))
+            ?: return portfolio.minimize(stopWith(cancellation), onImprovement)
         return minimize(cancellation, onImprovement, incumbents)
     }
 
@@ -245,48 +228,18 @@ internal class PortfolioInvocation(
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
-    ): MinimizeResult = withPreparationStats(
-        portfolio.minimize(stopWith(cancellation), onImprovement, incumbents, terminalCheck, onAccepted),
-    )
+    ): MinimizeResult = portfolio.minimize(stopWith(cancellation), onImprovement, incumbents, terminalCheck, onAccepted)
 
-    private fun withPreparationStats(result: SolveResult): SolveResult =
-        if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
-
-    private fun withPreparationStats(result: MinimizeResult): MinimizeResult =
-        if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
-
-    internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
-        val inner = portfolio.openSolve(stopWith(cancellation))
-        return object : PortfolioSolveHandle {
-            override val isDone: Boolean get() = inner.isDone
-            override val stats: SolveStats get() = withPreparationStats(inner.stats)
-            override val work: Long get() = inner.work
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-                inner.runSlice(global, sliceMillis, sliceNodes)?.let(::withPreparationStats)
-            override fun finish(): SolveResult = withPreparationStats(inner.finish())
-            override fun close() = inner.close()
-        }
-    }
+    internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle =
+        portfolio.openSolve(stopWith(cancellation))
 
     internal fun openMinimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
         val stop = stopWith(cancellation)
-        val incumbents = optimizationIncumbents
-        val inner = if (incumbents == null) portfolio.openMinimize(stop, onImprovement)
-        else portfolio.openMinimize(stop, onImprovement, incumbents)
-        return object : PortfolioMinimizeHandle {
-            override val isDone: Boolean get() = inner.isDone
-            override val stats: SolveStats get() = withPreparationStats(inner.stats)
-            override val work: Long get() = inner.work
-            override fun runSlice(
-                allowance: SliceAllowance,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? = inner.runSlice(allowance, onIncumbent)?.let(::withPreparationStats)
-            override fun finish(): MinimizeResult = withPreparationStats(inner.finish())
-            override fun close() = inner.close()
-        }
+        val incumbents = optimizationIncumbents ?: return portfolio.openMinimize(stop, onImprovement)
+        return portfolio.openMinimize(stop, onImprovement, incumbents)
     }
 
     // Hands this invocation to the block that [handle], opened from it, searches.
@@ -294,7 +247,6 @@ internal class PortfolioInvocation(
         handle = handle,
         workerLabel = if (workers.size == 1) workers[0].label else "portfolio",
         completeSearchAdmitted = completeSearchAdmitted,
-        nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
         closeOwner = ::close,
         boundsDecisionsDirectly = true,
     )

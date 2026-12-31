@@ -55,19 +55,19 @@ internal fun FinitePipeline.solve(
     request: FiniteSolveRequest,
     callbacks: FiniteSolveCallbacks,
     lpSolveContext: LpSolveContext = request.lpSolveContext,
-    numericalCompanions: TheoryParams? = null,
+    numericalRepairParams: TheoryParams? = null,
     // Limits of the arms the source brings itself, or null to leave them out.
     sourceArmParams: TheoryParams? = null,
 ): FiniteSolveResult = request.presolveConfig.withSolveLanes(request.shape.problem, request.cores)
     .withPassScope(request.presolveCancellation, request.presolveBudget) { scoped ->
-        solveScoped(request, callbacks, lpSolveContext, numericalCompanions, sourceArmParams, scoped.passScope)
+        solveScoped(request, callbacks, lpSolveContext, numericalRepairParams, sourceArmParams, scoped.passScope)
     }
 
 private fun FinitePipeline.solveScoped(
     request: FiniteSolveRequest,
     callbacks: FiniteSolveCallbacks,
     lpSolveContext: LpSolveContext,
-    numericalCompanions: TheoryParams?,
+    numericalRepairParams: TheoryParams?,
     sourceArmParams: TheoryParams?,
     scope: ExecutionScope?,
 ): FiniteSolveResult {
@@ -239,7 +239,7 @@ private fun FinitePipeline.solveScoped(
             sourceInvocation = invocation,
             sourceMapping = preparation.sourceMapping,
             sourceControls = numbering?.controls ?: request.sourceControls,
-            numericalCompanionParams = numericalCompanions,
+            numericalRepairParams = numericalRepairParams,
             numericalRepairCheck = numericalRepairCheck,
             sourceArms = sourceArmParams?.let { request.sourceArms(it, preparation) },
             optimalityGap = if (request.shape.optimize) {
@@ -275,8 +275,7 @@ private fun FiniteSolveResult.withoutExhaustiveClaims(): FiniteSolveResult {
     val verdict = when (completed.verdict) {
         FiniteSolveVerdict.UNSAT -> FiniteSolveVerdict.UNKNOWN
         FiniteSolveVerdict.OPTIMAL -> FiniteSolveVerdict.BEST_FOUND
-        else -> return FiniteSolveResult(preparation, preparationElapsed, outcome,
-            evidence.copy(nativeObjectiveBound = null))
+        else -> return this
     }
     return FiniteSolveResult(preparation, preparationElapsed, FiniteSolveOutcome.Completed(
         verdict, completed.stats, completed.solutions, completed.bestSample, completed.elapsedMs,

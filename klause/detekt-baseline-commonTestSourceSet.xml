@@ -34,7 +34,6 @@
     <ID>StringShouldBeRawString:DimacsTest.kt:DimacsTest$"c comment\r\np cnf 3 2\n1 -2 0\n2 3 0\n"</ID>
     <ID>StringShouldBeRawString:DimacsTest.kt:DimacsTest$"h 1 0\n4 0\n2 -1 0\n"</ID>
     <ID>StringShouldBeRawString:EncoderRoutingTest.kt:EncoderRoutingTest$"ROWS\n N COST\n E LINK\n E FIX\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X LINK 0.1\n M1 'MARKER' 'INTEND'\n R LINK -0.3\n R FIX 1\n" + "RHS\n B LINK 0\n B FIX 1\nBOUNDS\n LI B X 0\n UI B X 4\n FR B R\nENDATA"</ID>
-    <ID>StringShouldBeRawString:FiniteNumericalCompanionsTest.kt:FiniteNumericalCompanionsTest$"ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" + "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n"</ID>
     <ID>StringShouldBeRawString:FlatZincBoolConstraintsTest.kt:FlatZincBoolConstraintsTest$"var bool: a;\nvar bool: b;\nvar bool: c;\n$constraints\nsolve satisfy;"</ID>
     <ID>StringShouldBeRawString:FlatZincCompilerTest.kt:FlatZincCompilerTest$"var 0..4: x;\nvar 0..4: y;\nconstraint int_lin_le([1,1],[x,y],4);\nsolve satisfy;\n"</ID>
     <ID>StringShouldBeRawString:FlatZincCompilerTest.kt:FlatZincCompilerTest$"var 1..3: x;\nvar 1..3: y;\nconstraint not_a_real_builtin(x, y);\nsolve satisfy;"</ID>

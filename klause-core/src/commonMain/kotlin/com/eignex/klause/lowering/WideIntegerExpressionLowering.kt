@@ -17,9 +17,6 @@ import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 @InternalKlauseApi
-fun intVariableTerm(variable: Int): IntComb = IntComb.Narrow(LinComb(mapOf(variable to 1L), 0L))
-
-@InternalKlauseApi
 fun ProblemBuilder.newIntProductTerm(
     left: IntComb,
     right: IntComb,
@@ -49,24 +46,24 @@ fun ProblemBuilder.newIntProductTerm(
             terms[result] = BIG_ONE.shl((i + j) * PRODUCT_DIGIT_WIDTH)
         }
     }
-    return IntComb.Wide(WideLinComb(terms, BIG_ZERO))
+    return IntComb.Wide(terms, BIG_ZERO)
 }
 
 @InternalKlauseApi
-fun ProblemBuilder.newWideIntAbs(operand: WideLinComb, upper: BigInt): IntComb {
+fun ProblemBuilder.newWideIntAbs(operand: IntComb.Wide, upper: BigInt): IntComb {
     val digits = newIntDigits(BIG_ZERO, upper, MAX_DIGIT_WIDTH)
     val result = digits.asWideTerm()
     factors += Abs(
         WideAffineInt(operand.coeffs, operand.constant),
-        WideAffineInt(result.lin.coeffs, result.lin.constant),
+        WideAffineInt(result.coeffs, result.constant),
     )
     return result
 }
 
-private fun ProblemBuilder.productDigits(expression: WideLinComb): IntArray {
+private fun ProblemBuilder.productDigits(expression: IntComb.Wide): IntArray {
     val (lower, upper) = exactLinearBounds(expression, intDomains)
     val digits = newIntDigits(lower, upper, PRODUCT_DIGIT_WIDTH)
-    factors += intRelation(digits.asWideTerm(), IntComb.Wide(expression), LinearOp.EQ).factor()
+    factors += intRelation(digits.asWideTerm(), expression, LinearOp.EQ).factor()
     return digits.columns
 }
 
@@ -89,7 +86,7 @@ private fun ProblemBuilder.newIntDigits(lower: BigInt, upper: BigInt, width: Int
 private class WideIntColumns(val columns: IntArray, private val width: Int) {
     fun asWideTerm(): IntComb.Wide {
         val terms = columns.indices.associate { columns[it] to BIG_ONE.shl(width * it) }
-        return IntComb.Wide(WideLinComb(terms, BIG_ZERO))
+        return IntComb.Wide(terms, BIG_ZERO)
     }
 }
 

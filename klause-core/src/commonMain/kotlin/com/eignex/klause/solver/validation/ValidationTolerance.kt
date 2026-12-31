@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.MeasuredReal
@@ -11,19 +12,27 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
 
-internal enum class BandSide { LOWER, UPPER }
+@InternalKlauseApi
+enum class BandSide { LOWER, UPPER }
 
-internal sealed interface EnclosureBandCheck {
+@InternalKlauseApi
+sealed interface EnclosureBandCheck {
+    @InternalKlauseApi
     data class Accepted(val maxViolation: BigFraction) : EnclosureBandCheck
+
+    @InternalKlauseApi
     data class Rejected(val side: BandSide, val bound: BigFraction, val leastViolation: BigFraction) :
         EnclosureBandCheck
+
+    @InternalKlauseApi
     data class Indeterminate(val side: BandSide, val bound: BigFraction) : EnclosureBandCheck
 }
 
 // Exact rational tolerance policy shared by source and format witness checkers. Zero tolerances are exact; otherwise
 // bounds admit `max(absolute, relative * abs(bound))`, and a row reads the absolute part at its equilibrated scale
 // and the relative part against its bound and term magnitude.
-internal class RationalTolerance(val absolute: BigFraction, val relative: BigFraction) {
+@InternalKlauseApi
+class RationalTolerance(val absolute: BigFraction, val relative: BigFraction) {
     val isExact: Boolean get() = absolute.isZero && relative.isZero
 
     fun rowSlack(exponent: Int): BigFraction = absoluteRowSlack(absolute, exponent)
@@ -87,6 +96,7 @@ internal class RationalTolerance(val absolute: BigFraction, val relative: BigFra
         return RationalInterval(minOf(absLower, rel.lower), maxOf(absUpper, rel.upper))
     }
 
+    @InternalKlauseApi
     companion object {
         val EXACT = RationalTolerance(BigFraction.ZERO, BigFraction.ZERO)
 
@@ -102,7 +112,8 @@ internal class RationalTolerance(val absolute: BigFraction, val relative: BigFra
 }
 
 // Binary64 measured tolerance policy shared by numerical source witness checkers and captured-real verification.
-internal class MeasuredTolerance(policy: SourceTolerance?) {
+@InternalKlauseApi
+class MeasuredTolerance(policy: SourceTolerance?) {
     val absolute: MeasuredReal = policy?.absolute?.measured ?: MeasuredReal.ZERO
     val relative: MeasuredReal = policy?.relative?.measured ?: MeasuredReal.ZERO
     val readsRelative: Boolean = relative.measuredSign() > 0
@@ -153,7 +164,8 @@ internal class MeasuredTolerance(policy: SourceTolerance?) {
     }
 }
 
-internal inline fun <V : Any, M : Any> bandViolation(
+@InternalKlauseApi
+inline fun <V : Any, M : Any> bandViolation(
     value: V,
     lower: V?,
     upper: V?,
@@ -170,7 +182,8 @@ internal inline fun <V : Any, M : Any> bandViolation(
 // Evaluates the three complementarity branches (body zero, active lower bound, active upper bound) and returns the
 // smallest admitted branch violation, or null when no branch holds.
 @Suppress("LongParameterList")
-internal inline fun <V : Any, M : Any> complementarityBranchMiss(
+@InternalKlauseApi
+inline fun <V : Any, M : Any> complementarityBranchMiss(
     lower: V?,
     upper: V?,
     value: V,
@@ -196,25 +209,29 @@ internal inline fun <V : Any, M : Any> complementarityBranchMiss(
 }
 
 // The extreme of measured values lies within the largest of their errors of the measured extreme.
-internal fun measuredExtremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal {
+@InternalKlauseApi
+fun measuredExtremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal {
     val best = values.reduce { acc, v -> if (if (maximum) v > acc else v < acc) v else acc }
     val error = values.maxOf { it.error }
     return if (error == best.error) best else best + MeasuredReal.within(-error, error)
 }
 
-internal fun measuredDistinct(values: List<MeasuredReal>): Boolean? {
+@InternalKlauseApi
+fun measuredDistinct(values: List<MeasuredReal>): Boolean? {
     val ordered = values.sorted()
     val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
     return if (signs.any { it == 0 }) false else if (signs.any { it == null }) null else true
 }
 
-internal fun boundedWitnessOperands(left: BigFraction, right: BigFraction, stop: ExecutionControl): Boolean {
+@InternalKlauseApi
+fun boundedWitnessOperands(left: BigFraction, right: BigFraction, stop: ExecutionControl): Boolean {
     val width = left.numeratorBitLength().toLong() + left.denominatorBitLength() +
         right.numeratorBitLength() + right.denominatorBitLength()
     return !stop.stoppedAfter(width) && width <= Int.MAX_VALUE
 }
 
-internal inline fun <T> bigIntPower(
+@InternalKlauseApi
+inline fun <T> bigIntPower(
     base: T,
     degree: BigInt,
     one: T,

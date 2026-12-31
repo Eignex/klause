@@ -3,10 +3,8 @@ package com.eignex.klause.compile
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.IntComb
-import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.absBounds
-import com.eignex.klause.lowering.columns
 import com.eignex.klause.lowering.intAbs
 import com.eignex.klause.lowering.intRelation
 import com.eignex.klause.lowering.intVariableTerm
@@ -16,10 +14,7 @@ import com.eignex.klause.lowering.newIntProduct
 import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
-import com.eignex.klause.lowering.toWide
-import com.eignex.klause.lowering.withoutZeroTerms
 import com.eignex.klause.model.IntAbs
-import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntDiv
@@ -88,7 +83,7 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
         freshInt = { d -> newIntVar(d) },
         requireQuotient = !returnRemainder || open,
         openDivisor = openDivisor,
-        freshBool = { newBoolVar() },
+        freshBool = { newBool() },
     )
     if (open) markOpenDivision(a, b, res)
     factors += res.factors
@@ -119,7 +114,7 @@ internal fun Lowering.materializeIntVar(expr: IntExpr): Int = when (expr) {
 
     else -> integerColumns.getOrPut(IdentityKey(expr)) {
         val form = affine(expr).withoutZeroTerms()
-        if (form.columns.any(problemBuilder::isOpen)) {
+        if (form.coeffs.keys.any(problemBuilder::isOpen)) {
             materializeOpenAffine(form)
         } else {
             problemBuilder.newIntExpression(form, domainOf(form))
@@ -153,7 +148,7 @@ internal fun affine(expr: IntExpr): IntComb {
     fun fold(node: IntExpr): IntComb = forms.getOrPut(IdentityKey(node)) {
         when (node) {
             is IntColumn -> intVariableTerm(node.id)
-            is IntLit -> IntComb.Narrow(LinComb(emptyMap(), node.value.toLong()))
+            is IntLit -> IntComb.Narrow(emptyMap(), node.value.toLong())
             is IntScale -> scaleIntComb(fold(node.child), node.coeff.toLong())
             is IntSum -> sumIntCombs(node.children.map { fold(it) })
             else -> error("affine() called on non-affine expression — caller must lift first: $node")
@@ -164,13 +159,7 @@ internal fun affine(expr: IntExpr): IntComb {
 
 // `left - right` against a constant. A strict comparison becomes a non-strict one on the next integer.
 internal fun Lowering.comparisonRow(expr: IntCompare): LinRelation {
-    val (op, delta) = when (expr.op) {
-        IntCmpOp.LE -> LinearOp.LE to 0L
-        IntCmpOp.LT -> LinearOp.LE to -1L
-        IntCmpOp.GE -> LinearOp.GE to 0L
-        IntCmpOp.GT -> LinearOp.GE to 1L
-        IntCmpOp.EQ -> LinearOp.EQ to 0L
-        IntCmpOp.NE -> LinearOp.NE to 0L
-    }
+    val (op, strict) = linearComparison(expr.op)
+    val delta = if (!strict) 0L else if (op == LinearOp.LE) -1L else 1L
     return intRelation(affine(lift(expr.left)), affine(lift(expr.right)), op, delta)
 }

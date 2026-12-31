@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.config.PipelineConfigException
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
@@ -22,7 +21,6 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -52,9 +50,7 @@ internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
             callbacks.finite.onImprovement,
         )
         val result = FinitePipeline.solve(finite, observed, finite.lpSolveContext,
-            if (invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair) {
-                request.theory.boundTo(invocation)
-            } else null,
+            if (invocation.requestsNumericalJointRepair) request.theory.boundTo(invocation) else null,
             if (request.sourceArm) request.theory.boundTo(invocation) else null)
         val answer = result.sourceAnswer(invocation, streamed)
         return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
@@ -73,9 +69,6 @@ private fun FiniteSolveResult.sourceAnswer(invocation: PreparedSourceInvocation,
         } else SourceAnswer.Undecided()
     }
     val bound = evidence.componentBound?.let { SourceBound(invocation.sourceValue(it), strict = false) }
-        ?: evidence.nativeObjectiveBound?.let {
-            SourceBound(invocation.sourceValue(it.value), (it.evidence.claim as? SourceClaim.Bound)?.strict == true)
-        }
     val sample = completed.bestSample ?: return SourceAnswer.Undecided(bound)
     val point = OpenTheoryAssignment.Sampled(sample)
     if (invocation.request.callerObjective != null) {

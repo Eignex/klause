@@ -8,7 +8,6 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Term
-import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.LinearSourceBound
 import com.eignex.klause.solver.execution.LinearSourceConclusion
@@ -241,7 +240,6 @@ private fun PreparedLinearSource.provedBound(
             toleranceEnvelope = acceptedModelExact)
     }
     return open?.result?.linearResult?.bound?.let { qualifyBound(it, unrestricted) }
-        ?: finite?.evidence?.nativeObjectiveBound?.let { qualifyBound(it.evidence, unrestricted, it) }
 }
 
 // Whether `point` attains the proved optimal value, both in source units and direction. A numerical solve reads both
@@ -305,16 +303,13 @@ private fun PreparedLinearSource.sourceRay(claim: SourceClaim.Ray): List<BigFrac
 internal fun PreparedLinearSource.qualifyBound(
     evidence: SourceEvidence?,
     unrestricted: Boolean,
-    finite: FiniteObjectiveBound? = null,
 ): LinearSourceBound? {
     val claim = evidence?.claim as? SourceClaim.Bound ?: return null
     val objective = view.source.objective ?: return null
-    val expected = if (finite == null) objective.sense else ObjectiveSense.MINIMIZE
     if ((!view.exact && !acceptedModelExact) || !unrestricted || evidence.scope.condition != SourceCondition() ||
-        evidence.scope.objective?.sense != expected
+        evidence.scope.objective?.sense != objective.sense
     ) return null
-    var value = finite?.value ?: (claim.value as? SourceValue.Rational)?.value ?: return null
-    if (finite != null && objective.sense == ObjectiveSense.MAXIMIZE) value = value.negated()
+    val value = (claim.value as? SourceValue.Rational)?.value ?: return null
     return LinearSourceBound(value * view.objectiveScale.reciprocal(), objective.sense, claim.strict,
         toleranceEnvelope = acceptedModelExact)
 }

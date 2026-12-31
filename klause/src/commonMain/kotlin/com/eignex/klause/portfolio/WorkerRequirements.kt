@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-internal enum class WorkerFragment { FINITE, AFFINE_BINARY_MIXED, AFFINE_MIXED }
+internal enum class WorkerFragment { FINITE, AFFINE_MIXED }
 internal enum class WorkerObjectiveView { CANONICAL, CANONICAL_WITH_GUIDANCE }
 internal enum class WorkerProofAuthority { CHECKED_TERMINALS, CONDITIONED_TERMINALS, WITNESS_ONLY }
 internal enum class WorkerSourceMapping { WORKING_COORDINATES, CHECKED_RECONSTRUCTION }
@@ -13,8 +13,6 @@ internal data class WorkerConstructionCost(
     val activeMillis: Long? = null,
     val sliceMillis: Long? = null,
     val sliceWork: Long? = null,
-    val maxColumns: Long? = null,
-    val maxFactors: Int? = null,
 )
 
 internal data class WorkerRequirements(

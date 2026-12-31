@@ -7,19 +7,9 @@ package com.eignex.klause.solver.neighborhood
 internal const val COMPANION_SLICE_WORK: Long = 5_000L
 
 // Neighborhood selection of joint repair: free integers and selection visits bound one proposal (remaining integers
-// stay pinned for that proposal); models exceeding the index-entry cap decline preparation and retire the companion.
+// stay pinned for that proposal).
 internal const val REPAIR_MAX_FREE_INTEGERS: Int = 32
 internal const val REPAIR_MAX_SELECTION_VISITS: Int = 8192
-internal const val REPAIR_MAX_INDEX_ENTRIES: Int = 1_048_576
-
-// Exact joint repair: exceeding slice time or work pauses and resumes on the next slice; exceeding the refuted-
-// condition cap evicts the oldest cached condition; exceeding entry, bit, or byte caps runs the query uncached.
-internal const val REPAIR_QUERY_SLICE_MILLIS: Long = 10L
-internal const val REPAIR_QUERY_SLICE_WORK: Long = 64L
-internal const val REPAIR_MAX_REFUTED_CONDITIONS: Int = 4
-internal const val REPAIR_MAX_REFUTATION_ENTRIES: Int = 4096
-internal const val REPAIR_MAX_REFUTATION_SCALAR_BITS: Int = 4096
-internal const val REPAIR_MAX_REFUTATION_BYTES: Long = 1_048_576L
 
 // Numerical joint repair. A dive may take a node per integer and Boolean plus the slack, within the
 // minimum and maximum; exceeding nodes or backtracks aborts that dive and moves to the next proposal. Reaching

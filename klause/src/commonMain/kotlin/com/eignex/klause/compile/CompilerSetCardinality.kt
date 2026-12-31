@@ -6,8 +6,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lowering.toWide
-import com.eignex.klause.lowering.withoutZeroTerms
 import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
@@ -38,7 +36,7 @@ internal fun Lowering.lowerSetComparison(expr: IntCompare, reified: Boolean): In
     val op = if (left != null) operation else operation.mirrored()
     val lits = membershipLiterals(card)
     if (other is IntLit) return compareCount(lits, op, strict, other.value.toLong(), reified)
-    val gate = if (reified) Lit.make(newBoolVar(), true) else Lit.NONE
+    val gate = if (reified) Lit.make(newBool(), true) else Lit.NONE
     postCountRow(lits, op, strict, other, gate)
     return gate
 }
@@ -47,14 +45,10 @@ private fun Lowering.compareCount(lits: IntArray, op: LinearOp, strict: Boolean,
     val delta = if (strict) 1L else 0L
     val lo = if (op == LinearOp.LE) 0L else bound + delta
     val hi = if (op == LinearOp.GE) lits.size.toLong() else bound - delta
-    if (op == LinearOp.NE) {
-        val different = Lit.negate(reifyCardinality(lits, lo, hi))
-        if (reified) return different
-        factors += Clause(intArrayOf(different))
-    } else {
-        if (reified) return reifyCardinality(lits, lo, hi)
-        assertCardinality(lits, lo, hi)
-    }
+    if (op != LinearOp.NE) return lowerCardinality(lits, lo, hi, reified)
+    val different = Lit.negate(lowerCardinality(lits, lo, hi, reified = true))
+    if (reified) return different
+    factors += Clause(intArrayOf(different))
     return Lit.NONE
 }
 

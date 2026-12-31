@@ -16,14 +16,13 @@ import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
-import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.absBounds
+import com.eignex.klause.lowering.constProduct
 import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.intAbs
 import com.eignex.klause.lowering.intVariableTerm
-import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.newBooleanInt
@@ -31,17 +30,16 @@ import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntExtreme
 import com.eignex.klause.lowering.newIntProductTerm
 import com.eignex.klause.lowering.newWideIntAbs
+import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
-import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.mergeIntervals
-import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
@@ -499,8 +497,7 @@ internal object Compiler {
             }
             val type = rawType.ifEmpty { "sum" }
             val listText = e.child("list")?.textContent ?: e.textContent
-            val termVars = listText.splitWhitespace()
-                .flatMap { tok -> expandNames(tok).map { termVar(it, shareIndicators = type == "sum") } }.toIntArray()
+            val termVars = refList(listText, shareIndicators = type == "sum")
             if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("objective: empty <list>")
             val coeffs = coeffsOrUnit(e.child("coeffs")?.textContent, termVars.size)
             require(coeffs.size == termVars.size) { "objective: <coeffs> length != term count" }
@@ -523,11 +520,8 @@ internal object Compiler {
             }
             val result = when (type) {
                 "maximum", "minimum" -> {
-                    val m = problemBuilder.newIntExtreme(termVars, max = type == "maximum",
-                        domain = selectionBounds(termVars, domains))
-                    definedVars.add(m)
-                    defineExtreme(m, termVars, type == "maximum")
-                    m
+                    val max = type == "maximum"
+                    extreme(termVars, max).also { defineExtreme(it, termVars, max) }
                 }
 
                 "nValues" -> distinctCountVar(termVars)
@@ -564,11 +558,11 @@ internal object Compiler {
         private fun narrowObjectiveOrNull(lin: IntComb, maximize: Boolean): LinearObjectiveSpec? {
             if (lin !is IntComb.Narrow) return null
             val overflowsNegation = maximize &&
-                (lin.lin.constant == Long.MIN_VALUE || lin.lin.coeffs.values.any { it == Long.MIN_VALUE })
+                (lin.constant == Long.MIN_VALUE || lin.coeffs.values.any { it == Long.MIN_VALUE })
             if (overflowsNegation) return null
             val arr = LongArray(domains.size)
-            for ((v, coeff) in lin.lin.coeffs) arr[v] = if (maximize) -coeff else coeff
-            val constant = if (maximize) -lin.lin.constant else lin.lin.constant
+            for ((v, coeff) in lin.coeffs) arr[v] = if (maximize) -coeff else coeff
+            val constant = if (maximize) -lin.constant else lin.constant
             return LinearObjectiveSpec(intCoefficients = arr, constant = constant)
         }
 
@@ -578,43 +572,60 @@ internal object Compiler {
             return LinearObjectiveSpec(intCoefficients = arr)
         }
 
-        // Exact affine forms carry wide arithmetic without allocating a column that stores a wide value.
-        internal fun linear(e: FExpr): IntComb = when (e) {
-            is FExpr.Num -> IntComb.Narrow(LinComb(emptyMap(), e.value.toLong()))
+        internal fun linear(e: FExpr): IntComb = checkNotNull(foldLinear(e, pure = false))
 
-            is FExpr.Ref -> intVariableTerm(ref(e.name))
+        // Clause recognition can decline an expression only before it has emitted any factors.
+        internal fun foldLinear(e: FExpr, pure: Boolean): IntComb? {
+            when (e) {
+                is FExpr.Num -> return IntComb.Narrow(emptyMap(), e.value.toLong())
+                is FExpr.Ref -> {
+                    val variable = if (pure) varIds[e.name] ?: return null else ref(e.name)
+                    return intVariableTerm(variable)
+                }
+                is FExpr.SetLit -> {
+                    if (pure) return null
+                    throw UnsupportedXcsp3Exception("set literal used arithmetically")
+                }
+                is FExpr.Call -> Unit
+            }
+            val args = e.args
+            return when (e.fn) {
+                "add", "sub", "mul" -> {
+                    if (pure && args.isEmpty()) return null
+                    val parts = args.map { foldLinear(it, pure) ?: return null }
+                    if (e.fn == "mul") foldProduct(parts, pure) else sumIntCombs(parts, negateTail = e.fn == "sub")
+                }
+                "neg" -> {
+                    if (pure && args.size != 1) return null
+                    scaleIntComb(foldLinear(args[0], pure) ?: return null, -1L)
+                }
+                else -> if (pure) null else materializedTerm(e)
+            }
+        }
 
-            is FExpr.SetLit -> throw UnsupportedXcsp3Exception("set literal used arithmetically")
+        private fun foldProduct(parts: List<IntComb>, pure: Boolean): IntComb? {
+            val (constants, varying) = parts.partition { it.isConstant() }
+            val scale = constProduct(constants)
+            if (varying.isEmpty() || (scale is IntComb.Narrow && scale.constant == 0L)) return scale
+            if (pure && varying.size > 1) return null
+            return scaleByConst(varying.reduce(::productTerm), scale)
+        }
 
-            is FExpr.Call -> when (e.fn) {
-                "add" -> sumIntCombs(e.args.map { linear(it) })
-
-                "sub" -> sumIntCombs(e.args.map { linear(it) }, negateTail = true)
-
-                "neg" -> scaleIntComb(linear(e.args[0]), -1L)
-
-                "abs" -> absOf(linear(e.args[0]))
-
-                "dist" -> absOf(sumIntCombs(listOf(linear(e.args[0]), linear(e.args[1])), negateTail = true))
-
-                "min" -> minMaxTerm(e.args, max = false)
-
-                "max" -> minMaxTerm(e.args, max = true)
-
-                "if" -> ifTerm(e.args)
-
-                "div" -> divModTerm(e.args, mod = false)
-
-                "mod" -> divModTerm(e.args, mod = true)
-
-                "pow" -> powerTerm(e.args)
-
-                "mul" -> checkNotNull(foldProduct(e.args.map { linear(it) }) { it.reduce(::productTerm) })
-
-                // A boolean-valued subexpression used arithmetically is its 0/1 truth value.
-                "in", "notin", in REL, in BOOL_FNS ->
-                    IntComb.Narrow(LinComb(mapOf(litTo01(compileBool(e)) to 1L), 0L))
-
+        private fun materializedTerm(e: FExpr.Call): IntComb {
+            val args = e.args
+            return when (e.fn) {
+                "abs" -> absOf(linear(args[0]))
+                "dist" -> absOf(sumIntCombs(listOf(linear(args[0]), linear(args[1])), negateTail = true))
+                "min", "max" -> {
+                    val vars = IntArray(args.size) { materializeVar(linear(args[it])) }
+                    intVariableTerm(extreme(vars, e.fn == "max"))
+                }
+                "if" -> selectionTerm(
+                    compileBool(args[0]), materializeVar(linear(args[1])), materializeVar(linear(args[2])),
+                )
+                "div", "mod" -> divModTerm(args, mod = e.fn == "mod")
+                "pow" -> powerTerm(args)
+                "in", "notin", in REL, in BOOL_FNS -> intVariableTerm(litTo01(compileBool(e)))
                 else -> throw UnsupportedXcsp3Exception("arithmetic fn '${e.fn}'")
             }
         }
@@ -625,28 +636,29 @@ internal object Compiler {
             return ch
         }
 
-        // `min`/`max` of expressions as a linear term, via `ArrayMinMax` over the materialised args.
-        internal fun minMaxTerm(args: List<FExpr>, max: Boolean): IntComb {
-            val vs = args.map { materializeVar(linear(it)) }.toIntArray()
-            val m = problemBuilder.newIntExtreme(vs, max, selectionBounds(vs, domains))
-            definedVars.add(m)
-            return IntComb.Narrow(LinComb(mapOf(m to 1L), 0L))
+        private fun extreme(vars: IntArray, max: Boolean): Int {
+            val result = problemBuilder.newIntExtreme(vars, max, selectionBounds(vars, domains))
+            definedVars.add(result)
+            return result
         }
 
-        internal fun ifTerm(args: List<FExpr>): IntComb = selectionTerm(compileBool(args[0]),
-            materializeVar(linear(args[1])),
-            materializeVar(linear(args[2])))
-
-        internal fun divModTerm(args: List<FExpr>, mod: Boolean): IntComb {
+        private fun divModTerm(args: List<FExpr>, mod: Boolean): IntComb {
             val a = divModOperand(args[0]) { linear(args[0]) }
-            val bLin = linear(args[1])
-            if (!bLin.isConstant()) return divModVar(a, divModOperand(args[1]) { bLin }, mod)
-            val k = when (bLin) {
-                is IntComb.Narrow -> bLin.lin.constant
-                is IntComb.Wide -> throw UnsupportedXcsp3Exception("div/mod by an over-64-bit constant divisor")
+            val divisor = linear(args[1])
+            val b = if (divisor.isConstant()) {
+                if (divisor !is IntComb.Narrow || divisor.constant == 0L) {
+                    val reason = if (divisor is IntComb.Narrow) "zero" else "an over-64-bit constant"
+                    throw UnsupportedXcsp3Exception("div/mod by $reason divisor")
+                }
+                constVar(divisor.constant)
+            } else {
+                val variable = divModOperand(args[1]) { divisor }
+                if (domains[a].min < 0L || domains[variable].min < 1L) {
+                    throw UnsupportedXcsp3Exception("div/mod by variable divisor requires b >= 1 and a >= 0")
+                }
+                variable
             }
-            if (k == 0L) throw UnsupportedXcsp3Exception("div/mod by zero divisor")
-            return retainedDivMod(a, constVar(k), mod)
+            return retainedDivMod(a, b, mod)
         }
 
         private fun divModOperand(operand: FExpr, lin: () -> IntComb): Int {
@@ -654,15 +666,6 @@ internal object Compiler {
             val v = divModOperands.getOrPut(operand) { materializeVar(lin()) }
             classes.define(v, start)
             return v
-        }
-
-        internal fun divModVar(a: Int, b: Int, mod: Boolean): IntComb {
-            val da = domains[a]
-            val db = domains[b]
-            if (da.min < 0L || db.min < 1L) {
-                throw UnsupportedXcsp3Exception("div/mod by variable divisor requires b >= 1 and a >= 0")
-            }
-            return retainedDivMod(a, b, mod)
         }
 
         private fun retainedDivMod(a: Int, b: Int, mod: Boolean): IntComb {
@@ -681,7 +684,7 @@ internal object Compiler {
             factors.addAll(relation.factors)
             if (relation.quotient >= 0) classes.define(relation.quotient, start)
             else classes.define(relation.remainder, start)
-            return IntComb.Narrow(LinComb(mapOf((if (mod) relation.remainder else relation.quotient) to 1L), 0L))
+            return intVariableTerm(if (mod) relation.remainder else relation.quotient)
         }
 
         internal fun absOf(lin: IntComb): IntComb {
@@ -703,7 +706,7 @@ internal object Compiler {
         }
 
         internal fun materializeVar(lin: IntComb, knownDomain: IntDomain? = null): Int {
-            (lin as? IntComb.Narrow)?.lin?.asSimpleVar()?.let { return it }
+            (lin as? IntComb.Narrow)?.asSimpleVar()?.let { return it }
             val domain = knownDomain ?: linearDomain(lin, domains)
                 ?: throw UnsupportedXcsp3Exception(
                     "cannot materialise an integer expression outside the signed 64-bit range into one variable",
@@ -717,16 +720,6 @@ internal object Compiler {
 
         internal fun productTerm(left: IntComb, right: IntComb): IntComb =
             problemBuilder.newIntProductTerm(left, right, ::materializeVar)
-
-        internal fun singleTermVar(text: String): Int {
-            val t = text.trim()
-            varIds[t]?.let { return it }
-            return when (val node = FExpr.parse(t)) {
-                is FExpr.Ref -> ref(node.name)
-                is FExpr.Num -> constVar(node.value.toLong())
-                else -> throw UnsupportedXcsp3Exception("expected a single variable/constant, got '$text'")
-            }
-        }
 
         internal fun listText(e: XmlElement): String = e.child("list")?.textContent ?: e.textContent
 
@@ -758,9 +751,9 @@ internal object Compiler {
         internal fun listNames(text: String): List<String> = text.splitWhitespace().flatMap { expandNames(it) }
 
         // Builds an IntArray directly: a large `<list>` would otherwise box every resolved id.
-        internal fun refList(text: String): IntArray {
+        internal fun refList(text: String, shareIndicators: Boolean = false): IntArray {
             val out = IntArrayList()
-            for (tok in text.splitWhitespace()) for (name in expandNames(tok)) out.add(termVar(name))
+            for (tok in text.splitWhitespace()) for (name in expandNames(tok)) out.add(termVar(name, shareIndicators))
             return out.toIntArray()
         }
 
@@ -1015,16 +1008,8 @@ internal object Compiler {
         internal fun condition(text: String): Pair<LinearOp, Long> {
             val (opTok, rhs) = splitCondition(text)
             val (op, delta) = namedComparison(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
-            val k = rhs.toLongOrNull()
-            val bound = if (k != null) {
-                try {
-                    addExact(k, delta.toLong())
-                } catch (_: CheckedLongOverflowException) {
-                    null
-                }
-            } else {
-                null
-            } ?: throw UnsupportedXcsp3Exception("condition '$text' (only 64-bit (op,const) supported)")
+            val bound = rhs.toLongOrNull()?.let { addExactOrNull(it, delta.toLong()) }
+                ?: throw UnsupportedXcsp3Exception("condition '$text' (only 64-bit (op,const) supported)")
             return op to bound
         }
 

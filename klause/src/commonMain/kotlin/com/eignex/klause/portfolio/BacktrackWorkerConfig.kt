@@ -133,7 +133,7 @@ internal data class BacktrackWorkerConfig(
                 )
             }
             // One exchange supplies the version sequence used by this worker's subscription.
-            (matchedPools?.acceptedIncumbents ?: matchedPools?.solutions)?.let { source ->
+            matchedPools?.solutions?.let { source ->
                 params = params.copy(pooledIncumbents = source.metered(meter), solutionPhasing = true)
             }
         }

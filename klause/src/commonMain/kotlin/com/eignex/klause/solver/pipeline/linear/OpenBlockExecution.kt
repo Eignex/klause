@@ -1,10 +1,12 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.rationalBound
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -248,7 +250,9 @@ private fun OpenTheoryOptimum.optimumTurn(): BlockTurn = when (this) {
         if (incumbent == null) "UNKNOWN" else "BEST_FOUND",
         stats,
         incumbent,
-        finiteObjectiveBound(linearResult?.bound, mapping = null)?.value,
+        linearResult?.bound?.takeIf {
+            it.scope.condition == SourceCondition() && it.scope.objective?.sense == ObjectiveSense.MINIMIZE
+        }?.rationalBound,
         reason,
     )
     is OpenTheoryOptimum.ExactOptimal -> BlockTurn("UNKNOWN", stats, reason = TerminationReason.RepresentationDeclined)

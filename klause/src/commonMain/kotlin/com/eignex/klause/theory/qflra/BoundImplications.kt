@@ -7,6 +7,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -64,11 +65,12 @@ internal class BoundImplications {
         core: IncrementalLiraCore,
         lp: LpPropagator,
         stop: ExecutionControl,
+        imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         while (visited < core.assertedCount) {
             val relation = core.assertedRelation(visited)
             if (!relation.ordered.isEmpty()) {
-                val result = follow(context, relation, core.assertedPremise(visited), stop)
+                val result = follow(context, relation, core.assertedPremise(visited), stop, imply)
                 if (result !is ComponentResult.Consistent) return result
                 if (relation.ordered.size == 1 && relation.op != LinearOp.NE) {
                     termsByColumn.getOrNull(relation.ordered.columnAt(0))?.let { touched ->
@@ -85,7 +87,7 @@ internal class BoundImplications {
                 if (stop()) return ComponentResult.Indeterminate
                 val lower = activity(term.ordered, upper = false, lp)
                 val upper = activity(term.ordered, upper = true, lp)
-                val result = settle(context, term, lower, upper)
+                val result = settle(context, term, lower, upper, imply)
                 if (result !is ComponentResult.Consistent) return result
             }
             term.pending = false
@@ -105,6 +107,7 @@ internal class BoundImplications {
         relation: NormalizedLinearRelation,
         premise: SearchAtomPremise,
         stop: ExecutionControl,
+        imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         if (relation.op == LinearOp.NE) return ComponentResult.Consistent
         val normalized = normalizeSmtTerm(relation.ordered)
@@ -112,7 +115,7 @@ internal class BoundImplications {
         stop.charge(term.consequences.size.toLong())
         val op = if (normalized.scale.signum() < 0) relation.op.mirrored() else relation.op
         val side = TermSide(normalized.bound(relation.rhs), relation.strict && op != LinearOp.EQ, premise)
-        return settle(context, term, side.takeIf { op != LinearOp.LE }, side.takeIf { op != LinearOp.GE })
+        return settle(context, term, side.takeIf { op != LinearOp.LE }, side.takeIf { op != LinearOp.GE }, imply)
     }
 
     private fun settle(
@@ -120,13 +123,14 @@ internal class BoundImplications {
         term: GuardedTerm,
         lower: TermSide?,
         upper: TermSide?,
+        imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         if (lower == null && upper == null) return ComponentResult.Consistent
         for (consequence in term.consequences) {
             if (context.boolValue(consequence.literal ushr 1) != null) continue
             val premise = consequence.follows(lower, upper) ?: continue
             val reason = context.explainAtoms(premise, SearchDecision.Bool(consequence.literal)) ?: continue
-            val implied = context.imply(consequence.literal, reason)
+            val implied = imply(consequence.literal, reason)
             if (implied !is ComponentResult.Consistent) return implied
         }
         return ComponentResult.Consistent

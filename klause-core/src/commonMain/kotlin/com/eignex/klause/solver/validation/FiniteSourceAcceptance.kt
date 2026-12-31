@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -8,7 +9,8 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal class FiniteSourceAcceptance(
+@InternalKlauseApi
+class FiniteSourceAcceptance(
     private val accepts: (Sample) -> Boolean,
     val permitsToleranceOptimum: Boolean,
     // Source objectives can differ from a rounded working auxiliary even when their displays tie.
@@ -22,7 +24,8 @@ internal class FiniteSourceAcceptance(
     override fun invoke(sample: Sample): Boolean = accepts(sample)
 }
 
-internal class LeafToleranceModel(
+@InternalKlauseApi
+class LeafToleranceModel(
     val problem: Problem,
     val objective: LinearObjective?,
     val reconstruct: (Sample) -> Sample,
@@ -31,7 +34,8 @@ internal class LeafToleranceModel(
 
 // A minimization over the real coordinates of a fixed discrete point, run in rounds that each end at a point that
 // beats the previous one. A slice can retain unfinished work inside a round without renewing its allowance.
-internal interface RealCompletionOptimization : AutoCloseable {
+@InternalKlauseApi
+interface RealCompletionOptimization : AutoCloseable {
     // Work charged so far, across every call.
     val work: Long
 
@@ -46,23 +50,32 @@ internal interface RealCompletionOptimization : AutoCloseable {
     override fun close() = Unit
 }
 
-internal sealed interface RealOptimizationStep {
+@InternalKlauseApi
+sealed interface RealOptimizationStep {
+    @InternalKlauseApi
     data object Paused : RealOptimizationStep
+
+    @InternalKlauseApi
     class Completed(val result: RealOptimizationResult) : RealOptimizationStep
 }
 
 // What a `RealCompletionOptimization` decides. Points hold every relation exactly.
-internal sealed interface RealOptimizationResult {
+@InternalKlauseApi
+sealed interface RealOptimizationResult {
+    @InternalKlauseApi
     class Optimum(val reals: List<BigFraction>, val value: BigFraction) : RealOptimizationResult
 
     // A point and a direction of the reals along which the point stays feasible and the objective descends.
+    @InternalKlauseApi
     class Unbounded(val reals: List<BigFraction>, val direction: List<BigFraction>) : RealOptimizationResult
 
+    @InternalKlauseApi
     data object Refuted : RealOptimizationResult
 
     // The minimum was not decided: a stop, a declining encoder, or an infimum the model does not attain. `incumbent`
     // is the best point found, when there is one. A complete search that refuted everything below `infimum` states it:
     // the model attains no value at or below it, and attains values arbitrarily close above it.
+    @InternalKlauseApi
     class Undecided(
         val incumbent: List<BigFraction>?,
         val infimum: BigFraction? = null,
@@ -70,26 +83,32 @@ internal sealed interface RealOptimizationResult {
     ) : RealOptimizationResult
 }
 
-internal enum class RealOptimizationStop { WORK, ALLOCATION, DIMENSION, SCALAR, PIVOTS, TIME, CANCELLED }
+@InternalKlauseApi
+enum class RealOptimizationStop { WORK, ALLOCATION, DIMENSION, SCALAR, PIVOTS, TIME, CANCELLED }
 
 // A finite objective's coefficients over `count` real coordinates as exact costs, or null when one is not finite.
-internal fun exactRealCosts(coefficients: DoubleArray, count: Int): List<BigFraction>? = List(count) { real ->
+@InternalKlauseApi
+fun exactRealCosts(coefficients: DoubleArray, count: Int): List<BigFraction>? = List(count) { real ->
     if (real < coefficients.size) BigFraction.ofDouble(coefficients[real]) ?: return null else BigFraction.ZERO
 }
 
-internal fun ((Sample) -> Boolean)?.permitsToleranceOptimum(): Boolean =
+@InternalKlauseApi
+fun ((Sample) -> Boolean)?.permitsToleranceOptimum(): Boolean =
     this != null && (this as? FiniteSourceAcceptance)?.permitsToleranceOptimum != false
 
-internal fun ((Sample) -> Boolean)?.floatingOptimumAcceptance(): ((Sample) -> Boolean)? {
+@InternalKlauseApi
+fun ((Sample) -> Boolean)?.floatingOptimumAcceptance(): ((Sample) -> Boolean)? {
     val check = this ?: return null
     val permitted = check.permitsToleranceOptimum()
     return { sample -> check(sample) && permitted }
 }
 
-internal fun ((Sample) -> Boolean)?.unscaledOptimumAcceptance(): ((Sample) -> Boolean)? =
+@InternalKlauseApi
+fun ((Sample) -> Boolean)?.unscaledOptimumAcceptance(): ((Sample) -> Boolean)? =
     (this as? FiniteSourceAcceptance)?.takeIf { it.permitsToleranceOptimum }?.unscaledAccept
 
-internal fun checkPointRestrictions(
+@InternalKlauseApi
+fun checkPointRestrictions(
     sample: Sample,
     assumptions: Assumptions,
     cancellation: ExecutionControl,

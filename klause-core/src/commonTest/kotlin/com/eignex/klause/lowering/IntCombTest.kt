@@ -9,8 +9,8 @@ class IntCombTest {
     @Test
     fun `cancelled variable terms should produce a constant combination`() {
         val terms = listOf(
-            IntComb.Narrow(LinComb(mapOf(0 to 1L), 0L)),
-            IntComb.Wide(WideLinComb(mapOf(0 to BIG_ONE), BIG_ZERO)),
+            intVariableTerm(0),
+            IntComb.Wide(mapOf(0 to BIG_ONE), BIG_ZERO),
         )
 
         for (term in terms) {

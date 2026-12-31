@@ -31,7 +31,7 @@ inline fun ProblemBuilder.newIntExpression(
     define: (Int, LongArray, IntArray, Long) -> Unit = { _, _, _, _ -> },
 ): Int {
     val result = freshInt(domain)
-    val narrow = (expression as? IntComb.Narrow)?.lin
+    val narrow = expression as? IntComb.Narrow
     if (narrow == null || Long.MIN_VALUE in narrow.coeffs.values) {
         val wide = expression.toWide()
         val operands = wide.coeffs.keys.toIntArray()
@@ -130,14 +130,14 @@ fun absBounds(domain: IntDomain): IntDomain? {
 @InternalKlauseApi
 fun linearDomain(expression: IntComb, domains: List<IntDomain>): IntDomain? {
     if (expression is IntComb.Narrow) {
-        expression.lin.asSimpleVar()?.let { return domains[it] }
-        narrowLinearDomain(expression.lin, domains)?.let { return it }
+        expression.asSimpleVar()?.let { return domains[it] }
+        narrowLinearDomain(expression, domains)?.let { return it }
     }
     val (lower, upper) = exactLinearBounds(expression.toWide(), domains)
     return if (lower.fitsLong() && upper.fitsLong()) IntDomain(lower.toLongExact(), upper.toLongExact()) else null
 }
 
-private fun narrowLinearDomain(expression: LinComb, domains: List<IntDomain>): IntDomain? {
+private fun narrowLinearDomain(expression: IntComb.Narrow, domains: List<IntDomain>): IntDomain? {
     var lower = expression.constant
     var upper = expression.constant
     for ((variable, coefficient) in expression.coeffs) {
@@ -151,7 +151,7 @@ private fun narrowLinearDomain(expression: LinComb, domains: List<IntDomain>): I
 }
 
 @InternalKlauseApi
-fun exactLinearBounds(expression: WideLinComb, domains: List<IntDomain>): Pair<BigInt, BigInt> {
+fun exactLinearBounds(expression: IntComb.Wide, domains: List<IntDomain>): Pair<BigInt, BigInt> {
     var lower = expression.constant
     var upper = expression.constant
     for ((variable, coefficient) in expression.coeffs) {

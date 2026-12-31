@@ -222,6 +222,7 @@ class IncrementalLiraComponent : SearchComponent,
     // The atoms the leaf leaves open whose truth a peer took from the candidate since the last check.
     private val readComparisons = IntHashSet()
     private val lateGuardedRows = ArrayList<GuardedRow>()
+    private val impliedGuards = IntArrayList()
     private val pendingLateRecheckRows = ArrayList<GuardedRow>()
     private val equalityLiterals = HashMap<EqualityKey, Int>()
     private var pendingLeafConflict: SearchExplanation? = null
@@ -455,13 +456,7 @@ class IncrementalLiraComponent : SearchComponent,
             val bucket = guardedByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
             val linear = core
             if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
-            clearLeafConflict()
-            differences.assign(decision.literal, context.decisionLevel)
-            for (i in bucket.indices) {
-                bucket[i].enforcedBy(decision.literal)?.let {
-                    linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
-                }
-            }
+            enforce(decision, bucket, context)
             return ComponentResult.Consistent
         }
         if (!hasLinearStructure) return ComponentResult.Consistent
@@ -528,6 +523,43 @@ class IncrementalLiraComponent : SearchComponent,
         return ComponentResult.Consistent
     }
 
+    private fun enforce(decision: SearchDecision.Bool, bucket: List<GuardedRow>, context: SearchContext) {
+        clearLeafConflict()
+        differences.assign(decision.literal, context.decisionLevel)
+        for (row in bucket) {
+            row.enforcedBy(decision.literal)?.let {
+                core.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
+            }
+        }
+    }
+
+    // The session never delivers a consequence back to the component that implied it. A lone reified row needs no
+    // delivery, since refuting its complement is what implied it, but any other row of the literal is news.
+    private fun implyGuard(literal: Int, reason: SearchExplanation, context: SearchContext): ComponentResult {
+        val implied = context.imply(literal, reason)
+        val rows = guardedByBoolVar[literal ushr 1]
+        val entailed = rows == null || rows.singleOrNull()?.reified == true
+        if (implied is ComponentResult.Consistent && !entailed) impliedGuards.add(literal)
+        return implied
+    }
+
+    // Runs once the sweep that implied them is over, because it reads the rows and the trail this changes.
+    private fun enforceImplied(context: SearchContext) {
+        for (i in 0 until impliedGuards.size) {
+            val literal = impliedGuards[i]
+            enforce(SearchDecision.Bool(literal), checkNotNull(guardedByBoolVar[literal ushr 1]), context)
+        }
+        impliedGuards.clear()
+    }
+
+    private fun propagateDifferences(context: SearchContext): ComponentResult {
+        val propagated = differences.propagate(context, lpStop, core.structuralCount) { literal, reason ->
+            implyGuard(literal, reason, context)
+        }
+        enforceImplied(context)
+        return propagated
+    }
+
     private fun integerBound(variable: Int, upper: Boolean, value: BigFraction): NormalizedLinearRelation? =
         core.normalizeRelation(integerTerm(variable), if (upper) LinearOp.LE else LinearOp.GE, value, strict = false)
 
@@ -567,7 +599,7 @@ class IncrementalLiraComponent : SearchComponent,
         this.context = context
         return withinOperation(context) {
             if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
-            val propagated = differences.propagate(context, lpStop, core.structuralCount)
+            val propagated = propagateDifferences(context)
             if (propagated !is ComponentResult.Consistent) return@withinOperation propagated
             if (canUseDifferenceModel()) {
                 core.clearFloatCandidate()
@@ -576,7 +608,10 @@ class IncrementalLiraComponent : SearchComponent,
             val prepared = prepareRelaxation(context)
             if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
             implications?.takeIf { !it.isEmpty && lp.state?.conflict == null }?.let { implied ->
-                val settled = implied.propagate(context, core, lp, lpStop)
+                val settled = implied.propagate(context, core, lp, lpStop) { literal, reason ->
+                    implyGuard(literal, reason, context)
+                }
+                enforceImplied(context)
                 if (settled !is ComponentResult.Consistent) return@withinOperation settled
             }
             if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate || needsExactPoint)) {
@@ -802,7 +837,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private fun tryDifferenceBranch(context: SearchContext): Boolean = withinOperation(context) {
         if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
-        val propagated = differences.propagate(context, lpStop, core.structuralCount)
+        val propagated = propagateDifferences(context)
         when (propagated) {
             ComponentResult.Consistent -> {
                 val point = differences.extractStructuralPoint(core, integralOnly = true, lpStop)
@@ -829,7 +864,7 @@ class IncrementalLiraComponent : SearchComponent,
     private fun tryDifferenceLeafCheck(context: SearchContext): ComponentCheck? = withinOperation(context) {
         if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
         val point = if (core.dirty || needsExactPoint || differences.hasPendingWork || core.candidatePoint == null) {
-            val propagated = differences.propagate(context, lpStop, core.structuralCount)
+            val propagated = propagateDifferences(context)
             when (propagated) {
                 ComponentResult.Consistent -> Unit
                 is ComponentResult.Conflict -> return@withinOperation ComponentCheck.Infeasible(propagated.explanation)

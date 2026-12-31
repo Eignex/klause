@@ -406,7 +406,7 @@ internal fun FinitePipeline.executeIndependent(
         request.toleranceCheck?.liftedForSingleBlock(states[0].block, joined.sample(), baseBound)
     } else null
 
-    val companions = request.numericalCompanionParams?.independentShare(states.size)
+    val repairParams = request.numericalRepairParams?.independentShare(states.size)
     val satStates = states.filter { !it.hasObjective }
     val optStates = states.filter { it.hasObjective }
     activeOptStates = optStates
@@ -459,7 +459,7 @@ internal fun FinitePipeline.executeIndependent(
                     if (stop() || request.nodeBudget?.exhausted() == true) break
                     val activeRemaining = remaining.coerceAtLeast(1)
                     val child = state.child
-                        ?: request.child(state, root, companions, optimize = false)?.also { state.child = it }
+                        ?: request.child(state, root, repairParams, optimize = false)?.also { state.child = it }
                     if (child == null) {
                         allBlocksDecided = false
                         state.finished = true
@@ -527,7 +527,7 @@ internal fun FinitePipeline.executeIndependent(
             allBlocksDecided = false
             break
         }
-        val child = request.child(state, root, companions, optimize = false, singleBlockTolerance) ?: run {
+        val child = request.child(state, root, repairParams, optimize = false, singleBlockTolerance) ?: run {
             allBlocksDecided = false
             break
         }
@@ -554,7 +554,7 @@ internal fun FinitePipeline.executeIndependent(
         val lower = when {
             result.gapBound != null -> result.gapBound
             result.verdict == FiniteSolveVerdict.OPTIMAL && point != null -> child.evaluateExact(point)
-            else -> evidence.nativeObjectiveBound?.value
+            else -> null
         }
         if (lower != null && (state.lowerBound == null || lower > requireNotNull(state.lowerBound))) {
             state.lowerBound = lower
@@ -595,7 +595,6 @@ internal fun FinitePipeline.executeIndependent(
                 state.outcome = FiniteSolveVerdict.UNBOUNDED.name
             }
             is MinimizeResult.BestFound, is MinimizeResult.Unknown -> {
-                state.lowerBound = resumable.nativeObjectiveBound?.value ?: state.lowerBound
                 state.outcome = if (state.hasPoint) FiniteSolveVerdict.BEST_FOUND.name else
                     FiniteSolveVerdict.UNKNOWN.name
                 reason = reason ?: terminal.incompleteReason
@@ -607,7 +606,7 @@ internal fun FinitePipeline.executeIndependent(
     if (optStates.size == 1) {
         val state = optStates[0]
         if (!stop() && request.nodeBudget?.exhausted() != true) {
-            val child = request.child(state, root, companions, optimize = true, singleBlockTolerance)
+            val child = request.child(state, root, repairParams, optimize = true, singleBlockTolerance)
             if (child != null) {
                 var lastSample: Sample? = null
                 val execution = execute(
@@ -658,7 +657,7 @@ internal fun FinitePipeline.executeIndependent(
         fun ensureResumable(state: ActiveBlockState): ResumableBlock<ResumableSearch>? {
             state.resumable?.let { return it }
             val fullChild = state.child
-                ?: request.child(state, root, companions, optimize = true)?.also { state.child = it }
+                ?: request.child(state, root, repairParams, optimize = true)?.also { state.child = it }
             if (fullChild == null) {
                 state.finished = true
                 allBlocksDecided = false
@@ -722,7 +721,6 @@ internal fun FinitePipeline.executeIndependent(
             val blockRefuted = applyMinimizeTerminal(state, fullChild, resumable, terminal)
             resumable.close()
             mergeBlockStats(state, resumable.stats)
-            if (state.lowerBound == null) state.lowerBound = resumable.nativeObjectiveBound?.value
             state.resumable = null
             state.child = null
             return blockRefuted
@@ -772,7 +770,6 @@ internal fun FinitePipeline.executeIndependent(
                 state.resumable = null
                 handle.close()
                 mergeBlockStats(state, handle.stats)
-                if (state.lowerBound == null) state.lowerBound = handle.nativeObjectiveBound?.value
             }
         }
         if (refuted) return finishRefuted()
@@ -1163,7 +1160,7 @@ private fun FiniteExecutionRequest.separable(): Boolean {
 private fun FiniteExecutionRequest.child(
     state: ActiveBlockState,
     root: PropagationResult.Implied,
-    companions: TheoryParams?,
+    repairParams: TheoryParams?,
     optimize: Boolean,
     blockToleranceCheck: ((Sample) -> Boolean)? = null,
 ): FiniteExecutionRequest? {
@@ -1196,7 +1193,7 @@ private fun FiniteExecutionRequest.child(
         } else null,
         sourceInvocation = sourceInvocation.takeIf { state.blockHints != null },
         sourceBlockHints = state.blockHints,
-        numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
+        numericalRepairParams = repairParams?.copy(nodeBudget = childBudget),
         sourceArms = state.sourceArms,
         scope = scope,
     )

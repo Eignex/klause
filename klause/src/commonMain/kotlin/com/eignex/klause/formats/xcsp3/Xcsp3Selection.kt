@@ -6,7 +6,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.IntComb
-import com.eignex.klause.lowering.LinComb
+import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.newIntSelection
 import com.eignex.util.collections.LongArrayList
 
@@ -20,7 +20,7 @@ internal fun Compiler.Builder.selectionTerm(condition: Int, whenTrue: Int, whenF
         maxOf(domains[whenTrue].max, domains[whenFalse].max))
     val result = problemBuilder.newIntSelection(index, longArrayOf(whenFalse.toLong(), whenTrue.toLong()), domain)
     definedVars.add(result)
-    return IntComb.Narrow(LinComb(mapOf(result to 1L), 0L))
+    return intVariableTerm(result)
 }
 
 internal fun selectionOffset(element: XmlElement): Int =

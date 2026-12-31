@@ -20,67 +20,61 @@ import com.eignex.util.numbers.unaryMinus
 // A `Long` overflow promotes the fold to Wide; narrow folds avoid big-integer allocation.
 @InternalKlauseApi
 sealed interface IntComb {
-    @InternalKlauseApi
-    class Narrow(val lin: LinComb) : IntComb
+    val coeffs: Map<Int, *>
 
     @InternalKlauseApi
-    class Wide(val lin: WideLinComb) : IntComb
-}
-
-@InternalKlauseApi
-data class WideLinComb(val coeffs: Map<Int, BigInt>, val constant: BigInt) {
-    fun plus(other: WideLinComb): WideLinComb {
-        val m = HashMap(coeffs)
-        for ((v, c) in other.coeffs) m[v] = (m[v] ?: BIG_ZERO) + c
-        return WideLinComb(m, constant + other.constant)
+    class Narrow(override val coeffs: Map<Int, Long>, val constant: Long) : IntComb {
+        fun asSimpleVar(): Int? =
+            if (constant == 0L && coeffs.size == 1 && coeffs.values.first() == 1L) coeffs.keys.first() else null
     }
 
-    fun scaled(k: BigInt): WideLinComb = WideLinComb(coeffs.mapValues { it.value * k }, constant * k)
-}
-
-@InternalKlauseApi
-fun LinComb.toWide(): WideLinComb = WideLinComb(coeffs.mapValues { bigIntOf(it.value) }, bigIntOf(constant))
-
-@InternalKlauseApi
-fun IntComb.toWide(): WideLinComb = when (this) {
-    is IntComb.Narrow -> lin.toWide()
-    is IntComb.Wide -> lin
-}
-
-@InternalKlauseApi
-val IntComb.columns: Set<Int>
-    get() = when (this) {
-        is IntComb.Narrow -> lin.coeffs.keys
-        is IntComb.Wide -> lin.coeffs.keys
+    @InternalKlauseApi
+    data class Wide(override val coeffs: Map<Int, BigInt>, val constant: BigInt) : IntComb {
+        fun scaled(k: BigInt): Wide = Wide(coeffs.mapValues { it.value * k }, constant * k)
     }
 
-@InternalKlauseApi
-fun IntComb.withoutZeroTerms(): IntComb = when (this) {
-    is IntComb.Narrow -> IntComb.Narrow(LinComb(lin.coeffs.filterValues { it != 0L }, lin.constant))
-    is IntComb.Wide -> IntComb.Wide(WideLinComb(lin.coeffs.filterValues { it != BIG_ZERO }, lin.constant))
+    fun toWide(): Wide = when (this) {
+        is Narrow -> Wide(coeffs.mapValues { bigIntOf(it.value) }, bigIntOf(constant))
+        is Wide -> this
+    }
+
+    fun withoutZeroTerms(): IntComb = when (this) {
+        is Narrow -> Narrow(coeffs.filterValues { it != 0L }, constant)
+        is Wide -> Wide(coeffs.filterValues { it != BIG_ZERO }, constant)
+    }
+
+    fun isConstant(): Boolean = when (this) {
+        is Narrow -> coeffs.values.all { it == 0L }
+        is Wide -> coeffs.values.all { it == BIG_ZERO }
+    }
 }
 
 @InternalKlauseApi
-fun IntComb.isConstant(): Boolean = when (this) {
-    is IntComb.Narrow -> lin.coeffs.values.all { it == 0L }
-    is IntComb.Wide -> lin.coeffs.values.all { it == BIG_ZERO }
+fun intVariableTerm(variable: Int): IntComb = IntComb.Narrow(mapOf(variable to 1L), 0L)
+
+private inline fun tryNarrow(fold: () -> Unit) {
+    try {
+        fold()
+    } catch (_: ArithmeticException) {
+        // Retry with arbitrary precision.
+    }
 }
 
 // One mutable accumulator keeps work linear in operand count.
 @InternalKlauseApi
 fun sumIntCombs(combs: List<IntComb>, negateTail: Boolean = false): IntComb {
     if (combs.all { it is IntComb.Narrow }) {
-        runCatching {
+        tryNarrow {
             val m = HashMap<Int, Long>()
             var constant = 0L
             for (idx in combs.indices) {
-                val lin = (combs[idx] as IntComb.Narrow).lin
+                val lin = combs[idx] as IntComb.Narrow
                 val s = if (negateTail && idx > 0) -1L else 1L
                 for ((v, c) in lin.coeffs) m[v] = addExact(m[v] ?: 0L, mulExact(s, c))
                 constant = addExact(constant, mulExact(s, lin.constant))
             }
-            return IntComb.Narrow(LinComb(m, constant))
-        }.getOrElse { if (it !is ArithmeticException) throw it }
+            return IntComb.Narrow(m, constant)
+        }
     }
     val m = HashMap<Int, BigInt>()
     var constant = BIG_ZERO
@@ -90,23 +84,30 @@ fun sumIntCombs(combs: List<IntComb>, negateTail: Boolean = false): IntComb {
         for ((v, c) in w.coeffs) m[v] = (m[v] ?: BIG_ZERO) + (if (neg) -c else c)
         constant += if (neg) -w.constant else w.constant
     }
-    return IntComb.Wide(WideLinComb(m, constant))
+    return IntComb.Wide(m, constant)
 }
 
 @InternalKlauseApi
 fun scaleIntComb(a: IntComb, k: Long): IntComb {
     if (a is IntComb.Narrow) {
-        runCatching { return IntComb.Narrow(a.lin.scaled(k)) }.getOrElse { if (it !is ArithmeticException) throw it }
+        tryNarrow {
+            return IntComb.Narrow(a.coeffs.mapValues { mulExact(it.value, k) }, mulExact(a.constant, k))
+        }
     }
-    return IntComb.Wide(a.toWide().scaled(bigIntOf(k)))
+    return a.toWide().scaled(bigIntOf(k))
 }
-
-internal fun scaleIntCombWide(a: IntComb, k: BigInt): IntComb = IntComb.Wide(a.toWide().scaled(k))
 
 @InternalKlauseApi
 sealed class LinRelation(val vars: IntArray, val op: LinearOp) {
     @InternalKlauseApi
-    class LongRel(vars: IntArray, op: LinearOp, val coeffs: LongArray, val bound: Long) : LinRelation(vars, op)
+    class LongRel(vars: IntArray, op: LinearOp, val coeffs: LongArray, val bound: Long) : LinRelation(vars, op) {
+        inline fun <T> withUnitCoefficient(emit: (Int, LinearOp, Long) -> T): T? = when {
+            vars.size != 1 -> null
+            coeffs[0] == 1L -> emit(vars[0], op, bound)
+            coeffs[0] == -1L && bound != Long.MIN_VALUE -> emit(vars[0], op.mirrored(), -bound)
+            else -> null
+        }
+    }
 
     @InternalKlauseApi
     class WideRel(vars: IntArray, op: LinearOp, val coeffs: Array<BigInt>, val bound: BigInt) : LinRelation(vars, op)
@@ -129,14 +130,14 @@ sealed class LinRelation(val vars: IntArray, val op: LinearOp) {
 @InternalKlauseApi
 fun intRelation(a: IntComb, b: IntComb, op: LinearOp, delta: Long = 0L): LinRelation {
     if (a is IntComb.Narrow && b is IntComb.Narrow) {
-        runCatching {
-            val combined = HashMap(a.lin.coeffs)
-            for ((v, c) in b.lin.coeffs) combined[v] = subExact(combined[v] ?: 0L, c)
+        tryNarrow {
+            val combined = HashMap(a.coeffs)
+            for ((v, c) in b.coeffs) combined[v] = subExact(combined[v] ?: 0L, c)
             combined.entries.removeAll { it.value == 0L }
-            val bound = addExact(subExact(b.lin.constant, a.lin.constant), delta)
+            val bound = addExact(subExact(b.constant, a.constant), delta)
             val vars = combined.keys.toIntArray()
             return LinRelation.LongRel(vars, op, LongArray(vars.size) { combined.getValue(vars[it]) }, bound)
-        }.getOrElse { if (it !is ArithmeticException) throw it }
+        }
     }
     val aw = a.toWide()
     val bw = b.toWide()
@@ -156,23 +157,23 @@ fun intRelation(a: IntComb, b: IntComb, op: LinearOp, delta: Long = 0L): LinRela
 @InternalKlauseApi
 fun constProduct(consts: List<IntComb>): IntComb {
     if (consts.all { it is IntComb.Narrow }) {
-        runCatching {
+        tryNarrow {
             var p = 1L
-            for (c in consts) p = mulExact(p, (c as IntComb.Narrow).lin.constant)
-            return IntComb.Narrow(LinComb(emptyMap(), p))
-        }.getOrElse { if (it !is ArithmeticException) throw it }
+            for (c in consts) p = mulExact(p, (c as IntComb.Narrow).constant)
+            return IntComb.Narrow(emptyMap(), p)
+        }
     }
     var p = BIG_ONE
     for (c in consts) p *= c.toWide().constant
     return if (p.fitsLong()) {
-        IntComb.Narrow(LinComb(emptyMap(), p.toLongExact()))
+        IntComb.Narrow(emptyMap(), p.toLongExact())
     } else {
-        IntComb.Wide(WideLinComb(emptyMap(), p))
+        IntComb.Wide(emptyMap(), p)
     }
 }
 
 @InternalKlauseApi
 fun scaleByConst(term: IntComb, k: IntComb): IntComb = when (k) {
-    is IntComb.Narrow -> scaleIntComb(term, k.lin.constant)
-    is IntComb.Wide -> scaleIntCombWide(term, k.lin.constant)
+    is IntComb.Narrow -> scaleIntComb(term, k.constant)
+    is IntComb.Wide -> term.toWide().scaled(k.constant)
 }

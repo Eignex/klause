@@ -3,12 +3,9 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
-import com.eignex.klause.factor.global.Increasing
-import com.eignex.klause.factor.global.LexLess
-import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
@@ -16,104 +13,67 @@ import com.eignex.klause.lowering.tseitinOr
 
 internal fun FlatZincCompiler.postKnownResult(holds: Boolean, reifier: Int?) {
     if (reifier != null) {
-        factors.add(Clause(intArrayOf(if (holds) reifier else Lit.negate(reifier))))
+        addClause(if (holds) reifier else Lit.negate(reifier))
     } else if (!holds) {
         postFalseFactor()
     }
 }
 
 internal fun FlatZincCompiler.postLiteralResult(literal: Int, reifier: Int?) {
-    if (reifier == null) factors.add(Clause(intArrayOf(literal))) else postEquivalence(reifier, literal)
+    if (reifier == null) addClause(literal) else postEquivalence(reifier, literal)
 }
 
 internal fun FlatZincCompiler.emitBoolClause(c: FznConstraint) {
     expectArity(c, 2)
     val pos = evalBoolVarArray(c.args[0])
-    val neg = evalBoolVarArrayNegated(c.args[1])
-    val lits = pos + neg
-    if (lits.isEmpty()) {
-        postFalseFactor()
-        return
-    }
-    factors.add(Clause(lits))
-}
-
-internal fun FlatZincCompiler.evalBoolVarArrayNegated(e: FznExpr): IntArray {
-    val pos = evalBoolVarArray(e)
-    return IntArray(pos.size) { Lit.negate(pos[it]) }
-}
-
-internal fun FlatZincCompiler.emitBoolEq(c: FznConstraint, negate: Boolean) {
-    expectArity(c, 2)
-    val a = resolveBoolLit(c.args[0])
-    val b = resolveBoolLit(c.args[1])
-    postEquivalence(a, if (negate) Lit.negate(b) else b)
+    val neg = evalBoolVarArray(c.args[1])
+    val lits = pos + IntArray(neg.size) { Lit.negate(neg[it]) }
+    if (lits.isEmpty()) postFalseFactor() else factors.add(Clause(lits))
 }
 
 internal fun FlatZincCompiler.emitBoolXor(c: FznConstraint) {
-    expectArity(c, 3)
-    val lits = intArrayOf(resolveBoolLit(c.args[0]), resolveBoolLit(c.args[1]), resolveBoolLit(c.args[2]))
-    factors.add(Xor(lits, targetParity = 0))
+    val array = c.name == "array_bool_xor"
+    expectArity(c, if (array) 1 else 3)
+    val lits = if (array) evalBoolVarArray(c.args[0]) else IntArray(3) { resolveBoolLit(c.args[it]) }
+    if (lits.isEmpty()) postFalseFactor() else factors.add(Xor(lits, targetParity = if (array) 1 else 0))
 }
 
-// Shared lowering for `array_bool_or` and `array_bool_and`: reify the reduction onto `r`.
-internal fun FlatZincCompiler.emitArrayBoolReduction(c: FznConstraint, isOr: Boolean) {
-    expectArity(c, 2)
-    val lits = evalBoolVarArray(c.args[0]).toList()
-    val r = resolveBoolLit(c.args[1])
-    if (isOr) tseitinOr(lits, r) else tseitinAnd(lits, r)
-}
-
-internal fun FlatZincCompiler.emitBoolAndOr(c: FznConstraint, and: Boolean) {
-    expectArity(c, 3)
-    val a = resolveBoolLit(c.args[0])
-    val b = resolveBoolLit(c.args[1])
-    val r = resolveBoolLit(c.args[2])
-    if (and) tseitinAnd(listOf(a, b), r) else tseitinOr(listOf(a, b), r)
-}
-
-internal fun FlatZincCompiler.emitArrayBoolXor(c: FznConstraint) {
-    expectArity(c, 1)
-    val lits = evalBoolVarArray(c.args[0])
-    if (lits.isEmpty()) {
-        postFalseFactor()
-        return
-    }
-    factors.add(Xor(lits, targetParity = 1))
-}
-
-internal fun FlatZincCompiler.emitBoolCmp(c: FznConstraint, lt: Boolean) {
-    expectArity(c, 2)
-    val a = resolveBoolLit(c.args[0])
-    val b = resolveBoolLit(c.args[1])
-    if (lt) {
-        factors.add(Clause(intArrayOf(Lit.negate(a))))
-        factors.add(Clause(intArrayOf(b)))
+internal fun FlatZincCompiler.emitBoolReduction(c: FznConstraint, and: Boolean) {
+    val array = c.name.startsWith("array_")
+    expectArity(c, if (array) 2 else 3)
+    val lits = if (array) {
+        evalBoolVarArray(c.args[0]).toList()
     } else {
-        factors.add(Clause(intArrayOf(Lit.negate(a), b)))
+        listOf(resolveBoolLit(c.args[0]), resolveBoolLit(c.args[1]))
     }
+    val r = resolveBoolLit(c.args.last())
+    if (and) tseitinAnd(lits, r) else tseitinOr(lits, r)
 }
 
-internal fun FlatZincCompiler.emitBoolCmpReif(c: FznConstraint, op: BoolCmpOp) {
-    expectArity(c, 3)
+internal fun FlatZincCompiler.emitBoolCmp(c: FznConstraint, op: BoolCmpOp) {
+    val target = reificationTarget(c, 2)
     val a = resolveBoolLit(c.args[0])
     val b = resolveBoolLit(c.args[1])
-    val r = resolveBoolLit(c.args[2])
+    val r = target?.let(::resolveBoolLit)
     when (op) {
-        BoolCmpOp.EQ -> {
-            factors.add(Xor(intArrayOf(a, b, Lit.negate(r)), targetParity = 0))
+        BoolCmpOp.EQ -> if (r == null) postEquivalence(a, b) else factors.add(Xor(intArrayOf(a, b, Lit.negate(r)), 0))
+        BoolCmpOp.NE -> postEquivalence(a, Lit.negate(b))
+
+        BoolCmpOp.LE -> if (r == null) {
+            addClause(Lit.negate(a), b)
+        } else {
+            addClause(Lit.negate(r), Lit.negate(a), b)
+            addClause(r, a)
+            addClause(r, Lit.negate(b))
         }
 
-        BoolCmpOp.LE -> {
-            factors.add(Clause(intArrayOf(Lit.negate(r), Lit.negate(a), b)))
-            factors.add(Clause(intArrayOf(r, a)))
-            factors.add(Clause(intArrayOf(r, Lit.negate(b))))
-        }
-
-        BoolCmpOp.LT -> {
-            factors.add(Clause(intArrayOf(Lit.negate(r), Lit.negate(a))))
-            factors.add(Clause(intArrayOf(Lit.negate(r), b)))
-            factors.add(Clause(intArrayOf(a, Lit.negate(b), r)))
+        BoolCmpOp.LT -> if (r == null) {
+            addClause(Lit.negate(a))
+            addClause(b)
+        } else {
+            addClause(Lit.negate(r), Lit.negate(a))
+            addClause(Lit.negate(r), b)
+            addClause(a, Lit.negate(b), r)
         }
     }
 }
@@ -127,63 +87,5 @@ internal fun FlatZincCompiler.emitBool2Int(c: FznConstraint) {
     channelBoolTo01(factors, Lit.variable(b), x, whenTrue = Lit.isPositive(b))
 }
 
-internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: Boolean) {
-    expectArity(c, 3)
-    val idx = resolveIntVar(c.args[0])
-    val resultLit = resolveBoolLit(c.args[2])
-    val arr = if (varArray) {
-        val arrLits = evalBoolVarArray(c.args[1])
-        LongArray(arrLits.size) { booleanElementView(arrLits[it]).toLong() }
-    } else {
-        evalBoolConstArray(c.args[1])
-    }
-    if (arr.isEmpty()) {
-        postFalseFactor()
-        return
-    }
-    factors.add(
-        Element(idx = idx, result = booleanElementView(resultLit), arr = arr, arrIsVars = varArray, indexOffset = 1),
-    )
-}
-
 internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray): IntArray =
     IntArray(lits.size) { booleanElementView(lits[it]) }
-
-internal fun FlatZincCompiler.emitMonotoneBool(c: FznConstraint, op: MonotoneOp) {
-    expectArity(c, 1)
-    val lits = evalBoolVarArray(c.args[0])
-    if (lits.size < 2) return
-    val ints = channelBoolsToInts(lits)
-    emitMonotoneChain(ints, op)
-}
-
-private fun FlatZincCompiler.emitMonotoneChain(xs: IntArray, op: MonotoneOp) {
-    // One native ascending factor; a descending chain `a ≥ b ≥ c` is the reverse `c ≤ b ≤ a`.
-    val chain = if (op.ascending) xs else xs.reversedArray()
-    factors.add(Increasing(chain, strict = op.strict))
-}
-
-internal fun FlatZincCompiler.emitLexLessBool(c: FznConstraint, strict: Boolean) {
-    expectArity(c, 2)
-    val xLits = evalBoolVarArray(c.args[0])
-    val yLits = evalBoolVarArray(c.args[1])
-    val xs = channelBoolsToInts(xLits)
-    val ys = channelBoolsToInts(yLits)
-    factors.add(LexLess(xs, ys, strict))
-}
-
-internal fun FlatZincCompiler.emitTableBool(c: FznConstraint) {
-    expectArity(c, 2)
-    val xLits = evalBoolVarArray(c.args[0])
-    val tuples = evalBoolConstArray(c.args[1])
-    if (!hasTableRows("table_bool", xLits.size, tuples.size)) return
-    val xs = channelBoolsToInts(xLits)
-    factors.add(Table(xs, tuples))
-}
-
-internal fun FlatZincCompiler.emitMonotone(c: FznConstraint, op: MonotoneOp) {
-    expectArity(c, 1)
-    val xs = evalIntVarArray(c.args[0])
-    if (xs.size < 2) return
-    emitMonotoneChain(xs, op)
-}

@@ -1,12 +1,8 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
@@ -17,75 +13,34 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.ImpliedFactors
-import com.eignex.klause.lowering.LinRelation
+import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
-import com.eignex.klause.lowering.WideLinComb
 import com.eignex.klause.lowering.channelBoolTo01
-import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.lowering.tseitinAnd
-import com.eignex.klause.lowering.tseitinIff
 import com.eignex.klause.lowering.tseitinOr
-import com.eignex.klause.model.AllDifferent
-import com.eignex.klause.model.AllDifferentOpt
-import com.eignex.klause.model.And
-import com.eignex.klause.model.AtLeast
-import com.eignex.klause.model.AtMost
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
-import com.eignex.klause.model.CardinalityExpr
-import com.eignex.klause.model.CircuitExpr
 import com.eignex.klause.model.ConstraintRole
-import com.eignex.klause.model.ContinuousRealEquality
-import com.eignex.klause.model.CostMddExpr
-import com.eignex.klause.model.CostRegularExpr
-import com.eignex.klause.model.CumulativeExpr
-import com.eignex.klause.model.CumulativeExprOpt
-import com.eignex.klause.model.DiffnExpr
-import com.eignex.klause.model.DisjunctiveExpr
-import com.eignex.klause.model.DisjunctiveExprOpt
 import com.eignex.klause.model.FactorConstraint
-import com.eignex.klause.model.FloatLinearConstraint
 import com.eignex.klause.model.FloatSpec
-import com.eignex.klause.model.GccExprOpt
-import com.eignex.klause.model.Iff
 import com.eignex.klause.model.Implies
-import com.eignex.klause.model.IncreasingExpr
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntSpec
-import com.eignex.klause.model.InverseChannel
-import com.eignex.klause.model.LexExpr
-import com.eignex.klause.model.MddExpr
 import com.eignex.klause.model.MultipleSpec
-import com.eignex.klause.model.NValueExpr
-import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.NominalEq
 import com.eignex.klause.model.NominalSpec
 import com.eignex.klause.model.Not
-import com.eignex.klause.model.Or
 import com.eignex.klause.model.PresenceSpec
-import com.eignex.klause.model.PseudoBooleanExpr
-import com.eignex.klause.model.RegularExpr
 import com.eignex.klause.model.SchemaEntry
-import com.eignex.klause.model.SetDisjoint
-import com.eignex.klause.model.SetEq
-import com.eignex.klause.model.SetIn
-import com.eignex.klause.model.SetNominalIn
 import com.eignex.klause.model.SetSpec
-import com.eignex.klause.model.SetSubsetOf
-import com.eignex.klause.model.SortExpr
-import com.eignex.klause.model.SubcircuitExpr
-import com.eignex.klause.model.SymmetricAllDifferent
-import com.eignex.klause.model.TableConstraint
-import com.eignex.klause.model.VariableCumulativeExpr
-import com.eignex.klause.model.XorExpr
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.util.IdentityKey
 import com.eignex.skema.SchemaDef
@@ -132,11 +87,11 @@ internal class Lowering(
 
     val intDomains get() = problemBuilder.intDomains
     internal val assertedConjunctions = HashSet<IdentityKey>()
-    private val literals = HashMap<IdentityKey, Int>()
+    internal val literals = HashMap<IdentityKey, Int>()
     internal val liftedIntegers = HashMap<IdentityKey, IntExpr>()
     internal val integerColumns = HashMap<IdentityKey, Int>()
     internal val continuousColumns = HashMap<IdentityKey, Int>()
-    internal val divModOperands = HashMap<WideLinComb, Int>()
+    internal val divModOperands = HashMap<IntComb.Wide, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
     internal val materializedSets = HashMap<IdentityKey, MaterializedSet>()
     internal val setMemberships = HashMap<SetMembership, Int>()
@@ -155,8 +110,6 @@ internal class Lowering(
 
     val numBoolVars get() = problemBuilder.numBoolVars
     val numIntVars get() = problemBuilder.numIntVars
-
-    fun newBoolVar(): Int = problemBuilder.newBool()
 
     override fun newBool(): Int = problemBuilder.newBool()
     override var trueLitCache: Int
@@ -203,194 +156,18 @@ internal class Lowering(
 
     fun bindBoolName(name: String, id: Int): Int = problemBuilder.bindBoolName(name, id)
 
-    fun lowerAllBool(children: List<BoolExpr>): IntArray {
-        val lits = IntArray(children.size)
-        for (i in children.indices) lits[i] = lowerToLit(children[i])
-        return lits
-    }
-
-    fun lowerToLit(expr: BoolExpr): Int = literals.getOrPut(IdentityKey(expr)) { defineLiteral(expr) }
-
-    private fun defineLiteral(expr: BoolExpr): Int = when (expr) {
-        is BoolRef -> {
-            val id = boolVarIdByName[expr.name] ?: error("Unknown Boolean variable '${expr.name}'")
-            Lit.make(id, positive = !expr.negated)
-        }
-
-        is BoolLiteral -> expr.literal
-
-        is NominalEq -> {
-            val map = nominalIndicators[expr.name] ?: error("Unknown nominal '${expr.name}'")
-            val id = map[expr.label] ?: error("Label '${expr.label}' not in nominal '${expr.name}'")
-            Lit.make(id, positive = true)
-        }
-
-        is Not -> Lit.negate(lowerToLit(expr.child))
-
-        is And -> tseitinAnd(expr.children)
-
-        is Or -> tseitinOr(expr.children)
-
-        is Implies -> tseitinOr(listOf(negate(expr.left), expr.right))
-
-        is Iff -> {
-            val l = lowerToLit(expr.left)
-            val r = lowerToLit(expr.right)
-            tseitinIff(l, r)
-        }
-
-        is IntCompare -> reifyIntCompare(expr)
-
-        is ContinuousRealEquality -> error("Continuous equality requires a top-level constraint")
-
-        is FloatLinearConstraint -> reifyFloatLinear(expr)
-
-        is AtMost -> reifyCardinality(expr.children, 0, expr.k)
-
-        is AtLeast -> reifyCardinality(expr.children, expr.k, expr.children.size)
-
-        is CardinalityExpr -> reifyCardinality(expr.children, expr.min, expr.max)
-
-        is AllDifferent -> reifyAllDifferent(expr.terms.map { lift(it) })
-
-        is SymmetricAllDifferent ->
-            error("symmetric_all_different is a top-level constraint, not reifiable as a sub-expression")
-
-        is InverseChannel ->
-            error("inverse is a top-level constraint, not reifiable as a sub-expression")
-
-        is MddExpr -> error("mdd: reified context not supported (use at top-level)")
-
-        is CostMddExpr -> error("cost_mdd: reified context not supported (use at top-level)")
-
-        is CostRegularExpr -> error(
-            "cost_regular: reified context not supported (use at top-level)",
-        )
-
-        is CircuitExpr -> reifyCircuit(expr)
-
-        is SubcircuitExpr -> reifySubcircuit(expr)
-
-        is CumulativeExpr -> reifyCumulative(expr)
-
-        is DisjunctiveExpr -> reifyDisjunctive(expr)
-
-        is SortExpr -> error("sort: reified context not supported (use at top-level)")
-
-        is IncreasingExpr -> error("increasing: reified context not supported (use at top-level)")
-
-        is DiffnExpr -> error("diffn: reified context not supported (use at top-level)")
-
-        is RegularExpr -> error("regular: reified context not supported (use at top-level)")
-
-        is AllDifferentOpt -> reifyAllDifferentOpt(expr)
-
-        is CumulativeExprOpt -> reifyCumulativeOpt(expr)
-
-        is DisjunctiveExprOpt -> reifyDisjunctiveOpt(expr)
-
-        is NValueExprOpt -> reifyNValueOpt(expr)
-
-        is NValueExpr -> error("nValue: reified context not supported (use at top-level)")
-
-        is GccExprOpt -> reifyGccOpt(expr)
-
-        is LexExpr -> reifyLex(expr)
-
-        is VariableCumulativeExpr -> error("cumulativeVars: reified context not supported (use at top-level)")
-
-        is FactorConstraint -> error("factor: reified context not supported (use at top-level)")
-
-        is SetIn -> reifySetIn(expr)
-
-        is SetNominalIn -> reifySetNominalIn(expr)
-
-        is SetSubsetOf -> reifySetSubsetOf(expr)
-
-        is SetDisjoint -> reifySetDisjoint(expr)
-
-        is SetEq -> reifySetEq(expr)
-
-        is TableConstraint -> reifyTable(expr)
-
-        is PseudoBooleanExpr -> {
-            val lits = lowerAllBool(expr.lits)
-            reifyWith {
-                ReifiedPseudoBoolean(
-                    it,
-                    LongArray(expr.weights.size) { index -> expr.weights[index].toLong() },
-                    lits,
-                    expr.op,
-                    expr.bound.toLong(),
-                )
-            }
-        }
-
-        is XorExpr -> {
-            // aux ↔ xor(c1, …, cn)  ⟺  xor(aux, c1, …, cn) has even parity.
-            val childLits = lowerAllBool(expr.children)
-            val aux = newBoolVar()
-            val auxLit = Lit.make(aux, positive = true)
-            val all = IntArray(childLits.size + 1)
-            all[0] = auxLit
-            childLits.copyInto(all, destinationOffset = 1)
-            factors += Xor(all, targetParity = 0)
-            auxLit
-        }
-    }
+    fun lowerAllBool(children: List<BoolExpr>): IntArray = IntArray(children.size) { lowerToLit(children[it]) }
 
     internal inline fun reifyWith(factor: (aux: Int) -> Factor): Int {
-        val aux = newBoolVar()
+        val aux = newBool()
         factors += factor(aux)
         return Lit.make(aux, positive = true)
     }
 
-    fun reifyCardinality(children: List<BoolExpr>, min: Int, max: Int): Int =
-        reifyCardinality(lowerAllBool(children), min.toLong(), max.toLong())
+    fun reifyIntCompare(expr: IntCompare): Int = lowerIntCompare(expr, reified = true)
 
-    internal fun reifyCardinality(lits: IntArray, min: Long, max: Long): Int {
-        val lo = maxOf(0L, min)
-        val hi = minOf(lits.size.toLong(), max)
-        return when {
-            lo > hi -> falseLit()
-            lo == 0L && hi == lits.size.toLong() -> trueLit()
-            else -> reifyWith { ReifiedCardinality(it, lits, lo.toInt(), hi.toInt()) }
-        }
-    }
-
-    fun reifyIntCompare(expr: IntCompare): Int {
-        lowerSetComparison(expr, reified = true)?.let { return it }
-        val row = comparisonRow(expr)
-        val op = row.op
-        return when (row) {
-            is LinRelation.WideRel -> reifyLinear(row)
-            is LinRelation.LongRel -> when (row.vars.size) {
-                0 -> if (constRelationHolds(op, row.bound)) trueLit() else falseLit()
-                1 -> reifySingleVar(row.vars[0], row.coeffs[0], op, row.bound)
-                else -> reifyRow(row.coeffs, row.vars, op, row.bound)
-            }
-        }
-    }
-
-    // A disequality is the negation of the reified equality.
-    internal fun reifyRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long): Int {
-        val aux = newBoolVar()
-        val negated = op == LinearOp.NE
-        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, if (negated) LinearOp.EQ else op, bound)
-        return Lit.make(aux, positive = !negated)
-    }
-
-    internal fun reifySingleVar(varId: Int, coeff: Long, op: LinearOp, bound: Long): Int {
-        // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
-        val negated = coeff == -1L && bound != Long.MIN_VALUE
-        if (coeff != 1L && !negated) return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
-        return reifyWith {
-            Linear.reified(
-                Lit.make(it, true), longArrayOf(1L), intArrayOf(varId),
-                if (negated) op.mirrored() else op, if (negated) -bound else bound,
-            )
-        }
-    }
+    internal fun reifySingleVar(varId: Int, op: LinearOp, bound: Long): Int =
+        reifyLinear(longArrayOf(1L), intArrayOf(varId), op, bound)
 
     fun tseitinAnd(children: List<BoolExpr>): Int = tseitinAnd(lowerAllBool(children).asList())
 
@@ -409,7 +186,7 @@ internal class Lowering(
         nominalSetLabelIds.getOrPut(label) { nominalSetLabelIds.size }
 
     internal fun trueLit(): Int {
-        val v = newBoolVar()
+        val v = newBool()
         factors += Clause(intArrayOf(Lit.make(v, positive = true)))
         return Lit.make(v, positive = true)
     }
@@ -429,13 +206,11 @@ fun VariableSchema.compile(
 private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
     for ((name, entry) in def.entries) {
         when (entry) {
-            is BoolSpec -> bindBoolName(name, newBoolVar())
-
-            is PresenceSpec -> bindBoolName(name, newBoolVar())
+            is BoolSpec, is PresenceSpec -> bindBoolName(name, newBool())
 
             is NominalSpec -> {
                 val ids = LinkedHashMap<String, Int>()
-                for (label in entry.labels) ids.getOrPut(label) { newBoolVar() }
+                for (label in entry.labels) ids.getOrPut(label) { newBool() }
                 nominalIndicators[name] = ids
                 val lits = IntArray(ids.size)
                 var i = 0
@@ -521,7 +296,7 @@ private fun Lowering.emitOptVarPins(def: SchemaDef<SchemaEntry>) {
                 val id = intVarIdByName.getValue(base)
                 val d = intDomains[id]
                 val default = d.ceilingOrNull(0L) ?: d.max
-                val equality = reifySingleVar(id, 1L, LinearOp.EQ, default)
+                val equality = reifySingleVar(id, LinearOp.EQ, default)
                 factors += Clause(intArrayOf(Lit.make(boolVarIdByName.getValue(name), true), equality))
             }
 

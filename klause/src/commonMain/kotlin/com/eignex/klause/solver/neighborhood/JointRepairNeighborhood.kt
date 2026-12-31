@@ -2,7 +2,6 @@ package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.bnb.linear.BooleanColumnModel
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -23,8 +22,6 @@ internal class JointRepairNeighborhood private constructor(
     private val occurrences: Array<IntArray>,
 ) : NeighborhoodProposal {
     private var seeds = (0 until integers).toList()
-    var selectedIntegers: Long = 0
-        private set
     var visitedEntries: Long = 0
         private set
 
@@ -43,7 +40,6 @@ internal class JointRepairNeighborhood private constructor(
             val width = minOf(integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
             connected(seeds[((round - 1) % seeds.size).toInt()], width)
         }
-        selectedIntegers += freed.size
         val pins = (0 until integers).filter { it !in freed }.associateWith { centers[it] }
         // The full continuous residual stays free: an omitted boundary row could invalidate a local repair.
         return NeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
@@ -75,32 +71,6 @@ internal class JointRepairNeighborhood private constructor(
     }
 
     companion object {
-        fun prepare(
-            source: SourceProofContext, integers: Int, reals: Int, cancellation: ExecutionControl,
-        ): JointRepairNeighborhood? {
-            if (cancellation() || integers.toLong() + reals > REPAIR_MAX_INDEX_ENTRIES) return null
-            if (cancellation.stoppedAfter(integers.toLong() + reals)) return null
-            val topology = Topology(integers + reals)
-            var entries = integers + reals
-            for (premise in source.premises.values) {
-                if (cancellation.stoppedAfter() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
-                val columns = IntArrayList()
-                for ((coordinate, coefficient) in premise.inequality.coefficients) {
-                    if (cancellation.stoppedAfter() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
-                    if (coefficient.isZero || coordinate.kind == SourceCoordinate.Kind.Boolean) continue
-                    val column = if (coordinate.kind == SourceCoordinate.Kind.Integer) coordinate.id
-                    else integers + coordinate.id
-                    columns.add(column)
-                }
-                for (coordinate in premise.integerPins.keys) {
-                    if (cancellation.stoppedAfter() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
-                    if (coordinate.id !in columns) columns.add(coordinate.id)
-                }
-                topology.add(columns)
-            }
-            return if (cancellation()) null else topology.build(integers)
-        }
-
         fun prepare(problem: Problem, cancellation: ExecutionControl): JointRepairNeighborhood? {
             val integers = problem.numIntVars
             if (cancellation()) return null
