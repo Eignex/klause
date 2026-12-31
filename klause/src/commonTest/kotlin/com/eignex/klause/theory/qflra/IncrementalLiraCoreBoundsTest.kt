@@ -91,8 +91,8 @@ class IncrementalLiraCoreBoundsTest {
         withInstalledSystem(source) { _, system ->
             assertTrue(system.assertComparison(form.comparison(false) { false }, null, axiom))
 
-            assertFalse(system.acceptsPoint(listOf(BigFraction.of(1L, 2L)), ExecutionControl.Never))
-            assertTrue(system.acceptsPoint(listOf(BigFraction.ONE), ExecutionControl.Never))
+            assertFalse(system.points.acceptsPoint(listOf(BigFraction.of(1L, 2L)), ExecutionControl.Never))
+            assertTrue(system.points.acceptsPoint(listOf(BigFraction.ONE), ExecutionControl.Never))
         }
     }
 
@@ -160,16 +160,16 @@ class IncrementalLiraCoreBoundsTest {
                 assertTrue(system.assertComparison(forms[0][0].comparison(true) { false }, null, premise(0)))
                 val expected = if (op == LinearOp.GE) BigFraction.ONE else BigFraction.MINUS_ONE
                 val point = listOf(expected, BigFraction.ZERO, BigFraction.ONE)
-                assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
+                assertTrue(system.points.acceptsPoint(point, ExecutionControl.Never))
                 session.popTo(0)
                 session.push(SearchDecision.Bool(Lit.make(1, true)))
 
                 assertTrue(system.assertComparison(forms[1][0].comparison(true) { false }, null, premise(1)))
 
                 val shifted = listOf(expected + BigFraction.ONE, BigFraction.ZERO, BigFraction.ONE)
-                assertTrue(system.acceptsPoint(shifted, ExecutionControl.Never))
+                assertTrue(system.points.acceptsPoint(shifted, ExecutionControl.Never))
                 val rejected = listOf(BigFraction.ONE, BigFraction.ZERO, BigFraction.ONE)
-                assertFalse(system.acceptsPoint(rejected, ExecutionControl.Never))
+                assertFalse(system.points.acceptsPoint(rejected, ExecutionControl.Never))
             }
         }
     }
@@ -180,12 +180,12 @@ class IncrementalLiraCoreBoundsTest {
             withInstalledSystem { _, system ->
                 val point = listOf(BigFraction.ZERO, BigFraction.ZERO)
                 assertTrue(system.assertRow(row(listOf(1, -1), 1), axiom))
-                assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
+                assertTrue(system.points.acceptsPoint(point, ExecutionControl.Never))
 
                 assertTrue(system.assertRow(row(listOf(1, -1), -1), axiom))
                 if (skipState) assertTrue(system.assertRow(row(listOf(1, 0), 1), axiom))
 
-                assertFalse(system.acceptsPoint(point, ExecutionControl.Never))
+                assertFalse(system.points.acceptsPoint(point, ExecutionControl.Never))
             }
         }
     }
@@ -195,11 +195,11 @@ class IncrementalLiraCoreBoundsTest {
         withInstalledSystem { _, system ->
             assertTrue(system.assertRow(row(listOf(1, -1), -1), axiom))
             val point = mutableListOf(BigFraction.ZERO, BigFraction.ONE)
-            assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
+            assertTrue(system.points.acceptsPoint(point, ExecutionControl.Never))
 
             point[1] = BigFraction.ZERO
 
-            assertFalse(system.acceptsPoint(point, ExecutionControl.Never))
+            assertFalse(system.points.acceptsPoint(point, ExecutionControl.Never))
         }
     }
 
@@ -216,15 +216,15 @@ class IncrementalLiraCoreBoundsTest {
             val boundary = listOf(BigFraction.ZERO, BigFraction.ZERO)
             val interior = listOf(BigFraction.ZERO, BigFraction.ONE)
 
-            assertFalse(system.acceptsPoint(boundary, ExecutionControl.Never))
-            assertTrue(system.acceptsPoint(interior, ExecutionControl.Never))
+            assertFalse(system.points.acceptsPoint(boundary, ExecutionControl.Never))
+            assertTrue(system.points.acceptsPoint(interior, ExecutionControl.Never))
             session.popTo(0)
-            assertTrue(system.acceptsPoint(boundary, ExecutionControl.Never))
+            assertTrue(system.points.acceptsPoint(boundary, ExecutionControl.Never))
             session.push(SearchDecision.Bool(Lit.make(0, false)))
             assertTrue(system.assertComparison(form.comparison(false) { false }, null,
                 SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, false)))))
-            assertFalse(system.acceptsPoint(interior, ExecutionControl.Never))
-            assertTrue(system.acceptsPoint(boundary, ExecutionControl.Never))
+            assertFalse(system.points.acceptsPoint(interior, ExecutionControl.Never))
+            assertTrue(system.points.acceptsPoint(boundary, ExecutionControl.Never))
         }
     }
 

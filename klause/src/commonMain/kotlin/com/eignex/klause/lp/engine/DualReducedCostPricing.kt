@@ -9,7 +9,7 @@ internal class DualReducedCostPricing(
     basis: SimplexBasisLifecycle,
     private val workspace: SimplexWorkspace,
     private val costPerturbation: SimplexCostPerturbation,
-    private val operations: DualBasisOperations,
+    private val operations: SimplexPhasePricing,
     private val observations: SimplexObservations,
     private val work: LpWork,
     private val tolerance: Double,
