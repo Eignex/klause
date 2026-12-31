@@ -361,4 +361,38 @@ class DivModSupportsTest {
         assertEquals(a / 3L, q)
         assertEquals(a % 3L, r2)
     }
+
+    @Test
+    fun `fixed remainder filtering prunes unsupported divisors within a fraction of the pair count`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(1L, 20L).excludeValue(13L).excludeValue(17L),
+            IntDomain(1L, 20L),
+            IntDomain(1L, 20L),
+            IntDomain(0L, 0L),
+        )
+        val state = recordingState(problem)
+        state.workLimit = state.work + 18L * 20L / 4L
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertFalse(13L in state.intDomains[1])
+        assertFalse(17L in state.intDomains[1])
+        assertTrue(10L in state.intDomains[1])
+    }
+
+    @Test
+    fun `fixed dividend filtering scans operand pairs directly and prunes unsupported outputs`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(17L, 17L),
+            IntDomain(1L, 20L).excludeValue(17L),
+            IntDomain(0L, 20L),
+            IntDomain(0L, 19L),
+        )
+        val state = recordingState(problem)
+        state.workLimit = state.work + 30L
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertFalse(16L in state.intDomains[2])
+        assertTrue(17L in state.intDomains[2])
+        assertTrue(0L in state.intDomains[3])
+    }
 }
