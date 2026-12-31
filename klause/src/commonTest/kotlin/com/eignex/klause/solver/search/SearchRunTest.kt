@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -315,15 +314,11 @@ class SearchRunTest {
     }
 
     @Test
-    fun `a retained Boolean root should enumerate its region and reset to the whole source`() {
+    fun `a conditioned run should enumerate its region and reset to the whole source`() {
         val session = initializedSession()
-        val run = session.openRun(2, modelContinuation = SearchModelContinuation.Chronological)
-        var pause = true
-        run.pauseBeforeDecision = { pause && session.decisionLevel >= 1 }
-        assertIs<SearchRunEvent.Paused>(run.next())
+        session.push(SearchDecision.Bool(Lit.make(0, false)))
+        val run = session.openConditionedRun(2)
 
-        assertTrue(run.retainBooleanRoot(Lit.make(0, false)))
-        pause = false
         repeat(2) {
             val model = assertIs<SearchRunEvent.Satisfied>(run.next()).model
             assertEquals(false, model.valueOf(SearchBoolValue(0)))
@@ -331,7 +326,7 @@ class SearchRunTest {
         }
         assertIs<SearchRunEvent.Exhausted>(run.next())
         session.popTo(0)
-        run.reset()
+        run.resetAtCurrentLevel()
 
         repeat(4) {
             val model = assertIs<SearchRunEvent.Satisfied>(run.next()).model
@@ -342,26 +337,7 @@ class SearchRunTest {
     }
 
     @Test
-    fun `a mismatched retained Boolean root should leave the whole traversal intact`() {
-        val session = initializedSession()
-        val run = session.openRun(2, modelContinuation = SearchModelContinuation.Chronological)
-        var pause = true
-        run.pauseBeforeDecision = { pause && session.decisionLevel >= 1 }
-        assertIs<SearchRunEvent.Paused>(run.next())
-
-        assertFalse(run.retainBooleanRoot(Lit.make(0, true)))
-        pause = false
-
-        repeat(4) {
-            val model = assertIs<SearchRunEvent.Satisfied>(run.next()).model
-            assertEquals(it >= 2, model.valueOf(SearchBoolValue(0)))
-            assertEquals(it % 2 == 1, model.valueOf(SearchBoolValue(1)))
-        }
-        assertIs<SearchRunEvent.Exhausted>(run.next())
-    }
-
-    @Test
-    fun `restarts and learned conflicts should preserve a retained Boolean root`() {
+    fun `restarts and learned conflicts should preserve a conditioned Boolean root`() {
         var restarted = false
         val restartListener = object : SearchComponent {
             override fun onRestart(context: SearchContext) {
@@ -373,17 +349,9 @@ class SearchRunTest {
                 ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(1, true))))
             } else ComponentCheck.Feasible
         }, restartListener)
-        var pause = true
-        val run = session.openRun(2, SearchSolveParams(maxDecisions = 4, restart = SearchRestart.Every(1)),
-            modelContinuation = SearchModelContinuation.Chronological,
-            nodePolicy = beforeBranch { context ->
-                if (pause && context.decisionLevel >= 1) return@beforeBranch SearchNodeDisposition.Pause
-                SearchNodeDisposition.Expand
-            })
-        assertIs<SearchRunEvent.Paused>(run.next())
+        session.push(SearchDecision.Bool(Lit.make(0, false)))
+        val run = session.openConditionedRun(2, SearchSolveParams(maxDecisions = 4, restart = SearchRestart.Every(1)))
 
-        assertTrue(run.retainBooleanRoot(Lit.make(0, false)))
-        pause = false
         val model = assertIs<SearchRunEvent.Satisfied>(run.next()).model
 
         assertEquals(false, model.valueOf(SearchBoolValue(0)))

@@ -19,7 +19,7 @@ class SearchRun internal constructor(
     private val nodePolicy: SearchNodePolicy,
     private val lifecycle: SearchRunLifecycle,
     private val branchSelection: SearchBranchSelection,
-    private var minimumDecisionLevel: Int,
+    minimumDecisionLevel: Int,
     private val retryLeaves: Boolean = true,
 ) {
     private val branchObserver = observer as? SearchBranchAttemptObserver
@@ -34,7 +34,6 @@ class SearchRun internal constructor(
         }
     }
     private val frontier = TrailedFrontier(session)
-    private var queryRoot = minimumDecisionLevel
     private var decisions = 0L
     private var decisionsSinceRestart = 0L
     private var sawIndeterminate = false
@@ -51,7 +50,8 @@ class SearchRun internal constructor(
 
     // The level the run never backtracks below: 0, or the conditioned root a scoped run was reset at.
     @InternalKlauseApi
-    val rootLevel: Int get() = minimumDecisionLevel
+    var rootLevel: Int = minimumDecisionLevel
+        private set
 
     // Failures that reach the traversal as a prune without a reason, or as a conflict no component resolves into a
     // learned consequence; each steps back chronologically. Spans resets, like the session's learning counters.
@@ -116,7 +116,7 @@ class SearchRun internal constructor(
         }
 
     init {
-        session.queryRootLevel = queryRoot
+        session.queryRootLevel = rootLevel
         params.restart.beginRun()
     }
 
@@ -230,7 +230,7 @@ class SearchRun internal constructor(
             return
         }
         val retries = leafRetries ?: SearchLeafRetries(
-            session, { queryRoot }, { decisions < params.maxDecisions },
+            session, { rootLevel }, { decisions < params.maxDecisions },
             committed = { decision ->
                 if (!session.executionControls.recordDecision(decision)) {
                     false
@@ -293,7 +293,7 @@ class SearchRun internal constructor(
                 when (val result = session.propagate()) {
                     ComponentResult.Consistent -> Unit
                     is ComponentResult.Conflict -> {
-                        if (session.decisionLevel == queryRoot) session.recordQueryRootConflict(result.explanation)
+                        if (session.decisionLevel == rootLevel) session.recordQueryRootConflict(result.explanation)
                         return finish(SearchRunEvent.Exhausted)
                     }
                     ComponentResult.Indeterminate -> return if (session.cancelled()) {
@@ -362,7 +362,7 @@ class SearchRun internal constructor(
                 pendingLeafConflict = null
                 return conflict(pending)
             }
-            if (session.decisionLevel > queryRoot && restartBeforeBranch()) return SearchStep.Restart
+            if (session.decisionLevel > rootLevel && restartBeforeBranch()) return SearchStep.Restart
             when (val node = nodePolicy.beforeBranch(session)) {
                 SearchNodeDisposition.Expand -> Unit
                 SearchNodeDisposition.Prune -> {
@@ -422,7 +422,7 @@ class SearchRun internal constructor(
                 return cancelled()
             }
             observer.onConflict(null)
-            if (session.decisionLevel == queryRoot) session.recordQueryRootConflict(explanation)
+            if (session.decisionLevel == rootLevel) session.recordQueryRootConflict(explanation)
             when (applyExplainedResolution(resolution)) {
                 LearnedOutcome.RESUMED -> return if (restartDue()) SearchStep.Restart else SearchStep.Next
                 LearnedOutcome.ABANDONED -> return SearchStep.Refuted
@@ -605,33 +605,14 @@ class SearchRun internal constructor(
         }
         if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
         branchObserver?.onAttempt(decision, session)
-        return finishDecision(
-            frame, index, level, session.pushAlternative(decision),
-            record = { session.executionControls.recordDecision(decision) },
-            commit = {
-                observer.onCommit(decision, session.decisionLevel)
-                consumeDecision(decision)
-            },
-            onConflict = { observer.onConflict(decision) },
-        )
-    }
-
-    private inline fun finishDecision(
-        frame: TrailedFrontier.Frame,
-        index: Int,
-        level: Int,
-        result: ComponentResult,
-        record: () -> Boolean,
-        commit: () -> Boolean,
-        onConflict: () -> Unit,
-    ): TrailAdvance? {
-        when (result) {
+        when (val result = session.pushAlternative(decision)) {
             ComponentResult.Consistent -> {
                 if (!session.lastPushCreatedLevel()) return null
-                if (!record()) return TrailAdvance.Budget
+                if (!session.executionControls.recordDecision(decision)) return TrailAdvance.Budget
                 decisions++
                 decisionsSinceRestart++
-                if (!commit()) {
+                observer.onCommit(decision, session.decisionLevel)
+                if (!consumeDecision(decision)) {
                     session.markDecisionBudgetExhausted()
                     return TrailAdvance.Budget
                 }
@@ -659,7 +640,7 @@ class SearchRun internal constructor(
                 if (resolution == null && session.consumeCancellationPollRequest() && session.cancelled()) {
                     return cancelAssertion(level)
                 }
-                onConflict()
+                observer.onConflict(decision)
                 val outcome = applyExplainedResolution(resolution)
                 if (outcome == LearnedOutcome.RESUMED) return TrailAdvance.Expanded
                 if (session.decisionLevel < level) return TrailAdvance.Exhausted
@@ -793,8 +774,8 @@ class SearchRun internal constructor(
             if (!conflict.asserting || conflict.decisionLevel !in 0..session.decisionLevel) {
                 return SearchLearnedConflictResult.Chronological
             }
-            val target = maxOf(conflict.decisionLevel, queryRoot)
-            if (step > 0 && target == session.decisionLevel && conflict.decisionLevel < queryRoot) {
+            val target = maxOf(conflict.decisionLevel, rootLevel)
+            if (step > 0 && target == session.decisionLevel && conflict.decisionLevel < rootLevel) {
                 return SearchLearnedConflictResult.Chronological
             }
             learnedApplied = true
@@ -893,7 +874,7 @@ class SearchRun internal constructor(
         }
     }
 
-    private fun restart(): SearchRunEvent? = when (session.restartAt(queryRoot)) {
+    private fun restart(): SearchRunEvent? = when (session.restartAt(rootLevel)) {
         ComponentResult.Consistent -> {
             frontier.clear()
             params.restart.onRestart()
@@ -920,20 +901,6 @@ class SearchRun internal constructor(
     }
 
     @InternalKlauseApi
-    fun retainBooleanRoot(literal: Int): Boolean {
-        if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
-            !started || !rootPropagated || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
-            pendingModel != null || lastModel != null || pendingModelBlockPropagation ||
-            pendingCancellation || pendingCheck || pendingLeafConflict != null ||
-            retryingAssertion || learnedPropagationPending ||
-            budgetInterrupted) return false
-        if (!frontier.retainBooleanRoot(literal, minimumDecisionLevel)) return false
-        queryRoot = minimumDecisionLevel + 1
-        session.queryRootLevel = queryRoot
-        return true
-    }
-
-    @InternalKlauseApi
     fun releasePendingPropagation() {
         pendingLearnedPropagation = null
         pendingLeafConflict = null
@@ -944,8 +911,8 @@ class SearchRun internal constructor(
 
     /** Reset traversal state after its components have been reseeded at root. */
     fun reset() {
-        check(session.decisionLevel == minimumDecisionLevel) { "a search run may only reset at its root" }
-        resetAt(minimumDecisionLevel)
+        check(session.decisionLevel == rootLevel) { "a search run may only reset at its root" }
+        resetTraversal()
     }
 
     @InternalKlauseApi
@@ -953,13 +920,12 @@ class SearchRun internal constructor(
         require(session.decisionLevel == 0 || modelContinuation == SearchModelContinuation.Chronological) {
             "scoped runs require chronological model continuation"
         }
-        minimumDecisionLevel = session.decisionLevel
-        resetAt(minimumDecisionLevel)
+        rootLevel = session.decisionLevel
+        resetTraversal()
     }
 
-    private fun resetAt(root: Int) {
-        queryRoot = root
-        session.queryRootLevel = root
+    private fun resetTraversal() {
+        session.queryRootLevel = rootLevel
         frontier.clear()
         decisions = 0L
         decisionsSinceRestart = 0L

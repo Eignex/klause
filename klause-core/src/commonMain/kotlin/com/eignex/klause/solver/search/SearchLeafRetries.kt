@@ -9,11 +9,8 @@ internal class SearchLeafRetries(
     private val cancelled: () -> SearchRunEvent,
     private val observer: SearchRunObserver,
     private val openRun: () -> SearchRun,
-    private val maximumLeaves: Int? = null,
-    private val maximumDecisions: Int? = null,
 ) {
     private val prefixes = LinkedHashSet<List<SearchDecision>>()
-    private var retainedDecisions = 0L
     private var selected: List<SearchDecision>? = null
     private var position = 0
     private var rootReady = false
@@ -29,17 +26,10 @@ internal class SearchLeafRetries(
 
     fun retain(): Boolean {
         val size = session.decisionLevel - root()
-        if (maximumDecisions != null && size > maximumDecisions) return false
         if (session.executionControls.cancellation.stoppedAfter(size.toLong() + 1L) || session.workExhausted()) {
             return false
         }
-        val prefix = session.decisionPrefix(root())
-        if (prefix in prefixes) return true
-        if ((maximumLeaves != null && prefixes.size >= maximumLeaves) ||
-            (maximumDecisions != null && size.toLong() > maximumDecisions.toLong() - retainedDecisions)
-        ) return false
-        prefixes.add(prefix)
-        retainedDecisions += prefix.size.toLong()
+        prefixes.add(session.decisionPrefix(root()))
         return true
     }
 
@@ -51,7 +41,6 @@ internal class SearchLeafRetries(
                     SearchRunEvent.Indeterminate.Component
                 } else SearchRunEvent.Exhausted
                 prefixes.remove(prefix)
-                retainedDecisions -= prefix.size
                 selected = prefix
                 session.popTo(root())
                 session.executionControls.beginOperation()
@@ -141,7 +130,6 @@ internal class SearchLeafRetries(
         run = null
         selected = null
         prefixes.clear()
-        retainedDecisions = 0
         unresolved = false
         unresolvedModels = false
         unresolvedCause = null

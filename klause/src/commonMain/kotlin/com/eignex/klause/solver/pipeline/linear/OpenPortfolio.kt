@@ -457,8 +457,7 @@ internal class OpenPortfolio(
             SearchSessionClauseBridge(
                 pool = pool,
                 origin = origin,
-                maxExportBoolVars = model.numBoolVars,
-                maxImportBoolVars = model.numBoolVars,
+                sourceBoolCount = model.numBoolVars,
                 cancelled = { params.cancellation() || params.timeout() },
             )
         }

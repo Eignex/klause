@@ -2,7 +2,6 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
@@ -95,17 +94,6 @@ internal class ResumableSatisfaction(
             closeAfter(failure)
             throw failure
         }
-    }
-
-    internal fun splitLiteral(): Int? = traversal.splitLiteral()
-
-    internal fun retainPartition(literal: Int): Boolean {
-        check(rebindable && !closed && done == null)
-        val restricted = Assumptions(bools = assumptions.bools +
-            (Lit.variable(literal) to Lit.isPositive(literal)))
-        if (!traversal.retainPartition(literal)) return false
-        assumptions = restricted
-        return true
     }
 
     internal val canAddIncrementalClauses: Boolean get() = traversal.canAddIncrementalClauses
