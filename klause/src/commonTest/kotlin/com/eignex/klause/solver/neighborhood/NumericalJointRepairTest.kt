@@ -11,12 +11,10 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
-import com.eignex.klause.realRow
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -124,26 +122,6 @@ class NumericalJointRepairTest {
         val result = repair.neighborhood().minimizeToEnd(50_000)
 
         assertIs<MinimizeResult.Unknown>(result)
-    }
-
-    @Test
-    fun `repair completes a pinned pose admitted by the source bands`() {
-        val bounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null)
-        fun row(op: LinearOp, rhs: Double) = realRow(intArrayOf(0), doubleArrayOf(1.0), op, rhs)
-        val nominal = Problem(0, intBounds = bounds, numRealVars = 1, realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0), factors = arrayOf(
-                row(LinearOp.GE, 1.000000075), row(LinearOp.LE, 0.999999925),
-            ))
-        val bands = nominal.withFactors(arrayOf(row(LinearOp.EQ, 1.0)))
-        val repair = NumericalJointRepair(nominal, LinearObjective(intCoefficients = longArrayOf(1)),
-            TheoryParams(maxFlips = 1), accept = { sample, _ -> sample.approximateRealValue(0) == 1.0 },
-            leafToleranceModel = {
-                LeafToleranceModel(bands, null, { it }) { _, reals, _ -> reals }
-            }, external = { null })
-
-        val sample = bestFound(repair)
-
-        assertEquals(1.0, sample.approximateRealValue(0))
     }
 
     @Test

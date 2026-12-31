@@ -56,7 +56,6 @@ import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceFiniteControls
-import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -136,7 +135,6 @@ private fun ((Sample) -> Boolean)?.adjustedFor(adjustment: ObjectiveAdjustment?)
         acceptance,
         acceptance.permitsToleranceOptimum,
         objective = { sample -> objective(sample)?.let(adjustment::reducedValue) },
-        leafToleranceModel = acceptance.leafToleranceModel,
         leafInteriorModel = acceptance.leafInteriorModel,
         unscaledAccept = acceptance.unscaledAccept,
     )
@@ -574,10 +572,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         cancellation = request.cancellation,
         numericalCompanions = request.numericalCompanionParams?.let {
             FiniteNumericalOptions(it,
-                numericalRepairCheck = request.numericalRepairCheck?.let { check ->
-                    NumericalRepairValidation(check, (request.toleranceCheck as? FiniteSourceAcceptance)
-                        ?.leafToleranceModel)
-                })
+                numericalRepairCheck = request.numericalRepairCheck)
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
