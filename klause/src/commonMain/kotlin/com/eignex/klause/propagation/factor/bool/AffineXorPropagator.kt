@@ -36,6 +36,7 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) {
                 state.checkFiniteWork()
                 if (!ingestLocal(state, cache, local)) return false
             }
+            cache.valid = true
             cache.trailHead = trail.size
         } else {
             var cursor = cache.trailHead
@@ -54,6 +55,26 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) {
         val consistent = deducePins(state, cache)
         cache.trailHead = trail.size
         return consistent
+    }
+
+    // Ingests one routed local assignment into an already-valid cache without scanning the trail.
+    fun ingestAssigned(state: PropagationState, cache: Cache, local: Int): Boolean {
+        cache.conflict = null
+        return ingestLocal(state, cache, local)
+    }
+
+    // Rebuilds an invalidated cache from current assignments, then deduces any newly implied pins.
+    fun propagateDirty(state: PropagationState, cache: Cache): Boolean {
+        cache.conflict = null
+        if (!cache.valid) {
+            reset(state, cache)
+            for (local in 0 until seed.localCount) {
+                state.checkFiniteWork()
+                if (!ingestLocal(state, cache, local)) return false
+            }
+            cache.valid = true
+        }
+        return deducePins(state, cache)
     }
 
     private fun ingestLocal(state: PropagationState, cache: Cache, local: Int): Boolean {
@@ -113,7 +134,6 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) {
         }
         cache.rank = 0
         cache.queriedRank = -1
-        cache.valid = true
     }
 
     private fun expression(state: PropagationState, cache: Cache, local: Int) {

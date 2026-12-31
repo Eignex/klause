@@ -885,17 +885,11 @@ class PropagationState private constructor(
     internal var cutoffReasonDeclined = false
 
     // Per-session GaussianXor components attached during root inprocessing.
-    internal var attachedParities: ArrayList<AttachedParity>? = null
+    internal var attachedParities: AttachedParities? = null
         private set
 
     internal fun setAttachedParities(parities: List<GaussianXor>) {
-        if (parities.isEmpty()) {
-            attachedParities = null
-            return
-        }
-        val list = ArrayList<AttachedParity>(parities.size)
-        for (parity in parities) list.add(AttachedParity(parity))
-        attachedParities = list
+        attachedParities = if (parities.isEmpty()) null else AttachedParities(parities, boolPinOrder.size)
     }
 
     init {
@@ -1346,17 +1340,6 @@ class PropagationState private constructor(
         }
     }
 
-    private fun propagateAttachedParities(
-        parities: ArrayList<AttachedParity>,
-        cancellation: ExecutionControl,
-    ): IntArray? {
-        for (i in parities.indices) {
-            val conflict = parities[i].propagate(this, cancellation)
-            if (conflict != null || runCancelled) return conflict
-        }
-        return null
-    }
-
     private fun fireNative(native: NativeSatState, allFactors: Boolean, cancellation: ExecutionControl): IntArray? {
         val parities = attachedParities ?: return native.propagate(allFactors, cancellation)
         var initial = allFactors
@@ -1365,7 +1348,7 @@ class PropagationState private constructor(
             if (conflict != null || runCancelled) return conflict
             initial = false
             val before = boolPinOrder.size
-            val parityConflict = propagateAttachedParities(parities, cancellation)
+            val parityConflict = parities.propagate(this, cancellation)
             if (parityConflict != null || runCancelled) return parityConflict
             if (boolPinOrder.size == before) return null
         }
@@ -1425,7 +1408,7 @@ class PropagationState private constructor(
             if (conflict != null || runCancelled) return conflict
             if (parities != null && !runCancelled) {
                 val before = boolPinOrder.size
-                val parityConflict = propagateAttachedParities(parities, cancellation)
+                val parityConflict = parities.propagate(this, cancellation)
                 if (parityConflict != null || runCancelled) return parityConflict
                 if (boolPinOrder.size > before) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
@@ -1433,7 +1416,8 @@ class PropagationState private constructor(
             (native != null && native.bcpHead < boolPinOrder.size) ||
             (basePb != null && basePb.hasWork) ||
             (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size)) ||
-            (parities != null && (factorQueue.pending || dirtyBools.isNotEmpty())))
+            (parities != null &&
+                (factorQueue.pending || dirtyBools.isNotEmpty() || parities.hasWork(boolPinOrder.size))))
         return null
     }
 
