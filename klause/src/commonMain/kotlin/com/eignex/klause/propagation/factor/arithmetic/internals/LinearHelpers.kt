@@ -588,9 +588,7 @@ private class CompactScan(
             val c = coeffs[i]
             val min = d.min
             val max = d.max
-            // Signed 32-bit operands fit both endpoint products in a word.
-            val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
-            if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+            if (endpointProductsOverflow(c, min, max)) {
                 sumLo = loSum
                 sumHi = hiSum
                 widest = maxSpan
@@ -705,9 +703,13 @@ private fun liftBudget(c: Long, t: Long, offset: Long): Long {
     return (head + offset).coerceAtLeast(0L)
 }
 
-// The magnitude check spares the propagation hot loop a division on ordinary domains.
+// Bias by Int.MIN_VALUE to test signed 32-bit fit together. Signed Int products fit in a Long.
+private fun endpointProductsOverflow(c: Long, min: Long, max: Long): Boolean =
+    ((c - Int.MIN_VALUE) or (min - Int.MIN_VALUE) or (max - Int.MIN_VALUE)) ushr Int.SIZE_BITS != 0L &&
+        (mulOverflows(c, min) || mulOverflows(c, max))
+
 private fun mulOverflows(a: Long, b: Long): Boolean {
-    if (((a xor (a shr 63)) or (b xor (b shr 63))) ushr 31 == 0L) return false
+    if (((a - Int.MIN_VALUE) or (b - Int.MIN_VALUE)) ushr Int.SIZE_BITS == 0L) return false
     if (a == 0L || b == 0L) return false
     if (b == -1L) return a == Long.MIN_VALUE
     return (a * b) / b != a
@@ -769,9 +771,7 @@ private inline fun sumCompactFast(
         val c = coeffs[scanned]
         val min = d.min
         val max = d.max
-        // Signed 32-bit operands fit both endpoint products in a word.
-        val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
-        if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+        if (endpointProductsOverflow(c, min, max)) {
             productOverflow = true
             scanned++
             break
