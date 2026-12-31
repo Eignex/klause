@@ -407,7 +407,7 @@ internal abstract class WatchedLiteralPool(
             checkNotNull(sparseList(literal, create = true))
         }
         val pos = list.size
-        list.add(packWatch(blocker, clause, binary))
+        list.add(packWatchPosting(blocker, clause, binary))
         return pos
     }
 
@@ -604,7 +604,7 @@ internal abstract class WatchedLiteralPool(
                 source++
                 continue
             }
-            val blocker = watchBlocker(entry)
+            val blocker = watchPostingBlocker(entry)
             val blockerTruth = truth(blocker)
             if (blockerTruth == 1) {
                 if (target != source) {
@@ -617,9 +617,9 @@ internal abstract class WatchedLiteralPool(
                 offset = 0
                 continue
             }
-            val clause = watchClause(entry)
+            val clause = watchPostingClause(entry)
             var retained = entry
-            if (watchIsBinary(entry)) {
+            if (watchPostingIsBinary(entry)) {
                 outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
             } else {
                 val page = clauses.pageFor(clause)
@@ -634,7 +634,7 @@ internal abstract class WatchedLiteralPool(
                 }
                 val other = literals[start]
                 val otherTruth = if (other == blocker) blockerTruth else truth(other)
-                retained = packWatch(other, clause, binary = false)
+                retained = packWatchPosting(other, clause, binary = false)
                 if (otherTruth != 1) {
                     var position = start + maxOf(2, offset)
                     while (position < end) {
@@ -702,10 +702,5 @@ internal abstract class WatchedLiteralPool(
 
     companion object {
         const val DEAD_WATCH = -1L
-
-        fun packWatch(blocker: Int, clause: Int, binary: Boolean): Long = packWatchPosting(blocker, clause, binary)
-        fun watchBlocker(entry: Long): Int = watchPostingBlocker(entry)
-        fun watchClause(entry: Long): Int = watchPostingClause(entry)
-        fun watchIsBinary(entry: Long): Boolean = watchPostingIsBinary(entry)
     }
 }

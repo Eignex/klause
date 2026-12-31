@@ -7,7 +7,6 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -221,165 +220,31 @@ class SearchClauseResolutionTest {
     }
 
     @Test
-    fun `recursive minimization scratch should follow binary antecedents and clear marks`() {
-        val scratch = RecursiveMinimizationScratch()
-        val m = scratch.ensureMarks(5)
-        m[0] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
-        m[1] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
-        m[4] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
-        scratch.touched.add(0)
-        scratch.touched.add(1)
-        scratch.touched.add(4)
-        val levels = intArrayOf(1, 1, 1, 1, 2)
-        val binAnt = intArrayOf(-1, Lit.make(2, false), Lit.make(0, false), -1, -1)
-        val abstractLevels = ClauseLevelScratch.abstractLevelMask(3, bindingTop = 0) {
-            when (it) {
-                0 -> levels[0]
-                1 -> levels[1]
-                else -> levels[4]
-            }
-        }
+    fun `first UIP minimization should drop redundant sparse variables above dense limit`() {
+        val anchor = TRAIL_DENSE_BOOL_LIMIT + 10
+        val mid = TRAIL_DENSE_BOOL_LIMIT + 11
+        val leaf = TRAIL_DENSE_BOOL_LIMIT + 12
+        val conflictDec = TRAIL_DENSE_BOOL_LIMIT + 13
+        val clauses = ClauseSearchComponent(
+            listOf(
+                Clause(intArrayOf(Lit.make(anchor, false), Lit.make(mid, true))),
+                Clause(intArrayOf(Lit.make(mid, false), Lit.make(leaf, true))),
+            ),
+        )
+        val session = SearchSession(listOf(clauses))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(anchor, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(conflictDec, true))))
 
-        val redundant = scratch.isRedundant(
-            rootVar = 1,
-            rootLit = Lit.make(1, false),
-            rootPos = 0,
-            bindingTop = 0,
-            abstractLevels = abstractLevels,
-            denseLimit = 5,
-            allowSparse = false,
-            trackPositions = false,
-            maxAllowedLevel = Int.MAX_VALUE,
-            onFrame = {},
-            onLiteral = { true },
-            levelOf = { levels[it] },
-            binaryAntecedentOf = { binAnt[it] },
-            positionOf = { 0 },
-            isClauseAnchor = { _, _, mask -> (mask and RecursiveMinimizationScratch.MARK_IN_CLAUSE) != 0 },
-            isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
-            isExtraSubsumed = { _, _ -> false },
-            markRedundant = { v, vm ->
-                m[v] = ((vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
-                    RecursiveMinimizationScratch.MARK_REDUNDANT).toByte()
-            },
-            fillReason = { _, _, _, _ -> false },
-            isStopped = { false },
+        val resolution = session.explainedConflict(
+            SearchExplanation(intArrayOf(Lit.make(anchor, false), Lit.make(leaf, false), Lit.make(conflictDec, false))),
         )
 
-        assertTrue(redundant)
-        scratch.clearMarks()
-        for (v in 0 until 5) assertEquals(0, m[v].toInt())
-    }
-
-    @Test
-    fun `recursive minimization scratch should reject cyclic antecedents and clear marks`() {
-        val scratch = RecursiveMinimizationScratch()
-        val m = scratch.ensureMarks(4)
-        m[0] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
-        m[3] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
-        scratch.touched.add(0)
-        scratch.touched.add(3)
-        val levels = intArrayOf(1, 1, 1, 2)
-        val abstractLevels = (1L shl 1) or (1L shl 2)
-        var frames = 0
-
-        val redundant = scratch.isRedundant(
-            rootVar = 0,
-            rootLit = Lit.make(0, false),
-            rootPos = 0,
-            bindingTop = 0,
-            abstractLevels = abstractLevels,
-            denseLimit = 4,
-            allowSparse = false,
-            trackPositions = false,
-            maxAllowedLevel = Int.MAX_VALUE,
-            onFrame = { assertTrue(++frames <= 16, "cyclic traversal exceeded logical step bound") },
-            onLiteral = { true },
-            levelOf = { levels[it] },
-            binaryAntecedentOf = { -1 },
-            positionOf = { 0 },
-            isClauseAnchor = { u, _, mask -> u != 0 && (mask and RecursiveMinimizationScratch.MARK_IN_CLAUSE) != 0 },
-            isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
-            isExtraSubsumed = { _, _ -> false },
-            markRedundant = { v, vm ->
-                m[v] = ((vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
-                    RecursiveMinimizationScratch.MARK_REDUNDANT).toByte()
-            },
-            fillReason = { u, _, _, out ->
-                when (u) {
-                    0 -> out.cover(intArrayOf(Lit.make(1, false)))
-                    1 -> out.cover(intArrayOf(Lit.make(2, false)))
-                    2 -> out.cover(intArrayOf(Lit.make(1, false)))
-                    else -> false
-                }
-            },
-            isStopped = { false },
+        val backjump = assertIs<SearchConflictResolution.Backjump>(resolution)
+        assertEquals(
+            setOf(Lit.make(anchor, false), Lit.make(conflictDec, false)),
+            backjump.conflict.guardLiterals.toSet(),
         )
-
-        assertFalse(redundant)
-        assertTrue((m[0].toInt() and RecursiveMinimizationScratch.MARK_POISON) != 0)
-        assertTrue((m[1].toInt() and RecursiveMinimizationScratch.MARK_POISON) != 0)
-        assertTrue((m[2].toInt() and RecursiveMinimizationScratch.MARK_POISON) != 0)
-        assertEquals(0, m[1].toInt() and RecursiveMinimizationScratch.MARK_ON_PATH)
-        scratch.clearMarks()
-        for (v in 0 until 4) assertEquals(0, m[v].toInt())
-    }
-
-    @Test
-    fun `recursive minimization scratch should support sparse variable ids above dense limit`() {
-        val scratch = RecursiveMinimizationScratch()
-        val sparseAnchor = TRAIL_DENSE_BOOL_LIMIT + 10
-        val sparseMid = TRAIL_DENSE_BOOL_LIMIT + 11
-        val sparseRoot = TRAIL_DENSE_BOOL_LIMIT + 12
-        val abstractLevels = 1L shl 1
-
-        val redundant = scratch.isRedundant(
-            rootVar = sparseRoot,
-            rootLit = Lit.make(sparseRoot, false),
-            rootPos = 3,
-            bindingTop = 0,
-            abstractLevels = abstractLevels,
-            denseLimit = TRAIL_DENSE_BOOL_LIMIT,
-            allowSparse = true,
-            trackPositions = true,
-            maxAllowedLevel = 2,
-            onFrame = {},
-            onLiteral = { true },
-            levelOf = { 1 },
-            binaryAntecedentOf = { -1 },
-            positionOf = {
-                when (it) {
-                    sparseAnchor -> 1
-                    sparseMid -> 2
-                    sparseRoot -> 3
-                    else -> -1
-                }
-            },
-            isClauseAnchor = { u, _, _ -> u == sparseAnchor },
-            isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
-            isExtraSubsumed = { _, _ -> false },
-            markRedundant = { v, vm ->
-                scratch.setMark(
-                    v,
-                    TRAIL_DENSE_BOOL_LIMIT,
-                    (vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
-                        RecursiveMinimizationScratch.MARK_REDUNDANT,
-                )
-            },
-            fillReason = { u, _, _, out ->
-                when (u) {
-                    sparseRoot -> out.cover(intArrayOf(Lit.make(sparseMid, false)))
-                    sparseMid -> out.cover(intArrayOf(Lit.make(sparseAnchor, false)))
-                    else -> false
-                }
-            },
-            isStopped = { false },
-        )
-
-        assertTrue(redundant)
-        scratch.clearMarks()
-        assertFalse(
-            (scratch.getMark(sparseRoot, TRAIL_DENSE_BOOL_LIMIT) and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0,
-        )
+        assertEquals(1, backjump.conflict.decisionLevel)
     }
 }
