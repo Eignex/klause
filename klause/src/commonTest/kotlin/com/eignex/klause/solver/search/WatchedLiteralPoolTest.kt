@@ -4,6 +4,7 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -484,5 +485,122 @@ class WatchedLiteralPoolTest {
         val result = store.propagate(0, host, host.trail)
         assertIs<ComponentResult.Conflict>(result)
         assertEquals(listOf(sparseLit), host.impliedLiterals)
+    }
+
+    @Test
+    fun `watch posting packing should round trip blocker clause and binary bit`() {
+        val binary = packWatchPosting(blocker = 123_456, clause = 78_901, binary = true)
+        val nary = packWatchPosting(blocker = 9, clause = 42, binary = false)
+
+        assertEquals(123_456, watchPostingBlocker(binary))
+        assertEquals(78_901, watchPostingClause(binary))
+        assertTrue(watchPostingIsBinary(binary))
+        assertEquals(9, watchPostingBlocker(nary))
+        assertEquals(42, watchPostingClause(nary))
+        assertFalse(watchPostingIsBinary(nary))
+    }
+
+    @Test
+    fun `selectTwoWatches should pick open literals first and deepest false watches on conflict`() {
+        val clause = intArrayOf(0, 2, 4, 6)
+        val levels = intArrayOf(1, 4, 2, 3)
+
+        var w0 = -1
+        var w1 = -1
+        var open = -1
+        selectTwoWatches(clause, 0, clause.size, isFalse = { it != 4 }, levelOf = { levels[it ushr 1] }) { a, b, c ->
+            w0 = a
+            w1 = b
+            open = c
+        }
+        assertEquals(2, w0)
+        assertEquals(1, w1)
+        assertEquals(1, open)
+
+        selectTwoWatches(clause, 0, clause.size, isFalse = { true }, levelOf = { levels[it ushr 1] }) { a, b, c ->
+            w0 = a
+            w1 = b
+            open = c
+        }
+        assertEquals(1, w0)
+        assertEquals(3, w1)
+        assertEquals(0, open)
+    }
+
+    @Test
+    fun `findCircularWatchReplacement should wrap around and skip both watched slots`() {
+        val clause = intArrayOf(0, 2, 4, 6, 8)
+        val found = findCircularWatchReplacement(
+            literals = clause,
+            start = 0,
+            len = clause.size,
+            watchA = 1,
+            watchB = 3,
+            scanStart = 3,
+        ) { it != 0 }
+
+        assertEquals(0, found)
+
+        val none = findCircularWatchReplacement(
+            literals = clause,
+            start = 0,
+            len = clause.size,
+            watchA = 1,
+            watchB = 3,
+            scanStart = 2,
+        ) { it != 2 && it != 6 }
+        assertEquals(-1, none)
+    }
+
+    @Test
+    fun `evaluateClauseSlice should classify conflict and track second highest false level`() {
+        val clause = intArrayOf(0, 2, 4)
+        val levels = intArrayOf(2, 5, 3)
+        var open = -1
+        var maxLvl = -1
+        var secondLvl = -1
+
+        evaluateClauseSlice(clause, 0, clause.size, truth = { 0 }, levelOf = { levels[it ushr 1] }) { o, _, _, m, s ->
+            open = o
+            maxLvl = m
+            secondLvl = s
+        }
+
+        assertEquals(0, open)
+        assertEquals(5, maxLvl)
+        assertEquals(3, secondLvl)
+    }
+
+    @Test
+    fun `flat watch table should sweep retired postings trim sparse lists and remap surviving clauses`() {
+        val table = FlatWatchTable(initialDirectoryCapacity = 4, initialListCapacity = 4, trimDivisor = 2)
+        val retired = BooleanArray(32)
+        for (id in 0 until 32) {
+            table.add(lit = 2, clause = id, blocker = id * 2, binary = id % 2 == 0) {}
+        }
+        val peakCap = table.backingCapacity(2)
+        for (id in 0 until 30) retired[id] = true
+        table.markRetired(2)
+
+        val partners = ArrayList<Int>()
+        table.forEachBinaryPartner(2, onVisit = {}, isRetired = { retired[it] }) { partners.add(it) }
+        assertEquals(listOf(60), partners)
+
+        val budget = ReclamationPreparation(10_000L, 10_000L, { false }, {})
+        table.sweepRetired(retiredCount = 30, budget = budget) { retired[it] }
+        assertEquals(2, table.postingSize(2))
+        assertTrue(table.backingCapacity(2) < peakCap)
+        assertFalse(table.hasRetired(2))
+
+        val remap = IntArray(32) { -1 }
+        remap[30] = 0
+        remap[31] = 1
+        table.remap(remap, retiredSurvivors = false) {}
+        assertEquals(2, table.postingSize(2))
+        val remappedClauses = setOf(
+            watchPostingClause(table.lists[2]!![0]),
+            watchPostingClause(table.lists[2]!![1]),
+        )
+        assertEquals(setOf(0, 1), remappedClauses)
     }
 }

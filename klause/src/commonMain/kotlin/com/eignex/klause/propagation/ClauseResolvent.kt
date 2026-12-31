@@ -1,8 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.util.GenerationMarks
-import com.eignex.util.arrays.emptyIntArray
+import com.eignex.klause.solver.search.ClauseLevelScratch
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -48,8 +47,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     // Reused because a conflict is on the hot path; `finalizeResult` copies it out.
     private val learned = IntArrayList()
-    private val distinctLevelMarks = GenerationMarks(0)
-    private val distinctLevelScratch = IntArrayList()
+    private val levelScratch = ClauseLevelScratch()
 
     // 1UIP terminates when resolving a pivot drops this to zero.
     private var currentLevelCount = 0
@@ -253,7 +251,10 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             if (lvl > highest) highest = lvl
         }
         val minimized = minimizer.reduce(subsumed, if (highest > 0) highest else currentLevel)
-        val levels = distinctLevelsOf(minimized, denseLevels)
+        val levels = levelScratch.distinctSortedLevels(minimized.size) { i ->
+            val v = Lit.variable(minimized[i])
+            if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+        }
         // A proper 1UIP clause carries exactly one literal at the conflict level; that lone literal becomes the
         // unit-asserting literal after the backjump. A clause whose literals all sit below the conflict level
         // was already false lower down, where propagation missed it; it asserts in the same way from its own
@@ -262,18 +263,13 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         var top = 0
         var atTop = 0
         var backjump = 0
-        for (i in 0 until minimized.size) {
+        ClauseLevelScratch.summarizeLevels(minimized.size, { i ->
             val v = Lit.variable(minimized[i])
-            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-            if (lvl > top) {
-                backjump = top
-                top = lvl
-                atTop = 1
-            } else if (lvl == top) {
-                atTop++
-            } else if (lvl > backjump) {
-                backjump = lvl
-            }
+            if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+        }) { t, count, bj ->
+            top = t
+            atTop = count
+            backjump = bj
         }
         return ConflictAnalyzer.AnalysisResult.Learned(
             minimized.toIntArray(),
@@ -282,24 +278,6 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             levels,
             asserting = top > 0 && atTop == 1,
         )
-    }
-
-    private fun distinctLevelsOf(learned: IntArrayList, denseLevels: IntArray?): IntArray {
-        if (learned.size == 0) return emptyIntArray()
-        distinctLevelMarks.clear()
-        val scratch = distinctLevelScratch
-        scratch.clear()
-        for (i in 0 until learned.size) {
-            val v = Lit.variable(learned[i])
-            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-            if (lvl >= 0) {
-                distinctLevelMarks.ensureCapacity(lvl + 1)
-                if (distinctLevelMarks.add(lvl)) scratch.add(lvl)
-            }
-        }
-        val out = scratch.toIntArray()
-        out.sort()
-        return out
     }
 
     internal companion object {

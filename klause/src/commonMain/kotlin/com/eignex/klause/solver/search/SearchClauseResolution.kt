@@ -1,9 +1,412 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
+
+// Scans [trail] downward from [from] down to [to] for the most recent entry matching [accept], returning its
+// trail position or -1 when none matches.
+internal inline fun scanTrailPivot(
+    trail: IntArrayList,
+    from: Int,
+    to: Int = 0,
+    accept: (pos: Int, entry: Int) -> Boolean,
+): Int {
+    for (i in from downTo to) {
+        if (accept(i, trail[i])) return i
+    }
+    return -1
+}
+
+// Reusable scratchpad for clause decision-level operations shared across CDCL conflict analyzers and clause stores:
+// distinct sorted levels, LBD counting, abstract level bitmasks, and asserting/backjump level summaries.
+internal class ClauseLevelScratch {
+    internal var marks = GenerationMarks(0)
+    internal val scratch = IntArrayList()
+
+    fun release() {
+        marks = GenerationMarks(0)
+        scratch.clear()
+    }
+
+    inline fun distinctSortedLevels(
+        count: Int,
+        maxLevelHint: Int = -1,
+        extraLevel: Int = -1,
+        onStep: () -> Boolean = { true },
+        levelAt: (Int) -> Int,
+    ): IntArray {
+        if (count == 0 && extraLevel < 0) return emptyIntArray()
+        if (maxLevelHint >= 0) marks.ensureCapacity(maxLevelHint + 1)
+        marks.clear()
+        scratch.clear()
+        if (extraLevel >= 0) {
+            marks.ensureCapacity(extraLevel + 1)
+            marks.add(extraLevel)
+            scratch.add(extraLevel)
+        }
+        for (i in 0 until count) {
+            if (!onStep()) return emptyIntArray()
+            val level = levelAt(i)
+            if (level >= 0) {
+                marks.ensureCapacity(level + 1)
+                if (marks.add(level)) scratch.add(level)
+            }
+        }
+        return scratch.toIntArray().apply { sort() }
+    }
+
+    inline fun countDistinctLevels(
+        count: Int,
+        minLevel: Int = 0,
+        extraLevel: Int = -1,
+        levelAt: (Int) -> Int,
+    ): Int {
+        marks.clear()
+        var distinct = 0
+        if (extraLevel >= minLevel) {
+            marks.ensureCapacity(extraLevel + 1)
+            marks.add(extraLevel)
+            distinct = 1
+        }
+        for (i in 0 until count) {
+            val level = levelAt(i)
+            if (level >= minLevel) {
+                marks.ensureCapacity(level + 1)
+                if (marks.add(level)) distinct++
+            }
+        }
+        return distinct
+    }
+
+    companion object {
+        inline fun abstractLevelMask(
+            count: Int,
+            bindingTop: Int,
+            onStep: () -> Boolean = { true },
+            levelAt: (Int) -> Int,
+        ): Long {
+            var mask = 0L
+            for (i in 0 until count) {
+                if (!onStep()) return 0L
+                val lvl = levelAt(i)
+                if (lvl > bindingTop) mask = mask or (1L shl (lvl and 63))
+            }
+            return mask
+        }
+
+        // Summarizes a clause's levels in one pass: highest level, count of literals at that highest level,
+        // and the second-highest (backjump) level.
+        inline fun summarizeLevels(
+            count: Int,
+            levelAt: (Int) -> Int,
+            onSummary: (topLevel: Int, countAtTop: Int, backjumpLevel: Int) -> Unit,
+        ) {
+            var top = 0
+            var atTop = 0
+            var backjump = 0
+            for (i in 0 until count) {
+                val lvl = levelAt(i)
+                if (lvl > top) {
+                    backjump = top
+                    top = lvl
+                    atTop = 1
+                } else if (lvl == top) {
+                    atTop++
+                } else if (lvl > backjump) {
+                    backjump = lvl
+                }
+            }
+            onSummary(top, atTop, backjump)
+        }
+    }
+}
+
+// Reusable iterative post-order DFS scratchpad for recursive self-subsuming clause minimization
+// (Sörensson and Biere, "Minimizing Learned Clauses", SAT 2009,
+// https://doi.org/10.1007/978-3-642-02777-2_23).
+// Per-variable byte marks are cleared strictly for touched variables so per-conflict cost stays O(visited).
+internal class RecursiveMinimizationScratch {
+    var marks = EMPTY_BYTE_ARRAY
+    val touched = IntArrayList()
+    private var sparseMarks: MutableIntIntMap? = null
+
+    val varStack = IntArrayList()
+    val idxStack = IntArrayList()
+    val endStack = IntArrayList()
+    val posStack = IntArrayList()
+    val litStack = ArrayList<IntArray>()
+    val slice = ClauseLiteralSlice()
+
+    fun ensureMarks(size: Int): ByteArray {
+        if (marks.size < size) marks = ByteArray(maxOf(size, marks.size * 2))
+        return marks
+    }
+
+    private fun ensureDenseCapacity(variable: Int, denseLimit: Int): ByteArray {
+        if (variable >= marks.size) {
+            val grown = maxOf(variable + 1, marks.size + (marks.size ushr 1) + 16).coerceAtMost(denseLimit)
+            marks = marks.copyOf(grown)
+        }
+        return marks
+    }
+
+    fun getMark(variable: Int, denseLimit: Int): Int {
+        if (variable < marks.size) return marks[variable].toInt()
+        if (variable < denseLimit) return 0
+        return sparseMarks?.getOrDefault(variable, 0) ?: 0
+    }
+
+    fun setMark(variable: Int, denseLimit: Int, value: Int) {
+        if (variable in 0 until denseLimit) {
+            val m = ensureDenseCapacity(variable, denseLimit)
+            if (m[variable].toInt() == 0 && value != 0) touched.add(variable)
+            m[variable] = value.toByte()
+            return
+        }
+        val sparse = sparseMarks ?: MutableIntIntMap().also { sparseMarks = it }
+        sparse.put(variable, value)
+    }
+
+    fun clearStacks() {
+        varStack.clear()
+        idxStack.clear()
+        endStack.clear()
+        posStack.clear()
+        litStack.clear()
+    }
+
+    fun clearMarks() {
+        val m = marks
+        for (i in 0 until touched.size) m[touched[i]] = 0
+        touched.clear()
+        sparseMarks?.let { if (!it.isEmpty()) it.clear() }
+        clearStacks()
+    }
+
+    fun release() {
+        marks = EMPTY_BYTE_ARRAY
+        touched.clear()
+        sparseMarks = null
+        clearStacks()
+    }
+
+    fun pushSliceFrame(variable: Int, pos: Int, trackPositions: Boolean, reason: ClauseLiteralSlice) {
+        varStack.add(variable)
+        litStack.add(reason.data)
+        idxStack.add(reason.start)
+        endStack.add(reason.end)
+        if (trackPositions) posStack.add(pos)
+    }
+
+    fun pushBinaryFrame(variable: Int, antecedentLit: Int) {
+        varStack.add(variable)
+        litStack.add(emptyIntArray())
+        idxStack.add(antecedentLit)
+        endStack.add(BINARY_OPEN)
+    }
+
+    fun rejectPathDense(m: ByteArray) {
+        for (k in 0 until varStack.size) {
+            val v = varStack[k]
+            m[v] = ((m[v].toInt() and MARK_ON_PATH.inv()) or MARK_POISON).toByte()
+        }
+    }
+
+    fun rejectPath(denseLimit: Int) {
+        for (k in 0 until varStack.size) {
+            val v = varStack[k]
+            val cur = getMark(v, denseLimit)
+            setMark(v, denseLimit, (cur and MARK_ON_PATH.inv()) or MARK_POISON)
+        }
+    }
+
+    // Tests whether [rootVar] (with falsified literal [rootLit]) is recursively redundant against the clause anchors
+    // and facts at or below [bindingTop]. All callbacks are inlined so pure-Boolean, mixed integer/Boolean, and
+    // sparse open-theory callers each specialize down to zero-allocation primitive loops.
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongParameterList", "ReturnCount")
+    inline fun isRedundant(
+        rootVar: Int,
+        rootLit: Int,
+        rootPos: Int,
+        bindingTop: Int,
+        abstractLevels: Long,
+        denseLimit: Int,
+        allowSparse: Boolean,
+        trackPositions: Boolean,
+        maxAllowedLevel: Int,
+        onFrame: () -> Unit,
+        onLiteral: () -> Boolean,
+        levelOf: (Int) -> Int,
+        binaryAntecedentOf: (Int) -> Int,
+        positionOf: (Int) -> Int,
+        isClauseAnchor: (variable: Int, literal: Int, mask: Int) -> Boolean,
+        isAlreadyRedundant: (variable: Int, mask: Int) -> Boolean,
+        isExtraSubsumed: (variable: Int, literal: Int) -> Boolean,
+        markRedundant: (variable: Int, mask: Int) -> Unit,
+        fillReason: (variable: Int, literal: Int, pos: Int, out: ClauseLiteralSlice) -> Boolean,
+        isStopped: () -> Boolean,
+    ): Boolean {
+        val rootMask = if (allowSparse) getMark(rootVar, denseLimit) else marks[rootVar].toInt()
+        if (isAlreadyRedundant(rootVar, rootMask)) return true
+        if ((rootMask and MARK_POISON) != 0) return false
+        val rootBin = binaryAntecedentOf(rootVar)
+        clearStacks()
+        if (rootBin >= 0) {
+            pushBinaryFrame(rootVar, rootBin)
+        } else {
+            if (!fillReason(rootVar, rootLit, rootPos, slice)) {
+                if (!isStopped()) {
+                    if (allowSparse) setMark(rootVar, denseLimit, rootMask or MARK_POISON)
+                    else marks[rootVar] = (rootMask or MARK_POISON).toByte()
+                }
+                return false
+            }
+            pushSliceFrame(rootVar, rootPos, trackPositions, slice)
+        }
+        if (allowSparse) setMark(rootVar, denseLimit, rootMask or MARK_ON_PATH)
+        else marks[rootVar] = (rootMask or MARK_ON_PATH).toByte()
+
+        while (!varStack.isEmpty()) {
+            onFrame()
+            val top = varStack.size - 1
+            val v = varStack[top]
+            val vPos = if (trackPositions) posStack[top] else 0
+            val ant = litStack[top]
+            var i = idxStack[top]
+            var end = endStack[top]
+            var failed = false
+            var pushed = false
+            while (true) {
+                val antLit: Int
+                val u: Int
+                if (end >= 0) {
+                    if (i >= end) break
+                    if (!onLiteral()) {
+                        clearStacks()
+                        return false
+                    }
+                    antLit = ant[i++]
+                    u = antLit ushr 1
+                    if (u == v) continue
+                } else if (end == BINARY_OPEN) {
+                    end = BINARY_DONE
+                    endStack[top] = BINARY_DONE
+                    antLit = i
+                    u = antLit ushr 1
+                    if (u == v) break
+                } else {
+                    break
+                }
+                val uLvl = levelOf(u)
+                if (uLvl <= bindingTop) continue
+                val inDense = u < denseLimit
+                if (!allowSparse && !inDense) {
+                    if (isExtraSubsumed(u, antLit)) continue
+                    failed = true
+                    break
+                }
+                val um = if (allowSparse) getMark(u, denseLimit) else marks[u].toInt()
+                if ((um and MARK_ON_PATH) != 0) {
+                    failed = true
+                    break
+                }
+                if (isClauseAnchor(u, antLit, um)) continue
+                if (isAlreadyRedundant(u, um)) continue
+                if (isExtraSubsumed(u, antLit)) continue
+                if ((um and MARK_POISON) != 0) {
+                    failed = true
+                    break
+                }
+                if (uLvl >= maxAllowedLevel || (abstractLevels and (1L shl (uLvl and 63))) == 0L) {
+                    if (allowSparse) {
+                        if (uLvl < maxAllowedLevel) setMark(u, denseLimit, um or MARK_POISON)
+                    } else {
+                        if (um == 0) touched.add(u)
+                        marks[u] = (um or MARK_POISON).toByte()
+                    }
+                    failed = true
+                    break
+                }
+                val uPos = if (trackPositions) {
+                    val pos = positionOf(u)
+                    if (pos < 0 || pos >= vPos) {
+                        failed = true
+                        break
+                    }
+                    pos
+                } else {
+                    0
+                }
+                val uBin = binaryAntecedentOf(u)
+                if (uBin >= 0) {
+                    if (!allowSparse) {
+                        if (um == 0) touched.add(u)
+                        marks[u] = (um or MARK_ON_PATH).toByte()
+                    } else {
+                        setMark(u, denseLimit, um or MARK_ON_PATH)
+                    }
+                    if (end >= 0) idxStack[top] = i
+                    pushBinaryFrame(u, uBin)
+                    pushed = true
+                    break
+                }
+                if (!fillReason(u, antLit, uPos, slice)) {
+                    if (isStopped()) {
+                        clearStacks()
+                        return false
+                    }
+                    if (allowSparse) {
+                        setMark(u, denseLimit, um or MARK_POISON)
+                    } else {
+                        if (um == 0) touched.add(u)
+                        marks[u] = (um or MARK_POISON).toByte()
+                    }
+                    failed = true
+                    break
+                }
+                if (allowSparse) {
+                    setMark(u, denseLimit, um or MARK_ON_PATH)
+                } else {
+                    if (um == 0) touched.add(u)
+                    marks[u] = (um or MARK_ON_PATH).toByte()
+                }
+                if (end >= 0) idxStack[top] = i
+                pushSliceFrame(u, uPos, trackPositions, slice)
+                pushed = true
+                break
+            }
+            if (pushed) continue
+            if (failed) {
+                if (allowSparse) rejectPath(denseLimit) else rejectPathDense(marks)
+                clearStacks()
+                return false
+            }
+            val vm = if (allowSparse) getMark(v, denseLimit) else marks[v].toInt()
+            markRedundant(v, vm)
+            varStack.truncateTo(top)
+            litStack.removeAt(top)
+            idxStack.truncateTo(top)
+            endStack.truncateTo(top)
+            if (trackPositions) posStack.truncateTo(top)
+        }
+        return true
+    }
+
+    companion object {
+        const val MARK_IN_CLAUSE = 1
+        const val MARK_REDUNDANT = 2
+        const val MARK_POISON = 4
+        const val MARK_ON_PATH = 8
+        const val MARK_DROP = 16
+        const val MARK_LIT_POS = 32
+        const val BINARY_OPEN = -1
+        const val BINARY_DONE = -2
+        private val EMPTY_BYTE_ARRAY = ByteArray(0)
+    }
+}
 
 internal fun resolveSearchClauses(left: IntArray, right: IntArray, pivot: Int): IntArray? {
     val complement = pivot xor 1
@@ -42,17 +445,8 @@ internal class SearchConflictAnalyzer(
     private var sparseSeen: IntHashSet? = null
     private val currentLevelLiterals = IntArrayList()
     private val lowerLevelLiterals = IntArrayList()
-    private var levelMarks = GenerationMarks(0)
-    private val distinctLevels = IntArrayList()
-
-    // Per-conflict minimization memo (0 = unknown, 1 = onPath, 2 = redundant, 3 = poison) plus explicit DFS stacks.
-    private var minDenseState = EMPTY_BYTE_ARRAY
-    private var minSparseState: MutableIntIntMap? = null
-    private val minTouched = IntArrayList()
-    private val minVarStack = IntArrayList()
-    private val minPosStack = IntArrayList()
-    private val minIdxStack = IntArrayList()
-    private val minReasonStack = ArrayList<IntArray>()
+    private val levelScratch = ClauseLevelScratch()
+    private val minScratch = RecursiveMinimizationScratch()
 
     private var conflictLevel = 0
     private var atConflictLevel = 0
@@ -76,12 +470,8 @@ internal class SearchConflictAnalyzer(
         sparseSeen = null
         currentLevelLiterals.clear()
         lowerLevelLiterals.clear()
-        levelMarks = GenerationMarks(0)
-        distinctLevels.clear()
-        minDenseState = EMPTY_BYTE_ARRAY
-        minSparseState = null
-        minTouched.clear()
-        clearMinStacks()
+        levelScratch.release()
+        minScratch.release()
     }
 
     fun analyze(
@@ -183,19 +573,18 @@ internal class SearchConflictAnalyzer(
         bindingTop: Int,
         reasonOf: SearchReasonLookup,
     ): Boolean {
-        val boolTrail = trail.boolTrail
         var pivotImplied = -1
         var pivotReason: SearchExplanation? = null
-        while (cursor >= levelStart) {
+        val pivotPos = scanTrailPivot(trail.boolTrail, cursor, levelStart) { _, implied ->
             if (!advance()) return false
-            val implied = boolTrail[cursor--]
             val variable = implied ushr 1
-            if (!contains(variable)) continue
-            val reason = reasonOf(variable, implied) ?: continue
+            if (!contains(variable)) return@scanTrailPivot false
+            val reason = reasonOf(variable, implied) ?: return@scanTrailPivot false
             pivotImplied = implied
             pivotReason = reason
-            break
+            true
         }
+        cursor = if (pivotPos >= 0) pivotPos - 1 else levelStart - 1
         val reasonLiterals = pivotReason?.literals ?: return false
         val pivotFalsified = pivotImplied xor 1
         val maxReasonLevel = validatedReasonMaxLevel(reasonLiterals, pivotFalsified, pivotImplied, trail)
@@ -274,18 +663,50 @@ internal class SearchConflictAnalyzer(
     ) {
         val count = lowerLevelLiterals.size
         if (count == 0) return
-        var abstractLevels = 0L
-        for (i in 0 until count) {
-            if (!advance()) return
-            abstractLevels = abstractLevels or (1L shl (trail.levelOf(lowerLevelLiterals[i]) and 63))
-        }
+        val abstractLevels = ClauseLevelScratch.abstractLevelMask(
+            count = count,
+            bindingTop = bindingTop,
+            onStep = ::advance,
+        ) { trail.levelOf(lowerLevelLiterals[it]) }
+        if (stopped) return
         var write = 0
         var nextBackjump = 0
         try {
             for (i in 0 until count) {
                 if (!advance()) return
                 val literal = lowerLevelLiterals[i]
-                val redundant = isRedundant(literal, trail, bindingTop, abstractLevels, reasonOf)
+                val rootVar = literal ushr 1
+                val redundant = minScratch.isRedundant(
+                    rootVar = rootVar,
+                    rootLit = literal,
+                    rootPos = trail.trailPosition(rootVar),
+                    bindingTop = bindingTop,
+                    abstractLevels = abstractLevels,
+                    denseLimit = TRAIL_DENSE_BOOL_LIMIT,
+                    allowSparse = true,
+                    trackPositions = true,
+                    maxAllowedLevel = conflictLevel,
+                    onFrame = {},
+                    onLiteral = ::advance,
+                    levelOf = { trail.levelOf(it shl 1) },
+                    binaryAntecedentOf = { -1 },
+                    positionOf = { trail.trailPosition(it) },
+                    isClauseAnchor = { u, _, _ -> contains(u) },
+                    isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
+                    isExtraSubsumed = { _, _ -> false },
+                    markRedundant = { v, vm ->
+                        minScratch.setMark(
+                            v,
+                            TRAIL_DENSE_BOOL_LIMIT,
+                            (vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
+                                RecursiveMinimizationScratch.MARK_REDUNDANT,
+                        )
+                    },
+                    fillReason = { u, lit, pos, out ->
+                        validatedMinReason(u, lit xor 1, pos, trail, reasonOf, out)
+                    },
+                    isStopped = { stopped },
+                )
                 if (stopped) return
                 if (!redundant) {
                     lowerLevelLiterals[write++] = literal
@@ -298,92 +719,8 @@ internal class SearchConflictAnalyzer(
                 backjump = nextBackjump
             }
         } finally {
-            clearMinState()
+            minScratch.clearMarks()
         }
-    }
-
-    private fun isRedundant(
-        rootLiteral: Int,
-        trail: SearchTrail,
-        bindingTop: Int,
-        abstractLevels: Long,
-        reasonOf: SearchReasonLookup,
-    ): Boolean {
-        val rootVar = rootLiteral ushr 1
-        val cached = getMinState(rootVar)
-        if (cached == MIN_REDUNDANT) return true
-        if (cached == MIN_POISON) return false
-        val rootPos = trail.trailPosition(rootVar)
-        val rootImplied = rootLiteral xor 1
-        val rootReason = validatedMinReason(rootVar, rootImplied, rootPos, trail, reasonOf) ?: run {
-            if (!stopped) setMinState(rootVar, MIN_POISON)
-            return false
-        }
-        clearMinStacks()
-        minVarStack.add(rootVar)
-        minPosStack.add(rootPos)
-        minIdxStack.add(0)
-        minReasonStack.add(rootReason)
-        setMinState(rootVar, MIN_ON_PATH)
-
-        while (minVarStack.size > 0) {
-            val top = minVarStack.size - 1
-            val v = minVarStack[top]
-            val vPos = minPosStack[top]
-            val reason = minReasonStack[top]
-            var idx = minIdxStack[top]
-            var failed = false
-            var pushed = false
-            while (idx < reason.size) {
-                if (!advance()) return false
-                val lit = reason[idx++]
-                val u = lit ushr 1
-                if (u == v) continue
-                val uLevel = trail.levelOf(lit)
-                if (uLevel <= bindingTop) continue
-                if (contains(u)) continue
-                val uState = getMinState(u)
-                if (uState == MIN_REDUNDANT) continue
-                if (uState == MIN_POISON || uState == MIN_ON_PATH || uLevel >= conflictLevel ||
-                    (abstractLevels and (1L shl (uLevel and 63))) == 0L
-                ) {
-                    failed = true
-                    break
-                }
-                val uPos = trail.trailPosition(u)
-                if (uPos < 0 || uPos >= vPos) {
-                    failed = true
-                    break
-                }
-                val uReason = validatedMinReason(u, lit xor 1, uPos, trail, reasonOf)
-                if (stopped) return false
-                if (uReason == null) {
-                    setMinState(u, MIN_POISON)
-                    failed = true
-                    break
-                }
-                minIdxStack[top] = idx
-                minVarStack.add(u)
-                minPosStack.add(uPos)
-                minIdxStack.add(0)
-                minReasonStack.add(uReason)
-                setMinState(u, MIN_ON_PATH)
-                pushed = true
-                break
-            }
-            if (pushed) continue
-            if (failed) {
-                for (k in 0 until minVarStack.size) setMinState(minVarStack[k], MIN_POISON)
-                clearMinStacks()
-                return false
-            }
-            setMinState(v, MIN_REDUNDANT)
-            minVarStack.truncateTo(top)
-            minPosStack.truncateTo(top)
-            minIdxStack.truncateTo(top)
-            minReasonStack.removeAt(top)
-        }
-        return true
     }
 
     private fun validatedMinReason(
@@ -392,55 +729,22 @@ internal class SearchConflictAnalyzer(
         variablePos: Int,
         trail: SearchTrail,
         reasonOf: SearchReasonLookup,
-    ): IntArray? {
-        val literals = reasonOf(variable, implied)?.literals ?: return null
+        out: ClauseLiteralSlice,
+    ): Boolean {
+        val literals = reasonOf(variable, implied)?.literals ?: return false
         val falsified = implied xor 1
         var hasImplied = false
         for (lit in literals) {
-            if (!advance()) return null
+            if (!advance()) return false
             if (lit == implied) {
                 hasImplied = true
                 continue
             }
-            if (lit == falsified || !trail.isFalseLiteral(lit)) return null
+            if (lit == falsified || !trail.isFalseLiteral(lit)) return false
             val pos = trail.trailPosition(lit ushr 1)
-            if (pos < 0 || pos >= variablePos) return null
+            if (pos < 0 || pos >= variablePos) return false
         }
-        return if (hasImplied) literals else null
-    }
-
-    private fun getMinState(variable: Int): Int {
-        if (variable in minDenseState.indices) return minDenseState[variable].toInt()
-        return minSparseState?.getOrDefault(variable, MIN_UNKNOWN) ?: MIN_UNKNOWN
-    }
-
-    private fun setMinState(variable: Int, state: Int) {
-        if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
-            if (variable >= minDenseState.size) {
-                val grown = maxOf(variable + 1, minDenseState.size + (minDenseState.size ushr 1) + 16)
-                    .coerceAtMost(TRAIL_DENSE_BOOL_LIMIT)
-                minDenseState = minDenseState.copyOf(grown)
-            }
-            if (minDenseState[variable].toInt() == MIN_UNKNOWN) minTouched.add(variable)
-            minDenseState[variable] = state.toByte()
-            return
-        }
-        val sparse = minSparseState ?: MutableIntIntMap().also { minSparseState = it }
-        sparse.put(variable, state)
-    }
-
-    private fun clearMinStacks() {
-        minVarStack.clear()
-        minPosStack.clear()
-        minIdxStack.clear()
-        minReasonStack.clear()
-    }
-
-    private fun clearMinState() {
-        for (i in 0 until minTouched.size) minDenseState[minTouched[i]] = 0
-        minTouched.clear()
-        minSparseState?.clear()
-        clearMinStacks()
+        return hasImplied && out.cover(literals)
     }
 
     // Makes room for a variable that is marked densely; false for one that belongs in the sparse set.
@@ -485,26 +789,16 @@ internal class SearchConflictAnalyzer(
     }
 
     private fun distinctSortedLevels(trail: SearchTrail): IntArray {
-        if (stopped) return EMPTY_INT_ARRAY
-        levelMarks.ensureCapacity(trail.decisionLevel + 1)
-        levelMarks.clear()
-        distinctLevels.clear()
-        levelMarks.add(conflictLevel)
-        distinctLevels.add(conflictLevel)
-        for (i in 0 until lowerLevelLiterals.size) {
-            if (!advance()) return EMPTY_INT_ARRAY
-            val level = trail.levelOf(lowerLevelLiterals[i])
-            if (levelMarks.add(level)) distinctLevels.add(level)
-        }
-        return distinctLevels.toIntArray().apply { sort() }
+        if (stopped) return emptyIntArray()
+        return levelScratch.distinctSortedLevels(
+            count = lowerLevelLiterals.size,
+            maxLevelHint = trail.decisionLevel,
+            extraLevel = conflictLevel,
+            onStep = ::advance,
+        ) { trail.levelOf(lowerLevelLiterals[it]) }
     }
 
     private companion object {
-        const val MIN_UNKNOWN = 0
-        const val MIN_ON_PATH = 1
-        const val MIN_REDUNDANT = 2
-        const val MIN_POISON = 3
-        val EMPTY_BYTE_ARRAY = ByteArray(0)
         val EMPTY_INT_ARRAY = IntArray(0)
         val NO_STEP: () -> Unit = {}
     }

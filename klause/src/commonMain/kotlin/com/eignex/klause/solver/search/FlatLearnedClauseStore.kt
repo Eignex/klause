@@ -45,15 +45,11 @@ internal class FlatLearnedClauseStore(
     // swaps and compactions so watch replacement is O(1).
     private var watchPositions = IntArray(0)
 
-    private object Mark {
-        const val ASSERTED = 1
-        const val CONSUMED = 2
-        const val PENDING_ATTACH = 4
-        const val RETIRED = 8
+    // Store-local mark bits occupying the two LearnedRowStage positions unused by FlatLearnedClauseStore's dense
+    // markBits cache (16 = PURE_BOOL, 64 = MISMATCHED_LEVEL_PIN). All other mark bits come from LearnedRowStage.
+    private object StoreMark {
         const val ATTACHED = 16
-        const val USED = 32
         const val FREED = 64
-        const val RECHECK_QUEUED = 128
     }
 
     // Order-independent signature hash table for clause deduplication, with doubly-linked chains for O(1) unlink.
@@ -195,17 +191,17 @@ internal class FlatLearnedClauseStore(
         return true
     }
 
-    fun isRetired(id: Int): Boolean = hasMark(id, Mark.RETIRED)
+    fun isRetired(id: Int): Boolean = hasMark(id, LearnedRowStage.RETIRED)
     fun isPermanent(id: Int): Boolean = rows[id, LearnedRowColumn.PERMANENT] == 1
-    fun isAttached(id: Int): Boolean = hasMark(id, Mark.ATTACHED)
-    fun isPendingAttach(id: Int): Boolean = hasMark(id, Mark.PENDING_ATTACH)
-    fun isPendingRecheck(id: Int): Boolean = hasMark(id, Mark.RECHECK_QUEUED)
-    fun setPendingAttach(id: Int) = addMark(id, Mark.PENDING_ATTACH)
-    fun clearPendingAttach(id: Int) = clearMark(id, Mark.PENDING_ATTACH)
-    fun setPendingRecheck(id: Int) = addMark(id, Mark.RECHECK_QUEUED)
-    fun clearPendingRecheck(id: Int) = clearMark(id, Mark.RECHECK_QUEUED)
-    fun markAsserted(id: Int): Boolean = markOnce(id, Mark.ASSERTED)
-    fun markConsumed(id: Int): Boolean = markOnce(id, Mark.CONSUMED)
+    fun isAttached(id: Int): Boolean = hasMark(id, StoreMark.ATTACHED)
+    fun isPendingAttach(id: Int): Boolean = hasMark(id, LearnedRowStage.PENDING_ATTACH)
+    fun isPendingRecheck(id: Int): Boolean = hasMark(id, LearnedRowStage.RECHECK_QUEUED)
+    fun setPendingAttach(id: Int) = addMark(id, LearnedRowStage.PENDING_ATTACH)
+    fun clearPendingAttach(id: Int) = clearMark(id, LearnedRowStage.PENDING_ATTACH)
+    fun setPendingRecheck(id: Int) = addMark(id, LearnedRowStage.RECHECK_QUEUED)
+    fun clearPendingRecheck(id: Int) = clearMark(id, LearnedRowStage.RECHECK_QUEUED)
+    fun markAsserted(id: Int): Boolean = markOnce(id, LearnedRowStage.ASSERTED)
+    fun markConsumed(id: Int): Boolean = markOnce(id, LearnedRowStage.CONSUMED)
     fun lbdOf(id: Int): Int = rows[id, LearnedRowColumn.LBD]
     private fun reasonCountOf(id: Int): Int = reasonCounts[id]
     fun lengthOf(id: Int): Int = clauses.length(id)
@@ -353,11 +349,15 @@ internal class FlatLearnedClauseStore(
     }
 
     fun isProtected(id: Int): Boolean =
-        hasMark(id, Mark.RETIRED or Mark.PENDING_ATTACH) || isPermanent(id) ||
+        hasMark(id, LearnedRowStage.RETIRED or LearnedRowStage.PENDING_ATTACH) || isPermanent(id) ||
             lengthOf(id) == 1 || lbdOf(id) <= glueLbd || reasonCountOf(id) > 0
 
     fun retire(id: Int, budget: ReclamationPreparation) {
-        check(!isPermanent(id) && !hasMark(id, Mark.RETIRED or Mark.PENDING_ATTACH) && reasonCountOf(id) == 0)
+        check(
+            !isPermanent(id) &&
+                !hasMark(id, LearnedRowStage.RETIRED or LearnedRowStage.PENDING_ATTACH) &&
+                reasonCountOf(id) == 0,
+        )
         budget.fund(LEARNED_RETIRE_WORK)
         retireUnchecked(id)
     }
@@ -372,19 +372,14 @@ internal class FlatLearnedClauseStore(
         unitRead = 0
         unitWrite = 0
         if (unitClauses.size == 0) return
-        var write = 0
-        for (i in 0 until unitClauses.size) {
-            val id = unitClauses[i]
-            if (id >= 0 && !isRetired(id)) unitClauses[write++] = id
-        }
-        unitClauses.truncateTo(write)
+        unitClauses.compactRetiredIds { id -> id < 0 || isRetired(id) }
     }
 
     private fun retireUnchecked(id: Int) {
         if (watchOrder.clause == id) watchOrder.reset()
         unlinkBucket(id)
         unlinkSignature(id)
-        addMark(id, Mark.RETIRED)
+        addMark(id, LearnedRowStage.RETIRED)
         clauses.release(id)
         forgetWatches(id)
         rows.setAdmission(id, nextRetireSerial++)
@@ -550,7 +545,7 @@ internal class FlatLearnedClauseStore(
         }
         val l0 = literals[start]
         if (len == 1) {
-            addMark(id, Mark.ATTACHED)
+            addMark(id, StoreMark.ATTACHED)
             val truth0 = host.truth(l0)
             if (truth0 == true) {
                 // Level-0 unit assignments are never retracted, so they do not need re-propagation on backjump.
@@ -571,7 +566,7 @@ internal class FlatLearnedClauseStore(
         val binary = len == 2
         watchPositions[2 * id] = addWatch(l0, blocker = l1, clause = id, binary = binary)
         watchPositions[2 * id + 1] = addWatch(l1, blocker = l0, clause = id, binary = binary)
-        addMark(id, Mark.ATTACHED)
+        addMark(id, StoreMark.ATTACHED)
         return deduceFromWatches(id, l0, l1, host)
     }
 
@@ -892,7 +887,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun keepAsUsed(id: Int) {
-        if (!hasMark(id, Mark.USED)) moveBucket(id, ClauseTier.MID, used = true, lbdOf(id))
+        if (!hasMark(id, LearnedRowStage.USED)) moveBucket(id, ClauseTier.MID, used = true, lbdOf(id))
     }
 
     private fun useEpochOf(id: Int): Int = rows[id, Column.USE_EPOCH]
@@ -1283,10 +1278,10 @@ internal class FlatLearnedClauseStore(
         while (reclaimClauseCursor < reclaimIdBoundary) {
             val id = reclaimClauseCursor
             budget.fund(1L)
-            if (isRetired(id) && !hasMark(id, Mark.FREED) &&
+            if (isRetired(id) && !hasMark(id, StoreMark.FREED) &&
                 rows.admission(id) < reclaimRetireCutoff
             ) {
-                addMark(id, Mark.FREED)
+                addMark(id, StoreMark.FREED)
                 freeClauseIds.add(id)
                 retiredSlots--
             }
@@ -1471,7 +1466,7 @@ internal class FlatLearnedClauseStore(
     private fun moveBucket(id: Int, tier: ClauseTier, used: Boolean, lbd: Int) {
         if (used) agingDue = true
         rows[id, LearnedRowColumn.TIER] = tier.ordinal
-        if (used) addMark(id, Mark.USED) else clearMark(id, Mark.USED)
+        if (used) addMark(id, LearnedRowStage.USED) else clearMark(id, LearnedRowStage.USED)
         val target = bucketIndex(tier, used, lbd)
         if (rows[id, Column.BUCKET] == target) return
         unlinkBucket(id)

@@ -2,6 +2,21 @@ package com.eignex.klause.solver.search
 
 import com.eignex.util.arrays.emptyIntArray
 
+// Zero-allocation view over a contiguous literal range, backed by a clause page slab or a literal array.
+internal class ClauseLiteralSlice(
+    var data: IntArray = emptyIntArray(),
+    var start: Int = 0,
+    var end: Int = 0,
+) {
+    // Always true, so a provider of slices can end with it.
+    fun cover(literals: IntArray, from: Int = 0, to: Int = literals.size): Boolean {
+        data = literals
+        start = from
+        end = to
+        return true
+    }
+}
+
 // The literals of learned clauses, by clause id. Each 64-row page packs its clauses' literals into one flat IntArray
 // slab so unit propagation and conflict analysis avoid per-clause heap objects, and a page goes with its last clause.
 internal class ClausePages(private val trackScan: Boolean = false) {
@@ -168,6 +183,52 @@ internal class ClausePages(private val trackScan: Boolean = false) {
         val page = pageOrNull(index) ?: return 0
         val slot = index and PAGE_MASK
         return if (slot < page.lengths.size) page.lengths[slot] else 0
+    }
+
+    fun fillSlice(index: Int, out: ClauseLiteralSlice): Boolean {
+        if (index !in 0 until size) return false
+        val page = pageOrNull(index) ?: return false
+        val slot = index and PAGE_MASK
+        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
+        if (len == 0) return false
+        val start = page.offsets[slot]
+        return out.cover(page.slab, start, start + len)
+    }
+
+    inline fun withClause(index: Int, action: (slab: IntArray, start: Int, length: Int) -> Unit) {
+        val page = pageFor(index)
+        val slot = index and PAGE_MASK
+        action(page.slab, page.offsets[slot], page.lengths[slot])
+    }
+
+    inline fun withLiveClause(index: Int, action: (slab: IntArray, start: Int, length: Int) -> Unit): Boolean {
+        val page = pageOrNull(index) ?: return false
+        val slot = index and PAGE_MASK
+        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
+        if (len == 0) return false
+        action(page.slab, page.offsets[slot], len)
+        return true
+    }
+
+    inline fun compactRemap(
+        remap: IntArray,
+        newCount: Int,
+        charge: (Long) -> Unit,
+        onMove: (from: Int, to: Int) -> Unit = { _, _ -> },
+    ) {
+        val n = remap.size
+        for (i in 0 until n) {
+            charge(1L)
+            if (remap[i] < 0) release(i)
+        }
+        for (i in 0 until n) {
+            val target = remap[i]
+            if (target >= 0) {
+                onMove(i, target)
+                charge(move(i, target))
+            }
+        }
+        charge(trimTo(newCount))
     }
 
     fun release(index: Int) {

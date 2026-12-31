@@ -28,19 +28,17 @@ internal class WatchedClauseStore(denseLiteralCapacity: Int = 0) :
     }
 
     fun attach(index: Int, host: ClauseWatchHost): ComponentResult {
-        val page = clauses.pageFor(index)
-        val slot = index and ClausePages.PAGE_MASK
-        val literals = page.slab
-        val start = page.offsets[slot]
-        val length = page.lengths[slot]
-        orderWatches(literals, start, start + length, host) {}
-        watch(index, literals, start, length)
-        val watched = literals[start]
-        val watchedTruth = host.truth(watched)
-        if (watchedTruth == true) return ComponentResult.Consistent
-        if (watchedTruth == false) return host.conflicted(index)
-        if (length > 1 && host.truth(literals[start + 1]) != false) return ComponentResult.Consistent
-        return host.implied(index, watched)
+        clauses.withClause(index) { literals, start, length ->
+            orderWatches(literals, start, start + length, host) {}
+            watch(index, literals, start, length)
+            val watched = literals[start]
+            val watchedTruth = host.truth(watched)
+            if (watchedTruth == true) return ComponentResult.Consistent
+            if (watchedTruth == false) return host.conflicted(index)
+            if (length > 1 && host.truth(literals[start + 1]) != false) return ComponentResult.Consistent
+            return host.implied(index, watched)
+        }
+        return ComponentResult.Consistent
     }
 
     // A unit clause is woken by no assignment, so callers run this whenever a retraction may have

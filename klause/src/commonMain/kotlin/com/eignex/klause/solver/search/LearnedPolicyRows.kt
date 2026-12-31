@@ -1,5 +1,8 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.IntArrayList
+
 // The policy columns every learned row store keeps, whichever engine owns the row's payload and watches.
 internal object LearnedRowColumn {
     const val LBD = 0
@@ -373,4 +376,220 @@ internal open class LearnedPolicyRows(
         const val PAGE_MASK = PAGE_SIZE - 1
         const val ADMISSION_INTS = 2
     }
+}
+
+// Compact grow-on-demand per-slot bitset used to mirror retired slots or dirty watch lists without touching row pages.
+internal class SlotBitSet {
+    private var words: LongArray = emptyLongArray()
+
+    val wordCount: Long get() = words.size.toLong()
+
+    operator fun get(index: Int): Boolean {
+        val word = index ushr 6
+        return word < words.size && (words[word] and (1L shl index)) != 0L
+    }
+
+    fun set(index: Int) {
+        val word = index ushr 6
+        if (word >= words.size) words = words.copyOf(maxOf(word + 1, words.size * 2))
+        words[word] = words[word] or (1L shl index)
+    }
+
+    fun clear(index: Int) {
+        val word = index ushr 6
+        if (word < words.size) words[word] = words[word] and (1L shl index).inv()
+    }
+
+    fun ensureBitCapacity(bitCount: Int) {
+        val needed = (bitCount + 63) ushr 6
+        if (needed > words.size) words = words.copyOf(needed)
+    }
+
+    fun reset() {
+        words = emptyLongArray()
+    }
+}
+
+// During budgeted compaction a queue holds a live prefix and an unread suffix; a concurrent drain skips the gap
+// and can consume either part before the next maintenance window.
+internal class QueueSweep {
+    var read = 0
+    var write = 0
+
+    fun reset() {
+        read = 0
+        write = 0
+    }
+
+    fun next(index: Int): Int = if (index >= write && index < read) read else index
+
+    inline fun compact(ids: IntArrayList, head: Int, budget: ReclamationPreparation, keep: (Int) -> Boolean) {
+        read = maxOf(read, head)
+        write = maxOf(write, head)
+        while (read < ids.size) {
+            budget.fund(1L)
+            val id = ids[read++]
+            if (keep(id)) ids[write++] = id
+        }
+        ids.truncateTo(write)
+        reset()
+    }
+}
+
+// FIFO queue of clause ids or factor handles awaiting attachment or recheck, with O(1) head advancement,
+// in-place retired compaction, compaction remapping, and optional budgeted incremental sweeping.
+internal class LearnedClauseQueue {
+    val ids = IntArrayList()
+    var head = 0
+    val sweep = QueueSweep()
+
+    val pendingCount: Int get() = ids.size - head
+    val isEmpty: Boolean get() = head >= ids.size
+    val isNotEmpty: Boolean get() = head < ids.size
+
+    fun add(id: Int) {
+        ids.add(id)
+    }
+
+    fun clear() {
+        ids.clear()
+        head = 0
+        sweep.reset()
+    }
+
+    fun trim() {
+        ids.trim()
+    }
+
+    inline fun forEachPending(visit: () -> Unit = {}, action: (Int) -> Unit) {
+        for (i in head until ids.size) {
+            visit()
+            action(ids[i])
+        }
+    }
+
+    inline fun compactRetired(charge: () -> Unit = {}, isRetired: (Int) -> Boolean) {
+        var kept = 0
+        for (i in head until ids.size) {
+            charge()
+            val item = ids[i]
+            if (!isRetired(item)) ids[kept++] = item
+        }
+        ids.truncateTo(kept)
+        head = 0
+        sweep.reset()
+    }
+
+    inline fun remap(
+        remap: IntArray,
+        baseOffset: Int = 0,
+        charge: () -> Unit = {},
+        keepRemapped: (Int) -> Boolean = { true },
+    ) {
+        var kept = 0
+        for (i in head until ids.size) {
+            charge()
+            val oldIndex = ids[i] - baseOffset
+            val next = remap[oldIndex]
+            if (next >= 0 && keepRemapped(next)) ids[kept++] = baseOffset + next
+        }
+        ids.truncateTo(kept)
+        head = 0
+        sweep.reset()
+    }
+
+    inline fun sweep(budget: ReclamationPreparation, keep: (Int) -> Boolean) {
+        sweep.compact(ids, head, budget, keep)
+    }
+}
+
+// Recheck queue paired with LearnedPolicyRows stage bits for out-of-order (mismatched-level) learned pins
+// and root-retracted clauses.
+internal class LearnedRecheckQueue {
+    val queue = LearnedClauseQueue()
+    var mismatchedLevelPins = 0
+
+    val ids: IntArrayList get() = queue.ids
+    var head: Int
+        get() = queue.head
+        set(value) {
+            queue.head = value
+        }
+    val pendingCount: Int get() = queue.pendingCount
+    val isEmpty: Boolean get() = queue.isEmpty
+    val isNotEmpty: Boolean get() = queue.isNotEmpty
+
+    fun enqueue(rows: LearnedPolicyRows, index: Int, item: Int = index): Boolean {
+        if (rows.hasStage(index, LearnedRowStage.RECHECK_QUEUED)) return false
+        rows.addStage(index, LearnedRowStage.RECHECK_QUEUED)
+        queue.add(item)
+        return true
+    }
+
+    fun clearQueued(rows: LearnedPolicyRows, index: Int) {
+        rows.clearStage(index, LearnedRowStage.RECHECK_QUEUED)
+    }
+
+    fun markMismatchedLevelPin(rows: LearnedPolicyRows, index: Int) {
+        if (!rows.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
+            rows.addStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
+            mismatchedLevelPins++
+        }
+    }
+
+    fun onRetire(rows: LearnedPolicyRows, index: Int) {
+        if (rows.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
+            mismatchedLevelPins--
+            rows.clearStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
+        }
+    }
+
+    // Standard 2WL pins carry both watched literals at the same decision level, so retracting the forced
+    // literal retracts its false watch too. Only an out-of-order learned assertion whose false watch sat
+    // strictly shallower can survive retraction as an unqueued unit.
+    fun onUndo(
+        rows: LearnedPolicyRows,
+        index: Int,
+        item: Int = index,
+        canEnqueue: Boolean = true,
+        skipStageMask: Int = LearnedRowStage.RECHECK_QUEUED,
+    ): Boolean {
+        if (mismatchedLevelPins == 0) return false
+        if (!rows.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) return false
+        mismatchedLevelPins--
+        rows.clearStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
+        if (!canEnqueue || rows.hasStage(index, skipStageMask)) return false
+        rows.addStage(index, LearnedRowStage.RECHECK_QUEUED)
+        queue.add(item)
+        return true
+    }
+
+    fun clear() {
+        queue.clear()
+    }
+}
+
+internal inline fun IntArrayList.compactRetiredIds(charge: () -> Unit = {}, isRetired: (Int) -> Boolean) {
+    var kept = 0
+    for (i in 0 until size) {
+        charge()
+        val id = this[i]
+        if (!isRetired(id)) this[kept++] = id
+    }
+    truncateTo(kept)
+}
+
+internal inline fun IntArrayList.remapIds(
+    remap: IntArray,
+    baseOffset: Int = 0,
+    charge: () -> Unit = {},
+    keepRemapped: (Int) -> Boolean = { true },
+) {
+    var kept = 0
+    for (i in 0 until size) {
+        charge()
+        val next = remap[this[i] - baseOffset]
+        if (next >= 0 && keepRemapped(next)) this[kept++] = baseOffset + next
+    }
+    truncateTo(kept)
 }

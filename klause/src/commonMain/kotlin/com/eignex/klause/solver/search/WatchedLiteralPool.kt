@@ -1,8 +1,339 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.jvm.JvmField
+
+// Bit 31 of the low word flags binary clauses so BCP handles them directly from the inline blocker without
+// dereferencing clause storage or watch positions; bit 63 stays free for replacement-page presence.
+internal const val WATCH_BINARY_BIT: Int = Int.MIN_VALUE
+internal const val WATCH_CLAUSE_MASK: Int = Int.MAX_VALUE
+
+internal inline fun packWatchPosting(blocker: Int, clause: Int, binary: Boolean = false): Long {
+    val low = if (binary) clause or WATCH_BINARY_BIT else clause
+    return (blocker.toLong() shl 32) or (low.toLong() and 0xFFFF_FFFFL)
+}
+
+internal inline fun watchPostingBlocker(entry: Long): Int = (entry ushr 32).toInt()
+internal inline fun watchPostingClause(entry: Long): Int = entry.toInt() and WATCH_CLAUSE_MASK
+internal inline fun watchPostingIsBinary(entry: Long): Boolean = entry.toInt() < 0
+
+// Selects two watch indices for a clause of length >= 2: up to two non-false literals, falling back to
+// the highest decision-level false literals so backjumping restores the watch invariant.
+// Invokes [onSelected] with `(w0, w1, openCount)` where `openCount` is 0 (conflict), 1 (unit), or 2 (open).
+@Suppress("LongParameterList")
+internal inline fun selectTwoWatches(
+    literals: IntArray,
+    start: Int,
+    len: Int,
+    isFalse: (Int) -> Boolean,
+    levelOf: (Int) -> Int,
+    onSelected: (w0: Int, w1: Int, openCount: Int) -> Unit,
+) {
+    var w0 = -1
+    var w1 = -1
+    for (k in 0 until len) {
+        if (!isFalse(literals[start + k])) {
+            if (w0 < 0) {
+                w0 = k
+            } else {
+                w1 = k
+                break
+            }
+        }
+    }
+    when {
+        w0 < 0 -> {
+            val first = highestLevelWatchIndex(literals, start, len, excluded = -1, levelOf = levelOf)
+            val second = highestLevelWatchIndex(literals, start, len, excluded = first, levelOf = levelOf)
+            onSelected(first, second, 0)
+        }
+        w1 < 0 -> {
+            val second = highestLevelWatchIndex(literals, start, len, excluded = w0, levelOf = levelOf)
+            onSelected(w0, second, 1)
+        }
+        else -> onSelected(w0, w1, 2)
+    }
+}
+
+// A false watch must retract with the deepest premise: otherwise a backjump can leave it false while an
+// unwatched premise becomes open, and assigning that premise again misses a unit.
+internal inline fun highestLevelWatchIndex(
+    literals: IntArray,
+    start: Int,
+    len: Int,
+    excluded: Int,
+    levelOf: (Int) -> Int,
+): Int {
+    var best = -1
+    var bestLevel = -1
+    for (k in 0 until len) {
+        if (k == excluded) continue
+        val lvl = levelOf(literals[start + k])
+        if (best < 0 || lvl > bestLevel) {
+            best = k
+            bestLevel = lvl
+        }
+    }
+    return best
+}
+
+// Scans `[scanStart, len)` then `[0, scanStart)` for a non-false literal other than [watchA] and [watchB],
+// without wrap branches inside the inner loops. Returns the relative index, or -1 when all other literals are false.
+@Suppress("LongParameterList")
+internal inline fun findCircularWatchReplacement(
+    literals: IntArray,
+    start: Int,
+    len: Int,
+    watchA: Int,
+    watchB: Int,
+    scanStart: Int,
+    isFalse: (Int) -> Boolean,
+): Int {
+    val end = start + len
+    val mid = start + scanStart
+    val posA = start + watchA
+    val posB = start + watchB
+    var p = mid
+    while (p < end) {
+        if (p != posA && p != posB && !isFalse(literals[p])) return p - start
+        p++
+    }
+    p = start
+    while (p < mid) {
+        if (p != posA && p != posB && !isFalse(literals[p])) return p - start
+        p++
+    }
+    return -1
+}
+
+// Evaluates a clause slice for recheck: `truth` returns 1 for true, 0 for false, negative for unassigned.
+// Invokes [onEvaluated] with `openCount` in {0 = conflict, 1 = unit, 2 = satisfied or >= 2 open}.
+@Suppress("LongParameterList")
+internal inline fun evaluateClauseSlice(
+    literals: IntArray,
+    start: Int,
+    len: Int,
+    truth: (Int) -> Int,
+    levelOf: (Int) -> Int,
+    onEvaluated: (openCount: Int, unitLit: Int, unitIdx: Int, maxFalseLevel: Int, secondFalseLevel: Int) -> Unit,
+) {
+    var unitLit = -1
+    var unitIdx = -1
+    var open = 0
+    var maxFalseLevel = 0
+    var secondFalseLevel = 0
+    for (k in 0 until len) {
+        val lit = literals[start + k]
+        val t = truth(lit)
+        if (t == 1) {
+            open = 2
+            break
+        }
+        if (t < 0) {
+            unitLit = lit
+            unitIdx = k
+            if (++open == 2) break
+        } else {
+            val lvl = levelOf(lit)
+            if (lvl >= maxFalseLevel) {
+                secondFalseLevel = maxFalseLevel
+                maxFalseLevel = lvl
+            } else if (lvl > secondFalseLevel) {
+                secondFalseLevel = lvl
+            }
+        }
+    }
+    onEvaluated(open, unitLit, unitIdx, maxFalseLevel, secondFalseLevel)
+}
+
+// Dense per-literal flat LongArray watch table with per-literal retired dirty bits, incremental budgeted
+// retired sweeping, and compaction remapping. Postings use the shared [packWatchPosting] format.
+internal class FlatWatchTable(
+    internal val initialDirectoryCapacity: Int,
+    internal val initialListCapacity: Int,
+    internal val trimDivisor: Int,
+) {
+    @JvmField
+    var lists: Array<LongArray?> = emptyArray()
+
+    @JvmField
+    var sizes: IntArray = emptyIntArray()
+
+    internal val retiredBits = SlotBitSet()
+
+    // Incremental watch-cleanup cursor for [sweepRetired].
+    internal var cleanupLit = 0
+    internal var cleanupIndex = 0
+    internal var cleanupEpoch = -1
+    internal var cleanupListEpoch = 0
+
+    inline fun ensureCapacity(lit: Int, charge: (Long) -> Unit) {
+        if (lit < lists.size) return
+        val oldCap = lists.size
+        var newCap = if (oldCap == 0) initialDirectoryCapacity else oldCap
+        while (newCap <= lit) newCap = if (newCap > Int.MAX_VALUE / 2) lit + 1 else newCap * 2
+        charge(newCap.toLong())
+        lists = lists.copyOf(newCap)
+        sizes = sizes.copyOf(newCap)
+        retiredBits.ensureBitCapacity(newCap)
+    }
+
+    inline fun add(lit: Int, clause: Int, blocker: Int, binary: Boolean, charge: (Long) -> Unit) {
+        ensureCapacity(lit, charge)
+        val size = sizes[lit]
+        var arr = lists[lit]
+        if (arr == null) {
+            arr = LongArray(initialListCapacity)
+            lists[lit] = arr
+            charge(initialListCapacity.toLong())
+        } else if (size == arr.size) {
+            val next = arr.size * 2
+            arr = arr.copyOf(next)
+            lists[lit] = arr
+            charge(next.toLong())
+        }
+        arr[size] = packWatchPosting(blocker, clause, binary)
+        sizes[lit] = size + 1
+        charge(1L)
+    }
+
+    fun markRetired(lit: Int) {
+        if (lit !in lists.indices || sizes[lit] == 0) return
+        retiredBits.set(lit)
+    }
+
+    fun hasRetired(lit: Int): Boolean = retiredBits[lit]
+
+    fun clearRetired(lit: Int) = retiredBits.clear(lit)
+
+    fun resetCleanupIfActive(lit: Int) {
+        if (lit == cleanupLit) cleanupIndex = 0
+    }
+
+    inline fun forEachBinaryPartner(
+        lit: Int,
+        onVisit: () -> Unit,
+        isRetired: (Int) -> Boolean,
+        action: (other: Int) -> Unit,
+    ) {
+        if (lit !in lists.indices) return
+        val size = sizes[lit]
+        if (size == 0) return
+        val list = lists[lit] ?: return
+        for (i in 0 until size) {
+            onVisit()
+            val entry = list[i]
+            if (!watchPostingIsBinary(entry)) continue
+            if (isRetired(watchPostingClause(entry))) continue
+            action(watchPostingBlocker(entry))
+        }
+    }
+
+    fun trimSparseList(lit: Int, list: LongArray, size: Int, budget: ReclamationPreparation) {
+        if (size == 0) {
+            lists[lit] = null
+            return
+        }
+        if (list.size <= initialListCapacity || size * trimDivisor >= list.size) return
+        val target = maxOf(size, initialListCapacity)
+        val trimWork = 5L + target * 2L
+        val trimScratch = target.toLong() * Long.SIZE_BYTES
+        if (budget.supports(trimWork, trimScratch)) {
+            budget.fund(trimWork, trimScratch)
+            lists[lit] = list.copyOf(target)
+        }
+    }
+
+    inline fun sweepRetired(
+        retiredCount: Int,
+        budget: ReclamationPreparation,
+        isRetired: (Int) -> Boolean,
+    ) {
+        if (retiredCount == 0) return
+        if (cleanupEpoch < 0) {
+            if (cleanupEpoch.inv() == retiredCount) return
+            budget.fund(4L)
+            cleanupEpoch = retiredCount
+        }
+        while (cleanupLit < lists.size) {
+            budget.fund(4L)
+            val lit = cleanupLit
+            val holdsRetired = hasRetired(lit)
+            if (cleanupIndex == 0) cleanupListEpoch = retiredCount
+            val list = lists[lit]
+            val size = sizes[lit]
+            if (!holdsRetired || list == null || cleanupIndex >= size) {
+                if (list != null) trimSparseList(lit, list, size, budget)
+                if (holdsRetired && cleanupListEpoch == retiredCount) clearRetired(lit)
+                cleanupLit++
+                cleanupIndex = 0
+            } else {
+                val clause = watchPostingClause(list[cleanupIndex])
+                if (isRetired(clause)) {
+                    budget.fund(4L)
+                    val last = size - 1
+                    list[cleanupIndex] = list[last]
+                    sizes[lit] = last
+                } else {
+                    cleanupIndex++
+                }
+            }
+            budget.advanced()
+        }
+        budget.fund(4L)
+        cleanupEpoch = cleanupEpoch.inv()
+        cleanupLit = 0
+        cleanupIndex = 0
+    }
+
+    fun prepareRemap(budget: ReclamationPreparation) {
+        for (lit in lists.indices) {
+            budget.visit()
+            if (lists[lit] == null) continue
+            val size = sizes[lit]
+            budget.atomic(size.toLong() + 2L, size.toLong() * Long.SIZE_BYTES)
+        }
+    }
+
+    inline fun remap(remap: IntArray, retiredSurvivors: Boolean, charge: (Long) -> Unit) {
+        for (lit in lists.indices) {
+            charge(1L)
+            val list = lists[lit] ?: continue
+            val size = sizes[lit]
+            var w = 0
+            for (r in 0 until size) {
+                charge(1L)
+                val entry = list[r]
+                val oldIdx = watchPostingClause(entry)
+                val nextIdx = if (oldIdx in remap.indices) remap[oldIdx] else -1
+                if (nextIdx < 0) continue
+                list[w++] = packWatchPosting(watchPostingBlocker(entry), nextIdx, watchPostingIsBinary(entry))
+            }
+            sizes[lit] = w
+            if (w == 0) {
+                lists[lit] = null
+                clearRetired(lit)
+            } else {
+                if (list.size > initialListCapacity && w * trimDivisor < list.size) {
+                    val target = maxOf(w, initialListCapacity)
+                    lists[lit] = list.copyOf(target)
+                    charge(target * 2L)
+                }
+                if (retiredSurvivors) markRetired(lit) else clearRetired(lit)
+            }
+        }
+        cleanupLit = 0
+        cleanupIndex = 0
+        cleanupEpoch = -1
+        cleanupListEpoch = 0
+    }
+
+    fun postingSize(lit: Int): Int = if (lit in sizes.indices) sizes[lit] else 0
+
+    fun backingCapacity(lit: Int): Int = if (lit in lists.indices) lists[lit]?.size ?: 0 else 0
+}
 
 internal fun interface LiteralLevelLookup {
     // 0 when the literal's variable is unassigned.
@@ -351,16 +682,10 @@ internal abstract class WatchedLiteralPool(
 
     companion object {
         const val DEAD_WATCH = -1L
-        private const val BINARY_WATCH_BIT = Int.MIN_VALUE
-        private const val CLAUSE_MASK = Int.MAX_VALUE
 
-        fun packWatch(blocker: Int, clause: Int, binary: Boolean): Long {
-            val low = if (binary) clause or BINARY_WATCH_BIT else clause
-            return (blocker.toLong() shl 32) or (low.toLong() and 0xFFFF_FFFFL)
-        }
-
-        fun watchBlocker(entry: Long): Int = (entry ushr 32).toInt()
-        fun watchClause(entry: Long): Int = entry.toInt() and CLAUSE_MASK
-        fun watchIsBinary(entry: Long): Boolean = entry.toInt() < 0
+        fun packWatch(blocker: Int, clause: Int, binary: Boolean): Long = packWatchPosting(blocker, clause, binary)
+        fun watchBlocker(entry: Long): Int = watchPostingBlocker(entry)
+        fun watchClause(entry: Long): Int = watchPostingClause(entry)
+        fun watchIsBinary(entry: Long): Boolean = watchPostingIsBinary(entry)
     }
 }

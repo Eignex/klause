@@ -340,4 +340,26 @@ class GeneralLearnedClausesTest {
         assertTrue(values[3] - values[0] >= 2L)
         assertTrue(values[4] + values[5] <= 7L)
     }
+
+    @Test
+    fun `watch replacement growing the directory should keep source list size accurate across backtracking`() {
+        val numBools = FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY + 8
+        val problem = Problem(numBools, 1, arrayOf(IntDomain(0, 1)), emptyArray())
+        val session = PropagationSession(problem, nativeSat = false)
+        val highA = Lit.make(FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY, true)
+        val highB = Lit.make(FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY + 1, true)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), highA)), lbd = 3)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), highB)), lbd = 3)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        val flat = assertNotNull(session.explanationState.generalLearnedClauses)
+        assertEquals(0, flat.watchPostingSize(Lit.make(0, true)))
+        assertEquals(1, flat.watchPostingSize(highA))
+        assertEquals(1, flat.watchPostingSize(highB))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertNull(session.boolValue(1))
+        assertNull(session.boolValue(2))
+    }
 }

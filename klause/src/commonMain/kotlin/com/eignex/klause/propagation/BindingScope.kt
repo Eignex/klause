@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.OWN_ORIGIN
+import com.eignex.klause.solver.search.compactRetiredIds
 import com.eignex.util.collections.IntArrayList
 
 // A repair binding conditions everything learned under it: facts at or below [top] are the binding's, so analysis
@@ -48,12 +49,7 @@ internal fun PropagationState.endBindingScope() {
 }
 
 private fun PropagationState.dropRetiredFactors(factors: IntArrayList) {
-    var kept = 0
-    for (i in 0 until factors.size) {
-        work++
-        if (!learned.retiredOf(factors[i] - baseFactorCount)) factors[kept++] = factors[i]
-    }
-    factors.truncateTo(kept)
+    factors.compactRetiredIds(charge = { work++ }) { learned.retiredOf(it - baseFactorCount) }
 }
 
 // A clause built outside conflict analysis while a binding is in force, such as an LP nogood, gets the same treatment
