@@ -596,7 +596,9 @@ internal class SpatialBnbAdapter(
                 },
             )
         },
-        fallback = { res, count -> fallbackNodeResult(node, res, count, stop) },
+        fallback = { res, count ->
+            fallbackNodeResult(node, res, count, stop, retainWarmBasis = !basisDiscarded)
+        },
     )
 
     override fun checkUnbounded(

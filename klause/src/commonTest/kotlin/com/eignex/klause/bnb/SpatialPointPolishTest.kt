@@ -117,4 +117,37 @@ class SpatialPointPolishTest {
         assertEquals(0.75, point[0] * point[1], 1e-9)
         assertEquals(0.75, point[2], 1e-9)
     }
+
+    @Test
+    fun `skips duplicate polish when repaired terminal products match previous effective start`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                column(BnbColumnKind.REAL, 0.0, 2.0),
+                column(BnbColumnKind.REAL, 0.0, 2.0),
+                column(BnbColumnKind.REAL, 0.0, 4.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 2.0, upper = 2.0),
+                SpatialLinearRow(intArrayOf(2), doubleArrayOf(1.0), lower = 5.0, upper = 5.0),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = null,
+        )
+        val polish = SpatialPointPolish(graph, 1e-6, BnbTuning.DEFAULT)
+        var polls = 0
+        val counting = ExecutionControl {
+            polls++
+            false
+        }
+
+        polish.polish(doubleArrayOf(1.0, 1.0, 5.0), counting)
+        assertTrue(polls > 0)
+
+        polls = 0
+        assertNull(polish.polish(doubleArrayOf(1.0, 1.0, 1.0), counting))
+        assertEquals(0, polls)
+
+        polish.polish(doubleArrayOf(0.5, 1.5, 0.75), counting)
+        assertTrue(polls > 0)
+    }
 }

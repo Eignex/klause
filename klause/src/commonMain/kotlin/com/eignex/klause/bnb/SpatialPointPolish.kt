@@ -65,9 +65,11 @@ internal class SpatialPointPolish(
     }
 
     private var lastStart: DoubleArray? = null
+    private var lastEvaluatedStart: DoubleArray? = null
 
     // The point the steps end at, or null when they do not approach one. A child often keeps its parent's LP point, and
     // the steps depend on nothing else, so a start that was just tried is not worth its work again.
+    @Suppress("ReturnCount")
     fun polish(start: DoubleArray, stop: ExecutionControl): DoubleArray? {
         if (lastStart.contentEquals(start)) return null
         lastStart = start.copyOf()
@@ -78,17 +80,37 @@ internal class SpatialPointPolish(
                 else -> start[it]
             }
         }
+        val preProductChanged = applySubstitutions(from) ?: return null
+        if (!preProductChanged && lastEvaluatedStart.contentEquals(from)) return null
+        val effectiveStart = from.copyOf()
         val model = GraphModel(stop)
         val initial = model.linearize(from) ?: return null
         val feasibleError = max(tolerance, POLISH_SETTLED)
-        val repaired = model.productChanged && model.largestGap <= feasibleError
+        val repaired = (preProductChanged || model.productChanged) && model.largestGap <= feasibleError
         val steps = PointPolish(model, movable, lower, upper, limits)
         var system = steps.close(initial)
         val obj = graph.objective
         if (obj != null && limits.objectiveSteps > 0 && !stop() && system.error <= feasibleError) {
             system = steps.descend(system, obj.coefficients, obj.constant, feasibleError)
         }
+        if (!stop()) lastEvaluatedStart = effectiveStart
         return system.point.takeIf { (system !== initial || repaired) && !stop() }
+    }
+
+    // Recomputes substituted terminal products before linearization so a forward-repaired copy of the same point
+    // hits the post-substitution deduplication cache without repeating Newton/CG work.
+    private fun applySubstitutions(point: DoubleArray): Boolean? {
+        var changed = false
+        for (op in substitutions) {
+            val result = op.result
+            val value = point[op.arguments.first()] * point[op.arguments.last()]
+            if (!value.isFinite()) return null
+            if (point[result] != value) {
+                changed = true
+                point[result] = value
+            }
+        }
+        return changed
     }
 
     private inner class GraphModel(private val stop: ExecutionControl) : PolishedModel {
