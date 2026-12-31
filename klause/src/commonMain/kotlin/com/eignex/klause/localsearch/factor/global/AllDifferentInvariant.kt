@@ -1,11 +1,9 @@
 package com.eignex.klause.localsearch.factor.global
 
 import com.eignex.klause.factor.global.ALL_DIFFERENT_MAX_REPAIR_SWAPS
-import com.eignex.klause.factor.global.ALL_DIFFERENT_REPAIR_TARGETS
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.OptionalPresence.isPresentInAssignment
-import com.eignex.klause.localsearch.ValueSample
 import com.eignex.klause.localsearch.factor.CountedInvariant
 import com.eignex.klause.localsearch.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.localsearch.factor.global.internals.forEachPresenceChange
@@ -126,7 +124,7 @@ internal class AllDifferentInvariant(
         val counts = if (plainPair) null else countsOf(state, factorId)
         // Collect the duplicated values and scan them value-ascending, so the reservoir pick draws
         // from the rng in a stable order (the count map's iteration order is unspecified).
-        val dupValues = LongArrayList()
+        val dupValues = state.duplicateValues.apply { clear() }
         // A violated pair has just one duplicate and no other occupied value.
         if (counts == null) {
             dupValues.add(state.assignment.intValue(vars[0]))
@@ -136,10 +134,8 @@ internal class AllDifferentInvariant(
         if (dupValues.isEmpty()) return
         dupValues.sort()
         var value = 0L
-        var seenDups = 0
         for (k in 0 until dupValues.size) {
-            seenDups++
-            if (state.rng.nextInt(seenDups) == 0) value = dupValues[k]
+            if (state.rng.nextInt(k + 1) == 0) value = dupValues[k]
         }
         var occupant = -1
         var seenOccupants = 0
@@ -152,7 +148,7 @@ internal class AllDifferentInvariant(
         }
         if (occupant == -1) return
         val d = state.rootDomains[occupant]
-        val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
+        val targets = state.distinctRepairTargets()
         d.forEachCandidate(state) { target ->
             if (target != value && (counts == null || counts.getOrDefault(target, 0) == 0)) targets.offer(target)
         }

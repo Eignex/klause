@@ -1,11 +1,9 @@
 package com.eignex.klause.localsearch.factor.global
 
-import com.eignex.klause.factor.global.ALL_DIFFERENT_REPAIR_TARGETS
 import com.eignex.klause.factor.global.GLOBAL_MOVE_ATTEMPT_STRIDE
 import com.eignex.klause.factor.global.GLOBAL_STRUCTURED_MOVE_CAP
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.ValueSample
 import com.eignex.klause.localsearch.factor.CountedInvariant
 import com.eignex.klause.localsearch.factor.violationChange
 import com.eignex.klause.localsearch.forEachCandidate
@@ -48,7 +46,6 @@ internal class AffineDistinctInvariant(
     // can still produce the same key as a word-sized offset.
     private inner class Counts {
         private val words = MutableLongIntMap()
-        private val duplicateWords = LongArrayList()
         private val exact = HashMap<BigInt, Int>()
 
         fun contains(position: Int, source: Long): Boolean {
@@ -56,7 +53,7 @@ internal class AffineDistinctInvariant(
             return words.containsKey(key)
         }
 
-        fun chooseDuplicate(rng: Random): BigInt {
+        fun chooseDuplicate(rng: Random, duplicateWords: LongArrayList): BigInt {
             if (exact.isEmpty()) {
                 duplicateWords.clear()
                 words.forEach { key, count -> if (count > 1) duplicateWords.add(key) }
@@ -129,7 +126,7 @@ internal class AffineDistinctInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId)) return
         val counts = state.refPayload[factorId] as Counts
-        val selected = counts.chooseDuplicate(state.rng)
+        val selected = counts.chooseDuplicate(state.rng, state.duplicateValues)
         val selectedWord = if (wordOffsets != null && selected.fitsLong()) selected.toLongExact() else null
         var occupant = -1
         var seen = 0
@@ -144,7 +141,7 @@ internal class AffineDistinctInvariant(
         val variable = vars[occupant]
         proposeSourceSwaps(state, variable, sink)
         val domain = state.rootDomains[variable]
-        val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
+        val targets = state.distinctRepairTargets()
         domain.forEachCandidate(state) { source ->
             if (!counts.contains(occupant, source)) targets.offer(source)
         }
