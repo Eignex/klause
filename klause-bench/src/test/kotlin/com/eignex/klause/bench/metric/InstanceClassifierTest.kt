@@ -155,14 +155,31 @@ class InstanceClassifierTest {
 
     @Test
     fun `MPS integer bounds and unquoted markers should identify integer columns`() {
-        val rows = "ROWS\n N obj\nCOLUMNS\n"
-        for (continuous in listOf("", "    y obj 2\n")) {
-            val bounded = "NAME bnd\n$rows    x obj 1\n${continuous}BOUNDS\n BV BND x\nENDATA"
-            val marked = "NAME unquoted\n$rows    M0 MARKER INTORG\n    x obj 1\n" +
-                "    M1 MARKER INTEND\n${continuous}ENDATA"
-            for (mps in listOf(bounded, marked)) {
-                assertLogicAndTheme("MIP", Format.MPS, mps)
-            }
+        val bounded = """
+            NAME bnd
+            ROWS
+             N obj
+            COLUMNS
+                x obj 1
+                y obj 2
+            BOUNDS
+             BV BND x
+            ENDATA
+        """.trimIndent()
+        val marked = """
+            NAME unquoted
+            ROWS
+             N obj
+            COLUMNS
+                M0 MARKER INTORG
+                x obj 1
+                M1 MARKER INTEND
+                y obj 2
+            ENDATA
+        """.trimIndent()
+        for (mps in listOf(bounded, marked)) {
+            assertLogicAndTheme("MIP", Format.MPS, mps)
+            assertLogicAndTheme("MIP", Format.MPS, mps.replace("    y obj 2\n", ""))
         }
     }
 

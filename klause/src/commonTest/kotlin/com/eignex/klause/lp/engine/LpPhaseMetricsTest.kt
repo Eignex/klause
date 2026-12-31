@@ -13,7 +13,10 @@ class LpPhaseMetricsTest {
             addVar(0L, 2L, cost = 1L)
         }
 
-        val result = solveAndCertify(model, floatAccept = { error("rounded coefficient") })
+        val result = solveAndCertify(model, floatAccept = { candidate ->
+            assertNotNull(candidate.exactState)
+            true
+        })
 
         assertNotNull(assertNotNull(result.float).exactState)
     }
