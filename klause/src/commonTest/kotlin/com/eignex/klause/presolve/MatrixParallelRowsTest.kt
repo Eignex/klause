@@ -496,16 +496,15 @@ class MatrixParallelRowsTest {
     }
 
     @Test
-    fun `presolve should delegate clause deduplication to clause subsumption when enabled`() {
-        val clauses = List(64) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+    fun `parallel rows should index linear rows added after skipping a clause-only matrix`() {
+        val clauses = List(8) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
             Clause(intArrayOf(pos(0), pos(1)))
-        val problem = Problem(128, 0, emptyArray(), clauses)
-
+        val problem = Problem(16, 0, emptyArray(), clauses)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val parallel = MatrixParallelRows(skipClauses = true)
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        assertFalse(parallel.reconcile(matrix, budget.orSpent(ExecutionControl.Never)).changed)
-        assertEquals(0L, budget.spent())
+        assertFalse(parallel.reconcile(matrix).changed)
+        assertEquals(clauses.size, matrix.liveClauseCount)
+
         val row = MatrixRow.ofLong(
             intArrayOf(Term.ofLit(pos(0)), Term.ofLit(pos(1))), longArrayOf(1L, 1L),
             hasLower = false, lower = 0L, hasUpper = true, upper = 1L,
@@ -514,13 +513,35 @@ class MatrixParallelRowsTest {
         matrix.addRow(row, foldSingleVar = false)
         assertTrue(parallel.reconcile(matrix).changed)
         assertEquals(1, matrix.liveRowCount)
+    }
 
-        val withSubsume = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume,+clause-subsume"))
-        assertEquals(64, withSubsume.problem.factors.size)
-        assertEquals(listOf(PresolvePass.SUBSUME_CLAUSES), withSubsume.passesFired)
+    @Test
+    fun `remove redundant pass skips clauses when clause subsumption is planned and deduplicates otherwise`() {
+        val clauses = List(64) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+            Clause(intArrayOf(pos(0), pos(1)))
+        val problem = Problem(128, 0, emptyArray(), clauses)
 
-        val withoutSubsume = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume"))
-        assertEquals(64, withoutSubsume.problem.factors.size)
-        assertEquals(listOf(PresolvePass.REMOVE_REDUNDANT), withoutSubsume.passesFired)
+        val skippedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val skippedBudget = PresolveBudget(Long.MAX_VALUE)
+        val skipped = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            skippedMatrix,
+            MatrixPassState(false, listOf(PresolvePass.REMOVE_REDUNDANT, PresolvePass.SUBSUME_CLAUSES)),
+            PresolveContext.EMPTY,
+            skippedBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(skipped.changed)
+        assertEquals(clauses.size, skippedMatrix.liveClauseCount)
+
+        val dedupedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val dedupedBudget = PresolveBudget(Long.MAX_VALUE)
+        val deduped = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            dedupedMatrix,
+            MatrixPassState(false, listOf(PresolvePass.REMOVE_REDUNDANT)),
+            PresolveContext.EMPTY,
+            dedupedBudget.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(deduped.changed)
+        assertEquals(64, dedupedMatrix.liveClauseCount)
+        assertTrue(skippedBudget.spent() < dedupedBudget.spent())
     }
 }
