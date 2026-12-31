@@ -231,9 +231,8 @@ internal const val LP_COST_SCALING_MIN_MAGNITUDE: Double = 1e-3
 internal const val LP_COST_SCALING_MAX_MAGNITUDE: Double = 1e7
 internal const val LP_COST_SCALING_DOWN_MIN_MAGNITUDE: Double = 0.5
 
-// Structural matrix coefficient range within which retiring equilibration to retry unscaled after a numerical
-// failure stays well-conditioned against `SIMPLEX_FEASIBILITY_TOLERANCE`: shares the `TABLEAU_CUT_*` dynamic
-// bounds (`[1e-9, 1e9]`), since rows outside this range (such as denominator-cleared rows near `2^53`) make unit
-// slack pivots and reduced costs unsolvable in unscaled binary64.
-internal const val UNSCALED_FALLBACK_MIN_MATRIX_COEFF: Double = TABLEAU_CUT_MIN_COEFF
-internal const val UNSCALED_FALLBACK_MAX_MATRIX_COEFF: Double = TABLEAU_CUT_MAX_COEFF
+// Largest-entry range within which a row keeps its source scale when equilibration is retired after a numerical
+// failure: shares the `TABLEAU_CUT_*` dynamic bounds (`[1e-9, 1e9]`). A row outside it, such as a denominator-cleared
+// row near `2^53`, is normalized, since its unit slack would read as zero against `SIMPLEX_FEASIBILITY_TOLERANCE`.
+internal const val FALLBACK_ROW_MIN_MAGNITUDE: Double = TABLEAU_CUT_MIN_COEFF
+internal const val FALLBACK_ROW_MAX_MAGNITUDE: Double = TABLEAU_CUT_MAX_COEFF
