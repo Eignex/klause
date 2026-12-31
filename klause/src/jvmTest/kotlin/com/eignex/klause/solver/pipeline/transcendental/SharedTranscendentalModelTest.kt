@@ -26,7 +26,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
@@ -47,6 +46,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission

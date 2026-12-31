@@ -20,10 +20,12 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.functionFormula
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
@@ -247,7 +249,7 @@ private fun Problem.functionEncoderPins(
 ): Map<SourceIntId, BigInt> = buildMap {
     for (index in scope) {
         stop.polynomialSourceCheckpoint(1)
-        for (id in projections.encoder(index, EncodingTarget.POLYNOMIAL).requiredIntegers) {
+        for (id in projections.capturedEncoder(index, EncodingTarget.POLYNOMIAL)?.requiredIntegers.orEmpty()) {
             stop.polynomialSourceCheckpoint(1)
             val column = id.index
             if (column !in 0 until numIntVars || !intBounds.hasLower(column) || !intBounds.hasUpper(column)) continue

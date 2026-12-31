@@ -27,6 +27,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.Cancellation
@@ -71,7 +72,7 @@ class DivModEncoderTest {
     fun `variable divisor linear installation should require and attribute its fixing`() {
         val factor = DivMod(0, 1, 2, 3)
         val source = Problem(0, 4, Array(4) { IntDomain(-8, 8) }, arrayOf<Factor>(factor))
-        val prepared = FactorProjectionProviders.Default.prepare(source)
+        val prepared = FactorProjectionProviders.default().prepare(source)
 
         assertEquals(EncoderSupport.CONDITIONED, prepared.encoder(0, EncodingTarget.LINEAR).support)
         assertEquals(EncoderSupport.EQUIVALENT, prepared.encoder(0, EncodingTarget.POLYNOMIAL).support)
@@ -175,7 +176,7 @@ class DivModEncoderTest {
         var work = 0L
         val stop = ExecutionControl(Cancellation { work > 0L }, WorkMeter { work += it })
         var decline: EncoderDecline? = null
-        val prepared = FactorProjectionProviders.Default.prepare(source)
+        val prepared = FactorProjectionProviders.default().prepare(source)
 
         val installed = prepared.linearTheoryModel(
             EncodingTarget.LINEAR,

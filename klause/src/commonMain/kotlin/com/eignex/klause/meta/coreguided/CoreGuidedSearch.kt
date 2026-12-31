@@ -18,13 +18,13 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.presolve.SeparableObjectiveView
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.usesBuiltInPropagation
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -1029,7 +1029,7 @@ internal class CoreGuidedSearch(
             val useNative = !resumableOpening && params.nativeSat != false && baked.isClausal()
             val rebind = useNative && canRebindSat
             val persistentNative = rebind &&
-                (baked.projectionProviders == null || baked.projectionProviders === FactorProjectionProviders.Default)
+                (baked.projectionProviders == null || baked.projectionProviders.usesBuiltInPropagation)
             queryRebindable = rebind
             queryNeedsRebind = rebind
             queryStartNodes = 0.0

@@ -10,7 +10,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -21,6 +20,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan

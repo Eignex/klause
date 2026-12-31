@@ -7,6 +7,8 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SelectedProjectionChecks
+import com.eignex.klause.propagation.nativePropagation
+import com.eignex.klause.propagation.originalChecks
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate

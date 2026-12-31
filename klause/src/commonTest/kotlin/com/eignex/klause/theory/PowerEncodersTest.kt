@@ -30,6 +30,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -63,7 +64,7 @@ class PowerEncodersTest {
     @Test
     fun `linear powers should require captured representable operand fixings`() {
         val source = Problem(0, 2, Array(2) { IntDomain(-10, 100) }, arrayOf<Factor>(Power(0, 3, 1)))
-        val prepared = FactorProjectionProviders.Default.prepare(source)
+        val prepared = FactorProjectionProviders.default().prepare(source)
         val encoder = prepared.encoder(0, EncodingTarget.LINEAR)
 
         assertEquals(EncoderSupport.CONDITIONED, encoder.support)
@@ -152,7 +153,7 @@ class PowerEncodersTest {
             )
             null
         }
-        for (providers in listOf(FactorProjectionProviders.Default, fallback)) {
+        for (providers in listOf(FactorProjectionProviders.default(), fallback)) {
             val model = assertNotNull(source.prepareExecutionPlan(providers).polynomialModel)
             val attribution = model.encodingAttributions.first()
             assertEquals(0, attribution.sourceFactorIndex)

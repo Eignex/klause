@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -38,7 +39,7 @@ class LpPreparationTemplatesBoundRowsTest {
             val problem = Problem(0, 1, arrayOf(domain), arrayOf<Factor>(factor))
             val cost = LinearObjective(intCoefficients = longArrayOf(1L))
             val prepared = CpToLpRelaxation(problem, cost,
-                projections = FactorProjectionProviders.Default.prepare(problem),
+                projections = FactorProjectionProviders.default().prepare(problem),
                 reuseTemplateMetadata = true, omitBoundRows = true).build(RootDomains(problem))
             val fresh = CpToLpRelaxation(problem, cost, reuseSourceTemplates = false).build(RootDomains(problem))
 
@@ -60,7 +61,7 @@ class LpPreparationTemplatesBoundRowsTest {
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)))
             val cost = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
-            val captured = FactorProjectionProviders.Default.prepare(problem)
+            val captured = FactorProjectionProviders.default().prepare(problem)
             val before = assertNotNull(captured.prepareLpTemplates(cost, ExecutionControl.Never,
                 reuseMetadata = metadata))
             val consumer = CpToLpRelaxation(problem, cost, projections = captured,
@@ -82,7 +83,7 @@ class LpPreparationTemplatesBoundRowsTest {
     @Test
     fun `cancelled bound row compilation should retain the previous definitions`() {
         val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
+        val captured = FactorProjectionProviders.default().prepare(problem)
         val before = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never, reuseMetadata = true))
         var work = 0L
         val token = object : ExecutionControl() {
@@ -107,7 +108,7 @@ class LpPreparationTemplatesBoundRowsTest {
             val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(factor))
             val cost = LinearObjective(intCoefficients = longArrayOf(1L))
             val consumer = CpToLpRelaxation(problem, cost,
-                projections = FactorProjectionProviders.Default.prepare(problem),
+                projections = FactorProjectionProviders.default().prepare(problem),
                 reuseTemplateMetadata = true, omitBoundRows = true)
             consumer.build(RootDomains(problem))
             val root = RootDomains(problem)
@@ -133,7 +134,7 @@ class LpPreparationTemplatesBoundRowsTest {
         }
 
         val prepared = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)),
-            projections = FactorProjectionProviders.Default.prepare(problem),
+            projections = FactorProjectionProviders.default().prepare(problem),
             reuseTemplateMetadata = true, omitBoundRows = true).build(tighter)
 
         assertEquals(1, prepared.model.m)
@@ -149,7 +150,7 @@ class LpPreparationTemplatesBoundRowsTest {
             val cost = LinearObjective(intCoefficients = longArrayOf(1L))
 
             val prepared = CpToLpRelaxation(problem, cost,
-                projections = FactorProjectionProviders.Default.prepare(problem),
+                projections = FactorProjectionProviders.default().prepare(problem),
                 reuseTemplateMetadata = true, omitBoundRows = true).build(RootDomains(problem))
             val fresh = CpToLpRelaxation(problem, cost, reuseSourceTemplates = false).build(RootDomains(problem))
 
@@ -162,7 +163,7 @@ class LpPreparationTemplatesBoundRowsTest {
     @Test
     fun `loosened source bounds should restore a retained unary row`() {
         val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
-        val selected = FactorProjectionProviders.Default.prepare(problem)
+        val selected = FactorProjectionProviders.default().prepare(problem)
         val cost = LinearObjective(intCoefficients = longArrayOf(1L))
         CpToLpRelaxation(problem, cost, projections = selected,
             reuseTemplateMetadata = true, omitBoundRows = true).build(RootDomains(problem))
@@ -181,7 +182,7 @@ class LpPreparationTemplatesBoundRowsTest {
     @Test
     fun `changed unary source rows should retain their current restriction`() {
         val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
-        val selected = FactorProjectionProviders.Default.prepare(problem)
+        val selected = FactorProjectionProviders.default().prepare(problem)
         val cost = LinearObjective(intCoefficients = longArrayOf(1L))
         CpToLpRelaxation(problem, cost, projections = selected,
             reuseTemplateMetadata = true, omitBoundRows = true).build(RootDomains(problem))
@@ -215,7 +216,7 @@ class LpPreparationTemplatesBoundRowsTest {
             }
 
             val prepared = CpToLpRelaxation(problem, cost,
-                projections = FactorProjectionProviders.Default.prepare(problem),
+                projections = FactorProjectionProviders.default().prepare(problem),
                 reuseTemplateMetadata = true, omitBoundRows = true).build(domains)
             val fresh = CpToLpRelaxation(problem, cost, reuseSourceTemplates = false).build(domains)
 

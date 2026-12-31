@@ -13,6 +13,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -33,13 +34,13 @@ class LpPreparationTemplatesTest {
         Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 3),
         Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.GE, 3),
     ))
-    private val selection = FactorProjectionProviders.Default.prepare(source)
+    private val selection = FactorProjectionProviders.default().prepare(source)
     private val objective = LinearObjective(intCoefficients = LongArray(6) { 1L })
 
     @Test
     fun `earned preparation should admit a fully funded inspection`() {
         var inspectionWork = 0L
-        assertNotNull(FactorProjectionProviders.Default.prepare(source).prepareLpTemplates(objective,
+        assertNotNull(FactorProjectionProviders.default().prepare(source).prepareLpTemplates(objective,
             ExecutionControl.Never, reuseMetadata = true, onWork = { inspectionWork += it }))
         val funding = inspectionWork + 1L
         selection.recordLpConstruction(1L, ExecutionControl.Never) {}
@@ -90,7 +91,7 @@ class LpPreparationTemplatesTest {
             Clause(intArrayOf(0)),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
         ))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
+        val captured = FactorProjectionProviders.default().prepare(problem)
 
         val templates = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never))
 
@@ -230,7 +231,7 @@ class LpPreparationTemplatesTest {
     @Test
     fun `repeated ordinary compact imports should amortize charged bound construction`() {
         for (reuseIndexes in listOf(false, true)) {
-            val captured = FactorProjectionProviders.Default.prepare(source)
+            val captured = FactorProjectionProviders.default().prepare(source)
             val first = CpToLpRelaxation(source, objective, projections = captured,
                 reuseTemplateIndexes = reuseIndexes).build(RootDomains(source))
             var work = 0L
@@ -253,7 +254,7 @@ class LpPreparationTemplatesTest {
             Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ofLong(3)),
         ))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
+        val captured = FactorProjectionProviders.default().prepare(problem)
         val first = CpToLpRelaxation(problem, null, projections = captured)
         first.build(RootDomains(problem))
         val view = problem.withFactors(problem.factors.copyOf())
@@ -324,7 +325,7 @@ class LpPreparationTemplatesTest {
     fun `bound metadata should retain integers beyond floating precision`() {
         val lower = 9_007_199_254_740_993L
         val problem = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, lower), IntDomain(lower, lower + 2))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
+        val captured = FactorProjectionProviders.default().prepare(problem)
         val relaxer = CpToLpRelaxation(problem, null, projections = captured, reuseTemplateMetadata = true)
 
         val reused = assertNotNull(relaxer.build(RootDomains(problem))
@@ -341,7 +342,7 @@ class LpPreparationTemplatesTest {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
         ))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
+        val captured = FactorProjectionProviders.default().prepare(problem)
         val relaxer = CpToLpRelaxation(problem, null, projections = captured, reuseTemplateMetadata = true)
         for (pin in listOf(null, true, false)) {
             val domains = object : RelaxationDomains {
@@ -377,7 +378,7 @@ class LpPreparationTemplatesTest {
         val problem = Problem(0, count, Array(count) { IntDomain(0, 1) }, arrayOf<Factor>(
             Linear(IntArray(count) { 1 }, IntArray(count) { it }, LinearOp.GE, 1),
         ))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
+        val captured = FactorProjectionProviders.default().prepare(problem)
         var work = 0L
 
         val result = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never, reuseMetadata = true) {

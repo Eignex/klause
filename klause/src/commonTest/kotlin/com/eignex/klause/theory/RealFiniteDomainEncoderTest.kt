@@ -17,6 +17,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -79,7 +80,7 @@ class RealFiniteDomainEncoderTest {
     fun `cancelled membership installation should not poison a later selected cover`() {
         val source = Problem(0, 0, emptyArray(), arrayOf(RealFiniteDomain(0, doubleArrayOf(-2.5, 0.125, 7.0))),
             numRealVars = 1, realLower = doubleArrayOf(-3.0), realUpper = doubleArrayOf(8.0))
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         var work = 0L
         val stopped = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
 

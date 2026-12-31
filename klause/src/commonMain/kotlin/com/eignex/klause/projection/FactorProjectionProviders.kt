@@ -2,58 +2,73 @@ package com.eignex.klause.projection
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
-import com.eignex.klause.localsearch.ScoringProjectionProvider
-import com.eignex.klause.lp.BuiltInRelaxationProjectionProvider
-import com.eignex.klause.lp.RelaxationProjectionProvider
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.PropagationProjectionProvider
-import com.eignex.klause.theory.BuiltInEncoderProvider
-import com.eignex.klause.theory.EncoderProvider
-import com.eignex.klause.theory.EncodingTarget
 
 /**
  * Engine-owned mechanism selection for one preparation. Providers borrow immutable factor data;
  * their selected factories must keep mutable mechanisms private to each live engine.
  */
-class FactorProjectionProviders(
-    /** Selects finite deduction and its assignment-check authority. */
-    val propagation: PropagationProjectionProvider = BuiltInPropagationProjectionProvider,
-    /** Selects local-search scoring and its assignment-check authority. */
-    val scoring: ScoringProjectionProvider = BuiltInScoringProjectionProvider,
-    /** Selects sound model-facing linear relaxation emission. */
-    val relaxation: RelaxationProjectionProvider = BuiltInRelaxationProjectionProvider,
-    /** Selects complete source relation installation in shared arithmetic components. */
-    val encoder: EncoderProvider,
-    encodingTargets: Set<EncodingTarget> = emptySet(),
+class FactorProjectionProviders private constructor(
+    internal val roles: Map<ProjectionRoleKey<*>, ProjectionRoleBinding<*>>,
+    internal val keyedRoles: Map<ProjectionKeyedRoleKey<*, *>, ProjectionKeyedRoleBinding<*, *>>,
+    internal val isBuiltInDefault: Boolean,
 ) {
-    /** Construct the built-in provider selection. */
-    constructor() : this(BuiltInPropagationProjectionProvider, BuiltInScoringProjectionProvider,
-        BuiltInRelaxationProjectionProvider, BuiltInEncoderProvider)
+    internal val usesBuiltInRoleProviders: Boolean = roles.values.all { it.isBuiltIn }
 
-    /** Select custom projection providers with the built-in encoder provider. */
-    constructor(
-        propagation: PropagationProjectionProvider = BuiltInPropagationProjectionProvider,
-        scoring: ScoringProjectionProvider = BuiltInScoringProjectionProvider,
-        relaxation: RelaxationProjectionProvider = BuiltInRelaxationProjectionProvider,
-    ) : this(propagation, scoring, relaxation, BuiltInEncoderProvider)
-
-    private val selectedEncodingTargets = EncodingTarget.entries.toSet() + encodingTargets
-    internal val usesBuiltInRoleProviders = propagation === BuiltInPropagationProjectionProvider &&
-        scoring === BuiltInScoringProjectionProvider && relaxation === BuiltInRelaxationProjectionProvider
-
-    /** Consumer languages captured at preparation, including every built-in target. */
-    val encodingTargets: Set<EncodingTarget> get() = selectedEncodingTargets.toSet()
-
-    /** Built-in provider selection. */
-    companion object {
-        /** Shared stateless selectors; selected mutable work belongs to each engine. */
-        val Default: FactorProjectionProviders = FactorProjectionProviders()
+    internal val uniformFastPath: UniformFactorFastPath? = run {
+        if (!usesBuiltInRoleProviders || !keyedRoles.values.all { it.isBuiltIn }) return@run null
+        var common: UniformFactorFastPath? = null
+        for (binding in roles.values) {
+            val fastPath = binding.uniformFastPath ?: return@run null
+            if (common == null) common = fastPath else if (common.token != fastPath.token) return@run null
+        }
+        for (binding in keyedRoles.values) {
+            val fastPath = binding.uniformFastPath ?: return@run null
+            if (common == null) common = fastPath else if (common.token != fastPath.token) return@run null
+        }
+        common
     }
+
+    internal fun isBuiltIn(key: ProjectionRoleKey<*>): Boolean = roles[key]?.isBuiltIn == true
+
+    internal fun isBuiltIn(key: ProjectionKeyedRoleKey<*, *>): Boolean = keyedRoles[key]?.isBuiltIn == true
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <D : Any> roleBinding(key: ProjectionRoleKey<D>): ProjectionRoleBinding<D>? =
+        roles[key] as? ProjectionRoleBinding<D>
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <K : Any, D : Any> keyedBinding(
+        key: ProjectionKeyedRoleKey<K, D>,
+    ): ProjectionKeyedRoleBinding<K, D>? = keyedRoles[key] as? ProjectionKeyedRoleBinding<K, D>
+
+    internal fun <D : Any> withRole(binding: ProjectionRoleBinding<D>): FactorProjectionProviders =
+        FactorProjectionProviders(roles + (binding.key to binding), keyedRoles, isBuiltInDefault = false)
+
+    internal fun <K : Any, D : Any> withKeyedRole(
+        binding: ProjectionKeyedRoleBinding<K, D>,
+    ): FactorProjectionProviders =
+        FactorProjectionProviders(roles, keyedRoles + (binding.key to binding), isBuiltInDefault = false)
 
     /** Capture selected descriptors for this immutable source, before opening mutable engine state. */
     fun prepare(problem: Problem): PreparedFactorProjections = PreparedFactorProjections.create(problem, this)
 
-    internal fun capabilities(factor: Factor): FactorExecutionCapabilities =
-        describeRoles(propagation.select(factor), scoring.select(factor), relaxation.select(factor))
+    internal fun capabilities(factor: Factor): FactorExecutionCapabilities {
+        val builder = FactorCapabilityBuilder()
+        for (binding in roles.values) {
+            binding.contribute(binding.selectValue(factor), builder)
+        }
+        return builder.build()
+    }
+
+    /** Receiver for role provider sets and built-in assembly factories. */
+    companion object {
+        /** Provider set with no registered engine roles. */
+        val Empty: FactorProjectionProviders =
+            FactorProjectionProviders(emptyMap(), emptyMap(), isBuiltInDefault = false)
+
+        internal fun builtInDefault(
+            roles: Map<ProjectionRoleKey<*>, ProjectionRoleBinding<*>>,
+            keyedRoles: Map<ProjectionKeyedRoleKey<*, *>, ProjectionKeyedRoleBinding<*, *>>,
+        ): FactorProjectionProviders = FactorProjectionProviders(roles, keyedRoles, isBuiltInDefault = true)
+    }
 }

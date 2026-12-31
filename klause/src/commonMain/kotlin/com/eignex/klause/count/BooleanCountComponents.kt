@@ -4,10 +4,10 @@ import com.eignex.klause.backtrack.BacktrackRelaxationProvider
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.usesBuiltInPropagation
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -70,7 +70,7 @@ internal class BooleanCountComponents private constructor(
         fun partition(problem: BakedProblem, config: ExactCountConfig): BooleanCountComponents? {
             val providers = problem.projectionProviders
             if (problem.numFactors < 2 || problem.numIntVars != 0 || problem.numRealVars != 0 ||
-                (providers != null && providers !== FactorProjectionProviders.Default) ||
+                (providers != null && !providers.usesBuiltInPropagation) ||
                 problem.hasSymmetryBreaking || problem.rootDeductions is PropagationResult.Unsat
             ) return null
             val projection = config.samplingSet

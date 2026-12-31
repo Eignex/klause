@@ -7,10 +7,12 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
+import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -196,7 +198,10 @@ class BooleanCountComponentsTest {
         val config = ExactCountConfig(maxChecks = 3L)
 
         val clausesOnly = problem.withFactors(problem.factors.copyOfRange(0, 2))
-        for (baked in listOf(problem.bake(), clausesOnly.bake(FactorProjectionProviders()))) {
+        val custom = FactorProjectionProviders(
+            propagation = PropagationProjectionProvider { BuiltInPropagationProjectionProvider.select(it) },
+        )
+        for (baked in listOf(problem.bake(), clausesOnly.bake(custom))) {
             assertNull(BooleanCountComponents.partition(baked, config))
             assertEquals(monolithic(baked, config).toList(), AnytimeCounter.run(baked, config).toList())
         }

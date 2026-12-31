@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.RelaxationBuilder
+import com.eignex.klause.lp.builtInRelaxation
 import com.eignex.klause.lp.compactRelaxationSupported
 import com.eignex.klause.lp.emitLpRelaxation
 import com.eignex.klause.lp.engine.ExactLpBounds

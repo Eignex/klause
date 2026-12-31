@@ -19,12 +19,12 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.util.ExecutionControl
 
 // What an arm needs from a model to do anything its siblings do not. A curated pool builds an arm only on
@@ -126,7 +126,7 @@ internal class ProblemFacts(
                 linearObjective = scorer == null,
                 singleContinuousLeaf = scorer == null && profile.problemClass == ProblemClass.Continuous &&
                     problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars > 0 &&
-                    problem.selectedFactorProjections().hasFixedLinearRows(ExecutionControl.Never) == true,
+                    problem.selectedEncoderProjections().hasFixedLinearRows(ExecutionControl.Never) == true,
                 binaryIntegers = binary,
                 binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(linear)) ||
                     binarySource?.let {

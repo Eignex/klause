@@ -403,7 +403,7 @@ class FactorPolynomialProjectionTest {
         invalid: Map<Int, BigFraction>,
         valid: Map<Int, BigFraction>,
     ) {
-        val projections = FactorProjectionProviders.Default.prepare(source)
+        val projections = FactorProjectionProviders.default().prepare(source)
         val projection = assertNotNull(
             source.integerPolynomialProjection(source, projections, ExecutionControl.Never) {},
         )

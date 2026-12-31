@@ -18,6 +18,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -63,7 +64,7 @@ class LocalSearchModelTest {
         val source = Problem(0, 2, windows, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, blockerLength), longArrayOf(1, 1), 1),
         ), openIntHi = booleanArrayOf(true, false))
-        val selection = FactorProjectionProviders.Default.prepare(source)
+        val selection = FactorProjectionProviders.default().prepare(source)
         val witness = Sample(booleanArrayOf(), longArrayOf(blockerLength, 0))
         assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(source, witness))
 

@@ -11,7 +11,7 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.selectedFactorProjections
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.propagation.factor.scheduling.DiffnPropagator
@@ -55,7 +55,7 @@ class PropagationProblem private constructor(
                 original in problem.factors.indices && view.factors[index] === problem.factors[original]
             }
         ) { "retained propagation view differs from its original coordinates or factors" }
-        val captured = selection ?: problem.selectedFactorProjections()
+        val captured = selection ?: problem.attachedFactorProjections() ?: defaultPropagationProviders.prepare(problem)
         val checks = captured.projected(view, factorIndices).forOriginalPointCheck() ?: return null
         return view.bake(checks, cancellation)
     }

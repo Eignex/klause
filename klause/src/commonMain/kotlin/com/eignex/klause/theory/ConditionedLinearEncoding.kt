@@ -25,7 +25,7 @@ private fun PreparedFactorProjections.conditionedLinearDomains(
     index: Int,
     cancellation: ExecutionControl,
 ): List<Pair<SourceIntId, IntSpan>>? {
-    val selected = encoder(index, EncodingTarget.LINEAR)
+    val selected = capturedEncoder(index, EncodingTarget.LINEAR) ?: return null
     if (selected.support != EncoderSupport.CONDITIONED || selected.requiredBooleans.isNotEmpty()) return null
     val conditions = selected.requiredIntegers.distinct()
     var cases = 1L

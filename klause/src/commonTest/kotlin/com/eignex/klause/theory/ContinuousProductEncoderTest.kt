@@ -12,12 +12,13 @@ import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -50,7 +51,7 @@ class ContinuousProductEncoderTest {
         val replacement = wrappedEncoders(
             { view, target, _ -> view is Product && view.isReal && target == EncodingTarget.LINEAR },
         ) { selected, projected, encoding -> selected.install(projected, encoding) }
-        for (providers in listOf(FactorProjectionProviders.Default, replacement)) {
+        for (providers in listOf(FactorProjectionProviders.default(), replacement)) {
             val baked = source.bake(providers)
             LeafRealSolver(
                 baked,
@@ -143,7 +144,7 @@ class ContinuousProductEncoderTest {
                 realUpper = doubleArrayOf(1.0, 1.0),
             )
 
-            val selected = FactorProjectionProviders.Default.prepare(source)
+            val selected = FactorProjectionProviders.default().prepare(source)
 
             assertEquals(complete, factor.hasCompleteLpCompletion())
             assertNotNull(selected.linearTheoryModel(EncodingTarget.LINEAR))
@@ -158,7 +159,7 @@ class ContinuousProductEncoderTest {
             realLower = DoubleArray(3),
             realUpper = DoubleArray(3) { 1.0 },
         )
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         var work = 0L
         val stopped = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
 

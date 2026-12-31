@@ -90,6 +90,9 @@ open class Problem internal constructor(
     // `BakedProblem` and branches on `rootIntDomain` instead.
     internal open val isBakedFiniteProjection: Boolean get() = false
 
+    // Attached projection selection carried by a baked view, read by the projection layer without importing it.
+    internal open val attachedProjections: Any? get() = null
+
     internal fun finiteIntDomain(v: Int): IntDomain = declaredIntDomains.finiteDomain(v).withStorage(settings.storage)
 
     // A fresh array, so a caller may narrow the result in place.

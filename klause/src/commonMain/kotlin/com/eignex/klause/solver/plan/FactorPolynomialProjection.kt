@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -20,6 +21,7 @@ import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.encodingPreparationScope
@@ -96,9 +98,9 @@ internal fun Problem.integerPolynomialProjection(
         val needsFinite = factors.indices.any { index ->
             checkpoint()
             if (!canKeepFinite[index]) return@any false
-            val encoder = projections.encoder(index, EncodingTarget.POLYNOMIAL)
-            !encoder.enforcesSource && (encoder.support != EncoderSupport.CONDITIONED ||
-                encoder.requiredIntegers.any { it !in fixedIntegers } || encoder.requiredBooleans.isNotEmpty())
+            val encoder = projections.capturedEncoder(index, EncodingTarget.POLYNOMIAL)
+            encoder == null || (!encoder.enforcesSource && (encoder.support != EncoderSupport.CONDITIONED ||
+                encoder.requiredIntegers.any { it !in fixedIntegers } || encoder.requiredBooleans.isNotEmpty()))
         }
         val ownership = if (needsFinite) ComponentPlan(
             this,

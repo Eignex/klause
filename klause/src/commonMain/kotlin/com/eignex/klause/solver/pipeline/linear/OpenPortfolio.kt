@@ -45,7 +45,6 @@ import com.eignex.klause.portfolio.kind
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -84,6 +83,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceMinimization

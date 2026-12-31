@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.ScoringCapability
-import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.lpWorkToMoves
@@ -207,10 +206,11 @@ internal fun localSearchSupportSteps(
     }
     for (id in problem.factors.indices) {
         val factor = problem.factors[id]
-        val capabilities = selection?.capabilities(id) ?: factor.executionCapabilities()
+        val scoringCapability = selection?.capabilities(id)?.scoring ?: factor.scoringCapability()
+        val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: factor.scoringAssignmentCheck()
         work?.charge(1L)
-        if (capabilities.scoring == ScoringCapability.UNSUPPORTED ||
-            (capabilities.assignmentCheck == AssignmentCheckCapability.UNSUPPORTED &&
+        if (scoringCapability == ScoringCapability.UNSUPPORTED ||
+            (assignmentCheck == AssignmentCheckCapability.UNSUPPORTED &&
                 factor.variables.reals.isNotEmpty()) ||
             (wide && factor is Cumulative && selection?.usesBuiltInScoring(id) != false &&
                 factor.intVars.any { !isNarrow(domains[it]) })

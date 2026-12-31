@@ -40,6 +40,7 @@ import com.eignex.klause.solver.open.withNearestReals
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
@@ -70,7 +71,7 @@ class SourceStrategy internal constructor(
     val compiledSchema: CompiledSchema? = null,
     /** Factor mechanisms selected afresh for each operation's canonical source preparation. */
     val projectionProviders: FactorProjectionProviders = (source as? BakedProblem)?.projectionProviders
-        ?: FactorProjectionProviders.Default,
+        ?: FactorProjectionProviders.default(),
 ) {
     init {
         require(engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.LOCAL_SEARCH)

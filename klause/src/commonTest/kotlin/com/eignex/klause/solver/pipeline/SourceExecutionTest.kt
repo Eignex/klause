@@ -17,7 +17,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.MinimizeResult
@@ -51,6 +50,7 @@ import com.eignex.klause.solver.pipeline.polynomial.prepareSource
 import com.eignex.klause.solver.pipeline.polynomial.reconstructSource
 import com.eignex.klause.solver.pipeline.polynomial.sourceVerificationReason
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceAttachment

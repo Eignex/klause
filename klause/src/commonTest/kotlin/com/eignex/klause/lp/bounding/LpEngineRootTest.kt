@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SolveStatsSink
@@ -288,7 +289,7 @@ class LpEngineRootTest {
             LpParams(lpPlan = LpPlan(bounding = true, sourcePreparation = LpSourcePreparation.ADMITTED),
                 cancellation = token),
             SolveStatsSink("cancelled-admission-charge"),
-            projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
+            projections = FactorProjectionProviders.default().prepare(problem)).use { engine ->
             val before = engine.totalSolveWork()
             work = 0L
 

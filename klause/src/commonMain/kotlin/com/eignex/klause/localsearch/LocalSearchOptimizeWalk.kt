@@ -8,7 +8,6 @@ import com.eignex.klause.localsearch.factor.objective.FloatObjectiveBoundInvaria
 import com.eignex.klause.localsearch.factor.objective.ObjectiveBoundInvariant
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -19,6 +18,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongArrayList
@@ -47,7 +47,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
     val scored = state.scoredGuide
     val holding = if (scored != null && completesByDefault(scorer)) {
-        HeldRealCompletion(problem, scored::heldReals, model.selection ?: problem.selectedFactorProjections())
+        HeldRealCompletion(problem, scored::heldReals, model.selection ?: problem.selectedEncoderProjections())
     } else null
     try {
         runMinimizeLoop(

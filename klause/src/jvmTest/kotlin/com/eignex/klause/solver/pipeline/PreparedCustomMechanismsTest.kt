@@ -14,6 +14,7 @@ import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.ScoringProjection
 import com.eignex.klause.localsearch.ScoringProjectionProvider
@@ -38,8 +39,10 @@ import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
@@ -158,9 +161,9 @@ class PreparedCustomMechanismsTest(
                         _,
                     ->
                     NoInvariant
-                } else FactorProjectionProviders.Default.scoring.select(factor)
+                } else BuiltInScoringProjectionProvider.select(factor)
             })
-            else -> FactorProjectionProviders.Default
+            else -> FactorProjectionProviders.default()
         }
         val attachment = if (route == "function") {
             SourceAttachment(TranscendentalProblem(TranscendentalFormula.Constant(true), mapOf("x" to 0, "y" to 1),

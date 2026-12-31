@@ -104,6 +104,7 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.finiteFactorPeer
 import com.eignex.klause.solver.plan.hasFinitePeer
 import com.eignex.klause.solver.resources.NodeBudget
@@ -290,7 +291,7 @@ private class NumericalPolynomialExecution(
                 originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
             } else {
                 val providers = invocation.preparedPlan?.factorProjections?.providers
-                    ?: FactorProjectionProviders.Default
+                    ?: FactorProjectionProviders.default()
                 val reducedProjections = providers.prepare(reducedSource)
                 val view = quadraticSource?.view
                 val sourceIds = prepared.sourceFactorIds
@@ -763,7 +764,7 @@ private class NumericalPolynomialExecution(
         val seedOpening = sequentialMixed && hasContinuousSourceCoordinates()
         val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
         val lsObjective = reducedObjective?.let { minimizedSearchObjective(it, invocation.maximizeSourceObjective) }
-        val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
+        val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.default()
         val lsSelection = lsProviders.prepare(lsProblem)
         val lsSupported = (reducedObjective == null || lsObjective != null) && localSearchSupports(
             LocalSearchModel.open(lsProblem, lsSelection),

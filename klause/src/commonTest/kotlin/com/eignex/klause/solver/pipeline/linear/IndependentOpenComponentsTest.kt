@@ -30,9 +30,11 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.source.SourceAttachment
@@ -50,6 +52,7 @@ import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.encoder
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
@@ -244,7 +247,7 @@ class IndependentOpenComponentsTest {
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
         ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
 
-        val components = assertNotNull(FactorProjectionProviders.Default.prepare(source)
+        val components = assertNotNull(FactorProjectionProviders.default().prepare(source)
             .independentOpenComponents(ExecutionControl.Never))
 
         assertEquals(emptyList(), components)

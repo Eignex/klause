@@ -25,6 +25,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -297,7 +298,7 @@ class CpLpAdapterTest {
             objective,
             LpParams(lpPlan = LpPlan(bounding = true)),
             sink,
-            projections = FactorProjectionProviders.Default.prepare(problem),
+            projections = FactorProjectionProviders.default().prepare(problem),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
             val shared = engine.initializedSearch(cp)

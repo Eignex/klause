@@ -12,6 +12,7 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 
@@ -90,7 +91,7 @@ internal fun Problem.pipelineRoute(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
     providers: FactorProjectionProviders = (this as? BakedProblem)?.projectionProviders
-        ?: FactorProjectionProviders.Default,
+        ?: FactorProjectionProviders.default(),
     onLpStats: ((LpStats) -> Unit)? = null,
 ): SourceProblemRoute = preparedRoute(
     objective,

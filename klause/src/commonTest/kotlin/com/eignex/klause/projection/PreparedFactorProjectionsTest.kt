@@ -43,6 +43,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.propagation.originalChecks
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -50,6 +51,9 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.solver.plan.default
+import com.eignex.klause.solver.plan.executionCapabilities
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
@@ -73,7 +77,7 @@ class PreparedFactorProjectionsTest {
             if (it % 2 == 0) Clause(intArrayOf(Lit.make(2, true)))
             else Cardinality(intArrayOf(Lit.make(2, true), Lit.make(1, true)), 1, 1)
         }
-        val selected = FactorProjectionProviders.Default.prepare(Problem(3, 0, emptyArray(), factors))
+        val selected = FactorProjectionProviders.default().prepare(Problem(3, 0, emptyArray(), factors))
         val mapping = VarRemap(intArrayOf(-1, 0, 1), intArrayOf())
         val indices = intArrayOf(299, 0)
         val view = Problem(2, 0, emptyArray(), Array<Factor>(2) { factors[indices[it]].remap(mapping) })
@@ -286,13 +290,14 @@ class PreparedFactorProjectionsTest {
     @Test
     fun `default providers should keep built-in filtering and native SAT eligibility`() {
         val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         val session = PropagationSession(PropagationProblem(source, selected))
         val clauses = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))))
 
         assertEquals(1L, session.intDomain(0).max)
         assertEquals(source.factors[0].executionCapabilities(), selected.capabilities(0))
-        assertTrue(PropagationProblem(clauses, FactorProjectionProviders.Default.prepare(clauses)).isNativeSatEligible)
+        val clausesPrepared = FactorProjectionProviders.default().prepare(clauses)
+        assertTrue(PropagationProblem(clauses, clausesPrepared).isNativeSatEligible)
     }
 
     @Test
@@ -346,7 +351,7 @@ class PreparedFactorProjectionsTest {
             domains,
             arrayOf<Factor>(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, Long.MAX_VALUE)),
         )
-        val selected = FactorProjectionProviders.Default.prepare(source)
+        val selected = FactorProjectionProviders.default().prepare(source)
         val state = LocalSearchState(
             LocalSearchModel.open(source, domains),
             Random(1),

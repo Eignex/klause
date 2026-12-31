@@ -59,7 +59,7 @@ class PreparedProjectedOperationsTest(
         (listOf(factor) + (1 until 6).map { Clause(intArrayOf(Lit.make(it, value != 0))) }).toTypedArray())
 
     private val providers get() = when (mechanisms) {
-        "native" -> FactorProjectionProviders.Default
+        "native" -> FactorProjectionProviders.default()
         "no-scoring" -> FactorProjectionProviders(scoring = ScoringProjectionProvider { null })
         "no-arithmetic" -> FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null },
             encoder = EncoderProvider { _, _ -> Encoder(EncoderSupport.UNSUPPORTED) })

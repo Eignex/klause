@@ -27,13 +27,16 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.propagation.reusesBake
+import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.finiteLinear
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -336,7 +339,7 @@ private fun BakedProblem.withRebuiltColumnsPinned(mapping: SourceMapping): Baked
 }
 
 private val PreparedSourcePlan.finiteProviders: FactorProjectionProviders
-    get() = factorProjections?.providers ?: FactorProjectionProviders.Default
+    get() = factorProjections?.providers ?: FactorProjectionProviders.default()
 
 private fun Problem.projectionsBy(providers: FactorProjectionProviders): PreparedFactorProjections =
     (this as? BakedProblem)?.factorProjections?.takeIf { it.providers === providers } ?: providers.prepare(this)

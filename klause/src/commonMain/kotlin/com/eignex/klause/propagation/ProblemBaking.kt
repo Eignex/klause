@@ -63,7 +63,7 @@ internal fun BakedProblem.reusesBake(
     selection: PreparedFactorProjections?,
 ): Boolean = (selection == null && (providers == null || projectionProviders === providers)) ||
     (selection != null && selection === factorProjections) ||
-    (projectionProviders == null && providers === FactorProjectionProviders.Default)
+    (projectionProviders == null && providers?.isBuiltInDefault == true)
 
 private fun Problem.bakeSelected(
     providers: FactorProjectionProviders?,

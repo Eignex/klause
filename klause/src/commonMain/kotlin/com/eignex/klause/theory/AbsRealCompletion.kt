@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -38,7 +37,7 @@ import com.eignex.util.numbers.BigFraction
 // source's real relations: a witness holds every relation exactly, and a refutation shows that no such point exists.
 internal class AbsRealCompletion(
     private val source: Problem,
-    private val encoders: PreparedFactorProjections = source.selectedFactorProjections(),
+    private val encoders: PreparedFactorProjections = source.selectedEncoderProjections(),
 ) {
     // The number of real coordinates of the source, which every point of the search assigns.
     val realCount: Int get() = source.numRealVars

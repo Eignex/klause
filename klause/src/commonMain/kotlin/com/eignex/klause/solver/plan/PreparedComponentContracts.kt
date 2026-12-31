@@ -13,14 +13,16 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.ScoringCapability
+import com.eignex.klause.localsearch.usesBuiltInScoring
 import com.eignex.klause.lp.finiteRelaxationSupported
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.executionCapabilities
-import com.eignex.klause.projection.selectedFactorProjections
+import com.eignex.klause.propagation.hasCompleteFiniteCheck
+import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 
 internal val witnessAuthority = setOf(ExecutionClaimAuthority.WITNESS)
@@ -82,7 +84,7 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     val factor = factors[index]
     if (projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED) return false
     if (numRealVars == 0 || factor.variables.reals.isEmpty()) return true
-    val encoder = projections.encoder(index, EncodingTarget.LINEAR)
+    val encoder = projections.capturedEncoder(index, EncodingTarget.LINEAR) ?: return false
     if (factor is Linear && !factor.hasRealStorage) {
         return encoder.enforcesSource && factor.finiteRelaxationSupported()
     }

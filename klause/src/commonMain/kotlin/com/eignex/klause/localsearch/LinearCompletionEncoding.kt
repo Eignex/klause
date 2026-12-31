@@ -6,6 +6,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.encoder
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.util.ExecutionControl

@@ -11,7 +11,6 @@ import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -27,6 +26,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.TheoryLeafLinearEncoding
+import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCursor
@@ -44,7 +44,7 @@ internal class LeafRealCompletion(
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
-    private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
+    private val encoders: PreparedFactorProjections = problem.selectedEncoderProjections(),
 ) : ResumableCandidateCompletion, AutoCloseable {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 

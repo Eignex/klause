@@ -8,11 +8,11 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.usesBuiltInPropagation
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -170,7 +170,7 @@ internal object CoreRefinement {
     ): IntArray {
         if (literals.size < CORE_REFINEMENT_MIN_LITERALS || cancellation()) return literals
         val providers = problem.projectionProviders
-        if (providers != null && providers != FactorProjectionProviders.Default) return literals
+        if (providers != null && !providers.usesBuiltInPropagation) return literals
         var used = 0L
         fun spend(visits: Long) {
             used += visits
