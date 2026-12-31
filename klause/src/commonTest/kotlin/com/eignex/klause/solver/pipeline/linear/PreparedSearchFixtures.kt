@@ -6,4 +6,4 @@ import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.util.ExecutionControl
 
 internal fun PreparedSearchRegistrations.openUnlimited(): PlannedSearch =
-    open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null)
+    open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null)

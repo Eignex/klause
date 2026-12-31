@@ -26,6 +26,7 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
@@ -78,6 +79,9 @@ class RealLeafOptimizationTest {
 
     private fun costs(vararg values: Long) = values.map(BigFraction::ofLong)
 
+    // The search for a point prices only its own margin, at -1 in the first column.
+    private fun LpModel.statesCell(column: Int = 0) = column < n && costD(column) > 0.0
+
     @Test
     fun `a feasible leaf should reach its exact optimum after correction exhaustion`() {
         val source = realProblem(
@@ -89,7 +93,7 @@ class RealLeafOptimizationTest {
         var cell: LpExactState? = null
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
-            if (request.model.n == 0 || request.model.costD(0) == 0.0) return@persistentEngineFactory delegate
+            if (!request.model.statesCell()) return@persistentEngineFactory delegate
             if (cell == null) cell = request.model.exactState
             object : PersistentLpSolver by delegate {
                 private var active = request.model.exactState
@@ -344,9 +348,7 @@ class RealLeafOptimizationTest {
     fun `a run end after a paused incumbent should retain its point without an optimality proof`() {
         var cellStarted = false
         val context = LpSolveContext(onQuery = { query ->
-            cellStarted = cellStarted || (0 until oppositeMagnitudes.numRealVars).any {
-                query.model.costD(it) != 0.0
-            }
+            cellStarted = cellStarted || query.model.statesCell(column = 2)
         })
         AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1), context).use { optimization ->
             repeat(64) {
@@ -512,7 +514,7 @@ class RealLeafOptimizationTest {
         var pollsAfterFast = 0
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
-            if (request.model.n == 0 || request.model.costD(0) == 0.0) return@persistentEngineFactory delegate
+            if (!request.model.statesCell()) return@persistentEngineFactory delegate
             object : PersistentLpSolver by delegate {
                 override fun solve(warm: Basis?): FloatLpResult {
                     exactCellEntered = true

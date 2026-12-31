@@ -51,25 +51,21 @@ internal fun prepareSmtGmi(
     context: SearchContext,
     solveContext: LpSolveContext,
     stop: ExecutionControl,
-    onStage: (String, Long) -> Unit,
 ): SmtGmiFeasibility? {
     val source = lp.state ?: return null
     if (!hint.addresses(source) || source.depth != context.decisionLevel || stop()) return null
-    onStage("GMI_ATTEMPT", 1L)
     val workLimit = minOf(GMI_WORK, stop.admission?.quotaAvailable?.div(4L) ?: GMI_WORK)
     if (workLimit <= 0L) return null
     val budget = GmiWork(stop, workLimit)
     val basisLimits = budget.grant().restrict(solveContext.basisLimits)
     val cut = checkedTableauGmi(source, hint, point, basisLimits, budget) { work, allocation ->
         budget.record(work, allocation)
-        onStage("GMI_SEPARATION_WORK", work)
     } ?: return null
     val premises = lp.explainConflict(cut.support, context) ?: return null
     if (budget()) return null
-    onStage("GMI_SEPARATED", 1L)
     if (cut.terms.size == 0) return SmtGmiFeasibility.Conflict(premises)
     return SmtGmiFeasibility.Trial {
-        tryCutTrial(lp, source, hint, cut, premises, context, solveContext, budget, onStage)
+        tryCutTrial(lp, source, hint, cut, premises, context, solveContext, budget)
     }
 }
 
@@ -82,14 +78,12 @@ private fun tryCutTrial(
     context: SearchContext,
     solveContext: LpSolveContext,
     budget: GmiWork,
-    onStage: (String, Long) -> Unit,
 ): SmtGmiFeasibility.Decision? {
     if (lp.state !== source || source.depth != context.decisionLevel) return null
-    val trial = prepareCutTrial(source, cut, premises, budget, onStage) ?: return null
+    val trial = prepareCutTrial(source, cut, premises, budget) ?: return null
     val warm = hint.basis.extended(source.model, trial.model) ?: return null
     if (budget() || !context.consumeCheck()) return null
-    onStage("GMI_TRIAL", 1L)
-    val result = solveCutTrial(trial, warm, solveContext, budget, onStage) ?: return null
+    val result = solveCutTrial(trial, warm, solveContext, budget) ?: return null
     if (lp.state !== source || budget()) return null
     if (result.verdict == LpVerdict.INFEASIBLE) {
         val support = result.conflictSupport?.takeIf { it.state === trial } ?: return null
@@ -108,13 +102,11 @@ private fun prepareCutTrial(
     cut: CheckedTableauGmi,
     premises: SearchExplanation,
     budget: GmiWork,
-    onStage: (String, Long) -> Unit,
 ): LpExactState? {
     val work = source.model.keySize + source.trailStorageUnits + cut.terms.size + premises.literals.size
     val grant = budget.grant()
     if (work >= grant.work || work >= grant.allocation / 64L || budget()) return null
     budget.record(work, work * 64L)
-    onStage("GMI_TRIAL_SETUP_WORK", work)
     val row = LpScopedRow(
         source.rows.lastId + 1L,
         cut.terms,
@@ -137,7 +129,6 @@ private fun solveCutTrial(
     warm: Basis,
     solveContext: LpSolveContext,
     budget: GmiWork,
-    onStage: (String, Long) -> Unit,
 ): CertifiedLpResult? {
     // These stages enforce explicit grants and return their own work and allocation totals.
     val numericalStop = object : ExecutionControl(budget) {
@@ -153,7 +144,6 @@ private fun solveCutTrial(
         } finally {
             val cost = owner.metrics
             budget.record(cost.preparationWork, cost.preparationAllocation)
-            onStage("GMI_TRIAL_PREPARATION_WORK", cost.measuredPreparationWork)
         }
         val floatGrant = budget.grant()
         if (!ready || !floatGrant.available || budget()) return null
@@ -162,14 +152,12 @@ private fun solveCutTrial(
         } finally {
             val cost = saturatedAdd(owner.lastMetrics.workOps, owner.lastMetrics.preparationOps)
             budget.record(cost)
-            onStage("GMI_TRIAL_LP_WORK", cost)
         } ?: return null
         val proofGrant = budget.grant()
         if (!proofGrant.available || budget()) return null
         val meter = LpProjectionMeter(proofGrant.work, proofGrant.allocation, numericalStop)
         val model = trial.ownerWorkingModel(meter)
         budget.record(meter.work, meter.allocation)
-        onStage("GMI_TRIAL_PROJECTION_WORK", meter.work)
         if (model == null || budget()) return null
         val certGrant = budget.grant()
         certifyLpResult(
@@ -177,7 +165,6 @@ private fun solveCutTrial(
             policy = solveContext.certificationPolicy,
             observer = MeteredCertificationObserver { work, allocation ->
                 budget.record(work, allocation)
-                onStage("GMI_TRIAL_PROOF_WORK", work)
             },
             continuationLimits = owner.continuationLimits,
             fullContinuation = false,

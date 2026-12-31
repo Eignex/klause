@@ -23,7 +23,6 @@ internal class ResumableOpenTheory(
     private val engine: OpenTheoryEngine,
     private val params: TheoryParams,
     private val state: OpenTheorySolveState = OpenTheorySolveState(params),
-    private val automaticRealLinearScheduling: Boolean = false,
     private val clauseExchange: SearchClauseExchange? = null,
 ) : AutoCloseable {
     private val slice = SliceControl(
@@ -73,7 +72,6 @@ internal class ResumableOpenTheory(
         params.copy(cancellation = slice.runEnd),
         state,
         pausing,
-        automaticRealLinearScheduling,
         clauseExchange,
     )
 

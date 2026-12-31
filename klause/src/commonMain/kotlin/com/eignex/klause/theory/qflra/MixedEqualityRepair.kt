@@ -9,31 +9,22 @@ internal fun prepareMixedEqualityRepair(
     columns: Int,
     rows: List<ExactRationalInequality>,
     stop: ExecutionControl,
-    onStage: ((String) -> Unit)? = null,
     onFalse: ((FalseRowCombination) -> Unit)? = null,
 ): MixedEqualityRepair? {
-    if (columns < 1) {
-        onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-        return null
-    }
+    if (columns < 1) return null
     if (stop()) return null
     val work = MixedPointArithmetic(stop)
     val equalities = collectPairedEqualities(columns, rows, work, stop) ?: return null
-    if (equalities.isEmpty()) {
-        onStage?.invoke("RECOVERY_EQUALITY_NO_PAIRS")
-        return null
-    }
-    onStage?.invoke("RECOVERY_EQUALITY_PAIRED")
+    if (equalities.isEmpty()) return null
     if (stop.stoppedAfter(3L * columns + equalities.size.toLong() * sortLogWeight(equalities.size) + 1L)) return null
     equalities.sortBy { it.key.terms.size }
     val elimination = EqualityElimination(columns, work, stop)
-    val eliminator = SparseEqualityEliminator(elimination, work, stop, onStage)
+    val eliminator = SparseEqualityEliminator(elimination, work, stop)
     for (equality in equalities) {
         when (eliminator.eliminate(equality)) {
             EliminationOutcome.PIVOT, EliminationOutcome.REDUNDANT -> Unit
 
             EliminationOutcome.FALSE -> {
-                onStage?.invoke("RECOVERY_EQUALITY_FALSE")
                 val reversed = eliminator.bound > BigFraction.ZERO
                 if (onFalse != null) elimination.combine(equality, reversed, eliminator.steps)?.let(onFalse)
                 return null
@@ -42,7 +33,7 @@ internal fun prepareMixedEqualityRepair(
             EliminationOutcome.DECLINED -> return null
         }
     }
-    return MixedEqualityRepair(elimination, stop, onStage, onFalse)
+    return MixedEqualityRepair(elimination, stop, onFalse)
 }
 
 private fun collectPairedEqualities(
@@ -71,7 +62,6 @@ private fun collectPairedEqualities(
 internal class MixedEqualityRepair(
     private val elimination: EqualityElimination,
     private val stop: ExecutionControl,
-    private val onStage: ((String) -> Unit)?,
     private val onFalse: ((FalseRowCombination) -> Unit)? = null,
 ) {
     private val work = MixedPointArithmetic(stop)
@@ -90,7 +80,7 @@ internal class MixedEqualityRepair(
             }
             point[pivot] = work.quotient(value, equation.coefficients.first()) ?: return null
         }
-        return point.takeUnless { stop() }?.also { onStage?.invoke("RECOVERY_EQUALITY_RECONSTRUCTED") }
+        return point.takeUnless { stop() }
     }
 
     fun completePoint(
@@ -109,7 +99,6 @@ internal class MixedEqualityRepair(
             realCompletion?.invoke(elimination.columns, residual, stop) ?: return null
         }
         if (stop()) return null
-        onStage?.invoke("RECOVERY_EQUALITY_FREE_POINT")
         return point(free)
     }
 
@@ -126,7 +115,6 @@ internal class MixedEqualityRepair(
         val bound = eliminator.bound
         if (coefficients.isEmpty()) {
             if (if (row.strict) BigFraction.ZERO >= bound else BigFraction.ZERO > bound) {
-                onStage?.invoke("RECOVERY_EQUALITY_RESIDUAL_FALSE")
                 if (onFalse != null) elimination.combine(source, eliminator.steps)?.let(onFalse)
                 return false
             }

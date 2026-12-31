@@ -12,7 +12,6 @@ internal fun completeMixedRealComponents(
     rows: List<ExactRationalInequality>,
     budget: SourceLpBudget,
     stop: ExecutionControl,
-    onStage: ((String) -> Unit)? = null,
 ): List<BigFraction>? {
     if (columns < 1) return null
     if (stop.stoppedAfter(4L * columns)) return null
@@ -55,7 +54,6 @@ internal fun completeMixedRealComponents(
     for (component in members) {
         if (stop.stoppedAfter(4L + component.size)) return null
         val selected = byRoot[groups.find(component.first())] ?: continue
-        onStage?.invoke("RECOVERY_REAL_COMPONENT")
         val local = component.withIndex().associate { it.value to it.index }
         val localRows = ArrayList<ExactRationalInequality>(selected.size)
         for (row in selected) {
@@ -63,13 +61,9 @@ internal fun completeMixedRealComponents(
             localRows += ExactRationalInequality(row.columns.map { local.getValue(it) }.toIntArray(),
                 row.coefficients, row.rhs, row.strict)
         }
-        onStage?.invoke("RECOVERY_REAL_COMPONENT_LP_REQUEST")
         val values = sourceLpPoint(localRows, component.size, budget, stop)
-        if (values == null || values.size != component.size || stop()) {
-            onStage?.invoke("RECOVERY_REAL_COMPONENT_NO_POINT")
-            return null
-        }
+        if (values == null || values.size != component.size || stop()) return null
         for (index in component.indices) point[component[index]] = values[index]
     }
-    return point.takeUnless { stop() }?.also { onStage?.invoke("RECOVERY_REAL_COMPONENTS_POINT") }
+    return point.takeUnless { stop() }
 }

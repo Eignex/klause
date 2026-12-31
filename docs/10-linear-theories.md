@@ -90,6 +90,12 @@ reports the limit as unattained, together with a solution from which one can app
 An objective can also improve without end. That claim needs a feasible point and a
 direction in which every constraint keeps holding while the objective improves.
 
+**Undecided constraints** often follow from decided ones. Once `x <= 3` holds, a Boolean that
+stands for `x <= 5` must be true and one that stands for `x >= 4` must be false. Klause
+derives such values from the bounds on a term and from the range its variables allow, so the
+search never tries the other side. Where neither side follows, the last LP solution is a
+good guess: the search first gives the Boolean the value that solution already satisfies.
+
 ## Linear integers
 
 Integers make the problem much harder. The theory first ignores integrality and checks the
@@ -143,14 +149,14 @@ The two kinds of number differ in what surrounds the engine. Over the integers `
 is `x - y <= c - 1`, so every arrow is an ordinary one and every solution is integral. Over
 the reals a strict inequality carries an infinitesimal shift, which rejects a zero-length
 cycle with a strict arrow in it, and disequalities are resolved by moving the solution
-slightly. In a persistent session the graph tracks difference rows and dynamically created
-interface equalities as search proceeds. When every constraint in the query is a difference
-constraint, the graph refutes conflicts along the trail and supplies the exact leaf model
-directly from its potentials, without building or solving a simplex tableau; disequalities
-that cannot be separated integrally fall back to difference splits within the same graph.
-When only some rows are differences, the graph still rules out contradicted guards at the
-root and checks conflicts along the trail while deferring LP solves after the root until an
-integer split or a leaf model is needed.
+slightly. The graph follows the search: rows and interface equalities that appear along the way
+join it. When every constraint is a difference constraint, the graph refutes conflicts along
+the trail and supplies the exact leaf model directly from its potentials, without building or
+solving a simplex tableau; disequalities that cannot be separated integrally fall back to
+difference splits within the same graph. When only some rows of a persistent session are
+differences, the graph still rules out contradicted guards at the root and checks conflicts
+along the trail while deferring LP solves after the root until an integer split or a leaf
+model is needed.
 
 A short probe for a nonlinear query makes a different trade-off. The linear relaxation
 can satisfy the bounds on `x`, `y` and `p` while missing `p = x * y`. Deciding the open
@@ -175,14 +181,15 @@ guess.
 
 ## Equality, functions and arrays
 
-Incremental SMT sessions — both from Kotlin directly and from the
-[SMT-LIB command session](03-formats.md#smt-lib) — drive these components together on one
-persistent shared search alongside incremental linear arithmetic, sharing the same exact
-linear-integer core (including Gomory cuts, mixed-point completion and lattice reduction)
-used by standalone linear theories. When a script uses features outside this live fragment, or
-when its session leaves it open for the workers of the [portfolio](13-portfolio.md) it then goes
-on in, the same kind of session states functions, arrays, datatypes and bit-vectors as ordinary
-constraints and hands them over instead of searching them.
+Incremental SMT sessions — both from Kotlin directly and from the [SMT-LIB command
+session](03-formats.md#smt-lib) — drive these components together on one persistent shared
+search alongside linear arithmetic. The arithmetic is the engine described above,
+including its cuts, mixed-point completion and lattice reduction; a linear model solved on
+its own loads its rows into that same engine. When a script uses features outside this
+live fragment, or when its session leaves it open for the workers of the
+[portfolio](13-portfolio.md) it then goes on in, the same kind of session states
+functions, arrays, datatypes and bit-vectors as ordinary constraints and hands them over
+instead of searching them.
 
 Some reasoning needs no arithmetic. If `x = y`, then `f(x) = f(y)` for any function `f`,
 even when nothing else is known about `f`. *Congruence closure* keeps terms in classes of
