@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.arithmetic.evaluateRealFunction
 import com.eignex.klause.factor.assertRealSetGrades
 import com.eignex.klause.localsearch.ComputedReal
 import com.eignex.klause.localsearch.LocalSearchModel

@@ -8,6 +8,26 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.acosh
+import kotlin.math.asin
+import kotlin.math.asinh
+import kotlin.math.atan
+import kotlin.math.atanh
+import kotlin.math.cos
+import kotlin.math.cosh
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sinh
+import kotlin.math.sqrt
+import kotlin.math.tan
+import kotlin.math.tanh
 
 /**
  * Elementary real function relation `result = kind(arguments...)` over source real variables.
@@ -149,5 +169,37 @@ class RealFunction(
     private companion object {
         val LOG2_BASE = BigFraction.ofLong(2L)
         val LOG10_BASE = BigFraction.ofLong(10L)
+    }
+}
+
+@Suppress("CyclomaticComplexMethod")
+internal fun evaluateRealFunction(kind: RealFunction.Kind, arg0: Double, arg1: Double = 0.0): Double {
+    if (!arg0.isFinite()) return Double.NaN
+    return when (kind) {
+        RealFunction.Kind.SQRT -> if (arg0 >= 0.0) sqrt(arg0) else Double.NaN
+        RealFunction.Kind.EXP -> exp(arg0)
+        RealFunction.Kind.LN -> if (arg0 > 0.0) ln(arg0) else Double.NaN
+        RealFunction.Kind.LOG2 -> if (arg0 > 0.0) log2(arg0) else Double.NaN
+        RealFunction.Kind.LOG10 -> if (arg0 > 0.0) log10(arg0) else Double.NaN
+        RealFunction.Kind.SIN -> sin(arg0)
+        RealFunction.Kind.COS -> cos(arg0)
+        RealFunction.Kind.TAN -> tan(arg0)
+        RealFunction.Kind.ASIN -> if (arg0 in -1.0..1.0) asin(arg0) else Double.NaN
+        RealFunction.Kind.ACOS -> if (arg0 in -1.0..1.0) acos(arg0) else Double.NaN
+        RealFunction.Kind.ATAN -> atan(arg0)
+        RealFunction.Kind.SINH -> sinh(arg0)
+        RealFunction.Kind.COSH -> cosh(arg0)
+        RealFunction.Kind.TANH -> tanh(arg0)
+        RealFunction.Kind.ASINH -> asinh(arg0)
+        RealFunction.Kind.ACOSH -> if (arg0 >= 1.0) acosh(arg0) else Double.NaN
+        RealFunction.Kind.ATANH -> if (arg0 > -1.0 && arg0 < 1.0) atanh(arg0) else Double.NaN
+        RealFunction.Kind.LOGISTIC -> {
+            val decay = exp(-abs(arg0))
+            (if (arg0 < 0.0) decay else 1.0) / (1.0 + decay)
+        }
+        RealFunction.Kind.POW -> when {
+            !arg1.isFinite() || (arg0 == 0.0 && arg1 < 0.0) || (arg0 < 0.0 && arg1 != floor(arg1)) -> Double.NaN
+            else -> arg0.pow(arg1)
+        }
     }
 }
