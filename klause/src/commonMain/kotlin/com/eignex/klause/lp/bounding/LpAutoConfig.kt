@@ -127,22 +127,11 @@ object LpAutoConfig {
         return checkNotNull(result)
     }
 
-    internal suspend fun SequenceScope<Unit>.prepare(
-        problem: Problem,
-        config: LpConfig,
-        base: LpPlan,
-        objective: LinearObjective? = null,
-        sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
-        tuning: LpTuning = LpTuning.DEFAULT,
-        observe: ((LpAdmission) -> Unit)? = null,
-    ): LpPlan {
-        var visits = 0
+    private class FactorSummary {
         var lpEmittable = false
-        val binaryIntegerView = objective?.binaryIntegerSource != null
         var allDifferent = false
         var globalCardinality = false
         var cumulative = false
-        var scheduling = false
         var completionCuts = false
         var energeticOps = 0L
         var pseudoBoolean = false
@@ -156,107 +145,112 @@ object LpAutoConfig {
         var arrayMinMax = false
         var product = false
         var rows = 0L
+    }
+
+    private suspend fun SequenceScope<Unit>.scanFactors(problem: Problem, binaryIntegerView: Boolean): FactorSummary {
+        val scan = FactorSummary()
+        var visits = 0
         for (f in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             if (f is Linear) {
-                lpEmittable = true
-                rows += f.estimatedLpRows
+                scan.lpEmittable = true
+                scan.rows += f.estimatedLpRows
                 continue
             }
             when (f) {
-                is ReifiedPseudoBoolean -> {
-                    if (!permitsLongPseudoBoolean(f.constants)) continue
-                    lpEmittable = true
-                    rows += 2
-                }
-
-                is ReifiedCardinality -> {
-                    lpEmittable = true
-                    rows += 2
+                is ReifiedPseudoBoolean, is ReifiedCardinality -> {
+                    if (f is ReifiedPseudoBoolean && !permitsLongPseudoBoolean(f.constants)) continue
+                    scan.lpEmittable = true
+                    scan.rows += 2
                 }
 
                 is Cardinality -> {
-                    if (binaryIntegerView) lpEmittable = true
-                    rows += f.impliedLinearRows.size
+                    if (binaryIntegerView) scan.lpEmittable = true
+                    scan.rows += f.impliedLinearRows.size
                 }
 
                 is Clause -> {
-                    if (binaryIntegerView) lpEmittable = true
-                    rows += 1
+                    if (binaryIntegerView) scan.lpEmittable = true
+                    scan.rows += 1
                 }
 
-                is AllDifferent -> if (!f.isAffine) allDifferent = true
+                is AllDifferent -> if (!f.isAffine) scan.allDifferent = true
 
                 is GlobalCardinality -> {
-                    globalCardinality = true
-                    if (f.countVars != null && f.presents.isEmpty()) gccCount = true
+                    scan.globalCardinality = true
+                    if (f.countVars != null && f.presents.isEmpty()) scan.gccCount = true
                 }
 
                 is Cumulative -> {
-                    cumulative = true
-                    scheduling = true
-                    completionCuts = completionCuts || f.starts.size >= 2
+                    scan.cumulative = true
+                    scan.completionCuts = scan.completionCuts || f.starts.size >= 2
                     val t = f.starts.size.toLong()
-                    energeticOps = saturatedAdd(energeticOps, saturatedMul(saturatedMul(t, t), t))
+                    scan.energeticOps = saturatedAdd(scan.energeticOps, saturatedMul(saturatedMul(t, t), t))
                 }
 
                 is PseudoBoolean -> {
                     if (!permitsLongPseudoBoolean(f.constants)) continue
-                    pseudoBoolean = true
-                    rows += 1
+                    scan.pseudoBoolean = true
+                    scan.rows += 1
                 }
 
-                is Circuit -> circuit = true
+                is Circuit -> scan.circuit = true
 
                 // A variable-array Element builds the big-M form of the hull.
-                is Element -> if (!f.isReal) constArrayElement = true
+                is Element -> if (!f.isReal) scan.constArrayElement = true
 
-                is ArrayMinMax -> if (!f.isReal) arrayMinMax = true
+                is ArrayMinMax -> if (!f.isReal) scan.arrayMinMax = true
 
-                is Product -> if (f.isInteger) product = true
+                is Product -> if (f.isInteger) scan.product = true
 
-                is Table -> table = true
+                is Table -> scan.table = true
 
-                is NValue -> nValue = true
+                is NValue -> scan.nValue = true
 
-                is Mdd -> mdd = true
+                is Mdd -> scan.mdd = true
 
-                is Diffn -> diffn = true
+                is Diffn -> scan.diffn = true
 
                 else -> Unit
             }
         }
-        val makespanPlans = if (scheduling) {
-            val owner = CumulativeRelaxation(problem, deferred = true, tuning = tuning.relaxation)
-            owner.preparation().forEach { yield(Unit) }
-            owner.plans.size
-        } else {
-            0
-        }
-        rows += makespanPlans.toLong()
-        // Counted apart from the cumulative plans so Diffn gates under its own technique.
-        val diffnPlans = if (diffn) {
+        return scan
+    }
+
+    internal suspend fun SequenceScope<Unit>.prepare(
+        problem: Problem,
+        config: LpConfig,
+        base: LpPlan,
+        objective: LinearObjective? = null,
+        sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
+        tuning: LpTuning = LpTuning.DEFAULT,
+        observe: ((LpAdmission) -> Unit)? = null,
+    ): LpPlan {
+        val scan = scanFactors(problem, objective?.binaryIntegerSource != null)
+        suspend fun SequenceScope<Unit>.planCount(diffn: Boolean): Int {
             val owner = CumulativeRelaxation(
-                problem, includeCumulative = false, includeDiffn = true, deferred = true, tuning = tuning.relaxation,
+                problem, includeCumulative = !diffn, includeDiffn = diffn, deferred = true, tuning = tuning.relaxation,
             )
             owner.preparation().forEach { yield(Unit) }
-            owner.plans.size
-        } else {
-            0
+            return owner.plans.size
         }
-        rows += diffnPlans.toLong()
+
+        // Count Diffn separately because it has its own admission policy.
+        val makespanPlans = if (scan.cumulative) planCount(diffn = false) else 0
+        val diffnPlans = if (scan.diffn) planCount(diffn = true) else 0
+        val rows = scan.rows + makespanPlans + diffnPlans
         val baseCols = problem.numIntVars.toLong() + problem.numBoolVars.toLong() + problem.numRealVars.toLong()
         val baseCap = problem.settings.lpMaxTableauCells
         val cells = tableauCells(rows, baseCols)
 
-        val cutEligible = allDifferent || globalCardinality
-        val schedulingCutEligible = completionCuts && base.schedulingCompletionCuts &&
+        val cutEligible = scan.allDifferent || scan.globalCardinality
+        val schedulingCutEligible = scan.completionCuts && base.schedulingCompletionCuts &&
             (base.cuts || config.resolved(LpTechnique.CUTS)) && config.resolved(LpTechnique.SCHEDULING_COMPLETION) &&
             !base.realResidual && !problem.intBounds.hasOpenSides
         val structApplicable =
-            lpEmittable || cutEligible || pseudoBoolean || circuit || constArrayElement ||
-                table || nValue || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
-                arrayMinMax || product ||
+            scan.lpEmittable || cutEligible || scan.pseudoBoolean || scan.circuit || scan.constArrayElement ||
+                scan.table || scan.nValue || scan.mdd || makespanPlans > 0 || diffnPlans > 0 ||
+                scan.arrayMinMax || scan.product ||
                 (schedulingCutEligible && objective != null && hasSchedulingObjectivePair(problem, objective))
         val baseFits = cells <= baseCap
         val boundingPermitted = config.resolved(LpTechnique.BOUNDING)
@@ -264,7 +258,6 @@ object LpAutoConfig {
 
         val makespanLp = lpActive && makespanPlans > 0
         val diffnLp = lpActive && diffnPlans > 0
-        val hullCap = baseCap
 
         // Each estimate honours its hull's own MAX_* cap exactly as the builder does. Skip root-box
         // materialization whenever the base relaxation already exceeds the optional hull budget.
@@ -278,24 +271,26 @@ object LpAutoConfig {
                 var boxes: RootBoxes? = null
                 suspend fun SequenceScope<Unit>.rootBoxes(): RootBoxes =
                     boxes ?: prepareRootBoxes(problem, tuning).also { boxes = it }
-                if (circuit) admit(circuitEstimate(problem, tuning.relaxation.hullCompactMaxColumns))
-                if (constArrayElement) {
+                if (scan.circuit) admit(circuitEstimate(problem, tuning.relaxation.hullCompactMaxColumns))
+                if (scan.constArrayElement) {
                     for (estimate in elementEstimates(problem, rootBoxes())) admit(estimate)
                 }
-                if (table) admit(hullEstimate(problem, rootBoxes(), LpTechnique.TABLE, HullFamily.TABLE))
-                if (nValue) admit(hullEstimate(problem, rootBoxes(), LpTechnique.NVALUE, HullFamily.NVALUE))
-                if (mdd) admit(hullEstimate(problem, rootBoxes(), LpTechnique.MDD, HullFamily.MDD))
-                if (gccCount) admit(hullEstimate(problem, rootBoxes(), LpTechnique.GCC_COUNT, HullFamily.GCC_COUNT))
-                if (scheduling) admit(timeIndexedEstimate(problem, tuning.relaxation.maxTiHorizon,
+                if (scan.table) admit(hullEstimate(problem, rootBoxes(), LpTechnique.TABLE, HullFamily.TABLE))
+                if (scan.nValue) admit(hullEstimate(problem, rootBoxes(), LpTechnique.NVALUE, HullFamily.NVALUE))
+                if (scan.mdd) admit(hullEstimate(problem, rootBoxes(), LpTechnique.MDD, HullFamily.MDD))
+                if (scan.gccCount) {
+                    admit(hullEstimate(problem, rootBoxes(), LpTechnique.GCC_COUNT, HullFamily.GCC_COUNT))
+                }
+                if (scan.cumulative) admit(timeIndexedEstimate(problem, tuning.relaxation.maxTiHorizon,
                     tuning.relaxation.hullExpandedMaxColumns))
             }
         }
-        val selection = acceptUnderBudget(rows, baseCols, candidates, hullCap)
+        val selection = acceptUnderBudget(rows, baseCols, candidates, baseCap)
         val acceptedHulls = selection.techniques
 
         val cuts = lpActive && config.resolved(LpTechnique.CUTS)
-        val structuralCuts = cuts && (cutEligible || pseudoBoolean)
-        val energetic = cumulative && config.resolved(LpTechnique.ENERGETIC)
+        val structuralCuts = cuts && (cutEligible || scan.pseudoBoolean)
+        val energetic = scan.cumulative && config.resolved(LpTechnique.ENERGETIC)
         val plan = base.copy(
             sourcePreparation = sourcePreparation,
             bounding = base.bounding || lpActive,
@@ -315,20 +310,20 @@ object LpAutoConfig {
             cumulativeTimeIndexed = base.cumulativeTimeIndexed ||
                 (LpTechnique.CUMULATIVE_TIME_INDEXED in acceptedHulls),
             cumulativeFlow = base.cumulativeFlow ||
-                (scheduling && config.resolved(LpTechnique.CUMULATIVE_FLOW)),
+                (scan.cumulative && config.resolved(LpTechnique.CUMULATIVE_FLOW)),
             linMaxTightFace = base.linMaxTightFace ||
-                (lpActive && arrayMinMax && config.resolved(LpTechnique.LINMAX_TIGHT)),
+                (lpActive && scan.arrayMinMax && config.resolved(LpTechnique.LINMAX_TIGHT)),
             productMcCormick = base.productMcCormick ||
-                (lpActive && product && config.resolved(LpTechnique.PRODUCT_MCCORMICK)),
+                (lpActive && scan.product && config.resolved(LpTechnique.PRODUCT_MCCORMICK)),
             impliedBoundCuts = base.impliedBoundCuts ||
                 (structuralCuts && problem.numBoolVars > 0 && config.resolved(LpTechnique.IMPLIED_BOUND)),
             flowCoverCuts = base.flowCoverCuts || (structuralCuts && config.resolved(LpTechnique.FLOW_COVER)),
             booleanRlt = base.booleanRlt || (structuralCuts && config.resolved(LpTechnique.BOOLEAN_RLT)),
-            lagrangian = base.lagrangian || (allDifferent && config.resolved(LpTechnique.LAGRANGIAN)),
+            lagrangian = base.lagrangian || (scan.allDifferent && config.resolved(LpTechnique.LAGRANGIAN)),
             energeticReasoning = base.energeticReasoning || energetic,
             // An explicit caller enablement keeps the caller's cadence.
             energeticEvery = if (energetic && !base.energeticReasoning) {
-                maxOf(base.energeticEvery.toLong(), 1L + (energeticOps - 1L) / ENERGETIC_OPS_PER_CHECK)
+                maxOf(base.energeticEvery.toLong(), 1L + (scan.energeticOps - 1L) / ENERGETIC_OPS_PER_CHECK)
                     .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             } else {
                 base.energeticEvery
