@@ -170,6 +170,9 @@ Read `klause-bench/README.md` before benchmarking. In short:
     shows a repeatable, broad win in a lab A/B across a representative panel. Otherwise it needs the owner's
     approval before it merges.
   - Only the owner gives approval. A session asks for it and never records it on its own.
+  - CI fails a PR over 100 net lines until it carries a label. `size-approved` records the owner's approval.
+    `size-evidence` is for a feature or `perf:` change whose PR body names the replaced code or the lab win; a
+    session may add it, and never to a fix.
 - Fix bugs at the broken invariant rather than layering special-case guards, duplicate checks or parallel
   fallback branches on top. Delete any guard, heuristic or path the fix supersedes in the same change.
 - Finish migrations instead of leaving two live implementations of the same layer. When a replacement
@@ -255,7 +258,7 @@ Read `klause-bench/README.md` before benchmarking. In short:
   them in `klause-evidence/campaigns/<name>/` beside the primary checkout (shared by all worktrees),
   promote reusable tools and fixtures into `klause-bench`, and delete bundles once their conclusions
   have landed.
-- Keep `.github` to build/release workflows and issue/PR templates; no campaign or benchmark jobs.
+- Keep `.github` to build, release and PR-check workflows and issue/PR templates; no campaign or benchmark jobs.
 
 ## Solver boundaries
 

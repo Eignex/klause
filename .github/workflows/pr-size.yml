@@ -1,0 +1,48 @@
+name: pr-size
+
+# Separate from the build so that a label change repeats only this count.
+on:
+  pull_request:
+    types: [ opened, synchronize, reopened, labeled, unlabeled ]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-size-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  size:
+    name: Check pull request size
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+      # The limit that .rules sets for the net Kotlin lines of a pull request outside tests.
+      LIMIT: 100
+    steps:
+      - name: Count net Kotlin lines
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files?per_page=100" \
+            --jq '.[] | [.additions, .deletions, .filename] | @tsv' > files.tsv
+          read -r code tests < <(awk -F'\t' '
+            $3 !~ /\.kts?$/ { next }
+            $3 ~ /\/src\/([A-Za-z0-9]*Test|test)\// { tests += $1 - $2; next }
+            { code += $1 - $2 }
+            END { print code + 0, tests + 0 }' files.tsv)
+          echo "Net Kotlin lines: $code outside tests, $tests in tests (limit $LIMIT outside tests)." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( code <= LIMIT )); then exit 0; fi
+          for label in $LABELS; do
+            case "$label" in
+              size-approved | size-evidence) echo "Over the limit, accepted by the label $label."; exit 0 ;;
+            esac
+          done
+          echo "::error::$code net Kotlin lines outside tests, over the limit of $LIMIT. See the size rule in .rules."
+          exit 1
