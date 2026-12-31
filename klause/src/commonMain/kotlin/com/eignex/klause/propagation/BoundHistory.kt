@@ -56,8 +56,8 @@ internal class BoundHistory private constructor(
 
     fun firstMoveAtOrAfter(v: Int, atTrail: Int): Int {
         val moves = boundMoves[v] ?: return -1
-        val first = partitionPoint(0, moves.size) { moves[it] < atTrail }
-        return if (first < moves.size) first else -1
+        if (moves.isEmpty() || moves[moves.size - 1] < atTrail) return -1
+        return partitionPoint(0, moves.size - 1) { moves[it] < atTrail }
     }
 
     // The number of `v`'s logged bound moves that came before its lower (`lower`) or upper bound reached `k`. The
