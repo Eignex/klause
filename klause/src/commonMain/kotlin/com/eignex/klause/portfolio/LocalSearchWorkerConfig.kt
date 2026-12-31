@@ -5,7 +5,6 @@ import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.FunctionalObjective
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -25,6 +24,8 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
+import com.eignex.klause.theory.completion.LeafRealCompletion
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
 // adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
@@ -165,7 +166,7 @@ internal data class LocalSearchWorkerConfig(
         definitionalSweep = sweep,
         perMoveInvariants = sweep != null && recipe.perMoveInvariants,
         completion = completion,
-    ).withTuning(localSearchTuning)
+    ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport)
 
     // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
     private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(

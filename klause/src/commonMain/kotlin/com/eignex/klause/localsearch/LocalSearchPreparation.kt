@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.concurrent.Mutex
@@ -24,7 +24,7 @@ internal class LocalSearchPreparation private constructor(
         problem: Problem,
         domains: Array<IntDomain>?,
         lock: Mutex = Mutex(),
-        selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+        selection: PreparedFactorProjections? = problem.attachedFactorProjections(),
     ) : this(
         problem, domains, lock, selection == null || selection.builtInScoring,
         { LocalSearchProblem.preparation(problem, domains, selection, it) },
@@ -37,7 +37,7 @@ internal class LocalSearchPreparation private constructor(
         if (domains == null) expected.isEmpty() else domains === expected || domains.contentEquals(expected)
 
     // The built-in ratchet appends one scorer over the same source factors and move domains.
-    fun withObjectiveBound(base: BakedProblem, overlay: LocalSearchModel): LocalSearchPreparation? {
+    fun withObjectiveBound(base: Problem, overlay: LocalSearchModel): LocalSearchPreparation? {
         if (problem !== base || !matchesDomains(overlay.domains) || !shareable ||
             overlay.selection?.builtInScoring == false
         ) return null

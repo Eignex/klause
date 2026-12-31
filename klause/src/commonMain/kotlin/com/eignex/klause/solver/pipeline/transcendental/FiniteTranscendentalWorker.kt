@@ -5,8 +5,6 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.engine.mapResults
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -27,6 +25,8 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition

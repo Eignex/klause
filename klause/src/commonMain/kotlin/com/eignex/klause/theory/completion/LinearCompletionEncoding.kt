@@ -1,4 +1,4 @@
-package com.eignex.klause.localsearch
+package com.eignex.klause.theory.completion
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem

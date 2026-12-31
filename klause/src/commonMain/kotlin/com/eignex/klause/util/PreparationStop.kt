@@ -28,3 +28,13 @@ private class EncodingPreparationCancellation(private val parent: ExecutionContr
     override val accounting get() = parent.accounting
     override val admission get() = admissionFrom(parent)
 }
+
+// Runs a nested preparation inside this one, pausing after each of its steps. Inline, so it adds no frame to resume.
+internal suspend inline fun <T, R : Any> SequenceScope<T?>.prepared(steps: Sequence<R?>): R {
+    var result: R? = null
+    for (next in steps) {
+        if (next != null) result = next
+        yield(null)
+    }
+    return checkNotNull(result)
+}

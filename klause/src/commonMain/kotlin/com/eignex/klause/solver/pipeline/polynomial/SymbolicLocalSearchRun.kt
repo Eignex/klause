@@ -3,11 +3,10 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.mapResults
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.portfolio.LocalSearchArm
@@ -21,6 +20,8 @@ import com.eignex.klause.solver.execution.withSourceWitness
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
@@ -140,7 +141,7 @@ internal fun SymbolicLocalSearchModel.searchEngine(
     optimizing,
     preferNonlinear = true,
     linearObjective = !optimizing || linearObjective != null,
-)).chargingProposalsTo(guideWork).engine(model, completion, tuning)
+)).chargingProposalsTo(guideWork).engine(model, completion, tuning, LpContinuousLocalSupport)
 
 // The controls of a search over this model. An integer pinned beyond a machine word has no finite column to assume.
 internal fun SymbolicLocalSearchModel.searchParams(

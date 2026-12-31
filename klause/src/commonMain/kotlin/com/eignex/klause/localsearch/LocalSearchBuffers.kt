@@ -1,9 +1,9 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.prepared
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.paused
+import com.eignex.klause.util.prepared
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntSwapSet
 import com.eignex.util.collections.cooperative.prepareIntSwapSet

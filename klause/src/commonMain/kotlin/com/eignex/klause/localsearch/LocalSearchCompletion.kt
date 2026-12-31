@@ -6,14 +6,18 @@ import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.lpWorkToMoves
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.search.ResumableCandidateCompletion
+import com.eignex.klause.solver.search.after
 import com.eignex.klause.solver.validation.DiscreteFloatRows
+import com.eignex.klause.solver.validation.decide
 import com.eignex.klause.stats.CompletionRefutationStage
 import com.eignex.klause.stats.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.WorkStep
-import com.eignex.klause.util.counting
 import com.eignex.util.numbers.saturatedAdd
 
 // An exact rational completion need not have a zero-violation floating representation.
@@ -137,23 +141,6 @@ private fun LocalSearchEngine.completeCandidate(
     val completed = completer?.complete(candidate, cancellation) ?: preliminary
     if (completed !is Completion.Witness || discreteFloatRows == null) return completed
     return discreteFloatRows.decide(completed.sample, cancellation).after(completed.work)
-}
-
-// The verdict of the binary64 rows over discrete columns on `candidate`, whose reals they leave open.
-internal fun DiscreteFloatRows.decide(candidate: Sample, cancellation: ExecutionControl): Completion {
-    var work = 0L
-    val violated = violatedBy(candidate, cancellation.counting { work += it })
-    return when {
-        violated == null -> Completion.Undecided(work)
-        violated.isEmpty() -> Completion.Witness(candidate, work)
-        else -> Completion.Refuted(violated, work)
-    }
-}
-
-internal fun Completion.after(earlier: Long): Completion = if (earlier == 0L) this else when (this) {
-    is Completion.Witness -> Completion.Witness(sample, earlier + work)
-    is Completion.Refuted -> Completion.Refuted(factors, earlier + work)
-    is Completion.Undecided -> Completion.Undecided(earlier + work)
 }
 
 // Continue from the completion's exact point rather than the search's floating-point guess. Returns whether the walk

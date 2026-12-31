@@ -1204,10 +1204,6 @@ abstract fun interface com.eignex.klause.ir/IntConsumer { // com.eignex.klause.i
     abstract fun accept(kotlin/Long) // com.eignex.klause.ir/IntConsumer.accept|accept(kotlin.Long){}[0]
 }
 
-abstract fun interface com.eignex.klause.localsearch/CandidateCompletion { // com.eignex.klause.localsearch/CandidateCompletion|null[0]
-    abstract fun complete(com.eignex.klause.solution/Sample, com.eignex.klause.util/ExecutionControl): com.eignex.klause.localsearch/Completion // com.eignex.klause.localsearch/CandidateCompletion.complete|complete(com.eignex.klause.solution.Sample;com.eignex.klause.util.ExecutionControl){}[0]
-}
-
 abstract fun interface com.eignex.klause.localsearch/ScoringProjectionProvider { // com.eignex.klause.localsearch/ScoringProjectionProvider|null[0]
     abstract fun select(com.eignex.klause.ir/Factor): com.eignex.klause.localsearch/ScoringProjection? // com.eignex.klause.localsearch/ScoringProjectionProvider.select|select(com.eignex.klause.ir.Factor){}[0]
 }
@@ -1262,6 +1258,10 @@ abstract fun interface com.eignex.klause.solver.search/BooleanBranching { // com
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/BooleanBranching.None.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.search/BooleanBranching.None.toString|toString(){}[0]
     }
+}
+
+abstract fun interface com.eignex.klause.solver.search/CandidateCompletion { // com.eignex.klause.solver.search/CandidateCompletion|null[0]
+    abstract fun complete(com.eignex.klause.solution/Sample, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.search/Completion // com.eignex.klause.solver.search/CandidateCompletion.complete|complete(com.eignex.klause.solution.Sample;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 abstract fun interface com.eignex.klause.solver.search/SearchCandidateHints { // com.eignex.klause.solver.search/SearchCandidateHints|null[0]
@@ -4064,36 +4064,6 @@ sealed interface com.eignex.klause.localsearch/AspirationCriterion { // com.eign
     }
 }
 
-sealed interface com.eignex.klause.localsearch/Completion { // com.eignex.klause.localsearch/Completion|null[0]
-    abstract val work // com.eignex.klause.localsearch/Completion.work|{}work[0]
-        abstract fun <get-work>(): kotlin/Long // com.eignex.klause.localsearch/Completion.work.<get-work>|<get-work>(){}[0]
-
-    final class Refuted : com.eignex.klause.localsearch/Completion { // com.eignex.klause.localsearch/Completion.Refuted|null[0]
-        constructor <init>(kotlin/IntArray = ..., kotlin/Long = ...) // com.eignex.klause.localsearch/Completion.Refuted.<init>|<init>(kotlin.IntArray;kotlin.Long){}[0]
-
-        final val factors // com.eignex.klause.localsearch/Completion.Refuted.factors|{}factors[0]
-            final fun <get-factors>(): kotlin/IntArray // com.eignex.klause.localsearch/Completion.Refuted.factors.<get-factors>|<get-factors>(){}[0]
-        final val work // com.eignex.klause.localsearch/Completion.Refuted.work|{}work[0]
-            final fun <get-work>(): kotlin/Long // com.eignex.klause.localsearch/Completion.Refuted.work.<get-work>|<get-work>(){}[0]
-    }
-
-    final class Undecided : com.eignex.klause.localsearch/Completion { // com.eignex.klause.localsearch/Completion.Undecided|null[0]
-        constructor <init>(kotlin/Long = ...) // com.eignex.klause.localsearch/Completion.Undecided.<init>|<init>(kotlin.Long){}[0]
-
-        final val work // com.eignex.klause.localsearch/Completion.Undecided.work|{}work[0]
-            final fun <get-work>(): kotlin/Long // com.eignex.klause.localsearch/Completion.Undecided.work.<get-work>|<get-work>(){}[0]
-    }
-
-    final class Witness : com.eignex.klause.localsearch/Completion { // com.eignex.klause.localsearch/Completion.Witness|null[0]
-        constructor <init>(com.eignex.klause.solution/Sample, kotlin/Long = ...) // com.eignex.klause.localsearch/Completion.Witness.<init>|<init>(com.eignex.klause.solution.Sample;kotlin.Long){}[0]
-
-        final val sample // com.eignex.klause.localsearch/Completion.Witness.sample|{}sample[0]
-            final fun <get-sample>(): com.eignex.klause.solution/Sample // com.eignex.klause.localsearch/Completion.Witness.sample.<get-sample>|<get-sample>(){}[0]
-        final val work // com.eignex.klause.localsearch/Completion.Witness.work|{}work[0]
-            final fun <get-work>(): kotlin/Long // com.eignex.klause.localsearch/Completion.Witness.work.<get-work>|<get-work>(){}[0]
-    }
-}
-
 sealed interface com.eignex.klause.localsearch/CostShaping { // com.eignex.klause.localsearch/CostShaping|null[0]
     abstract val feasibilityGated // com.eignex.klause.localsearch/CostShaping.feasibilityGated|{}feasibilityGated[0]
         abstract fun <get-feasibilityGated>(): kotlin/Boolean // com.eignex.klause.localsearch/CostShaping.feasibilityGated.<get-feasibilityGated>|<get-feasibilityGated>(){}[0]
@@ -5402,6 +5372,36 @@ sealed interface com.eignex.klause.solver.search/BooleanSearchResult { // com.ei
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.search/BooleanSearchResult.Indeterminate.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/BooleanSearchResult.Indeterminate.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.search/BooleanSearchResult.Indeterminate.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.eignex.klause.solver.search/Completion { // com.eignex.klause.solver.search/Completion|null[0]
+    abstract val work // com.eignex.klause.solver.search/Completion.work|{}work[0]
+        abstract fun <get-work>(): kotlin/Long // com.eignex.klause.solver.search/Completion.work.<get-work>|<get-work>(){}[0]
+
+    final class Refuted : com.eignex.klause.solver.search/Completion { // com.eignex.klause.solver.search/Completion.Refuted|null[0]
+        constructor <init>(kotlin/IntArray = ..., kotlin/Long = ...) // com.eignex.klause.solver.search/Completion.Refuted.<init>|<init>(kotlin.IntArray;kotlin.Long){}[0]
+
+        final val factors // com.eignex.klause.solver.search/Completion.Refuted.factors|{}factors[0]
+            final fun <get-factors>(): kotlin/IntArray // com.eignex.klause.solver.search/Completion.Refuted.factors.<get-factors>|<get-factors>(){}[0]
+        final val work // com.eignex.klause.solver.search/Completion.Refuted.work|{}work[0]
+            final fun <get-work>(): kotlin/Long // com.eignex.klause.solver.search/Completion.Refuted.work.<get-work>|<get-work>(){}[0]
+    }
+
+    final class Undecided : com.eignex.klause.solver.search/Completion { // com.eignex.klause.solver.search/Completion.Undecided|null[0]
+        constructor <init>(kotlin/Long = ...) // com.eignex.klause.solver.search/Completion.Undecided.<init>|<init>(kotlin.Long){}[0]
+
+        final val work // com.eignex.klause.solver.search/Completion.Undecided.work|{}work[0]
+            final fun <get-work>(): kotlin/Long // com.eignex.klause.solver.search/Completion.Undecided.work.<get-work>|<get-work>(){}[0]
+    }
+
+    final class Witness : com.eignex.klause.solver.search/Completion { // com.eignex.klause.solver.search/Completion.Witness|null[0]
+        constructor <init>(com.eignex.klause.solution/Sample, kotlin/Long = ...) // com.eignex.klause.solver.search/Completion.Witness.<init>|<init>(com.eignex.klause.solution.Sample;kotlin.Long){}[0]
+
+        final val sample // com.eignex.klause.solver.search/Completion.Witness.sample|{}sample[0]
+            final fun <get-sample>(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.search/Completion.Witness.sample.<get-sample>|<get-sample>(){}[0]
+        final val work // com.eignex.klause.solver.search/Completion.Witness.work|{}work[0]
+            final fun <get-work>(): kotlin/Long // com.eignex.klause.solver.search/Completion.Witness.work.<get-work>|<get-work>(){}[0]
     }
 }
 
@@ -10483,10 +10483,10 @@ final class com.eignex.klause.localsearch/LocalSearchSession : com.eignex.klause
 }
 
 final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.engine/ResumableOptimizer<com.eignex.klause.localsearch/LocalSearchParams>, com.eignex.klause.engine/ResumableSolver<com.eignex.klause.localsearch/LocalSearchParams> { // com.eignex.klause.localsearch/LocalSearchSolver|null[0]
-    constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy = ..., com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., com.eignex.klause.localsearch/RestartPolicy = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/CandidateCompletion? = ...) // com.eignex.klause.localsearch/LocalSearchSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;com.eignex.klause.localsearch.RestartPolicy;kotlin.Boolean;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Boolean;com.eignex.klause.localsearch.CandidateCompletion?){}[0]
+    constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy = ..., com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., com.eignex.klause.localsearch/RestartPolicy = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.search/CandidateCompletion? = ...) // com.eignex.klause.localsearch/LocalSearchSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;com.eignex.klause.localsearch.RestartPolicy;kotlin.Boolean;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Boolean;com.eignex.klause.solver.search.CandidateCompletion?){}[0]
 
     final val completion // com.eignex.klause.localsearch/LocalSearchSolver.completion|{}completion[0]
-        final fun <get-completion>(): com.eignex.klause.localsearch/CandidateCompletion? // com.eignex.klause.localsearch/LocalSearchSolver.completion.<get-completion>|<get-completion>(){}[0]
+        final fun <get-completion>(): com.eignex.klause.solver.search/CandidateCompletion? // com.eignex.klause.localsearch/LocalSearchSolver.completion.<get-completion>|<get-completion>(){}[0]
     final val definitionalSweep // com.eignex.klause.localsearch/LocalSearchSolver.definitionalSweep|{}definitionalSweep[0]
         final fun <get-definitionalSweep>(): com.eignex.klause.localsearch/DefinitionalSweep? // com.eignex.klause.localsearch/LocalSearchSolver.definitionalSweep.<get-definitionalSweep>|<get-definitionalSweep>(){}[0]
     final val greedyRepairOnRestart // com.eignex.klause.localsearch/LocalSearchSolver.greedyRepairOnRestart|{}greedyRepairOnRestart[0]
@@ -18699,6 +18699,7 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.theory.qflra/supports
 final fun (com.eignex.klause.ir/SearchHints).com.eignex.klause.backtrack/toBacktrackParams(kotlin/Int, kotlin/Int): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.backtrack/toBacktrackParams|toBacktrackParams@com.eignex.klause.ir.SearchHints(kotlin.Int;kotlin.Int){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.TranscendentalProblem(com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solution.Sample){}[0]
+final fun (com.eignex.klause.localsearch/LocalSearchSolver).com.eignex.klause.solver.pipeline/withContinuousSupport(): com.eignex.klause.localsearch/LocalSearchSolver // com.eignex.klause.solver.pipeline/withContinuousSupport|withContinuousSupport@com.eignex.klause.localsearch.LocalSearchSolver(){}[0]
 final fun (com.eignex.klause.localsearch/LocalSearchSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.localsearch.LocalSearchSolver.Companion(com.eignex.klause.compile.CompiledSchema){}[0]
 final fun (com.eignex.klause.localsearch/LocalSearchSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.ir/Problem): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.localsearch.LocalSearchSolver.Companion(com.eignex.klause.ir.Problem){}[0]
 final fun (com.eignex.klause.localsearch/LocalSearchSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.schema/VariableSchema): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.localsearch.LocalSearchSolver.Companion(com.eignex.klause.schema.VariableSchema){}[0]

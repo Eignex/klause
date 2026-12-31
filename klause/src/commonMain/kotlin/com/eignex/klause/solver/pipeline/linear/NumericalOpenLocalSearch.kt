@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -19,6 +19,7 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 
@@ -34,7 +35,7 @@ internal class NumericalOpenLocalSearch(
 ) {
     private fun engine(optimizing: Boolean) = LocalSearchCatalog.leadRecipe(
         model.problem, optimizing, preferNonlinear = nonlinear,
-    ).engine(model, completion, tuning)
+    ).engine(model, completion, tuning, LpContinuousLocalSupport)
 
     fun satisfy(): OpenTheoryResult {
         val result = engine(false).solve(params, warm = null)

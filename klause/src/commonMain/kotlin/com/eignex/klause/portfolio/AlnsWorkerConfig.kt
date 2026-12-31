@@ -7,7 +7,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.localsearch.CostShaping
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -36,6 +35,8 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
+import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 
@@ -104,7 +105,7 @@ internal data class AlnsWorkerConfig(
                 definitionalSweep = definitionalSweep,
                 perMoveInvariants = definitionalSweep != null,
                 completion = completion,
-            ).withTuning(localSearchTuning).apply {
+            ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport).apply {
                 engine.sharedRootLpPoint = matchedPools?.rootLpPoint
                 reuse(matchedPools?.localSearchProjection, matchedPools?.localSearchInvariants)
             },
@@ -191,7 +192,8 @@ internal data class AlnsWorkerConfig(
             problem,
             definitionalSweep = definitionalSweep,
             perMoveInvariants = definitionalSweep != null,
-        ).withTuning(localSearchTuning).apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
+        ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport)
+            .apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
         val scored = ScoredAlns(scorer, problem, definitionalSweep)
         val alns = Alns(
             inner = local,

@@ -10,6 +10,8 @@ import com.eignex.klause.localsearch.strategy.FeasibilityJump
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
 import kotlin.test.Test

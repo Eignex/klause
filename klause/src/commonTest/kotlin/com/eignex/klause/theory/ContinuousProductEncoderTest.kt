@@ -3,8 +3,6 @@ package com.eignex.klause.theory
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.lp.engine.LpVerdict
@@ -19,7 +17,9 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.Cancellation

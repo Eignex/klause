@@ -3,9 +3,6 @@ package com.eignex.klause.count
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
@@ -15,6 +12,9 @@ import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.theory.completion.LeafRealCompletion
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

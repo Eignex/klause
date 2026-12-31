@@ -1,4 +1,4 @@
-package com.eignex.klause.localsearch
+package com.eignex.klause.theory.completion
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -16,9 +16,14 @@ import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.lpWorkToMoves
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.search.HeldRealCompleter
+import com.eignex.klause.solver.search.ResumableCandidateCompletion
+import com.eignex.klause.solver.search.after
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.solver.validation.decide
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
@@ -50,7 +55,7 @@ internal class HeldRealCompletion(
     private val held: (ExecutionControl) -> IntArray?,
     private val encoders: PreparedFactorProjections = problem.selectedEncoderProjections(),
     private val lpContext: LpSolveContext? = null,
-) : ResumableCandidateCompletion, AutoCloseable {
+) : HeldRealCompleter {
     constructor(problem: Problem, held: IntArray) : this(problem, { held })
 
     private val discreteRows = DiscreteFloatRows(problem)
@@ -97,7 +102,7 @@ internal class HeldRealCompletion(
             nearestToCursor(candidate, heldReals, cancellation).after(work)
         }
 
-    fun nearestCompletion(): ResumableCandidateCompletion = object : ResumableCandidateCompletion {
+    override fun nearestCompletion(): ResumableCandidateCompletion = object : ResumableCandidateCompletion {
         override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
             nearest(candidate, cancellation)
 

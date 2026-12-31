@@ -3,8 +3,6 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.SourceIntDomains
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
@@ -24,6 +22,8 @@ import com.eignex.klause.solver.pipeline.linear.NumericalOpenLocalSearch
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.RealToleranceScope

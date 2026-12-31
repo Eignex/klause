@@ -23,6 +23,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.ContinuousLocalSupport
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.solver.search.SharedRootLpPoint
@@ -49,6 +51,7 @@ internal class LocalSearchEngine(
     completion: CandidateCompletion? = null,
     val tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     sharesStrategyWith: LocalSearchEngine? = null,
+    internal val continuousSupport: ContinuousLocalSupport? = null,
 ) {
     private val searchOwned: AtomicBoolean = sharesStrategyWith?.searchOwned ?: AtomicBoolean(false)
 
@@ -318,7 +321,9 @@ internal class LocalSearchEngine(
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
         val state = preparedValue(
-            LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared, tuning, checkpoint),
+            LocalSearchState.preparation(
+                model, Random(seed), effectiveAssumptions, prepared, tuning, checkpoint, continuousSupport,
+            ),
             params,
             checkpoint,
         )
@@ -493,7 +498,8 @@ internal class LocalSearchEngine(
     // Whether this engine completes the candidates of a run itself. Only a caller's score grades continuous columns
     // directly; any other run is declined unless its caller supplies a completion.
     internal fun completesByDefault(scorer: ObjectiveScorer?): Boolean =
-        completion == null && scorer != null && problem.numRealVars > 0
+        completion == null && continuousSupport?.supportsHeldCompletion == true &&
+            scorer != null && problem.numRealVars > 0
 
     // The ratchet is a linear row, so a strategy that optimizes only through it would sit still at feasibility.
     private fun requireScoreDescent(objective: Objective) {

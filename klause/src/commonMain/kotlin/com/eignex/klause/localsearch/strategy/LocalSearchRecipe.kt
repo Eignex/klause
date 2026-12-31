@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.strategy
 
-import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -11,6 +10,8 @@ import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.schedule.Schedule
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.ContinuousLocalSupport
 
 /**
  * A named local-search recipe: a [SourceDrivenStrategy], whose schedule carries the restart cadence, plus the
@@ -39,12 +40,14 @@ class LocalSearchRecipe(
         model: LocalSearchModel,
         completion: CandidateCompletion?,
         tuning: LocalSearchTuning,
+        continuousSupport: ContinuousLocalSupport? = null,
     ): LocalSearchEngine = LocalSearchEngine(
         model,
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
         completion = completion,
         tuning = tuning,
+        continuousSupport = continuousSupport,
     )
 
     // The same search over a finite problem.
@@ -52,12 +55,13 @@ class LocalSearchRecipe(
         problem: BakedProblem,
         completion: CandidateCompletion?,
         tuning: LocalSearchTuning,
+        continuousSupport: ContinuousLocalSupport? = null,
     ): LocalSearchSolver = LocalSearchSolver(
         problem,
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
         completion = completion,
-    ).withTuning(tuning)
+    ).withTuning(tuning).withContinuousSupport(continuousSupport)
 
     // One axis edit rewrites both strategies consistently.
     private inline fun mapStrategies(transform: (SourceDrivenStrategy) -> SourceDrivenStrategy): LocalSearchRecipe =

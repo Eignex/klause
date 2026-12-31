@@ -8,7 +8,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solver.search.ContinuousLocalSupport
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
@@ -80,12 +82,27 @@ class RealMovesTest {
         )
 
         for (problem in listOf(exact, tolerantReals(limited, DoubleArray(3), upper))) {
-            val state = at(problem, 0.0, 0.0, 0.0)
+            val state = at(problem, 0.0, 0.0, 0.0, continuousSupport = LpContinuousLocalSupport)
 
             val reached = proposed(state, support = intArrayOf(0), real = 0).maxOf { reals(state, it)[0] }
 
             assertEquals(6.0, reached, 1e-9)
         }
+    }
+
+    @Test
+    fun `a blocked column should fall back cleanly when no shift solver is attached`() {
+        val limited = arrayOf(row(LinearOp.LE, 0.0, 1.0, -1.0, -1.0))
+        val upper = doubleArrayOf(10.0, 3.0, 3.0)
+        val problem = Problem(
+            0, 0, emptyArray(), limited, numRealVars = 3, realLower = DoubleArray(3), realUpper = upper,
+        )
+        val state = at(problem, 0.0, 0.0, 0.0)
+
+        val moves = proposed(state, support = intArrayOf(0), real = 0)
+
+        assertTrue(moves.isNotEmpty())
+        assertTrue(moves.all { reals(state, it)[0] <= 3.0 + 1e-9 })
     }
 
     @Test
@@ -122,8 +139,14 @@ class RealMovesTest {
         return point
     }
 
-    private fun at(problem: Problem, vararg reals: Double): LocalSearchState {
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+    private fun at(
+        problem: Problem,
+        vararg reals: Double,
+        continuousSupport: ContinuousLocalSupport? = null,
+    ): LocalSearchState {
+        val state = LocalSearchState(
+            LocalSearchModel.open(problem), Random(1), LocalSearchTuning.DEFAULT, continuousSupport = continuousSupport,
+        )
         for (r in reals.indices) state.assignment.setReal(r, reals[r])
         state.recompute()
         return state

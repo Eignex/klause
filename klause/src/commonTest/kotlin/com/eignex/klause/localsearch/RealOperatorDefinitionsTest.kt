@@ -11,6 +11,8 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln

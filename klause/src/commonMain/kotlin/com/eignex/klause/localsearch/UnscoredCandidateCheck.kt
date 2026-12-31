@@ -8,12 +8,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
@@ -21,7 +23,7 @@ import com.eignex.util.collections.IntArrayList
 
 internal class UnscoredCandidateCheck(
     problem: Problem,
-    private val selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+    private val selection: PreparedFactorProjections? = problem.attachedFactorProjections(),
     enforcingPeers: Set<Int> = emptySet(),
 ) {
     private val factorIds = if (selection?.uniformExactScoring == true) emptyIntArray() else {

@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.util.paused
+import com.eignex.klause.util.prepared
 import com.eignex.util.collections.IntArrayDeque
 
 internal class PropagationBuffers(

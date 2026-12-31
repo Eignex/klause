@@ -4,6 +4,7 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -32,7 +33,7 @@ class LocalSearchModel private constructor(
     /** Whether random values are drawn near a column's current value rather than uniformly over its domain:
      *  set for domains whose endpoints a caller chose, where uniform draws land arbitrarily far out. */
     val anchoredSampling: Boolean,
-    internal val selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+    internal val selection: PreparedFactorProjections? = problem.attachedFactorProjections(),
 ) {
     internal fun openProjection(): LocalSearchProblem = selection?.let {
         LocalSearchProblem(problem, it, domains)

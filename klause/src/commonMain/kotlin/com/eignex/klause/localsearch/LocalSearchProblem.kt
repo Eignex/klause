@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.paused
@@ -107,7 +108,7 @@ class LocalSearchProblem private constructor(
         fun preparation(
             problem: Problem,
             domains: Array<IntDomain>?,
-            selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+            selection: PreparedFactorProjections? = problem.attachedFactorProjections(),
             batch: ExecutionControl = ExecutionControl.Never,
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
