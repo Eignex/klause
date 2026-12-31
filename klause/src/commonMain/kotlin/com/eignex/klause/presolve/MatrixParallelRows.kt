@@ -46,7 +46,7 @@ import kotlin.math.nextUp
 // by max-abs with positive leading coefficient. Under positive source feasibility tolerance, real/relaxed
 // rows stay purely in binary64 arithmetic without touching BigInt/BigFraction and preserve unscaled
 // feasibility tolerance envelopes.
-internal class MatrixParallelRows {
+internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
     private val cursor = MatrixChangeCursor()
     private var owner: MatrixChangeLog? = null
     private var pending: Batch? = null
@@ -149,6 +149,11 @@ internal class MatrixParallelRows {
                 clearIndices()
                 owner = log
             }
+            if (skipClauseOnly(matrix)) {
+                clearIndices()
+                matrix.syncCursor(cursor)
+                return MatrixPassResult.UNCHANGED
+            }
             val batch = pending ?: run {
                 val first = !cursor.hasVisitedSlots
                 val slots = matrix.drainChangedSlotIds(cursor, scan) ?: return MatrixPassResult.INTERRUPTED
@@ -170,6 +175,10 @@ internal class MatrixParallelRows {
             return MatrixPassResult(changed = changed, infeasible = matrix.infeasible)
         }
     }
+
+    private fun skipClauseOnly(matrix: PresolveMatrix): Boolean =
+        skipClauses && matrix.source.numBoolVars > 0 &&
+            matrix.liveRowCount == 0 && matrix.liveNonLinearCount == matrix.liveClauseCount
 
     private fun indexBatch(matrix: PresolveMatrix, batch: Batch, scan: PresolveScan): Boolean {
         // Remove all obsolete duplicate keys before a replacement can match one of them.
@@ -383,6 +392,11 @@ internal class MatrixParallelRows {
             return indexMatrixRow(matrix, slot, row, scan)
         }
         val factor = matrix.factorOrNull(slot) ?: return true
+        // Clauses never enter linear buckets; when clause subsumption is active it handles exact duplicates.
+        if (skipClauses && factor is Clause && matrix.source.numBoolVars > 0) {
+            scan.charge(1L)
+            return true
+        }
         return indexNonLinearFactor(matrix, slot, factor, scan)
     }
 
