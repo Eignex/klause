@@ -30,6 +30,11 @@ import kotlin.coroutines.cancellation.CancellationException
 internal val SMT_CONTROL_COMMANDS =
     setOf("set-info", "set-option", "check-sat", "get-model", "get-objectives", "exit")
 
+internal inline fun <F, T : Any> ArrayList<F>.innermost(entry: (F) -> T?): T? {
+    for (i in lastIndex downTo 0) entry(this[i])?.let { return it }
+    return null
+}
+
 internal data class IncrementalCheckOutcome(
     val result: SmtSessionResult,
     val unsatCoreNames: List<String>? = null,
@@ -254,12 +259,12 @@ internal class SmtLibIncrementalBackend(
     private fun disableCurrentScope() {
         if (logicalDepth < disabledAtDepth) {
             disabledAtDepth = logicalDepth
-            if (disabledAtDepth == 0) releaseRootState()
+            // No pop can restore a backend disabled at the root.
+            if (disabledAtDepth == 0) resetTerms()
         }
     }
 
-    // Once disabled at depth 0, no pop can re-enable incremental mode before reset, so release clauses now.
-    private fun releaseRootState() {
+    private fun resetTerms() {
         termSession.reset()
         bitVectors.reset()
         arithmetic.reset()
@@ -274,9 +279,11 @@ internal class SmtLibIncrementalBackend(
         if (count <= 0) return
         if (isActive()) {
             termSession.push(count)
-            bitVectors.onPush(count)
-            arithmetic.onPush(count)
-            repeat(count) { frames.add(Frame()) }
+            repeat(count) {
+                bitVectors.pushFrame()
+                arithmetic.pushFrame()
+                frames.add(Frame())
+            }
         }
         logicalDepth += count
     }
@@ -302,8 +309,8 @@ internal class SmtLibIncrementalBackend(
 
     private fun popFrame() {
         val popped = frames.removeAt(frames.lastIndex)
-        bitVectors.onPop(1)
-        arithmetic.onPop(1)
+        bitVectors.popFrame()
+        arithmetic.popFrame()
         if (popped.datatypeNames.isNotEmpty()) {
             datatypes.removeDeclared(popped.datatypeNames)
         }
@@ -317,10 +324,7 @@ internal class SmtLibIncrementalBackend(
     }
 
     fun onReset() {
-        termSession.reset()
-        bitVectors.reset()
-        arithmetic.reset()
-        realFunctions.reset()
+        resetTerms()
         datatypes = SmtDatatypes(cancellation)
         termSortToSmtSort.clear()
         frames.clear()
@@ -1731,23 +1735,17 @@ internal class SmtLibIncrementalBackend(
         return maxDepth
     }
 
-    // The innermost frame's entry wins.
-    private inline fun <T : Any> innermost(entry: (Frame) -> T?): T? {
-        for (i in frames.lastIndex downTo 0) entry(frames[i])?.let { return it }
-        return null
-    }
+    private fun findDatatypeEpoch(key: String): Int? = frames.innermost { it.datatypeEpochs[key] }
 
-    private fun findDatatypeEpoch(key: String): Int? = innermost { it.datatypeEpochs[key] }
+    private fun findFreeSort(key: String): Pair<String, Int>? = frames.innermost { it.freeSorts[key] }
 
-    private fun findFreeSort(key: String): Pair<String, Int>? = innermost { it.freeSorts[key] }
+    private fun findSortAlias(key: String): SortAlias? = frames.innermost { it.sortAliases[key] }
 
-    private fun findSortAlias(key: String): SortAlias? = innermost { it.sortAliases[key] }
+    private fun findConstant(key: String): DeclaredConstant? = frames.innermost { it.constants[key] }
 
-    private fun findConstant(key: String): DeclaredConstant? = innermost { it.constants[key] }
+    private fun findFunction(key: String): DeclaredFunction? = frames.innermost { it.functions[key] }
 
-    private fun findFunction(key: String): DeclaredFunction? = innermost { it.functions[key] }
-
-    private fun findDefinition(key: String): FunDefinition? = innermost { it.definitions[key] }
+    private fun findDefinition(key: String): FunDefinition? = frames.innermost { it.definitions[key] }
 
     companion object {
         fun bail(reason: String? = null): Nothing = throw Bailout(reason)

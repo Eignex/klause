@@ -82,14 +82,12 @@ internal class SmtIncrementalArithmetic(
     private val remainders = IntegerDivision(".imod")
     private var nextAux = 0
 
-    fun onPush(count: Int) {
-        repeat(count) { frames.add(CacheFrame()) }
+    fun pushFrame() {
+        frames.add(CacheFrame())
     }
 
-    fun onPop(count: Int) {
-        repeat(count) {
-            if (frames.size > 1) frames.removeAt(frames.lastIndex)
-        }
+    fun popFrame() {
+        if (frames.size > 1) frames.removeAt(frames.lastIndex)
     }
 
     fun reset() {
@@ -97,7 +95,7 @@ internal class SmtIncrementalArithmetic(
         namedPowers.clear()
         rootFixedConstants.clear()
         frames.clear()
-        frames.add(CacheFrame())
+        pushFrame()
         divByZero.symbol = null
         modByZero.symbol = null
         realDivByZero.symbol = null
@@ -179,7 +177,7 @@ internal class SmtIncrementalArithmetic(
             return termSession.mul(reciprocal, num)
         }
         val key = pairKey(num.id, den.id)
-        innermost { it.varRealDiv[key] }?.let { return it }
+        frames.innermost { it.varRealDiv[key] }?.let { return it }
         val q = termSession.declareConst(".rdiv.${nextAux++}", SmtTermSort.Real)
         val prod = termSession.mulNonlinear(den, q)
         val zero = termSession.realConst(BigFraction.ZERO)
@@ -250,7 +248,7 @@ internal class SmtIncrementalArithmetic(
         if (x.sort != SmtTermSort.Real) bail()
         val c = resolveRootConstant(x)
         if (c != null) return termSession.intConst(c.floor().num)
-        innermost { it.toInt[x.id] }?.let { return it }
+        frames.innermost { it.toInt[x.id] }?.let { return it }
         val q = termSession.declareConst(".toint.${nextAux++}", SmtTermSort.Int)
         val qReal = termSession.toReal(q)
         val qPlus1 = termSession.add(listOf(qReal, termSession.realConst(BigFraction.ONE)))
@@ -449,7 +447,7 @@ internal class SmtIncrementalArithmetic(
             if (d == BIG_ONE) return a to termSession.intConst(BIG_ZERO)
             if (d == -BIG_ONE) return termSession.neg(a) to termSession.intConst(BIG_ZERO)
             val key = a.id to d
-            innermost { it.constDivMod[key] }?.let { return it }
+            frames.innermost { it.constDivMod[key] }?.let { return it }
             val q = termSession.declareConst(".idiv.${nextAux++}", SmtTermSort.Int)
             val r = termSession.declareBoundedIntConst(lower = BIG_ZERO, upper = d.abs() - BIG_ONE)
             val dqPlusR = termSession.add(listOf(termSession.mul(d, q), r))
@@ -460,7 +458,7 @@ internal class SmtIncrementalArithmetic(
         }
 
         val key = pairKey(a.id, b.id)
-        innermost { it.varDivMod[key] }?.let { return it }
+        frames.innermost { it.varDivMod[key] }?.let { return it }
         val q = quotients.of(a, b)
         val r = remainders.of(a, b)
         val prod = termSession.mulNonlinear(b, q)
@@ -504,12 +502,6 @@ internal class SmtIncrementalArithmetic(
         SmtTermSort.Real -> term
         SmtTermSort.Int -> termSession.toReal(term)
         else -> bail()
-    }
-
-    // The innermost frame's entry wins.
-    private inline fun <T : Any> innermost(entry: (CacheFrame) -> T?): T? {
-        for (i in frames.lastIndex downTo 0) entry(frames[i])?.let { return it }
-        return null
     }
 
     private fun pairKey(a: Int, b: Int): Long = (a.toLong() shl Int.SIZE_BITS) or (b.toLong() and LOW_INT_MASK)
