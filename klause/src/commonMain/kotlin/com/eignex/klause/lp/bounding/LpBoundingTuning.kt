@@ -37,6 +37,10 @@ internal data class LpBoundingTuning(
     // Node cut separation runs a few extra LP re-solves, so the cut rung must earn more prunes to hold.
     val ladderCutCostWeight: Int = 3,
 
+    // The rung demotion stops at. A search whose node LPs carry its floor sets `BOUND`: a node without its LP has no
+    // floor of its own, so the proof stalls however few prunes a window shows.
+    val ladderFloor: LpEffort = LpEffort.OFF,
+
     // Node work budget. The minimum is a floor rather than an off switch: with a persistent basis a stopped solve is
     // progress the next node resumes from, and it still bounds.
     val minNodeWorkOps: Long = 10_000L,

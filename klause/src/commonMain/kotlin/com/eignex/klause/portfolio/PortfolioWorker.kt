@@ -85,6 +85,9 @@ class PortfolioWorker private constructor(
     internal var family: ArmFamily = if (withInstructions) ArmFamily.LocalSearch else ArmFamily.Backtrack
 
     internal var restartingSearch: Boolean = false
+
+    // Solves the LP at every node of a tree it never restarts, so its nodes and failures are LP progress.
+    internal var lpTree: Boolean = false
     internal var atomicOptimizationOpening: Boolean = false
 
     // Null outside a composed roster.
@@ -265,6 +268,7 @@ class PortfolioWorker private constructor(
             worker.companionRole = companionRole
             worker.family = family
             worker.restartingSearch = restartingSearch
+            worker.lpTree = lpTree
             worker.atomicOptimizationOpening = atomicOptimizationOpening
             worker.controlsObjectiveCutoff = controlsObjectiveCutoff
             worker.auxiliaryProof = auxiliaryProof
@@ -434,6 +438,7 @@ class PortfolioWorker private constructor(
                 wrapper.atomicOptimizationOpening = real.atomicOptimizationOpening
                 wrapper.controlsObjectiveCutoff = real.controlsObjectiveCutoff
                 wrapper.restartingSearch = real.restartingSearch
+                wrapper.lpTree = real.lpTree
                 wrapper.nativeProjection = real.nativeProjection
                 wrapper.sharedPropagationIndexes = real.sharedPropagationIndexes
                 wrapper.constructionNanos = real.constructionNanos

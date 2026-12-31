@@ -11,11 +11,6 @@ import kotlin.math.abs
 // the tolerances of the LP engine underneath. Integrality checks use `lpIntegralityTolerance` from
 // `lp.engine` directly.
 
-// A row holds at an LP point when its activity is within this of the bound, relative to the row's scale:
-// follows the LP engine's primal feasibility tolerance.
-internal fun bnbRowTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
-    feasibilityTolerance
-
 // Bound pruning slack in numerical mode: follows the LP engine's primal feasibility tolerance.
 internal fun bnbBoundPruningTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
     feasibilityTolerance

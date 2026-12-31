@@ -18,81 +18,6 @@ internal sealed interface BnbClaimResult {
     data class Terminated(val terminal: BnbTerminal) : BnbClaimResult
 }
 
-// Structural LP column-layout identity for sharing one `BnbSharedTree` safely across parallel workers.
-// Two adapters may steal nodes from the same tree only when every column index refers to the same variable,
-// polarity, and arithmetic mode.
-internal class BnbTreeLayoutKey(
-    val numColumns: Int,
-    val numericalMode: Boolean,
-    val satisfactionOnly: Boolean,
-    private val colVarId: IntArray,
-    private val colIsBool: BooleanArray,
-    private val colRealId: IntArray,
-    private val colRealSign: IntArray,
-) {
-    private val cachedHash: Int = run {
-        var h = numColumns
-        h = 31 * h + if (numericalMode) 1 else 0
-        h = 31 * h + if (satisfactionOnly) 1 else 0
-        h = 31 * h + colVarId.contentHashCode()
-        h = 31 * h + colIsBool.contentHashCode()
-        h = 31 * h + colRealId.contentHashCode()
-        h = 31 * h + colRealSign.contentHashCode()
-        h
-    }
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is BnbTreeLayoutKey) return false
-        return cachedHash == other.cachedHash &&
-            numColumns == other.numColumns &&
-            numericalMode == other.numericalMode &&
-            satisfactionOnly == other.satisfactionOnly &&
-            colVarId.contentEquals(other.colVarId) &&
-            colIsBool.contentEquals(other.colIsBool) &&
-            colRealId.contentEquals(other.colRealId) &&
-            colRealSign.contentEquals(other.colRealSign)
-    }
-
-    override fun hashCode(): Int = cachedHash
-}
-
-// Per-portfolio registry mapping compatible LP column layouts to a single work-stealing `BnbSharedTree`.
-// Trees are scoped to one portfolio invocation via `beginInvocation`/`endInvocation` so a cancelled run's
-// terminal state never leaks into a subsequent invocation of the same portfolio.
-internal class SharedBnbTrees(private val lock: Mutex = Mutex(true)) {
-    private class Entry(val key: BnbTreeLayoutKey, val tree: BnbSharedTree)
-
-    private var generation: Long = 0L
-    private val entries = ArrayList<Entry>()
-
-    fun beginInvocation(): Long = lock.guarded {
-        entries.clear()
-        ++generation
-    }
-
-    fun endInvocation(token: Long) = lock.guarded {
-        if (generation == token) {
-            entries.clear()
-        }
-    }
-
-    fun getOrCreate(key: BnbTreeLayoutKey, config: BnbConfig): BnbSharedTree = lock.guarded {
-        for (entry in entries) {
-            if (entry.key == key) return@guarded entry.tree
-        }
-        val created = BnbSharedTree(
-            dfsTieBreak = config.dfsTieBreak,
-            reliabilityThreshold = config.reliabilityThreshold,
-            integralityTolerance = config.integralityTolerance,
-            boundPruningTolerance = config.boundPruningTolerance,
-            concurrent = true,
-        )
-        entries.add(Entry(key, created))
-        created
-    }
-}
-
 // Work-stealing branch-and-bound coordinator shared by one or more `BnbEngine` workers.
 //
 // In single-threaded mode (`concurrent = false`), `lock` is a zero-cost `NoopMutex`, preserving exact
@@ -164,9 +89,6 @@ internal class BnbSharedTree(
     private var _exactIncumbentObjective: BigFraction? = null
     private var _incumbentWitness: Any? = null
     private var _terminal: BnbTerminal? = null
-
-    private val sharedRootBounds = ArrayList<Pair<Int, BnbBoundChange>>()
-    private val sharedGlobalCuts = ArrayList<Pair<Int, Any>>()
 
     val incumbentObjective: Double get() = lock.guarded { _incumbentObjective }
     val exactIncumbentObjective: BigFraction? get() = lock.guarded { _exactIncumbentObjective }
@@ -387,31 +309,6 @@ internal class BnbSharedTree(
         return prunedNodes.size
     }
 
-    fun pruneWhere(
-        predicate: (BnbNode) -> Boolean,
-        cutoffOnPrune: BnbCutoffInfo? = null,
-        onPruned: (BnbNode) -> Unit,
-    ): Int {
-        val prunedNodes = ArrayList<BnbNode>()
-        lock.guarded {
-            tree.pruneWhere(predicate) { node ->
-                prunedNodes.add(node)
-            }
-            if (prunedNodes.isNotEmpty() && cutoffOnPrune != null) {
-                recordExternalPruneLocked(cutoffOnPrune)
-            }
-        }
-        for (node in prunedNodes) onPruned(node)
-        return prunedNodes.size
-    }
-
-    fun raiseOpenDualBounds(floor: Double, exactFloor: BigFraction?, slot: WorkerSlot): Boolean = lock.guarded {
-        var changed = tree.raiseOpenDualBounds(floor, exactFloor)
-        val plunge = slot.plungeNode
-        if (plunge != null && plunge.raiseDualBound(floor, exactFloor)) changed = true
-        changed
-    }
-
     fun recordExternalPrune(info: BnbCutoffInfo) = lock.guarded {
         recordExternalPruneLocked(info)
     }
@@ -584,18 +481,6 @@ internal class BnbSharedTree(
         result
     }
 
-    fun finishRootInfeasible(adapter: BnbNodeAdapter): BnbTerminal {
-        val cutoffInfo = effectiveCutoffInfo(adapter)
-        return lock.guarded {
-            _terminal?.let { return@guarded it }
-            if (cutoffInfo.externalTighter) {
-                recordExternalPruneLocked(cutoffInfo)
-            }
-            clearOpenFrontierLocked()
-            finishExhaustedLocked(adapter, cutoffInfo)
-        }
-    }
-
     fun finishExhausted(adapter: BnbNodeAdapter): BnbTerminal {
         val cutoffInfo = if (adapter.mayDependOnExternalCutoff()) effectiveCutoffInfo(adapter) else null
         return lock.guarded {
@@ -686,26 +571,6 @@ internal class BnbSharedTree(
             }
         }
     }
-
-    fun publishRootBounds(originSlotId: Int, bounds: List<BnbBoundChange>) {
-        if (bounds.isEmpty()) return
-        lock.guarded {
-            for (b in bounds) sharedRootBounds.add(originSlotId to b)
-        }
-    }
-
-    fun drainRootBounds(fromIndex: Int, excludeSlotId: Int): Pair<List<BnbBoundChange>, Int> =
-        drain(sharedRootBounds, fromIndex, excludeSlotId)
-
-    fun publishGlobalCuts(originSlotId: Int, rows: List<Any>) {
-        if (rows.isEmpty()) return
-        lock.guarded {
-            for (r in rows) sharedGlobalCuts.add(originSlotId to r)
-        }
-    }
-
-    fun drainGlobalCuts(fromIndex: Int, excludeSlotId: Int): Pair<List<Any>, Int> =
-        drain(sharedGlobalCuts, fromIndex, excludeSlotId)
 
     private fun <T> drain(published: List<Pair<Int, T>>, from: Int, excludeSlotId: Int): Pair<List<T>, Int> =
         lock.guarded {

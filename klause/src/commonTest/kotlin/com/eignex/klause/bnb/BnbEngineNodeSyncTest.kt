@@ -142,7 +142,6 @@ class BnbEngineNodeSyncTest {
             val stopAfterPop = ExecutionControl { driver.solver.state.depth == 0 }
             assertNull(driver.syncTo(childB, stop = stopAfterPop))
             assertEquals(0, driver.solver.state.depth)
-            assertEquals(1, driver.syncedPathSize)
 
             driver.assertOptimum(-1.0, descendantA, warm = null)
         }

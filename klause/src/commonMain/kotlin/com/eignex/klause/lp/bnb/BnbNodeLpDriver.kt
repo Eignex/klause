@@ -9,9 +9,7 @@ import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.bnb.BnbProbeSide
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.lp.LpStatsSink
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
@@ -19,12 +17,10 @@ import com.eignex.klause.lp.engine.FloatLpRecession
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
-import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpLayoutRemap
-import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpProbeResult
 import com.eignex.klause.lp.engine.LpScopedRow
@@ -52,14 +48,6 @@ internal fun LpProbeResult.toBnbProbeResult(): BnbProbeResult = BnbProbeResult(
     down = BnbProbeSide(down.objective, down.infeasible, down.iterations),
     up = BnbProbeSide(up.objective, up.infeasible, up.iterations),
 )
-
-// Sizes a per-side strong-branching probe work allowance from the base LP's dimensions and nonzeros.
-internal fun computeProbeSideWorkLimit(model: LpModel, lpTuning: LpTuning): Long {
-    val extent = model.n.toLong() + model.m.toLong() + model.csc.colPtr[model.n].toLong()
-    val factor = lpTuning.bounding.sizeBudgetExtentFactor
-    val scaled = extent.coerceAtMost(Long.MAX_VALUE / factor) * factor
-    return scaled.coerceIn(lpTuning.bounding.initialNodeWorkOps, lpTuning.bounding.maxNodeWorkOps)
-}
 
 internal enum class NodeInfeasibleCheck {
     // The ray refutes the model even after any source tolerance slack, so the node can be pruned.
@@ -127,7 +115,6 @@ internal class BnbNodeLpDriver(
     private val localRowOrigins = MutableLongObjectMap<Any>()
     private val scopedOriginDepths = IntArrayList()
     private val scopedOriginIds = LongArrayList()
-    var onCompacted: ((LpLayoutRemap) -> Unit)? = null
 
     fun localRowOrigin(rowId: Long): Any? = localRowOrigins[rowId]
 
@@ -139,10 +126,8 @@ internal class BnbNodeLpDriver(
     var probeLpWork: Long = 0L
         private set
 
-    // How many nodes of the held path before the last `syncTo` (or `popToRoot`) remained standing.
+    // How many nodes of the held path before the last `syncTo` remained standing.
     val lastSharedNodes: Int get() = active.sharedNodes
-
-    val syncedPathSize: Int get() = active.held.size
 
     // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
     // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
@@ -467,22 +452,6 @@ internal class BnbNodeLpDriver(
         )
     }
 
-    // Solve the currently synced node LP once with route/stats accounting (used by root/node cut re-solves).
-    fun solveCurrentFloatWithStats(
-        node: BnbNode,
-        warm: Basis?,
-        route: LpRoute,
-        stop: ExecutionControl,
-        stats: LpStatsSink,
-        pause: (() -> Boolean)? = null,
-    ): NodeLpSolveOutcome {
-        stats.observeSolve()
-        val (term, floatRes) = solveCurrentFloat(node, warm, stop, pause = pause)
-        val metrics = solver.lastMetrics
-        stats.observeEngineCost(route, metrics)
-        return NodeLpSolveOutcome(term, floatRes, metrics.pivots, paused = hasPendingFloat(node))
-    }
-
     fun floatRayRefutes(stop: ExecutionControl, rowSlack: DoubleArray? = null): Boolean =
         if (rowSlack == null) solver.floatRayRefutes(stop) else solver.floatRayRefutes(stop, rowSlack)
 
@@ -493,16 +462,6 @@ internal class BnbNodeLpDriver(
         if (solver.floatRayRefutes(stop, rowSlack)) return NodeInfeasibleCheck.REFUTED
         if (!stop() && solver.floatRayRefutes(stop)) return NodeInfeasibleCheck.UNWIDENED_REFUTED
         return NodeInfeasibleCheck.UNREFUTED
-    }
-
-    fun certifyContradiction(workingModel: LpModel?, stop: ExecutionControl): CertifiedLpResult? {
-        if (workingModel == null || stop()) return null
-        val certified = solver.solve(
-            warm = null,
-            token = stop,
-            claim = LpClaim.CONTRADICTION,
-        )
-        return certified?.takeIf { it.farkasRay != null || it.rationalConflict != null }
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
@@ -637,7 +596,6 @@ internal class BnbNodeLpDriver(
     private fun compactRows(stop: ExecutionControl): Boolean {
         val remap = LpLayoutRemap(solver.state.model.n, solver.state.rows)
         if (!solver.compact(remap, stop)) return false
-        if (!remap.unchanged) onCompacted?.invoke(remap)
         return true
     }
 
@@ -649,51 +607,6 @@ internal class BnbNodeLpDriver(
             scopedOriginIds.removeAtSwap(last)
             localRowOrigins.remove(id)
         }
-    }
-
-    // Append globally valid rows permanently to the base LP without altering the active node scope.
-    // Returns false when paused mid-LP, stopped, or when row capacity declines the batch.
-    fun appendGlobalRows(rows: List<LpScopedRow>, stop: ExecutionControl): Boolean {
-        if (rows.isEmpty()) return true
-        if (solver.floatPaused || stop()) return false
-        val appended = solver.append(emptyList(), rows, scoped = false, token = stop)
-        if (appended) {
-            forgetLiveBasis()
-        }
-        return appended
-    }
-
-    // Re-solve the root LP at depth 0 after level-0 bound tightenings or newly appended global cuts.
-    fun solveRootFloat(stop: ExecutionControl, stats: LpStatsSink): NodeLpSolveOutcome {
-        if (solver.floatPaused || stop() || solver.state.depth != 0) {
-            return NodeLpSolveOutcome(null, null, 0)
-        }
-        clearPendingFloat()
-        forgetLiveBasis()
-        consecutiveUnwidenedRefuted = 0
-        stats.observeSolve()
-        val attempt = solver.solveFloat(warm = null, token = stop)
-        val metrics = solver.lastMetrics
-        stats.observeEngineCost(LpRoute.ROOT, metrics)
-        lastFloatRecession = attempt?.first?.floatRecession
-        val term = solver.lastFloatTermination
-        liveBasisReusable = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-            term == LpFloatTermination.INFEASIBLE_CANDIDATE
-        return NodeLpSolveOutcome(term, attempt?.second, metrics.pivots)
-    }
-
-    // Pop the LP back to depth 0 while keeping any depth-0 root entry in the held path.
-    fun popToRoot(stop: ExecutionControl): Boolean {
-        if (solver.floatPaused || stop()) return false
-        if (solver.state.depth > 0) {
-            if (!solver.pop(0, stop)) return false
-            popOriginsAbove(0)
-        }
-        active.retainRoot()
-        forgetLiveBasis()
-        consecutiveUnwidenedRefuted = 0
-        clearPendingFloat()
-        return true
     }
 
     fun forgetLiveBasis() {
@@ -730,7 +643,6 @@ internal class BnbNodeLpDriver(
     }
 
     override fun close() {
-        onCompacted = null
         active.clear()
         lastSolvedNode = null
         consecutiveUnwidenedRefuted = 0

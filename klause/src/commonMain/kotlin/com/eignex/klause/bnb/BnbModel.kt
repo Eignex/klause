@@ -360,19 +360,6 @@ internal fun cancelledNodeLp(iterations: Int, paused: Boolean = false) = BnbNode
     iterations = iterations,
 )
 
-// A node whose LP settled nothing: it keeps `bound` and goes on to branch, from `primal` when the solve left a point.
-internal fun BnbNode.fallbackNodeLp(iterations: Int, primal: DoubleArray?, bound: Double = dualBound) =
-    BnbNodeLpResult.Optimal(
-        objective = bound,
-        certifiedBound = bound,
-        exactBound = exactDualBound,
-        primal = primal ?: DoubleArray(0),
-        duals = DoubleArray(0),
-        basis = null,
-        iterations = iterations,
-        isFallback = true,
-    )
-
 internal sealed interface BnbIncumbentCheck {
     data class Feasible(
         val objective: Double,
@@ -428,7 +415,6 @@ internal data class BnbConfig(
     val plungeLimit: Int = 16,
     val preIncumbentPlungeLimit: Int = plungeLimit,
     val preserveInitialPlunge: Boolean = false,
-    val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,
     val integralityTolerance: Double = 0.0,
@@ -455,10 +441,6 @@ internal class BnbStats {
     var probeDecisions: Long = 0L
     var fallbackDecisions: Long = 0L
     var adapterDecisions: Long = 0L
-    var restarts: Long = 0L
-    var inRootRestarts: Long = 0L
-    var inRootProbeFixings: Long = 0L
-    var inRootCutsAdded: Long = 0L
     var nodesStolen: Long = 0L
     var peakOpenNodes: Long = 0L
     var maxDepth: Int = 0
@@ -481,10 +463,6 @@ internal class BnbStats {
         probeDecisions += other.probeDecisions
         fallbackDecisions += other.fallbackDecisions
         adapterDecisions += other.adapterDecisions
-        restarts += other.restarts
-        inRootRestarts += other.inRootRestarts
-        inRootProbeFixings += other.inRootProbeFixings
-        inRootCutsAdded += other.inRootCutsAdded
         nodesStolen += other.nodesStolen
         if (other.peakOpenNodes > peakOpenNodes) peakOpenNodes = other.peakOpenNodes
         if (other.maxDepth > maxDepth) maxDepth = other.maxDepth
@@ -508,9 +486,6 @@ internal class BnbStats {
         "bnbPrunedInfeasible" to prunedByInfeasibility,
         "bnbPrunedPropagation" to prunedByPropagation,
         "bnbPrunedCutoff" to prunedByCutoffBeforeSolve,
-        "bnbInRootRestarts" to inRootRestarts,
-        "bnbInRootProbeFixings" to inRootProbeFixings,
-        "bnbInRootCutsAdded" to inRootCutsAdded,
         "bnbNodesStolen" to nodesStolen,
         "bnbPeakOpenNodes" to peakOpenNodes,
     )
@@ -519,25 +494,17 @@ internal class BnbStats {
         rootCutRounds: Long = 0L,
         rootCutsAdded: Long = 0L,
         base: SearchStats = SearchStats(),
-        includeBoundPrunesInFails: Boolean = false,
-        includeRestarts: Boolean = false,
         extraLearning: Map<String, Long> = emptyMap(),
     ): SearchStats {
-        val fails = prunedByInfeasibility + prunedByPropagation + if (includeBoundPrunesInFails) prunedByBound else 0L
+        val fails = prunedByInfeasibility + prunedByPropagation
         return base.copy(
             nodes = SumResult(nodesProcessed.toDouble()),
             fails = SumResult(fails.toDouble()),
-            restarts = if (includeRestarts) SumResult(restarts.toDouble()) else base.restarts,
             peakDepth = MaxResult(maxDepth.toDouble()),
             learning = base.learning + telemetry(rootCutRounds, rootCutsAdded) + extraLearning,
         )
     }
 }
-
-internal data class BnbInRootRestartOutcome(
-    val probeFixings: Int = 0,
-    val cutsAdded: Int = 0,
-)
 
 internal sealed interface BnbTerminal {
     data class Optimal(
@@ -663,37 +630,8 @@ internal sealed interface BnbNodeAdapter {
     // Called when a node is split into children.
     fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {}
 
-    // Called at restart boundaries to exchange global state (cuts, clauses, root bounds) at level 0.
-    fun onRestart(stop: ExecutionControl = ExecutionControl.Never) {}
-
-    // Full in-root restart: re-runs level-0 root propagation, bounded root probing, and additional root cuts.
-    fun onInRootRestart(stop: ExecutionControl = ExecutionControl.Never): BnbInRootRestartOutcome =
-        BnbInRootRestartOutcome().also { onRestart(stop) }
-
-    // Whether early search has learned clauses, bounds, cuts, or an incumbent worth reprocessing at root.
-    fun shouldTriggerInRootRestart(): Boolean = false
-
-    // Sync unconditional global bounds and cuts published directly to a shared parallel B&B tree.
-    fun syncFromSharedTree(shared: BnbSharedTree, slotId: Int, stop: ExecutionControl): Boolean = true
-
-    // Whether global level-0 state (e.g. imported clauses or bounds) proved the root infeasible.
-    fun isRootInfeasible(): Boolean = false
-
     // Whether peer clauses or bounds imported into this adapter may rely on the pool's standing cutoff.
     fun mayDependOnExternalCutoff(): Boolean = false
-
-    // Called once at the root node after its unconditional LP bound and root cuts are recorded,
-    // before reduced-cost fixing or branching, to import peer clauses at level 0.
-    fun importRootClauses(stop: ExecutionControl): BnbPropagationOutcome = BnbPropagationOutcome.Consistent()
-
-    // Whether learned level-0 fixings or imported root bounds are ready to prune open tree nodes.
-    fun hasPendingRootReprocess(): Boolean = false
-
-    // Whether `node` contradicts level-0 bounds currently standing at root (called after `onRestart`).
-    fun isNodeRefutedAtRoot(node: BnbNode): Boolean = false
-
-    // Reprocessed root LP dual bound computed during `onRestart`, or null when unchanged.
-    fun consumeRestartDualBound(): Pair<Double, BigFraction?>? = null
 
     // Attach the engine's pseudocost store so adapters performing custom splits (such as spatial
     // continuous branching) can read learned pseudocosts alongside the engine's discrete brancher.
@@ -714,25 +652,12 @@ internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult = solveNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
 
-    // Whether pending root cut rounds should pause the root node so the next slice can resume them
-    // with a fresh budget instead of abandoning root cuts after a long root LP or partial cut round.
-    fun deferRootCutsForNextSlice(): Boolean = false
-
     // Separate cuts at the root through `lp/cut` and re-solve warm-started.
     fun separateRootCuts(
         node: BnbNode,
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbNodeLpResult = initial
-
-    // Separate cuts at the root under the solve's `stop` and cooperative `sliceStop`, pausing to resume
-    // remaining rounds in the next slice when only `sliceStop` expires.
-    fun separateRootCuts(
-        node: BnbNode,
-        initial: BnbNodeLpResult.Optimal,
-        stop: ExecutionControl,
-        sliceStop: ExecutionControl,
-    ): BnbNodeLpResult = separateRootCuts(node, initial, sliceStop)
 
     // Separate node-local cuts (e.g. spatial tangent cuts) and re-solve warm-started.
     fun separateNodeCuts(

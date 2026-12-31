@@ -279,6 +279,15 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         return sum
     }
 
+    // The terms a column's combination under `ray` sums, by magnitude. A row's own column has none to cancel and counts
+    // against the largest multiplier of a normalized ray.
+    fun combinationSize(column: Int, ray: DoubleArray): Double {
+        if (column >= n) return 1.0
+        var size = 0.0
+        forEachInColumn(column) { row, a -> size += abs(ray[row] * a) }
+        return size
+    }
+
     // Each entry on a row of nonzero weight, with that weight and whether the coefficient's double is its exact value.
     private inline fun forEachWeighted(column: Int, weights: DoubleArray, action: (Double, Double, Boolean) -> Unit) {
         if (source != null) {

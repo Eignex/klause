@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SolutionGuided
-import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
@@ -17,10 +16,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -29,10 +26,9 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -127,7 +123,7 @@ class BacktrackWorkerConfigTest {
     }
 
     @Test
-    fun `lp default worker uses bnb on linear models and backtrack on models with cp globals`() {
+    fun `lp default worker runs an lp tree on linear models but not on models with cp globals`() {
         val linearProblem = intProblem(
             Linear.realInterval(
                 intVars = intArrayOf(0, 1, 2),
@@ -157,8 +153,8 @@ class BacktrackWorkerConfigTest {
             it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
         }
 
-        assertEquals("bnb", linearResult.stats.run.backend)
-        assertTrue(globalResult.stats.run.backend != "bnb")
+        assertTrue(linearWorker.lpTree)
+        assertFalse(globalWorker.lpTree)
         assertTrue(Contribution.Clause in globalWorker.sharing)
         assertTrue(Contribution.Clause in linearWorker.sharing)
         assertTrue(Contribution.Cut in linearWorker.sharing)
@@ -173,12 +169,13 @@ class BacktrackWorkerConfigTest {
     ).bake()
 
     @Test
-    fun `lp default and lp aggressive solve linear feasibility models through resumable bnb`() {
+    fun `lp default and lp aggressive solve linear feasibility models through a resumable lp tree`() {
         val problem = feasibleLinear()
         for (armLabel in listOf("lp-default", "lp-aggressive")) {
             val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
 
             val satResult = config.materializeAlone(problem, objective = null, allPools()).use { worker ->
+                assertTrue(worker.lpTree, armLabel)
                 val handle = assertNotNull(worker.newResumableSolve())
                 handle.use { h ->
                     var polls = 0
@@ -191,7 +188,6 @@ class BacktrackWorkerConfigTest {
                 }
             }
             val sat = assertIs<SolveResult.Sat>(satResult)
-            assertEquals("bnb", sat.stats.run.backend, armLabel)
             val sum = sat.assignment.ints.sum()
             assertTrue(2L * sum >= 3L && sum <= 4L, armLabel)
         }
@@ -212,38 +208,46 @@ class BacktrackWorkerConfigTest {
         }
     }
 
-    @OptIn(ExperimentalAtomicApi::class)
     @Test
-    fun `cancelled portfolio run resets shared bnb trees so next invocation solves cleanly`() {
+    fun `lp default and lp aggressive refute infeasible linear models through an lp tree`() {
         val problem = intProblem(
-            Array(6) { IntDomain(0, 1) },
-            Linear(intArrayOf(2, 2, 2, 2, 2, 2), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
         ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, -2L, -2L, -2L, -2L, -2L))
-        val pools = SharedPools(
-            clauses = null,
-            cuts = null,
-            bounds = null,
-            identity = ModelIdentity.of(problem, objective),
-            bnbTrees = SharedBnbTrees(),
-        )
-        val noCuts = LpConfig(overrides = mapOf(com.eignex.klause.lp.bounding.LpTechnique.CUTS to false))
-        val recipeA = BacktrackCatalog.byLabel("lp-default").editing { it.withLp(lpConfig = noCuts) }
-        val recipeB = BacktrackCatalog.byLabel("lp-aggressive").editing { it.withLp(lpConfig = noCuts) }
-        val workerA = BacktrackWorkerConfig(recipeA).materializeAlone(problem, objective, pools)
-        val workerB = BacktrackWorkerConfig(recipeB).materializeAlone(problem, objective, pools)
-        val portfolio = Portfolio.thompson(workers = listOf(workerA, workerB), lanes = 2).apply {
-            evidenceVerification = null
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+            val result = config.materializeAlone(problem, objective = null, allPools()).use {
+                assertTrue(it.lpTree, armLabel)
+                it.solve(ExecutionControl.Never)
+            }
+
+            assertIs<SolveResult.Unsat>(result)
         }
+    }
 
-        // First invocation cancels mid-B&B so the shared tree records Stopped.
-        val polls = AtomicInt(0)
-        val first = portfolio.minimize(ExecutionControl { polls.addAndFetch(1) > 4 })
-        assertTrue(first !is MinimizeResult.Optimal, "expected first invocation to stop before proving optimality")
+    @Test
+    fun `lp default and lp aggressive solve global and pure boolean models without an lp tree`() {
+        val globalProblem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
+        ).bake()
+        val pureSat = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        ).bake()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            for ((kind, problem) in listOf("global" to globalProblem, "pure boolean" to pureSat)) {
+                val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
 
-        // Second invocation on the same portfolio must start from a fresh shared tree and prove optimality.
-        val second = portfolio.minimize(ExecutionControl.Never)
-        val opt = assertIs<MinimizeResult.Optimal>(second)
-        assertEquals(-6.0, opt.objective, 1e-6)
+                val result = config.materializeAlone(problem, objective = null, allPools()).use {
+                    assertFalse(it.lpTree, "$armLabel $kind")
+                    it.solve(ExecutionControl.Never)
+                }
+
+                assertIs<SolveResult.Sat>(result, "$armLabel $kind")
+            }
+        }
     }
 }

@@ -1,68 +1,13 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.lp.bnb.withLpTolerances
-import com.eignex.klause.lp.bounding.LpBacktrackConfig
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class BnbEngineParallelTest {
     // Multi-constraint 0-1 packing MIP generating a non-trivial search tree for parallel stealing tests.
-    private fun multiNodePackingProblem(): Pair<BakedProblem, LinearObjective> {
-        val problem = intProblem(
-            Array(10) { IntDomain(0, 1) },
-            Linear(intArrayOf(2, 2, 2, 0, 0, 0, 0, 0, 0, 0), IntArray(10) { it }, LinearOp.LE, 3),
-            Linear(intArrayOf(0, 0, 2, 2, 2, 0, 0, 0, 0, 0), IntArray(10) { it }, LinearOp.LE, 3),
-            Linear(intArrayOf(0, 0, 0, 0, 2, 2, 2, 0, 0, 0), IntArray(10) { it }, LinearOp.LE, 3),
-            Linear(intArrayOf(0, 0, 0, 0, 0, 0, 2, 2, 2, 0), IntArray(10) { it }, LinearOp.LE, 3),
-            Linear(intArrayOf(2, 0, 0, 0, 0, 0, 0, 0, 2, 2), IntArray(10) { it }, LinearOp.LE, 3),
-            Linear(intArrayOf(3, 2, 2, 3, 2, 2, 3, 2, 2, 3), IntArray(10) { it }, LinearOp.LE, 11),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-5, -4, -5, -4, -5, -4, -5, -4, -5, -4))
-        return problem to objective
-    }
-
-    @Test
-    fun `single worker search with automatic in root restarts is deterministic across repeated runs`() {
-        val (problem, objective) = multiNodePackingProblem()
-        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
-        val tuning = BnbTuning.DEFAULT.copy(inRootRestartMinNodes = 4L, inRootRestartMaxCount = 2)
-        val bnbConfig = BnbConfig(inRootRestarts = true, tuning = tuning).withLpTolerances()
-
-        fun runOnce(): MinimizeResult.Optimal = FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = BacktrackParams(randomSeed = 7L, relaxation = LpBacktrackConfig(lpConfig = lpConfig)),
-            lpConfig = lpConfig,
-            solveContext = LpSolveContext.finite(true),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = bnbConfig,
-        ).use { search ->
-            assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-        }
-
-        val first = runOnce()
-        val second = runOnce()
-        assertEquals(first.objective, second.objective, 0.0)
-        assertEquals(first.assignment.ints.toList(), second.assignment.ints.toList())
-        assertEquals(first.objective, objective.evaluate(first.assignment), 1e-6)
-    }
-
     @Test
     fun `shared tree preserves external cutoff dependency when a different worker exhausts the frontier`() {
         val shared = BnbSharedTree(concurrent = true)
@@ -108,51 +53,5 @@ class BnbEngineParallelTest {
                 assertEquals(cutoff, exhausted.cutoff, 0.0)
             }
         }
-    }
-
-    @Test
-    fun `shared bnb trees registry shares compatible layouts and isolates distinct modes`() {
-        val registry = SharedBnbTrees()
-        val cfg = BnbConfig()
-        val keyA = BnbTreeLayoutKey(
-            numColumns = 2,
-            numericalMode = true,
-            satisfactionOnly = false,
-            colVarId = intArrayOf(0, 1),
-            colIsBool = booleanArrayOf(false, false),
-            colRealId = intArrayOf(-1, -1),
-            colRealSign = intArrayOf(0, 0),
-        )
-        val keySame = BnbTreeLayoutKey(
-            numColumns = 2,
-            numericalMode = true,
-            satisfactionOnly = false,
-            colVarId = intArrayOf(0, 1),
-            colIsBool = booleanArrayOf(false, false),
-            colRealId = intArrayOf(-1, -1),
-            colRealSign = intArrayOf(0, 0),
-        )
-        val keyExact = BnbTreeLayoutKey(
-            numColumns = 2,
-            numericalMode = false,
-            satisfactionOnly = false,
-            colVarId = intArrayOf(0, 1),
-            colIsBool = booleanArrayOf(false, false),
-            colRealId = intArrayOf(-1, -1),
-            colRealSign = intArrayOf(0, 0),
-        )
-        val keyPermuted = BnbTreeLayoutKey(
-            numColumns = 2,
-            numericalMode = true,
-            satisfactionOnly = false,
-            colVarId = intArrayOf(1, 0),
-            colIsBool = booleanArrayOf(false, false),
-            colRealId = intArrayOf(-1, -1),
-            colRealSign = intArrayOf(0, 0),
-        )
-        val treeA = registry.getOrCreate(keyA, cfg)
-        assertTrue(treeA === registry.getOrCreate(keySame, cfg))
-        assertTrue(treeA !== registry.getOrCreate(keyExact, cfg))
-        assertTrue(treeA !== registry.getOrCreate(keyPermuted, cfg))
     }
 }

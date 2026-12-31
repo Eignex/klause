@@ -49,6 +49,6 @@ class CliTuningOverrideTest {
         val smtOut = acceptedCli("--tune", "bnb.polish-max-rounds=6", smt.absolutePath)
         assertTrue("sat" in smtOut.lines(), smtOut)
 
-        refusedCli("--tune", "bnb.root-cut-slice-fraction=0.0", smt.absolutePath)
+        refusedCli("--tune", "bnb.polish-required-decrease=0.0", smt.absolutePath)
     }
 }

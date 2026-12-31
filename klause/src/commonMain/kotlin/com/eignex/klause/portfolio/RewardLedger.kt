@@ -134,7 +134,7 @@ internal val SEARCH_SIGNALS: Set<Signal> =
 
 // Branch-and-bound backends that do not populate CP root-fixing or glue-clause counters; unless a backend
 // actually emits those stats, grading it on them depresses its reward relative to pure-CP arms.
-private val NO_CP_DIAGNOSTIC_BACKENDS: Set<String> = setOf("bnb", "spatial-bnb")
+private val NO_CP_DIAGNOSTIC_BACKENDS: Set<String> = setOf("spatial-bnb")
 
 // Graded credit a search earns before it has a solution to show. Root fixings are the one progress no later search
 // undoes; counting the most the arm has shown keeps a re-seeded handle from earning the same fixings twice. Violation

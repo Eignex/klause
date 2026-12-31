@@ -215,14 +215,6 @@ class Portfolio(
 
     // The pool every arm shares, when it shares one; the same object reached through any worker.
     private val contributions = workers.firstNotNullOfOrNull { it.sharedPools?.contributions }
-    private val sharedBnbTrees = workers.mapNotNull { it.sharedPools?.bnbTrees }.distinct()
-
-    private fun beginSharedBnbInvocation(): LongArray =
-        LongArray(sharedBnbTrees.size) { sharedBnbTrees[it].beginInvocation() }
-
-    private fun endSharedBnbInvocation(tokens: LongArray) {
-        for (i in sharedBnbTrees.indices) sharedBnbTrees[i].endInvocation(tokens[i])
-    }
 
     /**
      * Satisfaction: run arms in scheduled segments until one returns a definitive Sat/Unsat, which ends the run.
@@ -235,7 +227,6 @@ class Portfolio(
         }
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
-        val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
         val verdicts = ArrayList<SolveResult>()
         var decided: SolveResult? = null
@@ -356,7 +347,6 @@ class Portfolio(
                 if (closed) return
                 closed = true
                 val failure = primaryFailure.orFailureOf { run.close(primaryFailure) }
-                endSharedBnbInvocation(bnbTokens)
                 finalStats = run.folded()
                 if (primaryFailure == null && failure != null) throw failure
             }
@@ -451,7 +441,6 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
-        val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
         scorer?.takeFailure() // one an earlier run already threw
         val incumbent = incumbents.exchange
@@ -849,7 +838,6 @@ class Portfolio(
                 }
                 if (failure != null) {
                     closed = true
-                    endSharedBnbInvocation(bnbTokens)
                     finalStats = run.folded()
                     throw failure
                 }
@@ -885,7 +873,6 @@ class Portfolio(
                 try {
                     run.close()
                 } finally {
-                    endSharedBnbInvocation(bnbTokens)
                     finalStats = run.folded()
                 }
             }
@@ -1783,6 +1770,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     constructionNanos = constructionNanos,
     restartingSearchProvider = { restartingSearch },
     constructionNanosProvider = { constructionNanos },
+    lpTreeProvider = { lpTree },
 )
 
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.

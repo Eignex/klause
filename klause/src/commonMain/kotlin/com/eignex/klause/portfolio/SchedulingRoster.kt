@@ -24,10 +24,12 @@ internal class SchedulingArm(
     constructionNanos: Long = 0L,
     private val restartingSearchProvider: (() -> Boolean)? = null,
     private val constructionNanosProvider: (() -> Long)? = null,
+    private val lpTreeProvider: () -> Boolean = { false },
 ) {
     private val fixedRestartingSearch = restartingSearch
     private val fixedConstructionNanos = constructionNanos
     val restartingSearch: Boolean get() = restartingSearchProvider?.invoke() ?: fixedRestartingSearch
+    val lpTree: Boolean get() = lpTreeProvider()
     val constructionNanos: Long get() = constructionNanosProvider?.invoke() ?: fixedConstructionNanos
 }
 

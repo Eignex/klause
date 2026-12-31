@@ -183,6 +183,37 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `a farkas ray should stay citable when rounding leaves a residue on a column open above`() {
+        // a z >= 2 and b z <= 2 with a < b. Neither multiplier ratio is a binary fraction.
+        for ((a, b) in listOf(3L to 7L, 4L to 7L, 5L to 7L, 3L to 11L, 5L to 11L)) {
+            val model = LpBuilder().apply {
+                val z = addFreeVar(0L, null)
+                addRow(intArrayOf(z), longArrayOf(a), Relation.GE, 2L)
+                addRow(intArrayOf(z), longArrayOf(b), Relation.LE, 2L)
+            }.build(Sense.MINIMIZE)
+            val rays = listOf(1.0, -1.0).map { doubleArrayOf(1.0, it * a / b) }
+
+            assertTrue(rays.any { floatFarkasRay(model, it)?.isNotEmpty() == true }, "$a/$b")
+        }
+    }
+
+    @Test
+    fun `a farkas ray should stay citable beside a multiplier that is noise on an open row`() {
+        // The last row cannot bound z from above, so a multiplier of the wrong sign there has no side to rest on.
+        val model = LpBuilder().apply {
+            val z = addFreeVar(0L, null)
+            addRow(intArrayOf(z), longArrayOf(1L), Relation.GE, 3L)
+            addRow(intArrayOf(z), longArrayOf(1L), Relation.LE, 1L)
+            addRow(intArrayOf(z), longArrayOf(1L), Relation.GE, 0L)
+        }.build(Sense.MINIMIZE)
+        val rays = listOf(1.0, -1.0).flatMap { s -> listOf(1e-15, -1e-15).map { doubleArrayOf(1.0, s, it) } }
+
+        for (ray in rays) {
+            assertTrue(floatFarkasRay(model, ray)?.isNotEmpty() == true, ray.toList().toString())
+        }
+    }
+
+    @Test
     fun `a farkas ray meeting an open column should fold in the row that bounds it and stay citable`() {
         val model = refutedOpenColumnModel()
         val base = listOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(1.0, -1.0)).first { floatFarkasRay(model, it) != null }

@@ -151,13 +151,11 @@ class EngineTuningTest {
     @Test
     fun `invalid types and out of range values should be rejected strictly`() {
         val invalid = listOf(
-            "bnb.aggressive-root-cut-rounds=-1",
-            "bnb.aggressive-root-cut-rounds=1.5",
-            "bnb.aggressive-root-cut-rounds=abc",
-            "bnb.root-cut-slice-fraction=0.0",
-            "bnb.root-cut-slice-fraction=1.01",
-            "bnb.root-cut-slice-fraction=NaN",
-            "bnb.root-cut-slice-fraction=Infinity",
+            "bnb.polish-max-rounds=-1",
+            "bnb.polish-max-rounds=1.5",
+            "bnb.polish-max-rounds=abc",
+            "bnb.polish-required-decrease=NaN",
+            "bnb.polish-required-decrease=Infinity",
             "bnb.rounding-heuristic-full-depth=-1",
             "bnb.rounding-heuristic-cadence=0",
             "bnb.node-lp-compact-retired-rows=0",

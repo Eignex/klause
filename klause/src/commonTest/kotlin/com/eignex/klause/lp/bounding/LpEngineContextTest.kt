@@ -4,6 +4,8 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -64,6 +66,21 @@ class LpEngineContextTest {
         }
 
         assertNull(factory.floatAllowances.single())
+    }
+
+    @Test
+    fun `a node owner costing more than one query budget should still be built`() {
+        val problem = boundedLpEngineProblem()
+        val factory = RecordingLpEngineFactory()
+        val tuning = LpTuning(bounding = LpBoundingTuning(minNodeWorkOps = 1L, initialNodeWorkOps = 1L))
+        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
+            LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false),
+                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours)).withTuning(tuning),
+            SolveStatsSink("costly-node-owner"), LpSolveContext(factory, decline)).use { engine ->
+            engine.pruneNode(PropagationSession(problem), 1.5, -1, true)
+        }
+
+        assertEquals(1L, factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit)
     }
 
     @Test

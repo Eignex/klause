@@ -63,6 +63,7 @@ internal data class LpEffortProfile(
     val componentSplit: Boolean = false,
     val componentAdmission: LpComponentAdmission? = null,
     val monolithicPreparationWork: Long? = null,
+    val solveWork: Long? = null,
 )
 
 internal interface LpSearchPolicy {
@@ -219,6 +220,7 @@ internal class LpPropagator(
             componentSplit = profile.componentSplit,
             componentAdmission = profile.componentAdmission,
             monolithicPreparationWork = profile.monolithicPreparationWork,
+            solveWorkLimit = profile.solveWork,
             structuralPreparationAllowance = structuralPreparationAllowance,
         )
     }

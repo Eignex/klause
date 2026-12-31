@@ -168,14 +168,14 @@ class RewardLedgerTest {
         val ledger = RewardLedger(2) { _, signal -> signal in SEARCH_SIGNALS }
         val progress = ProgressCredit(2)
 
-        progress.observe(ledger, 0, SolveStats(run = RunStats(backend = "bnb")))
+        progress.observe(ledger, 0, SolveStats(run = RunStats(backend = "spatial-bnb")))
         ledger.settle(0, 100)
 
         progress.observe(
             ledger,
             0,
             SolveStats(
-                run = RunStats(backend = "bnb"),
+                run = RunStats(backend = "spatial-bnb"),
                 search = SearchStats(rootFixed = MaxResult(3.0), glueClauses = SumResult(2.0)),
             ),
         )

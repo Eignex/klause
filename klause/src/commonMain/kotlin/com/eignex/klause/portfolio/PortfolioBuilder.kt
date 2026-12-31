@@ -1,8 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
@@ -120,7 +118,6 @@ object PortfolioBuilder {
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
-        bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
         lpTuning: LpTuning = LpTuning.DEFAULT,
@@ -237,7 +234,7 @@ object PortfolioBuilder {
                     .withCoreRefinement(scenario.coreRefinement)
                 val configured = when (tuned) {
                     is BacktrackWorkerConfig -> tuned
-                        .withBnbTuning(bnbTuning).withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
+                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                     is CoreGuidedWorkerConfig -> tuned.withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                     is LocalSearchWorkerConfig -> tuned.withLocalSearchTuning(localSearchTuning)
                         .withLpEngineTuning(lpTuning.engine)
@@ -350,7 +347,6 @@ object PortfolioBuilder {
             acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
             rootLpPoint = if (linear) SharedRootLpPoint() else null,
-            bnbTrees = if (linear && concurrent) SharedBnbTrees(Mutex(true)) else null,
             buildLocalSearchProjection = {
                 LocalSearchPreparation(
                     problem,
