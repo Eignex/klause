@@ -1,24 +1,9 @@
 package com.eignex.klause.formats.nl
 
-import com.eignex.klause.formats.ParsedDecimal
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.util.numbers.BigFraction
-
-internal sealed interface NlNumber {
-    val isZero: Boolean
-    fun toFraction(checkpoint: (Long) -> Unit = {}): BigFraction
-
-    data class Exact(val value: BigFraction) : NlNumber {
-        override val isZero: Boolean get() = value.isZero
-        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value
-    }
-
-    data class Decimal(val value: ParsedDecimal) : NlNumber {
-        override val isZero: Boolean get() = value.isZero
-        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value.toBigFraction(checkpoint)
-    }
-}
 
 internal interface NlRecords {
     fun next(): NlLine?
@@ -83,9 +68,9 @@ internal class NlLine(
     fun fraction(offset: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): BigFraction =
         number(offset, exact).toFraction(checkpoint)
 
-    fun number(offset: Int, exact: Boolean): NlNumber {
+    fun number(offset: Int, exact: Boolean): SourceNumber {
         binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let {
-            return NlNumber.Exact(checkNotNull(BigFraction.ofDouble(it)))
+            return SourceNumber.of(checkNotNull(BigFraction.ofDouble(it)))
         }
         val text = fields.getOrNull(offset) ?: error("missing numeric field")
         return number(text, exact)
@@ -94,8 +79,8 @@ internal class NlLine(
     fun taggedFraction(exact: Boolean, checkpoint: (Long) -> Unit = {}): BigFraction =
         taggedNumber(exact).toFraction(checkpoint)
 
-    fun taggedNumber(exact: Boolean): NlNumber =
-        binaryNumbers.firstOrNull()?.let { NlNumber.Exact(checkNotNull(BigFraction.ofDouble(it))) }
+    fun taggedNumber(exact: Boolean): SourceNumber =
+        binaryNumbers.firstOrNull()?.let { SourceNumber.of(checkNotNull(BigFraction.ofDouble(it))) }
             ?: number(fields.first().substring(1), exact)
 
     fun validateNumber(offset: Int, exact: Boolean) {
@@ -111,15 +96,15 @@ internal class NlLine(
         binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { it.toRawBits() < 0 }
             ?: fields[offset].startsWith('-')
 
-    private fun number(text: String, exact: Boolean): NlNumber {
+    private fun number(text: String, exact: Boolean): SourceNumber {
         if (!DECIMAL.matches(text)) error("invalid number '$text'")
         if (!exact) {
             val value = text.toDoubleOrNull()?.let(BigFraction::ofDouble) ?: error("nonfinite number '$text'")
-            return NlNumber.Exact(value)
+            return SourceNumber.of(value)
         }
         val parsed = parseUnsignedDecimal(text.removePrefix("-").removePrefix("+"))
             ?: error("unsupported decimal '$text'")
-        return NlNumber.Decimal(if (text.startsWith('-')) parsed.negated() else parsed)
+        return if (text.startsWith('-')) parsed.negated() else parsed
     }
 
     fun size(expected: Int) {

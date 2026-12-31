@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.formats.ParsedDecimal
 import com.eignex.klause.formats.SourceNumber
 import com.eignex.util.numbers.BigFraction
 
@@ -27,10 +26,10 @@ internal class MpsSourceNumber private constructor(
         val ZERO: MpsSourceNumber = MpsSourceNumber(SourceNumber.ZERO, 0.0)
         val ONE: MpsSourceNumber = MpsSourceNumber(SourceNumber.ONE, 1.0)
 
-        fun decimal(value: ParsedDecimal, projection: Double): MpsSourceNumber = when {
+        fun decimal(value: SourceNumber, projection: Double): MpsSourceNumber = when {
             value.isZero && projection.toRawBits() == 0L -> ZERO
-            value.scale == 0 && value.smallIntOrNull() == 1L -> ONE
-            else -> MpsSourceNumber(SourceNumber.of(value), projection)
+            value is SourceNumber.Decimal && value.scale == 0 && value.smallIntOrNull() == 1L -> ONE
+            else -> MpsSourceNumber(value, projection)
         }
 
         fun ieee(value: Double, literalBound: Boolean = false): MpsSourceNumber {

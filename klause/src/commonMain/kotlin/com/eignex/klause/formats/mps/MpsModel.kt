@@ -15,76 +15,59 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 
 internal class MpsSourceNumbers(
-    variableBounds: List<Pair<MpsSourceNumber?, MpsSourceNumber?>>,
-    constraintCoefficients: List<List<MpsSourceNumber>>,
-    constraintBounds: List<Pair<MpsSourceNumber?, MpsSourceNumber?>>,
-    objectiveCoefficients: List<MpsSourceNumber>,
+    val variableBounds: List<Pair<MpsSourceNumber?, MpsSourceNumber?>>,
+    val constraintCoefficients: List<List<MpsSourceNumber>>,
+    val constraintBounds: List<Pair<MpsSourceNumber?, MpsSourceNumber?>>,
+    val objectiveCoefficients: List<MpsSourceNumber>,
     val objectiveConstant: MpsSourceNumber,
-    explicitVariableRanges: List<Boolean> = List(variableBounds.size) { true },
-    private val snapshot: MpsSourceSnapshot? = null,
+    val explicitVariableRanges: List<Boolean>,
+    private val objective: MpsObjective? = null,
+    private val variables: List<MpsVar> = emptyList(),
+    private val constraints: List<MpsConstraint> = emptyList(),
 ) {
-    val variableBounds = variableBounds.toList()
-    val explicitVariableRanges = explicitVariableRanges.toList()
-    val constraintCoefficients = constraintCoefficients.map { it.toList() }
-    val constraintBounds = constraintBounds.toList()
-    val objectiveCoefficients = objectiveCoefficients.toList()
-
-    fun attachedTo(
-        objective: MpsObjective,
-        variables: List<MpsVar>,
-        constraints: List<MpsConstraint>,
-    ): MpsSourceNumbers = MpsSourceNumbers(
-        variableBounds,
-        constraintCoefficients,
-        constraintBounds,
-        objectiveCoefficients,
-        objectiveConstant,
-        explicitVariableRanges,
-        MpsSourceSnapshot.capture(objective, variables, constraints),
+    fun attachedTo(model: MpsModel): MpsSourceNumbers = MpsSourceNumbers(
+        variableBounds, constraintCoefficients, constraintBounds, objectiveCoefficients, objectiveConstant,
+        explicitVariableRanges, model.objective, model.variables.toList(), model.constraints.toList(),
     )
 
-    // Keep authored decimals only when the retained entry still has its captured binary64 bits.
-    fun reconciled(
-        objective: MpsObjective,
-        variables: List<MpsVar>,
-        constraints: List<MpsConstraint>,
-    ): MpsSourceNumbers {
-        val before = snapshot
-        if (before != null && before.matches(objective, variables, constraints)) return this
-        val objectiveBits = before?.takeIf { objective === it.objective }?.objectiveCoefficientBits
-        val nextObjective = retained(objective.coeffs, objectiveCoefficients, objectiveBits)
-        val nextConstant = if (before != null && objective === before.objective) {
-            objectiveConstant
-        } else {
-            MpsSourceNumber.ieee(objective.constant)
-        }
-        val variableSourceIndices = variables.sourceIndicesIn(before?.variables)
-        val rowSourceIndices = constraints.sourceIndicesIn(before?.constraints)
-        val nextVariables = variables.mapIndexed { index, variable ->
-            variableBounds.getOrElse(variableSourceIndices[index]) {
-                variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
+    // A coefficient inherits the written number at its position while its binary64 bits match, even if the
+    // column index changes. The source number already carries the projection, including the sign of zero.
+    fun reconciled(model: MpsModel): MpsSourceNumbers {
+        val sameObjective = objective === model.objective
+        if (sameObjective && model.objective.coeffs.matches(objectiveCoefficients) &&
+            model.variables.sameEntries(variables) && model.constraints.size == constraints.size &&
+            model.constraints.indices.all { i ->
+                val row = model.constraints[i]
+                row === constraints[i] && row.coeffs.matches(constraintCoefficients[i])
             }
-        }
-        val nextCoefficients = constraints.mapIndexed { index, row ->
-            val sourceIndex = rowSourceIndices[index]
-            val source = constraintCoefficients.getOrElse(sourceIndex) { emptyList() }
-            retained(row.coeffs, source, before?.constraintCoefficientBits?.getOrNull(sourceIndex))
-        }
-        val nextBounds = constraints.mapIndexed { index, row ->
-            constraintBounds.getOrElse(rowSourceIndices[index]) {
-                row.lower.toRowBoundSource() to row.upper.toRowBoundSource()
-            }
-        }
-        val nextRanges = variableSourceIndices.map { explicitVariableRanges.getOrElse(it) { true } }
-        return MpsSourceNumbers(nextVariables, nextCoefficients, nextBounds, nextObjective, nextConstant, nextRanges)
-            .attachedTo(objective, variables, constraints)
+        ) return this
+        val variableIds = model.variables.sourceIndicesIn(variables)
+        val rowIds = model.constraints.sourceIndicesIn(constraints)
+        return MpsSourceNumbers(
+            variableBounds = model.variables.mapIndexed { i, variable ->
+                variableBounds.getOrElse(variableIds[i]) {
+                    variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
+                }
+            },
+            constraintCoefficients = model.constraints.mapIndexed { i, row ->
+                row.coeffs.retained(constraintCoefficients.getOrNull(rowIds[i]))
+            },
+            constraintBounds = model.constraints.mapIndexed { i, row ->
+                constraintBounds.getOrElse(rowIds[i]) { row.lower.toRowBoundSource() to row.upper.toRowBoundSource() }
+            },
+            objectiveCoefficients = model.objective.coeffs.retained(objectiveCoefficients.takeIf { sameObjective }),
+            objectiveConstant = if (sameObjective) objectiveConstant else MpsSourceNumber.ieee(model.objective.constant),
+            explicitVariableRanges = variableIds.map { explicitVariableRanges.getOrElse(it) { true } },
+        ).attachedTo(model)
     }
 
-    private fun retained(coefficients: DoubleArray, source: List<MpsSourceNumber>, sourceBits: LongArray?) =
-        coefficients.mapIndexed { entry, coefficient ->
-            if (sourceBits != null && entry < source.size && coefficient.toRawBits() == sourceBits[entry]) source[entry]
-            else MpsSourceNumber.ieee(coefficient)
-        }
+    private fun DoubleArray.matches(source: List<MpsSourceNumber>): Boolean =
+        size == source.size && indices.all { this[it].toRawBits() == source[it].double.toRawBits() }
+
+    private fun DoubleArray.retained(source: List<MpsSourceNumber>?) = mapIndexed { i, coefficient ->
+        source?.getOrNull(i)?.takeIf { it.double.toRawBits() == coefficient.toRawBits() }
+            ?: MpsSourceNumber.ieee(coefficient)
+    }
 }
 
 internal enum class MpsRangeOrigin { IMPLICIT, PARSED, LITERAL }
@@ -95,70 +78,24 @@ internal class MpsBinaryRanges(variables: List<MpsVar>, private val origins: Lis
     operator fun get(index: Int): MpsRangeOrigin = origins[index]
 
     fun reconciled(variables: List<MpsVar>): MpsBinaryRanges {
-        if (variables.size == this.variables.size && variables.indices.all { variables[it] === this.variables[it] }) {
-            return this
-        }
+        if (variables.sameEntries(this.variables)) return this
         val sources = variables.sourceIndicesIn(this.variables)
         return MpsBinaryRanges(variables, sources.map { origins.getOrElse(it) { MpsRangeOrigin.LITERAL } })
     }
 }
 
-internal class MpsSourceSnapshot(
-    val objective: MpsObjective,
-    val objectiveIndices: IntArray,
-    val objectiveCoefficientBits: LongArray,
-    val variables: List<MpsVar>,
-    val constraints: List<MpsConstraint>,
-    val constraintIndices: List<IntArray>,
-    val constraintCoefficientBits: List<LongArray>,
-) {
-    fun matches(objective: MpsObjective, variables: List<MpsVar>, constraints: List<MpsConstraint>): Boolean {
-        if (objective !== this.objective || !objective.indices.contentEquals(objectiveIndices) ||
-            !objective.coeffs.rawBitsEqual(objectiveCoefficientBits)
-        ) {
-            return false
-        }
-        if (variables.size != this.variables.size || constraints.size != this.constraints.size) return false
-        variables.forEachIndexed { index, variable ->
-            if (variable !== this.variables[index]) return false
-        }
-        constraints.forEachIndexed { index, row ->
-            if (row !== this.constraints[index] || !row.indices.contentEquals(constraintIndices[index]) ||
-                !row.coeffs.rawBitsEqual(constraintCoefficientBits[index])
-            ) return false
-        }
-        return true
-    }
-
-    companion object {
-        fun capture(
-            objective: MpsObjective,
-            variables: List<MpsVar>,
-            constraints: List<MpsConstraint>,
-        ): MpsSourceSnapshot = MpsSourceSnapshot(
-            objective,
-            objective.indices.copyOf(),
-            LongArray(objective.coeffs.size) { objective.coeffs[it].toRawBits() },
-            variables.toList(),
-            constraints.toList(),
-            constraints.map { it.indices.copyOf() },
-            constraints.map { row -> LongArray(row.coeffs.size) { row.coeffs[it].toRawBits() } },
-        )
-    }
-}
+private fun List<MpsVar>.sameEntries(source: List<MpsVar>): Boolean =
+    size == source.size && indices.all { this[it] === source[it] }
 
 // An entry retained by identity inherits its first source occurrence's provenance.
-private fun <T : Any> List<T>.sourceIndicesIn(source: List<T>?): IntArray {
-    if (source.isNullOrEmpty()) return IntArray(size) { -1 }
+private fun <T : Any> List<T>.sourceIndicesIn(source: List<T>): IntArray {
+    if (source.isEmpty()) return IntArray(size) { -1 }
     val firstIndex = HashMap<IdentityKey, Int>(source.size)
     source.forEachIndexed { index, entry -> firstIndex.getOrPut(IdentityKey(entry)) { index } }
     val indices = IntArray(size)
     forEachIndexed { index, entry -> indices[index] = firstIndex[IdentityKey(entry)] ?: -1 }
     return indices
 }
-
-private fun DoubleArray.rawBitsEqual(bits: LongArray): Boolean =
-    size == bits.size && indices.all { this[it].toRawBits() == bits[it] }
 
 internal fun Double?.toVariableLowerSource(): MpsSourceNumber? = when (this) {
     null, Double.NEGATIVE_INFINITY -> null
@@ -325,7 +262,7 @@ class MpsModel internal constructor(
     }
 
     internal fun sourceNumbers(): MpsSourceNumbers? {
-        val current = parsedSourceNumbers?.reconciled(objective, variables, constraints)
+        val current = parsedSourceNumbers?.reconciled(this)
         parsedSourceNumbers = current
         return current
     }
@@ -348,7 +285,7 @@ class MpsModel internal constructor(
         require(source.constraintCoefficients.size == constraints.size)
         require(source.constraintBounds.size == constraints.size)
         require(source.objectiveCoefficients.size == objective.coeffs.size)
-        parsedSourceNumbers = source.attachedTo(objective, variables, constraints)
+        parsedSourceNumbers = source.attachedTo(this)
     }
 
     fun copy(
@@ -366,7 +303,7 @@ class MpsModel internal constructor(
             "MPS copy cannot change parsed numeric authority; reparse with the requested SemanticOverrides"
         }
         val copy = MpsModel(name, sense, objective, variables, constraints, declaredSemantics, parseOverrides)
-        sourceNumbers()?.reconciled(objective, variables, constraints)?.let(copy::withSourceNumbers)
+        copy.parsedSourceNumbers = sourceNumbers()?.reconciled(copy)
         sourceBinaryRanges()?.reconciled(variables)?.let(copy::withBinaryRanges)
         copy.withExtensions(extensions).withQuadratics(rawQuadratics)
         return copy

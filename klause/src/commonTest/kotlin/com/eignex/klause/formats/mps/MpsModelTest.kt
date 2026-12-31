@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import kotlin.test.Test
@@ -85,17 +86,13 @@ class MpsModelTest {
         val rows = List(size) { MpsConstraint("R$it", intArrayOf(), doubleArrayOf(), null, null) }
         val originalVariables = ReadCountingList(variables)
         val originalRows = ReadCountingList(rows)
-        val snapshot = MpsSourceSnapshot(
-            objective, intArrayOf(), longArrayOf(), originalVariables, originalRows,
-            List(size) { intArrayOf() }, List(size) { longArrayOf() },
-        )
         val source = MpsSourceNumbers(
             List(size) { null to null }, List(size) { emptyList() }, List(size) { null to null },
-            emptyList(), MpsSourceNumber.ieee(0.0), snapshot = snapshot,
+            emptyList(), MpsSourceNumber.ieee(0.0), List(size) { true }, objective, originalVariables, originalRows,
         )
         val editedRows = rows.toMutableList().apply { this[size / 2] = this[size / 2].copy() }
 
-        source.reconciled(objective, variables, editedRows)
+        source.reconciled(MpsModel("edited", ObjectiveSense.MINIMIZE, objective, variables, editedRows))
 
         assertTrue(originalVariables.reads <= 3 * size, "Original variables read ${originalVariables.reads} times")
         assertTrue(originalRows.reads <= 3 * size, "Original rows read ${originalRows.reads} times")

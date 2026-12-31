@@ -6,7 +6,6 @@ import com.eignex.klause.util.MAX_EXACT_DECIMAL_DIGITS
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TEN
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -28,51 +27,6 @@ internal class SourceNumberInterrupted : RuntimeException("source decimal materi
 
 internal fun ExecutionControl.sourceNumberCheckpoint(): (Long) -> Unit = { units ->
     if (stoppedAfter(units)) throw SourceNumberInterrupted()
-}
-
-internal data class ParsedDecimal(val significand: BigInt, val scale: Int) {
-    val isZero: Boolean get() = significand.isZero()
-    val sign: Int get() = significand.signum()
-    val isInteger: Boolean get() = isZero || scale >= 0
-
-    fun negated(): ParsedDecimal = if (isZero) this else ParsedDecimal(-significand, scale)
-
-    fun toBigFraction(checkpoint: (Long) -> Unit = {}): BigFraction = decimalFraction(significand, scale, checkpoint)
-
-    fun smallIntOrNull(): Long? {
-        if (isZero) return 0L
-        if (scale !in 0..18) return null
-        val scaled = if (scale == 0) significand else significand * smallDecimalPowers[scale]
-        return if (scaled >= BIG_LONG_MIN && scaled <= BIG_LONG_MAX) scaled.toLongExact() else null
-    }
-
-    // Exact comparison against any single-digit signed integer (-9..9) without expanding 10^scale.
-    fun compareToSmallInt(target: Long): Int {
-        require(target in -9L..9L) { "small integer comparison requires target in -9..9: $target" }
-        if (isZero) return 0L.compareTo(target)
-        val signCmp = sign.compareTo(target.compareTo(0L))
-        if (signCmp != 0) return signCmp
-        if (scale == 0) return significand.compareTo(bigIntOf(target))
-        val positive = sign > 0
-        val magnitude = if (positive) significand else -significand
-        val targetMag = if (target < 0L) -target else target
-        val magCmp = if (scale > 0) {
-            1 // normalized magnitude >= 1 and 10^scale >= 10 > 9
-        } else {
-            val digits = magnitude.toString()
-            val intDigits = digits.length + scale
-            when {
-                intDigits <= 0 -> -1 // 0 < |value| < 1 <= targetMag
-                intDigits > 1 -> 1 // |value| >= 10 > targetMag
-                else -> {
-                    val leading = (digits[0] - '0').toLong()
-                    // scale < 0 with trailing zeros trimmed implies a strictly positive fractional part.
-                    if (leading >= targetMag) 1 else -1
-                }
-            }
-        }
-        return if (positive) magCmp else -magCmp
-    }
 }
 
 internal sealed interface SourceNumber {
@@ -140,15 +94,47 @@ internal sealed interface SourceNumber {
     }
 
     // An exact model keeps one of these for every coefficient, so only a significand outside `Long` takes a `BigInt`.
-    data class Decimal(private val narrow: Long, private val wide: BigInt?, private val scale: Int) : SourceNumber {
-        val value: ParsedDecimal get() = ParsedDecimal(wide ?: bigIntOf(narrow), scale)
+    data class Decimal(private val narrow: Long, private val wide: BigInt?, val scale: Int) : SourceNumber {
+        val significand: BigInt get() = wide ?: bigIntOf(narrow)
         override val isZero: Boolean get() = sign == 0
         override val sign: Int get() = wide?.signum() ?: narrow.compareTo(0L)
-        override val isInteger: Boolean get() = value.isInteger
-        override fun negated(): SourceNumber = of(value.negated())
-        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value.toBigFraction(checkpoint)
-        override fun smallIntOrNull(): Long? = value.smallIntOrNull()
-        override fun compareToSmallInt(target: Long): Int = value.compareToSmallInt(target)
+        override val isInteger: Boolean get() = isZero || scale >= 0
+        override fun negated(): Decimal = if (wide == null) copy(narrow = -narrow) else copy(wide = -wide)
+        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction =
+            decimalFraction(significand, scale, checkpoint)
+
+        override fun smallIntOrNull(): Long? {
+            if (scale == 0 && wide == null) return narrow
+            if (scale !in 0..18) return null
+            val scaled = if (scale == 0) significand else significand * smallDecimalPowers[scale]
+            return if (scaled >= BIG_LONG_MIN && scaled <= BIG_LONG_MAX) scaled.toLongExact() else null
+        }
+
+        // Exact comparison against any single-digit signed integer (-9..9) without expanding 10^scale.
+        override fun compareToSmallInt(target: Long): Int {
+            require(target in -9L..9L) { "small integer comparison requires target in -9..9: $target" }
+            val signCmp = sign.compareTo(target.compareTo(0L))
+            if (signCmp != 0) return signCmp
+            if (scale == 0) return wide?.compareTo(bigIntOf(target)) ?: narrow.compareTo(target)
+            val positive = sign > 0
+            val targetMag = if (target < 0L) -target else target
+            val magCmp = if (scale > 0) {
+                1 // normalized magnitude >= 1 and 10^scale >= 10 > 9
+            } else {
+                val digits = (if (positive) significand else -significand).toString()
+                val intDigits = digits.length + scale
+                when {
+                    intDigits <= 0 -> -1 // 0 < |value| < 1 <= targetMag
+                    intDigits > 1 -> 1 // |value| >= 10 > targetMag
+                    else -> {
+                        val leading = (digits[0] - '0').toLong()
+                        // scale < 0 with trailing zeros trimmed implies a strictly positive fractional part.
+                        if (leading >= targetMag) 1 else -1
+                    }
+                }
+            }
+            return if (positive) magCmp else -magCmp
+        }
     }
 
     data class Halved(val inner: SourceNumber) : SourceNumber {
@@ -210,12 +196,6 @@ internal sealed interface SourceNumber {
         val MINUS_ONE: SourceNumber = Exact(BigFraction.MINUS_ONE)
 
         fun of(value: BigFraction): SourceNumber = Exact(value)
-        fun of(value: ParsedDecimal): SourceNumber = when {
-            value.isZero -> ZERO
-            value.significand.magnitudeBitLength() < Long.SIZE_BITS ->
-                Decimal(value.significand.toLongExact(), wide = null, value.scale)
-            else -> Decimal(narrow = 0L, value.significand, value.scale)
-        }
 
         fun ofDouble(value: Double): SourceNumber {
             require(value.isFinite()) { "binary64 source number must be finite: $value" }
@@ -259,30 +239,10 @@ internal fun compareNonNegativeDecimalIntegers(left: SourceNumber, right: Source
 
 private fun SourceNumber.nonNegativeDecimalIntegerParts(): Pair<String, Int>? = when (this) {
     is SourceNumber.Decimal ->
-        if (value.scale >= 0 && value.sign > 0) value.significand.toString() to value.scale else null
+        if (scale >= 0 && sign > 0) significand.toString() to scale else null
     is SourceNumber.Exact ->
         if (value.isInteger && value.signum() > 0) value.num.toString() to 0 else null
     else -> null
-}
-
-// Removing trailing zeros avoids expanding exact integral decimals and keeps syntax parsing O(token.length).
-internal fun isUnsignedDecimalLiteral(token: String): Boolean =
-    isUnsignedDecimalLiteral(token, 0, token.length)
-
-internal fun isUnsignedDecimalLiteral(
-    text: CharSequence,
-    start: Int,
-    end: Int,
-    allowDExponent: Boolean = false,
-): Boolean {
-    val i = scanMantissaEnd(text, start, end)
-    if (i < 0) return false
-    if (i == end) return true
-    val expMarker = text[i]
-    val validExpMarker = expMarker == 'e' || expMarker == 'E' ||
-        (allowDExponent && (expMarker == 'd' || expMarker == 'D'))
-    if (!validExpMarker) return false
-    return parseAsciiLongOrNull(text, i + 1, end) != null
 }
 
 // End of the digits with at most one point that [start, end) opens with, or -1 when it holds no digit.
@@ -413,7 +373,7 @@ private fun parseAsciiLongOrNull(text: CharSequence, start: Int, end: Int): Long
     start, end, charAt = { text[it] }, stoppedAt = { if (it != end) return null }, invalid = { return null },
 )
 
-internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
+internal fun parseUnsignedDecimal(token: String): SourceNumber? {
     val n = token.length
     val mantissaEnd = scanMantissaEnd(token, 0, n)
     if (mantissaEnd < 0) return null
@@ -428,7 +388,7 @@ internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
     val dot = mantissa.indexOf('.')
     val places = if (dot < 0) 0 else mantissaEnd - dot - 1
     val digits = mantissa.replace(".", "").trimStart('0')
-    if (digits.isEmpty()) return ParsedDecimal(BIG_ZERO, 0)
+    if (digits.isEmpty()) return SourceNumber.ZERO
     // Without its trailing zeros an exact integral decimal is not expanded.
     val significand = digits.trimEnd('0')
     if (exponent < Long.MIN_VALUE + places || exponent > Long.MAX_VALUE - digits.length) return null
@@ -437,7 +397,11 @@ internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
     val intScale = scale.toInt()
     val significandValue = parseBigInt(significand)
     if (intScale > 0 && !fitsRepresentableDecimalProduct(significandValue, intScale)) return null
-    return ParsedDecimal(significandValue, intScale)
+    return if (significandValue.magnitudeBitLength() < Long.SIZE_BITS) {
+        SourceNumber.Decimal(significandValue.toLongExact(), null, intScale)
+    } else {
+        SourceNumber.Decimal(0L, significandValue, intScale)
+    }
 }
 
 internal fun decimalFraction(
