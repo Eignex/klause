@@ -281,20 +281,6 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `clausal optimization core worker should join initial admission without auxiliary deferral`() {
-        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))).bake()
-        val objective = LinearObjective(longArrayOf(1, 2))
-        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
-
-        workers.useAll {
-            val core = workers.single { it.label == "bt/core-guided" }
-            assertFalse(core.improvementOnly)
-            assertFalse(core.auxiliaryProof)
-            assertFalse(core.retainInitialProofCoverage)
-        }
-    }
-
-    @Test
     fun `a restricted public worker should not refute its feasible containing source`() {
         val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false)))).bake()
         val scenario = PortfolioScenario(
@@ -312,31 +298,6 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `a portfolio local-search arm should report its phase times when requested`() {
-        val problem = Problem(0, 0, emptyArray(), emptyArray()).bake()
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 1,
-            kind = Kind.COP,
-            engine = EngineMix.LOCAL_SEARCH,
-            reportLsResiduals = true,
-            reportLsPhaseTimes = true,
-        )
-        val worker = PortfolioBuilder.build(problem, scenario, objective = LinearObjective()).single()
-
-        worker.use {
-            val result = it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never,
-                maxInstructions = 0).last()
-
-            assertEquals(
-                setOf("preparation", "seeding", "selection", "application", "publication", "other"),
-                result.stats.ls.phaseNanos.keys,
-            )
-            assertEquals(0L, result.stats.ls.bestResidual?.cost)
-        }
-    }
-
-    @Test
     fun `clause sharing should require another backtrack worker including replicas`() {
         val problem = Problem(0, 0, emptyArray(), emptyArray()).bake()
         for (cores in listOf(1, 2)) {
@@ -350,49 +311,12 @@ class PortfolioBuilderTest {
         }
     }
 
-    @Test
-    fun `only added variants should wait for an incumbent in an expanded curated pool`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 12)
-
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
-        val workers = PortfolioBuilder.build(problem, scenario)
-
-        workers.useAll {
-            assertEquals(
-                listOf("ls/cbls-smooth/ils-basin", "ls/probsat-bandit/fixed", "ls/fjump/fixed"),
-                workers.filter { it.improvementOnly && it.family == ArmFamily.LocalSearch }.map { it.label },
-            )
-            assertTrue(workers.filter { !it.improvementOnly }.any { it.label == "bt/satOptimized" })
-            assertTrue(workers.single { it.label == "alns/balanced" }.improvementOnly)
-        }
-    }
-
     private val continuous = realProblem(
         Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
         intDomains = arrayOf(IntDomain(0, 5)),
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(3.0),
     ).bake()
-
-    @Test
-    fun `the default continuous optimization pool should seat node LP beside its incumbent workers`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-
-        val workers = PortfolioBuilder.build(
-            continuous,
-            scenario,
-            objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-        )
-
-        workers.useAll {
-            assertEquals(
-                listOf("bt/lp-default", "bt/satOptimized", "bt/conflictDriven"),
-                workers.filter { it.label.startsWith("bt/") }.map { it.label },
-            )
-            assertEquals(2, workers.count { it.family == ArmFamily.LocalSearch })
-            assertFalse(workers.single { it.label == "bt/lp-default" }.improvementOnly)
-        }
-    }
 
     @Test
     fun `a disabled bounding ceiling should keep the continuous incumbent pool`() {

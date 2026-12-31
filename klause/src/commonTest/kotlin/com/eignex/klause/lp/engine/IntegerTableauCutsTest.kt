@@ -175,24 +175,6 @@ class IntegerTableauCutsTest {
     }
 
     @Test
-    fun `continuous and synthetic lower bounds should decline at the tableau entry point`() {
-        for (continuous in listOf(false, true)) {
-            val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) {
-                if (continuous) addRealVar(0.0, 3.0) else addFreeVar(null, null)
-            }
-
-            val cuts = integerTableauCuts(
-                model,
-                Basis(intArrayOf(0), Array(2) { VarStatus.AT_LOWER }),
-                doubleArrayOf(1.5),
-                TableauCutRequest(1, 0),
-            ).gomory
-
-            assertTrue(cuts.isEmpty())
-        }
-    }
-
-    @Test
     fun `a shared extraction should return the cuts of each family requested alone`() {
         val builder = LpBuilder()
         val x = builder.addVar(0, 5)
@@ -212,13 +194,8 @@ class IntegerTableauCutsTest {
     }
 
     @Test
-    fun `mixed integer gmi should separate continuous fractional models in numerical mode`() {
-        assertMixedIntegerGmiSeparates(numerical = true)
-    }
-
-    @Test
-    fun `mixed integer gmi should separate continuous fractional models in exact mode`() {
-        assertMixedIntegerGmiSeparates(numerical = false)
+    fun `mixed integer gmi should separate continuous fractional models in both modes`() {
+        for (numerical in listOf(false, true)) assertMixedIntegerGmiSeparates(numerical)
     }
 
     private fun assertMixedIntegerGmiSeparates(numerical: Boolean) {

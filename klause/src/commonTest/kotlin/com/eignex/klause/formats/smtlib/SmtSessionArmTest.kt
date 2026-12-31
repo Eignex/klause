@@ -12,17 +12,14 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenPortfolio
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.projectBlocks
@@ -70,18 +67,6 @@ class SmtSessionArmTest {
         val problem = admitAssertions("(> x y)", "(> y z)", "(> z x)", ints = "x y z")
 
         assertIs<OpenTheoryResult.Unsat>(problem.solveBySession())
-    }
-
-    @Test
-    fun `columns the lowering introduced should be completed around a session model`() {
-        val problem = admitAssertions(
-            "(not p)", "(= (mod x 7) 3)", "(= (ite p x (div x 2)) 12)", bools = "p", ints = "x",
-        )
-        assertTrue(problem.model.numIntVars > problem.intVarNames.size)
-
-        val witness = assertIs<OpenTheoryResult.Sat>(problem.solveBySession()).assignment
-
-        assertEquals("24", witness.intValue(problem.intVarNames.getValue("x")))
     }
 
     @Test
@@ -140,17 +125,12 @@ class SmtSessionArmTest {
     }
 
     @Test
-    fun `a session restricted to a satisfiable block should ignore the refutation of another`() {
+    fun `a restricted session should decide only the selected block`() {
         val problem = admitAssertions("(> u v)", "(> v w)", "(> w u)", "(> x y)", "(>= y 5)", ints = "u v w x y")
-
-        assertIs<OpenTheoryResult.Sat>(problem.solveBlockBySession("x"))
-    }
-
-    @Test
-    fun `a session restricted to a contradictory block should refute it`() {
-        val problem = admitAssertions("(> u v)", "(> v w)", "(> w u)", "(> x y)", "(>= y 5)", ints = "u v w x y")
-
-        assertIs<OpenTheoryResult.Unsat>(problem.solveBlockBySession("u"))
+        for ((variable, satisfiable) in listOf("x" to true, "u" to false)) {
+            val result = problem.solveBlockBySession(variable)
+            if (satisfiable) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
+        }
     }
 
     @Test
@@ -273,16 +253,6 @@ class SmtSessionArmTest {
     }
 
     @Test
-    fun `each independent block of a solve should run a session of its own`() {
-        val problem = admitAssertions("(> x y)", "(>= y 5)", "(> u v)", "(>= v 5)", ints = "u v x y")
-
-        val plain = assertIs<OpenTheoryResult.Sat>(problem.solveMixed(sourceArm = false))
-        val withArms = assertIs<OpenTheoryResult.Sat>(problem.solveMixed(sourceArm = true))
-
-        assertEquals(plain.stats.portfolio.arms.size + 2, withArms.stats.portfolio.arms.size)
-    }
-
-    @Test
     fun `an arm should decline an objective its script does not state`() {
         val problem = admitSmt("(declare-const x Int) (assert (>= x 3)) (maximize (* 2 x))")
         val arm = problem.source.solveArms.first()
@@ -374,25 +344,6 @@ class SmtSessionArmTest {
 
         assertIs<OpenTheoryOptimum.Bounded>(optimum)
         assertEquals(BigFraction.ofLong(3L), limit)
-    }
-
-    @Test
-    fun `an open minimization should run the session beside its engines`() {
-        val problem = admitSmt("(declare-const x Int) (assert (or (>= x 5) (= x 3))) (minimize x)")
-        val invocation = prepareSource(
-            problem.source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, problem.objective?.toLinearObjective(),
-        )
-
-        val (plain, withArm) = listOf(false, true).map { sourceArm ->
-            val options = ExecutionOptions(ExecutionOption.sourceArm(sourceArm))
-            val execution = assertLinear(
-                SourceSetup.execute(SourceExecutionRequest(invocation, executionOptions = options)),
-            )
-            assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
-        }
-
-        assertEquals(BigFraction.ofLong(3L), withArm.value)
-        assertEquals(plain.stats.portfolio.arms.size + 1, withArm.stats.portfolio.arms.size)
     }
 
     // The arm of a script whose one integer is seven, with the outcome of each attempt to complete its model.

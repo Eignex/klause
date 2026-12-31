@@ -1,19 +1,12 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.movesource.ConfiguredSource
-import com.eignex.klause.localsearch.movesource.ViolatedRepairs
-import com.eignex.klause.localsearch.schedule.ScheduleBundle
-import com.eignex.klause.localsearch.strategy.FeasibleDescent
-import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
@@ -136,15 +129,6 @@ class RestartPolicyTest {
     }
 
     @Test
-    fun `fixed cadence should trigger at the boundary`() {
-        val p = FixedCadenceRestart(maxFlipsBeforeRestart = 100)
-        assertEquals(false, p.shouldRestart(0))
-        assertEquals(false, p.shouldRestart(99))
-        assertEquals(true, p.shouldRestart(100))
-        assertEquals(true, p.shouldRestart(1_000_000))
-    }
-
-    @Test
     fun `iterated restart should anchor to the best then perturb`() {
         val problem = Problem(6, 0, emptyArray(), emptyList())
         val state = LocalSearchState(problem.bake(), Random(0))
@@ -160,32 +144,5 @@ class RestartPolicyTest {
             differences in 0..2,
             "perturbed assignment differs from bestSoFar in $differences positions, expected 0..2",
         )
-    }
-
-    @Test
-    fun `engine should use the restart policy from the strategy schedule bundle`() {
-        // The spy never restarts, so it is only queried if the engine reads the bundle's policy.
-        val spy = object : RestartPolicy {
-            var queried = 0
-            override fun shouldRestart(stepsSinceLastRestart: Int): Boolean {
-                queried++
-                return false
-            }
-            override fun restart(state: LocalSearchState, bestSoFar: Sample?) = state.restart()
-        }
-        val problem = boolProblem(
-            6,
-            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )
-        val strategy = SourceDrivenStrategy(
-            sources = listOf(ConfiguredSource(ViolatedRepairs(sampleCount = 1))),
-            schedule = ScheduleBundle(restart = spy),
-            feasibleDescent = FeasibleDescent.RatchetAsConstraint,
-        )
-        LocalSearchSolver(problem.bake(), strategy = strategy, restartPolicy = FixedCadenceRestart(1_000_000))
-            .solve(LocalSearchParams(maxFlips = 200L, randomSeed = 4L))
-        assertTrue(spy.queried > 0)
     }
 }

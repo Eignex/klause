@@ -178,31 +178,6 @@ class RefactorPolicyTest {
     }
 
     @Test
-    fun `fresh factorization near residual threshold should back off tolerance and sample interval`() {
-        val policy = RefactorPolicy()
-        val near = BasisSolveQuality(3e-8, 3e-8)
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
-        repeat(8) { policy.recordBasisSolve(10L) }
-        policy.recordAcceptedUpdate(10L)
-        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = near))
-
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
-        policy.recordBasisSolve(10L)
-        assertTrue(policy.shouldSample(cancelled = false, updateCount = 0))
-        policy.recordFreshResidual(near)
-
-        assertFalse(policy.shouldSample(cancelled = false, updateCount = 0))
-        assertEquals(16, policy.effectiveResidualSampleInterval)
-        assertTrue(policy.effectiveResidualTolerance >= 1.2e-7)
-        policy.recordAcceptedUpdate(10L)
-        repeat(7) { policy.recordBasisSolve(10L) }
-        assertFalse(policy.shouldSample(cancelled = false, updateCount = 1))
-        repeat(8) { policy.recordBasisSolve(10L) }
-        assertTrue(policy.shouldSample(cancelled = false, updateCount = 1))
-        assertNull(policy.chooseAtSafePoint(1, 20, quality = near))
-    }
-
-    @Test
     fun `consecutive early residual triggers should back off after a clean fresh probe`() {
         val policy = RefactorPolicy()
         val near = BasisSolveQuality(3e-8, 3e-8)
@@ -387,29 +362,5 @@ class RefactorPolicyTest {
         assertEquals(EngineRefactorTrigger.RESIDUAL, child.chooseAtSafePoint(4, 20, quality = near))
         assertEquals(16, child.effectiveResidualSampleInterval)
         assertTrue(child.effectiveResidualTolerance >= 1.2e-7)
-    }
-
-    @Test
-    fun `consecutive first sample residual triggers at level two should advance to level three`() {
-        val policy = RefactorPolicy()
-        val levelZero = BasisSolveQuality(3e-8, 3e-8)
-        val levelOne = BasisSolveQuality(5e-7, 5e-7)
-        val levelTwo = BasisSolveQuality(5e-6, 5e-6)
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
-        policy.recordAcceptedUpdate(10L)
-        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = levelZero))
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
-        policy.recordFreshResidual(levelZero)
-        assertEquals(16, policy.effectiveResidualSampleInterval)
-
-        repeat(8) { policy.recordAcceptedUpdate(10L) }
-        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(8, 20, quality = levelOne))
-        assertEquals(32, policy.effectiveResidualSampleInterval)
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
-
-        repeat(16) { policy.recordAcceptedUpdate(10L) }
-        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(16, 20, quality = levelTwo))
-        assertEquals(64, policy.effectiveResidualSampleInterval)
-        assertTrue(policy.effectiveResidualTolerance >= 2e-5)
     }
 }

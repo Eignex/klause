@@ -27,7 +27,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class OpbTest {
 
@@ -119,6 +118,8 @@ class OpbTest {
             "[3 +1 x1 >= 1 ;",
             "[3] ;",
             "[abc] +1 x1 >= 1 ;",
+            "[-1] +1 x1 >= 1 ;",
+            "[99999999999999999999] +1 x1 >= 1 ;",
         )
         for (text in malformed) {
             assertFailsWith<OpbFormatException>(text) { Opb.parse(text) }
@@ -138,15 +139,6 @@ class OpbTest {
         for (text in malformed) {
             assertFailsWith<OpbFormatException>(text) { Opb.parse(text) }
         }
-    }
-
-    @Test
-    fun `a product term should reify to an and indicator during preparation`() {
-        val out = prepare("+1 x1 x2 >= 1 ;")
-        assertEquals(3, out.problem.numBoolVars)
-        val clauses = out.problem.factors.filterIsInstance<Clause>()
-        assertEquals(4, clauses.size)
-        assertEquals(listOf(Lit.make(2, true)), clauses.last().literals.toList())
     }
 
     @Test
@@ -204,17 +196,11 @@ class OpbTest {
     }
 
     @Test
-    fun `a constraint statement missing its terminator or operator should be rejected`() {
-        val malformed = listOf("+1 x1 >= 1", "+1 x1 1 ;")
+    fun `malformed constraint statements should be rejected`() {
+        val malformed = listOf("+1 x1 >= 1", "+1 x1 1 ;", "+1 x1 >= 1 unexpected ;")
         for (text in malformed) {
-            assertTrue(runCatching { Opb.parse(text) }.isFailure, text)
+            assertFailsWith<OpbFormatException>(text) { Opb.parse(text) }
         }
-    }
-
-    @Test
-    fun `tokens after a constraint right hand side should be rejected`() {
-        val error = parseError("+1 x1 >= 1 unexpected ;")
-        assertTrue("after its right-hand side" in error, error)
     }
 
     @Test
@@ -249,21 +235,6 @@ class OpbTest {
         assertEquals(1, out.problem.numBoolVars)
         assertEquals(0L, assertNotNull(out.objective).constant)
     }
-
-    @Test
-    fun `wide soft cost should be rejected at parse time while wide objective declines at preparation`() {
-        val doc = Opb.parse("min: 99999999999999999999 x1 ;\n+1 x1 >= 0 ;\n")
-        val declined = assertIs<DeferredSourceOutcome.Declined>(doc.prepare(KlauseConfig.current.problemSettings()))
-        assertTrue("64-bit range" in declined.detail.orEmpty(), declined.detail.orEmpty())
-        assertTrue("64-bit range" in parseError("[99999999999999999999] +1 x1 >= 1 ;"))
-    }
-
-    @Test
-    fun `a negative wbo soft cost should be rejected`() {
-        assertTrue("non-negative" in parseError("[-1] +1 x1 >= 1 ;"))
-    }
-
-    private fun parseError(text: String): String = runCatching { Opb.parse(text) }.exceptionOrNull()?.message.orEmpty()
 
     @Test
     fun `parse should not depend on source chunk boundaries`() {

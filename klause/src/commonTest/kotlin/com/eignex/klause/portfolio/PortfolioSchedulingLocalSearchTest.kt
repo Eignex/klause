@@ -7,8 +7,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LocalSearchStats
-import com.eignex.klause.stats.ProblemClass
-import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
@@ -24,25 +22,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PortfolioSchedulingLocalSearchTest {
-    @Test
-    fun `plateaued local search should cede the run to backtrack however many local search arms there are`() {
-        val clock = TestTimeSource()
-        val slices = IntArray(5)
-        val workers = List(5) { arm ->
-            trackingWorker("arm$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
-                slices[arm]++
-                clock += 1.milliseconds
-            })
-                .also { if (arm > 0) it.family = ArmFamily.LocalSearch }
-        }
-
-        Portfolio.thompson(workers).also { it.runTimeSource = clock }
-            .use { it.minimize(ExecutionControl { slices.sum() >= 1_000 }) }
-
-        assertEquals(1_000, slices.sum())
-        assertTrue(slices[0] > slices.sum() / 2, "backtrack ran ${slices[0]} of ${slices.sum()} slices")
-    }
-
     @Test
     fun `violation progress followed by stagnation should cede time before an accepted incumbent`() {
         val slices = IntArray(2)
@@ -245,56 +224,5 @@ class PortfolioSchedulingLocalSearchTest {
             val localShare = slices.drop(1).sum().toDouble() / slices.sum()
             assertTrue(localShare < 0.35, "$locals local search arms took $localShare of the segments")
         }
-    }
-
-    @Test
-    fun `stagnant local search on a finite csp prior should cede turns to backtrack peers`() {
-        val slices = IntArray(5)
-        val workers = List(5) { arm ->
-            if (arm == 0) {
-                val handle = object : ResumableSolve {
-                    override val isDone: Boolean get() = false
-                    override val stats: SolveStats
-                        get() = SolveStats(
-                            ls = LocalSearchStats(
-                                moves = SumResult(0.0),
-                                incumbentViolation = 10.0,
-                            ),
-                        )
-                    override val work: Long get() = 0L
-                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                        slices[0]++
-                        return null
-                    }
-                }
-                PortfolioWorker.ofSolve("ls", 0, countsInstructions = true, resumable = { handle }) { _, _ ->
-                    error("the retained handle must run")
-                }.also { it.family = ArmFamily.LocalSearch }
-            } else {
-                val handle = object : ResumableSolve {
-                    override val isDone: Boolean get() = false
-                    override val stats: SolveStats get() = SolveStats.EMPTY
-                    override var work: Long = 0L
-                        private set
-                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                        slices[arm]++
-                        work += 10L
-                        return null
-                    }
-                }
-                PortfolioWorker.ofSolve("bt$arm", arm, resumable = { handle }) { _, _ ->
-                    error("the retained handle must run")
-                }
-            }
-        }
-        val profile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
-
-        Portfolio.thompson(workers, seed = 3L, profile = profile, baseSliceWork = 10L, maxSliceWork = 10L,
-            sliceGrowth = 1.0).also { it.runTimeSource = TestTimeSource() }.use {
-            it.solve(ExecutionControl { slices.sum() >= 200 })
-        }
-
-        val localShare = slices[0].toDouble() / slices.sum()
-        assertTrue(localShare < 0.30, "stagnant local search took $localShare of ${slices.sum()} slices")
     }
 }

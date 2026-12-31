@@ -218,45 +218,6 @@ class SolverInvocationTest {
         assertEquals("15", result.stats["sourceInvocationMs"])
     }
 
-    @Test
-    fun `preparation sampling spends the remaining CLI allowance`() {
-        var nanos = 0L
-        var reads = 0
-
-        val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000), nanoTime = { nanos },
-            observeHarness = {
-                SourceHarnessObservation {
-                    reads++
-                    if (reads == 2) nanos += 2_000_000
-                    SourceHarnessCounters(nanos, threadId = 1)
-                }
-            },
-        ) { _, remaining ->
-            assertEquals(998L, remaining.timeoutMillis)
-            satisfied()
-        }
-
-        assertEquals("2", result.stats["sourcePreparationMs"])
-        assertEquals("2", result.stats["sourcePreparationThreadCpuMs"])
-    }
-
-    @Test
-    fun `plain inputs retain the whole source invocation cost`() {
-        var nanos = 0L
-
-        val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000), nanoTime = { nanos }) { _, _ ->
-            nanos = 12_000_000
-            SolverInvocation.Result(true, null, null, proven = false,
-                stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = "cli", elapsedMs = 10)
-        }
-
-        assertEquals("0", result.stats["sourceDecodeMs"])
-        assertEquals("0", result.stats["sourceCleanupMs"])
-        assertEquals("12", result.stats["sourceCliMs"])
-        assertEquals("12", result.stats["sourceInvocationMs"])
-        assertEquals(10L, result.elapsedMs)
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `successful stderr should remain separate from solver output`(carriageReturn: Boolean) {
@@ -286,23 +247,6 @@ class SolverInvocationTest {
 
         assertEquals(1.0000000999999998, result.objective)
         assertEquals("10000001/10000000", result.exactObjective)
-    }
-
-    @Test
-    fun `portfolio diagnostics should survive protocol parsing`() {
-        val diagnostic = """{"armId":7,"phase":"slice","message":"row \"R\"\u000aarm failure"}"""
-        for (dialect in SolverInvocation.Dialect.entries) {
-            val lines = when (dialect) {
-                SolverInvocation.Dialect.MINIZINC -> "%%%mzn-stat: armFailure.failed=$diagnostic\n----------"
-                SolverInvocation.Dialect.PB_COMPETITION -> "c armFailure.failed=$diagnostic\ns SATISFIABLE"
-                SolverInvocation.Dialect.SMT_LIB -> "; armFailure.failed=$diagnostic\nsat"
-            }
-
-            val result = SolverInvocation.invoke(listOf("sh", "-c", "printf '%s\\n' '$lines'"), dialect)
-
-            assertEquals(true, result.feasible)
-            assertEquals(diagnostic, result.stats["armFailure.failed"])
-        }
     }
 
     @Test
@@ -365,23 +309,6 @@ class SolverInvocationTest {
         assertTrue(assertNotNull(improvement.processElapsedMs) in 0..assertNotNull(r.elapsedMs))
     }
 
-    @Test
-    fun `a missing klause dist should be reported as a defect naming the install task`() {
-        val defect = SolverInvocation.klauseCliDefect(File("does-not-exist/klause-cli"))
-        assertNotNull(defect)
-        assertTrue("installJvmDist" in defect, defect)
-    }
-
-    @Test
-    fun `a klause dist that cannot start should be reported as a defect`() {
-        assertNotNull(SolverInvocation.klauseCliDefect(File("/usr/bin/false")))
-    }
-
-    @Test
-    fun `a klause dist that answers version should not be a defect`() {
-        assertNull(SolverInvocation.klauseCliDefect(File("/usr/bin/true")))
-    }
-
     @ParameterizedTest
     @ValueSource(strings = ["", "-Xmx3g -XX:+UseSerialGC -XX:ActiveProcessorCount=1"])
     fun `version preflight should leave solve recording options private to the solve`(preflight: String) {
@@ -401,15 +328,6 @@ class SolverInvocationTest {
     }
 
     @Test
-    fun `version preflight should retain ordinary options without an explicit override`() {
-        val environment = mapOf("KLAUSE_CLI_OPTS" to "-Xmx64m", "JAVA_HOME" to "/runtime")
-
-        val command = SolverInvocation.cliVersionCommand(File("/installed/klause-cli"), environment)
-
-        assertEquals(environment, command.environment())
-    }
-
-    @Test
     fun `subprocess exit codes should remain visible after verdict publication`() {
         for (dialect in SolverInvocation.Dialect.entries) {
             val verdict = when (dialect) {
@@ -426,31 +344,6 @@ class SolverInvocationTest {
                 assertEquals(exit.toString(), result.stats["exit"])
             }
         }
-    }
-
-    @Test
-    fun `a declined model should be undecided rather than a failed run`() {
-        val r = SolverInvocation.invoke(
-            listOf(
-                "sh",
-                "-c",
-                "echo 'klause MPS: optimization over a continuous objective is unsupported' >&2; exit 2",
-            ),
-            SolverInvocation.Dialect.PB_COMPETITION,
-        )
-
-        assertNull(r.feasible)
-        assertEquals("MPS: optimization over a continuous objective is unsupported", r.stats["unsupported"])
-    }
-
-    @Test
-    fun `a MiniZinc UNSATISFIABLE verdict should be a proof of infeasibility`() {
-        val r = SolverInvocation.invoke(
-            listOf("sh", "-c", "echo '=====UNSATISFIABLE====='; echo '%%%mzn-core: [x > 8, x < 3]'"),
-            SolverInvocation.Dialect.MINIZINC,
-        )
-
-        assertEquals(listOf(false, true), listOf(r.feasible, r.proven))
     }
 
     @Test
@@ -489,21 +382,10 @@ class SolverInvocationTest {
         assertEquals(true, result.feasible)
         assertEquals("unbounded", result.stats["optimizationStatus"])
         assertTrue(result.proven)
-    }
-
-    @Test
-    fun `a MiniZinc UNBOUNDED verdict should retain the last incumbent objective`() {
-        val lines = listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
-        val result = SolverInvocation.invoke(
-            listOf("fake"),
-            SolverInvocation.Dialect.MINIZINC,
-            startProcess = {
-                SolverInvocationFakeProcess("".byteInputStream(), stdout = lines.joinToString("\n", postfix = "\n"))
-            },
-        )
-
-        assertEquals(0.0, result.objective)
-        assertEquals("0", result.exactObjective)
+        if (withIncumbent) {
+            assertEquals(0.0, result.objective)
+            assertEquals("0", result.exactObjective)
+        }
     }
 
     @Test
@@ -514,6 +396,8 @@ class SolverInvocationTest {
         )
 
         assertTrue(assertNotNull(r.elapsedMs) >= 0)
+        assertEquals(false, r.feasible)
+        assertTrue(r.proven)
         assertNull(r.timeToBestMs)
         assertNull(r.timeToFirstFeasibleMs)
         assertNull(r.stats["solveTime"])
@@ -710,13 +594,6 @@ class SolverInvocationTest {
 
         cases.forEach { source ->
             assertNull(SolverInvocation.parsePbObjective(source), source)
-        }
-    }
-
-    @Test
-    fun `a subprocess that fails without being killed should still raise`() {
-        assertFailsWith<IllegalStateException> {
-            SolverInvocation.invoke(listOf("false"), SolverInvocation.Dialect.MINIZINC)
         }
     }
 

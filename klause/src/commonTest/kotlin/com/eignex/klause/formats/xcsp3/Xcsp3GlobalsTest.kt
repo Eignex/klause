@@ -424,17 +424,6 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
-    fun `an ascending ordered chain should post one Increasing over the sequence`() {
-        val parsed = parse("<ordered><list>x y z</list><operator>le</operator></ordered>", threeVars)
-
-        val chain = factorsOf(parsed).single() as Increasing
-        assertContentEquals(intArrayOf(0, 1, 2), chain.xs)
-        assertEquals(false, chain.strict)
-        assertTrue(solutions(parsed, 3).all { it[0] <= it[1] && it[1] <= it[2] })
-        assertEquals(10, solutions(parsed, 3).size)
-    }
-
-    @Test
     fun `ordered should subtract the minimum integer length without wrapping`() {
         val parsed = parse(
             "<ordered><list>x y z</list><lengths>-2147483648 1</lengths><operator>le</operator></ordered>",

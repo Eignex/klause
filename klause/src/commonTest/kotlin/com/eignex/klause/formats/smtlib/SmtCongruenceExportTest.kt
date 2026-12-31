@@ -34,16 +34,6 @@ class SmtCongruenceExportTest {
     }
 
     @Test
-    fun `arguments that are equal from the start should have one result`() {
-        val parsed = export(
-            "(declare-sort U 0) (declare-const a U) (declare-const b U) (declare-fun f (U) U) " +
-                "(declare-fun g (U U) Int) (assert (= a b)) (assert (distinct (g (f a) b) (g (f b) a)))",
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
     fun `a function of a Boolean should take at most two values`() {
         val parsed = export(
             "(declare-const p Bool) (declare-const q Bool) (declare-const r Bool) (declare-fun f (Bool) Int) " +

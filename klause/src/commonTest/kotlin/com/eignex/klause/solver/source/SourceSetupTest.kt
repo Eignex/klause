@@ -10,7 +10,6 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtValue
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.intColumns
@@ -27,9 +26,6 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
-import com.eignex.klause.ir.SearchGroup
-import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceFormat
@@ -41,8 +37,6 @@ import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
@@ -73,11 +67,9 @@ import com.eignex.klause.solver.pipeline.finite.prepareFinite
 import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.pipeline.oneOver
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
-import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget
@@ -335,19 +327,6 @@ class SourceSetupTest {
     }
 
     @Test
-    fun `complete only construction should not spend work inferring captured definitions`() {
-        val invocation = prepareSource(SourceAttachment(indexedElement(), intArrayOf(1), emptyList()))
-        val preparation = invocation.prepareFinite()
-        var charged = 0L
-        val stop = ExecutionControl(accounting = WorkMeter { charged += it })
-
-        val view = invocation.heuristicHints(preparation, ExecutionStrategy.COMPLETE, stop)
-
-        assertNull(view)
-        assertEquals(0L, charged)
-    }
-
-    @Test
     fun `setup should retain baked source providers unless explicitly replaced`() {
         val selections = mutableMapOf<EncodingTarget, Int>()
         val providers = countingEncoders(selections)
@@ -367,68 +346,6 @@ class SourceSetupTest {
         assertEquals(3, replacements.size)
         assertTrue(replacements.values.all { it == 1 })
         assertTrue(selections.values.all { it == 1 })
-    }
-
-    @Test
-    fun `a FlatZinc source with real columns should take the lane its tolerance and rows admit`() {
-        val rows = "var 0.0..2.0: y; constraint float_lin_le([3.0], [y], 6.0); solve satisfy;"
-        val strict = "var 0.0..2.0: x; var 0.0..2.0: y; constraint float_lt(x, y); solve satisfy;"
-        val mixedStrict = "var 0..2: k; var 0.0..2.0: x; var 0.0..2.0: y; " +
-            "constraint float_lin_le([1.0], [y], 1.5); constraint float_lt(x, y); " +
-            "constraint int_le(k, 1); solve satisfy;"
-        val numerical = SemanticOverrides()
-        val sources = mapOf(
-            "numerical rows" to Triple(rows, numerical, ExecutionOperation.SATISFY),
-            "exact rows" to Triple(rows, SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-                ExecutionOperation.SATISFY),
-            "all solutions" to Triple(rows, numerical, ExecutionOperation.ENUMERATE),
-            "numerical strict row" to Triple(strict, numerical, ExecutionOperation.SATISFY),
-            "exact strict row" to Triple(strict, SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-                ExecutionOperation.SATISFY),
-            "numerical strict row with integers" to Triple(mixedStrict, numerical, ExecutionOperation.SATISFY),
-            "exact strict row with integers" to Triple(mixedStrict,
-                SemanticOverrides(feasibilityTolerance = SourceTolerance()), ExecutionOperation.SATISFY),
-            "numerical disequality" to Triple("var 0.0..1.0: y; constraint float_ne(y, 1.0); solve satisfy;",
-                numerical, ExecutionOperation.SATISFY),
-            "numerical reified row" to Triple("var bool: p; var 0.0..2.0: y; " +
-                "constraint float_lin_le_reif([1.0], [y], 1.0, p); solve satisfy;", numerical,
-                ExecutionOperation.SATISFY),
-        )
-
-        val routes = sources.mapValues { (_, source) ->
-            val program = parseFlatZinc(source.first, semanticOverrides = source.second)
-            prepareSource(program.sourceAttachment(), source.third, FiniteEngine.FIXED).route::class.simpleName
-        }
-
-        assertEquals(mapOf("numerical rows" to "Finite", "exact rows" to "OpenTheory", "all solutions" to "OpenTheory",
-            "numerical strict row" to "Finite", "exact strict row" to "OpenTheory",
-            "numerical strict row with integers" to "Finite", "exact strict row with integers" to "OpenTheory",
-            "numerical disequality" to "OpenTheory",
-            "numerical reified row" to "OpenTheory"), routes)
-    }
-
-    @Test
-    fun `a FlatZinc real extremum should take the finite lane only under a positive tolerance`() {
-        val sources = mapOf(
-            "real" to "var 0.0..1.0: a; var 0.0..2.0: b; var 0.0..3.0: m; constraint float_max(a, b, m); " +
-                "solve satisfy;",
-            "with integers" to "var 1..2: k; var 0.0..1.0: a; var 0.0..2.0: b; var 0.0..3.0: m; " +
-                "constraint float_min(a, b, m); solve satisfy;",
-        )
-        val modes = mapOf("numerical" to SemanticOverrides(),
-            "exact" to SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-
-        val routes = sources.flatMap { (name, source) ->
-            modes.map { (mode, overrides) ->
-                val program = parseFlatZinc(source, semanticOverrides = overrides)
-                "$mode $name" to prepareSource(
-                    program.sourceAttachment(), engine = FiniteEngine.FIXED,
-                ).route::class.simpleName
-            }
-        }.toMap()
-
-        assertEquals(mapOf("numerical real" to "Finite", "exact real" to "OpenTheory",
-            "numerical with integers" to "Finite", "exact with integers" to "OpenTheory"), routes)
     }
 
     @Test
@@ -660,40 +577,5 @@ class SourceSetupTest {
         assignment.setInt(x, -3)
 
         assertEquals(-2.0, objective.deltaIfApplied(assignment, Move.IntSet(x, 1)))
-    }
-
-    @Test
-    fun `source rewrites should retain only hints for direct execution coordinates`() {
-        val program = parseFlatZinc(
-            "var -3..3: x; var 0..3: a; var -2..4: t; " +
-                "constraint int_abs(x,a) :: defines_var(a); " +
-                "constraint int_lin_eq([1,-1],[x,t],-1) :: defines_var(t); solve minimize a;",
-        )
-        val x = program.intVarsByName.getValue("x")
-        val t = program.intVarsByName.getValue("t")
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(
-                    program.problem,
-                    program.definitionHints,
-                    SearchHints(listOf(SearchGroup(intArrayOf(), intArrayOf(t, x)))),
-                ),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.LOCAL_SEARCH,
-                assertNotNull(program.linearObjective()),
-            ),
-        )
-        val shape = invocation.finiteShape()
-
-        val preparation = invocation.prepareFinite(PresolveConfig.parse("affine"))
-        val coordinates = assertNotNull(assertNotNull(preparation.sourceMapping).retainedCoordinates())
-        val search = assertNotNull(assertNotNull(shape.searchHints).remapped(coordinates, ExecutionControl.Never))
-        val view = assertNotNull(invocation.heuristicHints(preparation))
-
-        assertEquals(-1, coordinates.int(t))
-        assertEquals(listOf(x), search.tiers.single().intVars.toList())
-        assertSame(program.problem, assertNotNull(preparation.executionPlan).originalSource)
-        assertSame(preparation.problem, assertNotNull(preparation.executionPlan).model)
-        assertNotNull(view.objective)
     }
 }

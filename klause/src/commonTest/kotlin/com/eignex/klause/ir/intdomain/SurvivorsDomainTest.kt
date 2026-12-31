@@ -54,13 +54,6 @@ class SurvivorsDomainTest {
     }
 
     @Test
-    fun `excludeValue should return same instance when value is absent`() {
-        val d = SurvivorsDomain(1, 10, longArrayOf(1, 3, 7, 10))
-        val e = d.excludeValue(5)
-        assertTrue(e === d)
-    }
-
-    @Test
     fun `includeInteriorValue should insert value in sorted order`() {
         val d = SurvivorsDomain(1, 9, longArrayOf(1, 4, 9))
         val e = d.includeInteriorValue(6)

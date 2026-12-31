@@ -389,27 +389,21 @@ class CoverColumnDominanceTest {
     }
 
     @Test
-    fun `a negative cost equivalence channel should not admit cover dominance`() {
+    fun `cover dominance should skip equivalence channels with invalid combined costs`() {
         val problem = boolProblem(
             3,
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
         )
-
-        assertTrue(pins(problem, mapOf(0 to 10L, 1 to 6L, 2 to -5L)).isEmpty())
-    }
-
-    @Test
-    fun `an overflowing equivalence channel cost should not admit cover dominance`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+        val cases = listOf(
+            mapOf(0 to 10L, 1 to 6L, 2 to -5L),
+            mapOf(0 to Long.MAX_VALUE, 1 to 1L, 2 to 1L),
         )
 
-        assertTrue(pins(problem, mapOf(0 to Long.MAX_VALUE, 1 to 1L, 2 to 1L)).isEmpty())
+        for (costs in cases) {
+            assertTrue(pins(problem, costs).isEmpty(), costs.toString())
+        }
     }
 
     @Test

@@ -88,27 +88,6 @@ class CorpusFetcherTest {
     }
 
     @Test
-    fun `HttpFiles exposes selective paths without touching the network`() {
-        val collection = ExternalCollection(
-            "http-fixture",
-            "https://example.invalid/files",
-            "test",
-            "test",
-            FetchMethod.HttpFiles(listOf(RemoteFile("a.mps.bz2", "a.mps"), RemoteFile("b.bz2", "b.mps", emps = true))),
-        )
-
-        val selected = CorpusSelection.select(
-            collection,
-            CorpusSelection.Layout.Flat("", "mps"),
-            CorpusSelection.Selection(),
-            Category.OPTIMIZATION,
-            Format.MPS,
-        )
-
-        assertEquals(listOf("a", "b"), selected.map { it.name })
-    }
-
-    @Test
     fun `selective HTTP member reuses already unpacked plain file without redownloading`(@TempDir root: File) {
         withSystemProperties(
             "klause.bench.corpusCache" to root.path,

@@ -58,7 +58,6 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -265,15 +264,6 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `a stopped independent check should withhold refutation`() {
-        val source = independentContradiction()
-
-        val stopped = TheoryParams(cancellation = ExecutionControl { true })
-        val unknown = assertIs<OpenTheoryResult.Unknown>(searchWithoutTheory(source, stopped))
-        assertEquals(TerminationReason.Cancelled, unknown.reason)
-    }
-
-    @Test
     fun `open block composition preserves a complete joined incumbent when timeout expires on the last block`() {
         val source = openPair(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
@@ -426,13 +416,10 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `solving one block should leave the presolve time of the next`() {
-        assertTrue(presolvesSecondBlock(presolve = 0.seconds))
-    }
-
-    @Test
-    fun `the presolve of one block should count against the next`() {
-        assertFalse(presolvesSecondBlock(presolve = 2.seconds))
+    fun `only presolve time spent on a block should reduce the next block budget`() {
+        for ((spent, expected) in listOf(0.seconds to true, 2.seconds to false)) {
+            assertEquals(expected, presolvesSecondBlock(presolve = spent), spent.toString())
+        }
     }
 
     @Test

@@ -23,25 +23,16 @@ class CpToLpRelaxationArithmeticTest {
     )
 
     @Test
-    fun `max envelope should lower-bound a minimised result`() {
-        val p = envelopeProblem(max = true)
-        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L)))
-            .build(PropagationSession(p))
-        val sol = solveLp(r.model)
+    fun `the LP envelope should attain the tight bound for each extremum`() {
+        for ((max, expected) in listOf(true to 3.0, false to 2.0)) {
+            val problem = envelopeProblem(max = max)
+            val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, if (max) 1L else -1L))
+            val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
+            val solution = solveLp(relaxation.model)
 
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(3.0, sol.primal(r.intColOf[3]), eps)
-    }
-
-    @Test
-    fun `min envelope should upper-bound a maximised result`() {
-        val p = envelopeProblem(max = false)
-        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, -1L)))
-            .build(PropagationSession(p))
-        val sol = solveLp(r.model)
-
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(2.0, sol.primal(r.intColOf[3]), eps)
+            assertEquals(FloatLpStatus.OPTIMAL, solution.status)
+            assertEquals(expected, solution.primal(relaxation.intColOf[3]), eps)
+        }
     }
 
     private fun maxProblem(openHi: BooleanArray? = null): Problem = Problem(

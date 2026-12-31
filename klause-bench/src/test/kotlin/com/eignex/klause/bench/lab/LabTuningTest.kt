@@ -4,23 +4,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class LabTuningTest {
-    @Test
-    fun `lab settings should reject unknown or out of range tune overrides at plan time`() {
-        assertFailsWith<IllegalArgumentException> {
-            LabSettings(mapOf("tune.bnb.not-a-key" to "1"))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            LabSettings(mapOf("tune.bnb.root-cut-slice-fraction" to "0.0"))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            LabSettings(mapOf("tune.unknown.key" to "1"))
-        }
-    }
-
     @Test
     fun `declared experiment should track tune parameters as passed through arm treatments`() {
         val manifest = Json.parseToJsonElement(

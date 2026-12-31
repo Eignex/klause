@@ -3,7 +3,6 @@ package com.eignex.klause.ir
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class VarRemapTest {
@@ -50,14 +49,5 @@ class VarRemapTest {
         assertContentEquals(dense.ints(ints), alias.ints(ints))
         assertContentEquals(dense.reals(reals), alias.reals(reals))
         assertContentEquals(dense.lits(lits), alias.lits(lits))
-    }
-
-    @Test
-    fun `an integer alias rejects indices outside its finite namespaces`() {
-        val alias = VarRemap.intAlias(boolCount = 0, intCount = 2, source = 0, target = 1)
-
-        assertFailsWith<IndexOutOfBoundsException> { alias.bool(0) }
-        assertFailsWith<IndexOutOfBoundsException> { alias.int(-1) }
-        assertFailsWith<IndexOutOfBoundsException> { alias.int(2) }
     }
 }

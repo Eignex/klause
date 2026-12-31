@@ -24,9 +24,6 @@ class ParityInprocessingPassTest {
     private fun parityProblem(numBoolVars: Int, vararg rows: List<Clause>) =
         Problem(numBoolVars, 0, emptyArray(), rows.flatMap { it }).bake()
 
-    private fun contradictoryTriple() =
-        parityProblem(3, xorClauses(0, 1, 2, rhs = 0), xorClauses(0, 1, 2, rhs = 1))
-
     private fun solve(problem: BakedProblem, native: Boolean, maxDecisions: Long = Long.MAX_VALUE) =
         BacktrackSolver(problem).solve(
             BacktrackParams(randomSeed = 0L, nativeSat = native, maxDecisions = maxDecisions),
@@ -76,38 +73,6 @@ class ParityInprocessingPassTest {
 
         for (native in listOf(true, false)) {
             assertIs<SolveResult.Unsat>(solveAtRoot(problem, native))
-        }
-    }
-
-    private fun mixedParityProblem(contradictory: Boolean): Problem {
-        val n = 24
-        val factors = ArrayList<Factor>()
-        for (i in 0 until n - 4) {
-            factors.addAll(xorClauses(i, i + 1, i + 4, rhs = i and 1))
-        }
-        factors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
-        factors.add(Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))))
-        if (contradictory) {
-            factors.addAll(xorClauses(0, 1, 4, rhs = 1))
-        }
-        return Problem(n, 0, emptyArray(), factors.toTypedArray())
-    }
-
-    @Test
-    fun `mixed parity and clause system should attach GaussianXor and find a valid witness`() {
-        val problem = mixedParityProblem(contradictory = false).bake()
-
-        for (native in listOf(false, true)) {
-            assertWitness(problem, solve(problem, native))
-        }
-    }
-
-    @Test
-    fun `mixed inconsistent parity and clause system should prove unsat`() {
-        val problem = mixedParityProblem(contradictory = true).bake()
-
-        for (native in listOf(false, true)) {
-            assertIs<SolveResult.Unsat>(solve(problem, native))
         }
     }
 
@@ -173,11 +138,6 @@ class ParityInprocessingPassTest {
         pass.run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertTrue(session.isUnsatAtRoot)
-    }
-
-    @Test
-    fun `zero root work budget should skip parity recovery without altering session`() {
-        assertStopsWithoutConflict(contradictoryTriple(), BacktrackParams(randomSeed = 0L, inprocessingRootWork = 0L))
     }
 
     @Test

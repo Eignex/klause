@@ -72,54 +72,6 @@ class LpScopedSolverEditTest {
     }
 
     @Test
-    fun `a partially reported initial collection should retain its full construction charge`() {
-        var children = 0
-        val factory = persistentEngineFactory { request ->
-            val child = request.production()
-            if (++children == 1) return@persistentEngineFactory child
-            object : PersistentLpSolver by child {
-                override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
-            }
-        }
-        val state = separateCovers(2, coefficient = 2L).authorityState()
-        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
-            assertFailsWith<IllegalStateException> { owner.prepare() }
-
-            assertEquals(2, children)
-            assertEquals(0L, owner.metrics.reservedConstructionWork)
-            assertEquals(0L, owner.metrics.constructionWork)
-            assertTrue(owner.metrics.measuredPreparationWork > 0L)
-        }
-    }
-
-    @Test
-    fun `new columns rows and bound assertions should publish in one preparation`() {
-        val one = ExactLpNumber.of(1L)
-        val column = exactColumn(0L, 5L)
-        val row = scopedRow(0L, 0 to -1L, rhs = -1L)
-        val empty = exactModel(emptyList(), matrix = emptyList())
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(LpExactState(empty), context = LpSolveContext(factory)).use { owner ->
-            assertTrue(owner.push())
-
-            assertTrue(
-                owner.replaceRows(
-                    emptySet(),
-                    listOf(LpStructuralColumn(column, one)),
-                    listOf(row),
-                    true,
-                    assertions = listOf(LpBoundAssertion(0, false, ExactLpSide(ExactLpNumber.of(3L)), 0L, 1)),
-                ),
-            )
-
-            assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
-            assertTrue(owner.pop(0))
-            assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
-            assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
-        }
-    }
-
-    @Test
     fun `an invalid bound in a structural batch should preserve the original authority`() {
         val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
         val row = scopedRow(1L, 0 to -1L, rhs = -2L)

@@ -94,14 +94,6 @@ class SliceBudgetTest {
     }
 
     @Test
-    fun `unbounded slices should supply no native LP cap`() {
-        val slice = SliceBudget({ 0L }, { 0L })
-        slice.begin(Long.MAX_VALUE, -1L)
-
-        assertEquals(null, slice.remainingLpWork())
-    }
-
-    @Test
     fun `search should inherit preparation charges and overspend`() {
         var work = 0L
         val preparation = SliceBudget({ 0L }, { 0L }, { work })

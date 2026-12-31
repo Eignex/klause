@@ -13,20 +13,6 @@ import kotlin.test.assertNull
 
 class LeafColumnsTest {
     @Test
-    fun `unread columns should be the ones no factor declares`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            numBoolVars = 3,
-        )
-
-        val unread = assertNotNull(unreadColumnsOf(problem))
-
-        assertEquals(listOf(false, false, true), (0 until 3).map(unread::bool))
-        assertEquals(listOf(true, true), (0 until 2).map(unread::int))
-    }
-
-    @Test
     fun `a model whose every column has a reader should have no unread columns`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 3)),

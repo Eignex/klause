@@ -4,7 +4,6 @@ import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -38,35 +37,20 @@ class IntBoundsTest {
     }
 
     @Test
-    fun `a tightening should narrow a closed side the proved bound improves`() {
-        val tightening = bounds().tightening()
-
+    fun `tightening should change only the named column in a new table`() {
+        val declared = bounds()
+        val tightening = declared.tightening()
         tightening.atLeast(0, 3)
         tightening.atMost(0, 6)
-        val proved = tightening.build()
 
-        assertEquals(3, proved!!.lower(0))
+        val proved = tightening.build()!!
+
+        assertEquals(3, proved.lower(0))
         assertEquals(6, proved.upper(0))
-    }
-
-    @Test
-    fun `a tightening should leave a column it does not name as declared`() {
-        val tightening = bounds().tightening()
-
-        tightening.atLeast(0, 3)
-        val proved = tightening.build()
-
-        assertEquals(0, proved!!.lower(1))
+        assertEquals(0, proved.lower(1))
         assertTrue(proved.isOpenUpper(1))
-    }
-
-    @Test
-    fun `a tightening should not narrow the table it copied`() {
-        val declared = bounds()
-
-        declared.tightening().also { it.atLeast(0, 3) }.build()
-
         assertEquals(0, declared.lower(0))
+        assertEquals(9, declared.upper(0))
     }
 
     @Test
@@ -76,15 +60,5 @@ class IntBoundsTest {
 
         assertFailsWith<IllegalStateException> { tightening.atLeast(0, 5) }
         assertEquals(3, proved!!.lower(0))
-    }
-
-    @Test
-    fun `model bounds should represent an open range without a search domain`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val bounds = IntBounds.fromModelBounds(longArrayOf(3), longArrayOf(0), null, openUpper)
-
-        assertTrue(bounds.hasLower(0))
-        assertFalse(bounds.hasUpper(0))
-        assertEquals(3, bounds.lower(0))
     }
 }

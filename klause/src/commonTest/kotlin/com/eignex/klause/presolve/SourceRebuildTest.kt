@@ -107,39 +107,21 @@ class SourceRebuildTest {
     )
 
     @Test
-    fun `a quotient rounded down should take the floor of a negative fraction`() {
-        val ints = longArrayOf(0, 6)
-
-        quotient(divisor = 2, roundDown = true).rebuildInto(BooleanArray(0), ints)
-
-        assertEquals(-2L, ints[0], "(3 - 6) / 2 = -1.5, and truncation would give -1")
+    fun `rebuilding a quotient should round outwards for either divisor sign`() {
+        for ((divisor, expected) in listOf(2L to -2L, -2L to 2L)) {
+            val ints = longArrayOf(0, 6)
+            quotient(divisor = divisor, roundDown = divisor > 0).rebuildInto(BooleanArray(0), ints)
+            assertEquals(expected, ints[0], "divisor=$divisor")
+        }
     }
 
     @Test
-    fun `a quotient rounded up should take the ceiling of a positive fraction`() {
-        val ints = longArrayOf(0, 6)
-
-        quotient(divisor = -2, roundDown = false).rebuildInto(BooleanArray(0), ints)
-
-        assertEquals(2L, ints[0], "(3 - 6) / -2 = 1.5")
-    }
-
-    @Test
-    fun `a quotient should be held inside its clamp`() {
-        val ints = longArrayOf(0, 6)
-
-        quotient(divisor = 2, roundDown = true, clamp = -5).rebuildInto(BooleanArray(0), ints)
-
-        assertEquals(-5L, ints[0])
-    }
-
-    @Test
-    fun `a quotient should clamp a numerator that exceeds Long`() {
-        val ints = longArrayOf(0, Long.MIN_VALUE)
-
-        quotient(divisor = 1, roundDown = true, clamp = 5).rebuildInto(BooleanArray(0), ints)
-
-        assertEquals(5L, ints[0])
+    fun `rebuilding should clamp quotients even when the numerator overflows`() {
+        for ((value, divisor, clamp) in listOf(Triple(6L, 2L, -5L), Triple(Long.MIN_VALUE, 1L, 5L))) {
+            val ints = longArrayOf(0, value)
+            quotient(divisor = divisor, roundDown = true, clamp = clamp).rebuildInto(BooleanArray(0), ints)
+            assertEquals(clamp, ints[0])
+        }
     }
 
     @Test

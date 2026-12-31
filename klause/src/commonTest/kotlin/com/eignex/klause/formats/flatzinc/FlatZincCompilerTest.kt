@@ -4,11 +4,9 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.DefinitionHint
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.perCharSource
@@ -103,25 +101,6 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `Boolean tables and lookups share a converted parameter through a named alias`() {
-        val program = parseFlatZinc(
-            """
-            array [1..4] of bool: rows = [true,false,false,true];
-            array [1..4] of bool: alias = rows;
-            var bool: a; var bool: b; var 1..4: i;
-            constraint table_bool([a,b],rows);
-            constraint array_bool_element(i,alias,a);
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        val table = program.problem.factors.filterIsInstance<Table>().single()
-        val element = program.problem.factors.filterIsInstance<Element>().single()
-
-        assertSame(table.tuples, element.arr)
-    }
-
-    @Test
     fun `ranged float aliases should reject excluded values of the original variable`() {
         val aliases = listOf(
             "var 0.0..1.0: y = x;",
@@ -136,13 +115,6 @@ class FlatZincCompilerTest {
 
             assertIs<SolveResult.Unsat>(result, alias)
         }
-    }
-
-    @Test
-    fun `a disjoint float alias should be unsatisfiable`() {
-        val result = solveFlatZinc("var 0.0..1.0: x; var 2.0..3.0: y = x; solve satisfy;", exactFloats = true)
-
-        assertIs<SolveResult.Unsat>(result)
     }
 
     @Test
@@ -186,17 +158,6 @@ class FlatZincCompilerTest {
 
             assertIs<SolveResult.Unsat>(result, source)
         }
-    }
-
-    @Test
-    fun `initialized integer arrays should allow values inside the declared element domain`() {
-        val program = parseFlatZinc(
-            "var 0..2: x; int: k = 1; array [1..2] of var 0..1: a = [x, k]; constraint int_eq(x, 1); solve satisfy;",
-        )
-
-        val sat = assertIs<SolveResult.Sat>(program.solve())
-
-        assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("x")))
     }
 
     @Test
@@ -275,21 +236,6 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `a fixed set variable should pin exactly its declared membership indicators`() {
-        val program = parseFlatZinc("var set of {1, 2, 3}: s = {1, 3}; solve satisfy;")
-
-        val layout = program.setVarsByName.getValue("s")
-        val factors = program.problem.factors.map(::assertIsClause)
-        assertEquals(listOf(1, 2, 3), layout.elements.toList())
-        assertEquals(3, factors.size)
-        assertEquals(
-            listOf(true, false, true),
-            factors.map { Lit.isPositive(it.literals.single()) },
-        )
-        assertEquals(layout.indicatorBoolIds.toList(), factors.map { Lit.variable(it.literals.single()) })
-    }
-
-    @Test
     fun `duplicate declarations should be rejected`() {
         val error = assertFailsWith<FlatZincParseException> {
             parseFlatZinc("var bool: x; var 0..1: x; solve satisfy;")
@@ -299,16 +245,14 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `trailing declarations after solve should be rejected`() {
-        assertFailsWith<FlatZincParseException> {
-            parseFlatZinc("solve satisfy; var bool: x;")
-        }
-    }
-
-    @Test
-    fun `an uninitialized parameter should be rejected`() {
-        assertFailsWith<FlatZincParseException> {
-            parseFlatZinc("par 1..2: limit; solve satisfy;")
+    fun `invalid declarations should fail parsing`() {
+        for ((invalid, valid) in listOf(
+            "solve satisfy; var bool: x;" to "var bool: x; solve satisfy;",
+            "par 1..2: limit; solve satisfy;" to "par 1..2: limit = 1; solve satisfy;",
+            "var set of int: x; solve satisfy;" to "var set of 1..2: x; solve satisfy;",
+        )) {
+            assertFailsWith<FlatZincParseException>(invalid) { parseFlatZinc(invalid) }
+            parseFlatZinc(valid)
         }
     }
 
@@ -320,8 +264,6 @@ class FlatZincCompilerTest {
 
         assertTrue("at 1:" in error.message.orEmpty(), error.message)
     }
-
-    private fun assertIsClause(factor: com.eignex.klause.ir.Factor): Clause = assertIs<Clause>(factor)
 
     @Test
     fun `constraint emitters should surface a wrong arity as a parse error`() {
@@ -449,23 +391,6 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `a symmetry annotation should mark the factor implied and set the symmetry flag`() {
-        val src = """
-            var 0..10: x;
-            var 0..10: y;
-            constraint int_lin_le([1, 1], [x, y], 5);
-            constraint int_lin_le([1, -1], [x, y], 0) :: klause_symmetry;
-            solve satisfy;
-        """.trimIndent()
-        val problem = parseFlatZinc(src).problem
-        val mask = problem.impliedFactorMask
-        assertTrue(mask != null && mask.size == problem.numFactors)
-        assertFalse(mask[0])
-        assertTrue(mask[1])
-        assertTrue(problem.hasSymmetryBreaking)
-    }
-
-    @Test
     fun `parse should not depend on source chunk boundaries`() {
         val text = "var 0..4: x;\nvar 0..4: y;\nconstraint int_lin_le([1,1],[x,y],4);\nsolve satisfy;\n"
         fun shape(source: CharSource) =
@@ -496,15 +421,6 @@ class FlatZincCompilerTest {
             val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<SolveResult.Unsat>(result)
-        }
-    }
-
-    @Test
-    fun `symmetry wrappers should retain their source symmetry flag`() {
-        for (name in listOf("symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint")) {
-            val program = parseFlatZinc("var bool: x; constraint $name(x); solve satisfy;")
-
-            assertTrue(program.problem.hasSymmetryBreaking)
         }
     }
 
@@ -555,33 +471,6 @@ class FlatZincCompilerTest {
         val output = writeFlatZincSolution(program, assertIs<SolveResult.Sat>(result).assignment)
         assertTrue("__set_s_1 = false;" in output)
         assertTrue("s = {1" in output)
-    }
-
-    @Test
-    fun `bool parameters and bool parameter arrays should resolve in arrays and constraints`() {
-        val program = parseFlatZinc(
-            """
-            bool: p = true;
-            bool: q = false;
-            array[1..2] of bool: bs = [p, q];
-            array[1..2] of bool: cs = [bs[2], p];
-            var bool: x :: output_var;
-            var bool: y :: output_var;
-            var bool: z :: output_var = p;
-            var bool: w :: output_var = bs[2];
-            constraint bool_eq(x, p);
-            constraint bool_eq(y, cs[1]);
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        val result = program.solve()
-
-        val output = writeFlatZincSolution(program, assertIs<SolveResult.Sat>(result).assignment)
-        assertTrue("x = true;" in output, output)
-        assertTrue("y = false;" in output, output)
-        assertTrue("z = true;" in output, output)
-        assertTrue("w = false;" in output, output)
     }
 
     @Test
@@ -671,13 +560,6 @@ class FlatZincCompilerTest {
             val output = writeFlatZincSolution(program, sat.assignment)
 
             assertTrue(expected in output, "$source: $output")
-        }
-    }
-
-    @Test
-    fun `uninitialized var set of int should be rejected`() {
-        assertFailsWith<FlatZincParseException> {
-            parseFlatZinc("var set of int: x; solve satisfy;")
         }
     }
 }

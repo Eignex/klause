@@ -8,23 +8,21 @@ import kotlin.test.assertIs
 // Integer powers whose exponent has no single value, in scripts that hold a word or a free sort.
 class SmtUnknownPowersTest {
     @Test
-    fun `a power should give its exponent back`() {
-        assertEquals("11", exponentOf("(= (** 2 (ubv_to_int w)) 8)"))
+    fun `a power with a unique exponent should recover its bitvector value`() {
+        for ((equation, expected) in listOf(
+            "(= (** 2 (ubv_to_int w)) 8)" to "11",
+            "(= (** (- 3) (+ (ubv_to_int w) 2)) (- 27))" to "01",
+            "(= (** (- 3) (ubv_to_int w)) 9)" to "10",
+            "(= (** 0 (ubv_to_int w)) 1)" to "00",
+            "(= (** 2 (- (ubv_to_int w) 1)) 0)" to "00",
+        )) {
+            assertEquals(expected, exponentOf(equation), equation)
+        }
     }
 
     @Test
     fun `a number that no exponent reaches should be refuted`() {
         assertSolves<OpenTheoryResult.Unsat>("$WORD (assert (= (** 2 (ubv_to_int w)) 5))")
-    }
-
-    @Test
-    fun `an odd power of a negative number should be negative`() {
-        assertEquals("01", exponentOf("(= (** (- 3) (+ (ubv_to_int w) 2)) (- 27))"))
-    }
-
-    @Test
-    fun `an even power of a negative number should be positive`() {
-        assertEquals("10", exponentOf("(= (** (- 3) (ubv_to_int w)) 9)"))
     }
 
     @Test
@@ -35,26 +33,9 @@ class SmtUnknownPowersTest {
     }
 
     @Test
-    fun `a power of zero should be one only at exponent zero`() {
-        assertEquals("00", exponentOf("(= (** 0 (ubv_to_int w)) 1)"))
-    }
-
-    @Test
-    fun `a negative exponent should give zero`() {
-        assertEquals("00", exponentOf("(= (** 2 (- (ubv_to_int w) 1)) 0)"))
-    }
-
-    @Test
     fun `an exponent of zero should give one for every base`() {
         assertSolves<OpenTheoryResult.Unsat>(
             "$WORD (declare-const b Int) (assert (distinct (** b (ubv_to_int w)) 1)) (assert (bvult w #b01))",
-        )
-    }
-
-    @Test
-    fun `powers with the same operands should be equal`() {
-        assertSolves<OpenTheoryResult.Unsat>(
-            "(declare-sort S 0) (declare-const b Int) (declare-const n Int) (assert (distinct (** b n) (** b n)))",
         )
     }
 

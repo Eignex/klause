@@ -26,23 +26,12 @@ class ConvexPolynomialOptimumTest {
     }
 
     @Test
-    fun `source strictness should prevent numerical boundary attainment`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 2)) (check-sat)")
+    fun `convex optimization should decline strict or nonlinear premises`() {
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
-
-        val result = source.convexOptimum(objective)
-
-        assertNull(result)
-    }
-
-    @Test
-    fun `polynomial constraints should require the exact image fallback`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2)) (check-sat)")
-        val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
-
-        val result = source.convexOptimum(objective)
-
-        assertNull(result)
+        for (formula in listOf("(> x 2)", "(= (* x x) 2)")) {
+            val source = SmtLibPolynomial.parse("(declare-const x Real) (assert $formula) (check-sat)")
+            assertNull(source.convexOptimum(objective), formula)
+        }
     }
 
     @Test

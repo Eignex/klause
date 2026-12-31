@@ -86,8 +86,10 @@ class WeightedClauseWorkersTest {
     }
 
     @Test
-    fun `weighted ALNS publishes extended incumbents to shared solutions pool`() {
-        assertPublishesExtendedIncumbents(AlnsWorkerConfig())
+    fun `weighted heuristic workers should publish extended incumbents to the shared pool`() {
+        for (config in listOf<WorkerConfig>(AlnsWorkerConfig(), LocalSearchWorkerConfig.byLabel("cbls/fixed"))) {
+            assertPublishesExtendedIncumbents(config)
+        }
     }
 
     @Test
@@ -117,11 +119,6 @@ class WeightedClauseWorkersTest {
         } finally {
             worker.close()
         }
-    }
-
-    @Test
-    fun `weighted local search publishes extended incumbents to shared solutions pool`() {
-        assertPublishesExtendedIncumbents(LocalSearchWorkerConfig.byLabel("cbls/fixed"))
     }
 
     @Test

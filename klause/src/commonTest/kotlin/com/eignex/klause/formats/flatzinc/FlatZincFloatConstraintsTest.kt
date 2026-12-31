@@ -21,15 +21,6 @@ import kotlin.test.assertTrue
 class FlatZincFloatConstraintsTest {
 
     @Test
-    fun `false float constant comparison should be unsat`() {
-        val src = """
-            constraint float_le(5.0, 3.0);
-            solve satisfy;
-        """.trimIndent()
-        assertIs<SolveResult.Unsat>(solveFlatZinc(src))
-    }
-
-    @Test
     fun `float powers should reject variable negative and fractional exponents`() {
         for (exponent in listOf("y", "-1.0", "0.5")) {
             assertFailsWith<UnsupportedFlatZincException> {

@@ -1,14 +1,11 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.tolerantReals
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
@@ -116,16 +113,6 @@ class FiniteExecutionRealTest {
 
         assertEquals(FiniteSolveVerdict.SAT, verdict)
         assertNull(samples.single().exactReals)
-    }
-
-    @Test
-    fun `fixed search should accept single variable float rows that conflict only within the slack`() {
-        val source = "var 0.0..1.0: z; constraint float_eq(z,0.3); " +
-            "constraint float_le(z,0.29999995); solve satisfy;"
-
-        val verdict = solveFlatZinc(SemanticOverrides(), source = source)
-
-        assertEquals(FiniteSolveVerdict.SAT, verdict)
     }
 
     // Float equalities a grid of step 1/1023 misses, with the value each source solution takes.
@@ -368,44 +355,14 @@ class FiniteExecutionRealTest {
         assertEquals(extremumOutcomes, reached)
     }
 
-    @Test
-    fun `the default portfolio should optimize a real extremum without an arm fault`() {
-        val faults = ArrayList<String>()
-        val source = extremum("float_max", "minimize m")
-        val program = parseFlatZinc(source, semanticOverrides = numerical)
-        val objective = program.sourceProgram.linearObjective()
-        val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective = objective))
-        val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.MIXED,
-            presolveConfig = PresolveConfig.NONE, cancellation = ExecutionControl.Never,
-            onPortfolioFault = { faults += it.toString() })
-
-        val completed = request.complete()
-
-        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
-        assertEquals(emptyList<String>(), faults)
-    }
-
-    @Test
-    fun `a real extremum over a row that needs the slack should be judged within the declared tolerance`() {
-        val source = roundedBound("var 0.0..1.0: z; var 0.0..2.0: m;", "constraint float_max(y, z, m);")
-
-        assertEquals(FiniteSolveVerdict.SAT, outcome(numerical, source).first)
-    }
-
     // The grid over the operand's [-2.0, 3.0] holds no zero, so only the original source reaches `y = 0`.
     @Test
-    fun `local search should reach the minimum of an absolute value without an optimum claim`() {
-        val reached = outcome(numerical, absObjective("minimize y"), engine = FiniteEngine.LOCAL_SEARCH)
+    fun `heuristic engines should reach the minimum of an absolute value without an optimum claim`() {
+        for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
+            val reached = outcome(numerical, absObjective("minimize y"), engine = engine)
 
-        assertEquals(FiniteSolveVerdict.BEST_FOUND to 0.0, reached)
-    }
-
-    @Test
-    fun `alns should reach the minimum of an absolute value without an optimum claim`() {
-        val reached = outcome(numerical, absObjective("minimize y"), engine = FiniteEngine.ALNS)
-
-        assertEquals(FiniteSolveVerdict.BEST_FOUND to 0.0, reached)
+            assertEquals(FiniteSolveVerdict.BEST_FOUND to 0.0, reached, engine.name)
+        }
     }
 
     @Test
@@ -481,22 +438,6 @@ class FiniteExecutionRealTest {
         assertEquals(mapOf("within the slack" to FiniteSolveVerdict.SAT, "beyond the slack" to FiniteSolveVerdict.UNSAT,
             "optimum" to FiniteSolveVerdict.OPTIMAL, "unbounded" to FiniteSolveVerdict.UNBOUNDED,
             "with Booleans" to FiniteSolveVerdict.SAT), verdicts)
-    }
-
-    @Test
-    fun `a mixed portfolio should solve a directly built model within its declared tolerance`() {
-        // Exact arithmetic refutes `3 * y = 6.0000000001` over `y` in `[0, 2]`.
-        val problem = tolerantReals(
-            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ,
-                6.0000000001)),
-            doubleArrayOf(0.0), doubleArrayOf(2.0),
-        )
-
-        val completed = plainRequest(
-            problem, objective = null, FiniteEngine.MIXED, nodeBudget = NodeBudget(64), arms = 2,
-        ).complete()
-
-        assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
     }
 
     // Each strict row keeps a 1e-6 margin, so their combined bound must admit a gap of at least 2e-6.

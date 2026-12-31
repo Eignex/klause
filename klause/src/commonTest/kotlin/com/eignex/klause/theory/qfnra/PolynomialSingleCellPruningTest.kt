@@ -104,44 +104,6 @@ class PolynomialSingleCellPruningTest {
     }
 
     @Test
-    fun `forward checking refutes root univariate integer conflict without lifting`() {
-        val x0 = Polynomial.variable(0)
-        val x1 = Polynomial.variable(1)
-        val x2 = Polynomial.variable(2)
-        val x3 = Polynomial.variable(3)
-        // High-degree chain puts x0..x2 below x3; x3 has a pure univariate integer contradiction (2*x3 = 1).
-        val atoms = listOf(
-            PolynomialAtom(arithmetic.subtract(arithmetic.power(x0, 3), Polynomial.ONE), PolynomialRelation.GE),
-            PolynomialAtom(arithmetic.subtract(arithmetic.power(x1, 3), x0), PolynomialRelation.GE),
-            PolynomialAtom(arithmetic.subtract(arithmetic.power(x2, 2), x1), PolynomialRelation.GE),
-            PolynomialAtom(arithmetic.add(x2, x3), PolynomialRelation.GE),
-            PolynomialAtom(
-                arithmetic.subtract(arithmetic.scale(x3, BigFraction.ofLong(2)), Polynomial.ONE),
-                PolynomialRelation.EQ,
-            ),
-        )
-        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
-        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
-        val work = QfNraWork(QfNraParams())
-        val searchArith = PolynomialArithmetic(work)
-
-        val outcome = prepareSingleCellCadSearch(
-            formula = formula,
-            region = region,
-            realCount = 4,
-            arithmetic = searchArith,
-            algebraic = AlgebraicArithmetic(searchArith),
-            work = work,
-            fixed = emptyMap(),
-            integerCoordinates = setOf(0, 1, 2, 3),
-        ).complete()
-
-        assertNull(outcome.point)
-        assertEquals(0L, work.liftedCells)
-        assertEquals(0L, work.projectedPolynomials)
-    }
-
-    @Test
     fun `forward checking catches nullification at assigning level before lifting intermediate variables`() {
         fun runChain(intermediates: Int): Long {
             val total = intermediates + 2

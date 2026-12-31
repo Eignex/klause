@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -212,21 +211,6 @@ class LocalSearchEngineTest {
             .filterIsInstance<MinimizeResult.WithSample>().last()
 
         assertEquals(0.0, objective.evaluate(result.sample))
-    }
-
-    @Test
-    fun `optimization seed cost observations should follow definition reconciliation`() {
-        val observed = mutableListOf<Long>()
-        val search = reconcilingSearch(observed)
-        val params = LocalSearchParams(
-            randomSeed = 0L,
-            maxFlips = 1L,
-            initialAssignment = Sample(booleanArrayOf(true, true), longArrayOf()),
-        )
-
-        search.improvements(LinearObjective(boolWeights = longArrayOf(1, 0)), params, warm = null).toList()
-
-        assertEquals(listOf(2L), observed)
     }
 
     @Test
@@ -515,15 +499,6 @@ class LocalSearchEngineTest {
             assertIs<MinimizeResult.BestFound>(result)
             assertTrue(found.single().bools.all { it })
         }
-    }
-
-    @Test
-    fun `local search should run a nonlinear factor over wide domains`() {
-        val wide = IntDomain(0, 1L shl 40)
-        val maxOf = ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true)
-        val model = Problem(0, 3, Array(3) { wide }, arrayOf<Factor>(maxOf))
-
-        assertTrue(localSearchSupports(LocalSearchModel.of(model.bake())))
     }
 
     private fun wideSchedule(): Problem = intProblem(

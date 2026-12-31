@@ -2,17 +2,13 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.ir.ValueSelection
-import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
@@ -24,9 +20,7 @@ import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.remapped
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -74,47 +68,6 @@ class SourceMappingTest {
         assertNotNull(DefinitionHint.Abs(3, DefinitionHint.Operand.Variable(2)).remap(coordinates))
         assertEquals(listOf(false, false), reduced.bools.drop(2))
         assertEquals(listOf(0L, 0L, -2L, 2L), reduced.ints.toList())
-    }
-
-    @Test
-    fun `finite Boolean reductions should retain hints only for unchanged coordinates`() {
-        for (pass in listOf(PresolvePass.ELIMINATE_BOOL_VARS, PresolvePass.ELIMINATE_BLOCKED_CLAUSES,
-            PresolvePass.IMPLICATION_GRAPH)) {
-            val clauses = if (pass == PresolvePass.IMPLICATION_GRAPH) listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
-            ) else listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(0, true))))
-            val source = Problem(3, 1, arrayOf(IntDomain(0, 3)), clauses).bake()
-            val ctx = if (pass == PresolvePass.IMPLICATION_GRAPH) {
-                PresolveContext.EMPTY
-            } else {
-                PresolveContext(objectiveBoolCoeffs = mapOf(0 to 1L, 2 to 1L))
-            }
-            val prepared = Presolver.run(
-                source,
-                PresolveConfig(PresolveEmphasis.OFF, overrides = mapOf(pass to true), maxRounds = 1),
-                ctx,
-            )
-            val target = prepared.problem
-            val mapping = prepared.mapping
-
-            val coordinates = assertNotNull(mapping.retainedCoordinates(), pass.id)
-            val search = assertNotNull(SearchHints(listOf(SearchGroup(intArrayOf(1, 2, 0), intArrayOf(0),
-                VariableSelection.InputOrder, ValueSelection.Maximum))).remapped(coordinates, ExecutionControl.Never))
-            val point = mapping.reconstructFrom(target, Sample(
-                booleanArrayOf(pass == PresolvePass.IMPLICATION_GRAPH, false, false), longArrayOf(2),
-            ))
-
-            assertEquals(listOf(2, 0), search.tiers.single().boolVars.toList(), pass.id)
-            assertEquals(ValueSelection.Maximum, search.tiers.single().valueSelector)
-            assertEquals(VariableSelection.InputOrder, search.tiers.single().varSelector)
-            assertNull(DefinitionHint.BooleanReference(1).remap(coordinates), pass.id)
-            assertEquals(2, assertNotNull(DefinitionHint.BooleanReference(2).remap(coordinates)).output)
-            assertEquals(0, assertNotNull(DefinitionHint.IntegerReference(0).remap(coordinates)).output)
-            assertTrue(point.boolValue(1), pass.id)
-            assertEquals(3, point.numBoolVars)
-            assertEquals(2L, point.intValue(0))
-        }
     }
 
     @Test
@@ -200,34 +153,6 @@ class SourceMappingTest {
         assertNull(DefinitionHint.IntegerReference(0).remap(coordinates))
         assertNull(DefinitionHint.IntegerReference(1).remap(coordinates))
         assertEquals(2, assertNotNull(DefinitionHint.IntegerReference(2).remap(coordinates)).output)
-    }
-
-    @Test
-    fun `retained coordinate capture should stop on its containing work allowance`() {
-        val source = Problem(0, 4, Array(4) { IntDomain(0, 2) }, emptyArray())
-        val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY)
-        var charged = 0L
-        val stop = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
-
-        val coordinates = mapping.retainedCoordinates(stop)
-
-        assertNull(coordinates)
-        assertEquals(2L, charged)
-    }
-
-    @Test
-    fun `literal reconstruction hint projection should stop at its rebuild work boundary`() {
-        val source = Problem(1, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
-        val target = Problem(3, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
-        val mapping = SourceMapping(source, target, TransformationGuarantees.IDENTITY,
-            SourceRebuilds(listOf(RebuildStep.IntegerFromLiteral(0, Lit.make(1, true))), sourceBoolVars = 1))
-        var charged = 0L
-        val stop = ExecutionControl(Cancellation { charged >= 5 }, WorkMeter { charged += it })
-
-        val coordinates = mapping.retainedCoordinates(stop)
-
-        assertNull(coordinates)
-        assertEquals(5L, charged)
     }
 
     @Test

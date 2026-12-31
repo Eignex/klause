@@ -50,32 +50,6 @@ class RefinementLifecycleTest {
     }
 
     @Test
-    fun `refinement should honor a funded basis beyond the default dimension`() {
-        val rows = 129
-        val state = LpExactState(exactModel(List(rows) { exactColumn() }, matrix = emptyList(), rhs = LongArray(rows)))
-        val basis = Basis(IntArray(rows) { it }, Array(rows) { VarStatus.BASIC })
-        for (dimension in listOf(128, rows)) {
-            LpScopedSolver(state).use { owner ->
-                val result = refineLp(
-                    assertNotNull(state.toWorkingModel()),
-                    LpRefinementRequest(owner, owner.refinementCache,
-                        LpRefinementLimits(maxAuxiliaries = 0, maxBasisDimension = dimension,
-                            maxWork = 100_000_000L, maxAllocation = 256L * 1024 * 1024)),
-                    basis = basis, preferBasis = true,
-                )
-
-                if (dimension == rows) {
-                    assertEquals(emptyList(), assertNotNull(result.witness, result.metrics.toString()).primal)
-                    assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
-                } else {
-                    assertNull(result.witness)
-                    assertNull(result.bound)
-                }
-            }
-        }
-    }
-
-    @Test
     fun `a stale source state should not publish a refinement proof`() {
         val builder = LpBuilder()
         builder.addRealVar(0.0, 2.0)

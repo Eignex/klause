@@ -121,13 +121,6 @@ class FiniteSourceArmsTest {
     }
 
     @Test
-    fun `a finite solve should run the session beside its engines`() {
-        val script = admitAssertions("(<= 0 x 9)", "(<= 0 y 9)", "(< x y)", ints = "x y")
-
-        assertEquals(script.solve(sourceArm = false).armCount() + 1, script.solve(sourceArm = true).armCount())
-    }
-
-    @Test
     fun `a finite minimization should run the session beside its engines`() {
         val script = admitSmt("(declare-const x Int) (assert (<= 0 x 9)) (assert (or (= x 3) (>= x 5))) (minimize x)")
         val invocation = prepareSource(

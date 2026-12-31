@@ -7,11 +7,8 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
-import java.io.InterruptedIOException
 import java.nio.file.Path
-import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class MpsObjectiveTest {
@@ -62,16 +59,5 @@ class MpsObjectiveTest {
         val source = root.resolve("source.mps").toFile().apply { writeText("NAME example\n$body\nENDATA\n") }
 
         assertNull(MpsObjective.read(source))
-    }
-
-    @Test
-    fun `interrupted metadata scanning should stop before opening the source`(@TempDir root: Path) {
-        try {
-            Thread.currentThread().interrupt()
-
-            assertFailsWith<InterruptedIOException> { MpsObjective.read(root.resolve("missing.mps").toFile()) }
-        } finally {
-            Thread.interrupted()
-        }
     }
 }

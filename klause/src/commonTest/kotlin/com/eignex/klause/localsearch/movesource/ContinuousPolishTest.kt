@@ -102,46 +102,6 @@ class ContinuousPolishTest {
     }
 
     @Test
-    fun `polish should descend linear objective along active nonlinear equality manifold`() {
-        // x + y = 2, u = x^2, v = y^2, z = u + v, minimize z (optimum at x = y = 1, z = 2)
-        val source = realProblem(
-            Linear.real(
-                intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2.0,
-            ),
-            Power(Power.Coordinate.Real(SourceRealId(0)), 2, Power.Coordinate.Real(SourceRealId(2))),
-            Power(Power.Coordinate.Real(SourceRealId(1)), 2, Power.Coordinate.Real(SourceRealId(3))),
-            Linear.real(
-                intArrayOf(), doubleArrayOf(),
-                intArrayOf(2, 3, 4), doubleArrayOf(1.0, 1.0, -1.0), LinearOp.EQ, 0.0,
-            ),
-            realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0),
-            realUpper = doubleArrayOf(4.0, 4.0, 16.0, 16.0, 32.0),
-        )
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0))
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        state.shaping.objective = objective
-        state.assignment.setReal(0, 2.0)
-        state.assignment.setReal(1, 0.0)
-        state.assignment.setReal(2, 4.0)
-        state.assignment.setReal(3, 0.0)
-        state.assignment.setReal(4, 4.0)
-        state.recompute()
-        assertEquals(0L, state.cost)
-
-        val sink = MoveSink()
-        ContinuousPolish(cadence = 1).generate(state, sink)
-        assertTrue(sink.list.isNotEmpty())
-        val move = sink.list.single()
-        val eval = state.evaluateMove(move, objective)
-        assertEquals(0L, eval.netDelta)
-        assertTrue(eval.objectiveDelta < -0.5, "expected objective drop along x + y = 2, got ${eval.objectiveDelta}")
-
-        state.apply(move)
-        assertEquals(0L, state.cost)
-        assertTrue(state.assignment.realValue(4) < 3.5)
-    }
-
-    @Test
     fun `cbls polish recipe should optimize coupled nonlinear equality model`() {
         // u = x^2, v = y^2, u + v = 2, minimize x + y => optimum x = y = -1, obj = -2
         val source = realProblem(

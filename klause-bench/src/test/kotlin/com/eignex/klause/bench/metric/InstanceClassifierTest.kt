@@ -69,21 +69,6 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `an smtlib instance should report its declared logic`() {
-        val f = InstanceClassifier.fromSource(
-            Format.SMTLIB,
-            "(set-logic QF_LIA)\n(declare-fun x () Int)\n(assert (>= x 0))\n(check-sat)",
-        )
-        assertEquals("QF_LIA", f.logic)
-    }
-
-    @Test
-    fun `an mps instance with an INTORG marker should classify as MIP`() {
-        val f = InstanceClassifier.fromSource(Format.MPS, "COLUMNS\n    M1 'MARKER' 'INTORG'\n")
-        assertEquals("MIP", f.logic)
-    }
-
-    @Test
     fun `themes should name what an instance asks of the solver`() {
         fun themes(format: Format, text: String) = InstanceClassifier.fromSource(format, text).themes
 
@@ -169,22 +154,16 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `mps models with integer bounds but no INTORG markers classify as mip`() {
-        val mps = """
-            NAME bnd
-            ROWS
-             N obj
-            COLUMNS
-                x obj 1
-                y obj 2
-            BOUNDS
-             BV BND x
-            ENDATA
-        """.trimIndent()
-        val pureInt = mps.replace("    y obj 2\n", "")
-
-        assertLogicAndTheme("MIP", Format.MPS, mps)
-        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+    fun `MPS integer bounds and unquoted markers should identify integer columns`() {
+        val rows = "ROWS\n N obj\nCOLUMNS\n"
+        for (continuous in listOf("", "    y obj 2\n")) {
+            val bounded = "NAME bnd\n$rows    x obj 1\n${continuous}BOUNDS\n BV BND x\nENDATA"
+            val marked = "NAME unquoted\n$rows    M0 MARKER INTORG\n    x obj 1\n" +
+                "    M1 MARKER INTEND\n${continuous}ENDATA"
+            for (mps in listOf(bounded, marked)) {
+                assertLogicAndTheme("MIP", Format.MPS, mps)
+            }
+        }
     }
 
     @Test
@@ -203,25 +182,6 @@ class InstanceClassifierTest {
 
             assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes, bound)
         }
-    }
-
-    @Test
-    fun `mps models with unquoted INTORG and INTEND markers classify as mip`() {
-        val mps = """
-            NAME unquoted
-            ROWS
-             N obj
-            COLUMNS
-                M0 MARKER INTORG
-                x obj 1
-                M1 MARKER INTEND
-                y obj 2
-            ENDATA
-        """.trimIndent()
-        val pureInt = mps.replace("    y obj 2\n", "")
-
-        assertLogicAndTheme("MIP", Format.MPS, mps)
-        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
     @Test

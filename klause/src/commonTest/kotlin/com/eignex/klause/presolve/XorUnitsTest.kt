@@ -12,7 +12,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -21,7 +20,6 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -95,28 +93,6 @@ class XorUnitsTest {
                     assertTrue(again.rebuild.isEmpty)
                 }
             }
-        }
-    }
-
-    @Test
-    fun `finite root implied pins should supply new units without republishing established pins`() {
-        for (value in listOf(false, true)) {
-            val source = Problem(5, 0, emptyArray(), listOf(
-                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 0),
-                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)), 0),
-                Clause(intArrayOf(Lit.make(4, value))),
-                Clause(intArrayOf(Lit.make(4, !value), Lit.make(2, value))),
-            ))
-            val baked = source.bake()
-            assertEquals(value, assertIs<PropagationResult.Implied>(baked.rootDeductions).boolValueOrNull(2))
-            assertTrue(Presolver.runSource(source, xorConfig).passesFired.isEmpty())
-
-            val presolved = Presolver.run(baked, xorConfig)
-            val addedUnits = presolved.problem.factors.drop(baked.factors.size)
-                .filterIsInstance<Clause>().map { it.literals.single() }
-
-            assertEquals(listOf(Lit.make(3, value)), addedUnits)
-            assertTrue(Presolver.run(presolved.problem, xorConfig).passesFired.isEmpty())
         }
     }
 

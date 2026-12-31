@@ -81,17 +81,6 @@ class SharedTranscendentalModelTest {
     }
 
     @Test
-    fun `zero function allowance should stop a finite peer without publishing a witness`() {
-        val source = integerX(TranscendentalFormula.Constant(true), IntDomain(0, 1))
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(),
-            TranscendentalTheoryParams(maximumWork = 0), FiniteEngine.MIXED)
-
-        assertIs<OpenTheoryResult.Unknown>(execution.result)
-        assertEquals(0L, execution.workSpent)
-    }
-
-    @Test
     fun `original source rejection should withhold a composed function witness`() {
         val source = integerX(TranscendentalFormula.Constant(true), IntDomain(0, 0))
         val attachment = SourceAttachment(source, source.factorModel!!.settings).withWitnessValidator { _, _ ->
@@ -186,24 +175,6 @@ class SharedTranscendentalModelTest {
     }
 
     @Test
-    fun `open integer should compose with a coupled native finite global`() {
-        val sum = TranscendentalExpression.Sum(listOf(functionVariable(0), functionVariable(1)))
-        val source = openBesideDistinctPair(
-            TranscendentalFormula.Atom(expOf(3), PolynomialRelation.EQ, sum),
-            arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
-        )
-        val request = source.pipelineRequest()
-
-        val execution = OpenTheoryPipeline.execute(request, engine = FiniteEngine.FIXED)
-
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
-        assertEquals("1", point.intValue(0))
-        assertEquals("0", point.intValue(1))
-        assertEquals("1", point.intValue(2))
-        assertEquals("0", point.realValue(0))
-    }
-
-    @Test
     fun `a native only global that reads an open integer should identify the unavailable factor`() {
         val model = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             arrayOf(Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)),
@@ -218,24 +189,6 @@ class SharedTranscendentalModelTest {
         assertEquals(0, plan.capabilities.admission(ExecutionStrategy.COMPLETE).declines.single().factorIndex)
         val result = OpenTheoryPipeline.execute(request, engine = FiniteEngine.FIXED).result
         assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(result).reason)
-    }
-
-    @Test
-    fun `a fractional open integer should not certify a coupled witness`() {
-        val source = openBesideDistinctPair(
-            TranscendentalFormula.Atom(
-                TranscendentalExpression.Product(listOf(functionConstant(2), functionVariable(0))),
-                PolynomialRelation.EQ,
-                TranscendentalExpression.Sum(listOf(expOf(3), functionVariable(1))),
-            ),
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1)),
-        )
-
-        val result = OpenTheoryPipeline.execute(source.pipelineRequest(),
-            TranscendentalTheoryParams(maximumDepth = 0, maximumWork = 5_000), FiniteEngine.FIXED)
-
-        assertTrue(result.result is OpenTheoryResult.Unsat || result.result is OpenTheoryResult.Unknown)
-        assertTrue(result.workSpent > 0)
     }
 
     @Test

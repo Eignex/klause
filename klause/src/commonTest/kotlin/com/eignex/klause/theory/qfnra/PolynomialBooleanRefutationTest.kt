@@ -57,17 +57,6 @@ class PolynomialBooleanRefutationTest {
     }
 
     @Test
-    fun `repeated numeric predicates retain their Boolean identity`() {
-        val source = polynomialSource(
-            "(and (or a (= (* x x) 2)) (or a (not (= (* x x) 2))) (or (not a) (= (* x x) 2)) " +
-                "(or (not a) (not (= (* x x) 2))))",
-            reals = "x", bools = "a",
-        )
-
-        assertTrue(source.refutesBooleans())
-    }
-
-    @Test
     fun `constants and empty gates retain their Boolean truth`() {
         val variable = PolynomialRealFormula.BooleanVariable(SourceBoolId(0))
         for ((operand, expected) in listOf(

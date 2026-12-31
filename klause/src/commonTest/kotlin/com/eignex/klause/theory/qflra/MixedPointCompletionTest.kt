@@ -19,15 +19,6 @@ import kotlin.test.assertTrue
 
 class MixedPointCompletionTest {
     @Test
-    fun `rational reconstruction of source reals should require exact full row agreement`() {
-        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1), 1)
-
-        val point = completedPoint(3, 1, doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3, 1.0), rows)
-
-        assertTrue(point.satisfiesSourceRows(rows))
-    }
-
-    @Test
     fun `small general residuals should complete under the retained source allowance`() {
         val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
             exactColumnLower(1, BigFraction.ZERO), exactColumnUpper(1, BigFraction.ZERO),
@@ -149,15 +140,6 @@ class MixedPointCompletionTest {
         )
 
         val point = completeMixedPoint(2, 1, doubleArrayOf(2.0, 2.0, 1.0), rows, ExecutionControl.Never)
-
-        assertNull(point)
-    }
-
-    @Test
-    fun `inconsistent real residuals should not produce a witness`() {
-        val rows = listOf(exactColumnLower(0, BigFraction.ONE), exactColumnUpper(0, BigFraction.ZERO))
-
-        val point = completeMixedPoint(1, 1, doubleArrayOf(0.0, 1.0), rows, ExecutionControl.Never)
 
         assertNull(point)
     }

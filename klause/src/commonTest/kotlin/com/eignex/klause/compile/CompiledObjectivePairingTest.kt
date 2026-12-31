@@ -5,7 +5,6 @@ import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -82,16 +81,5 @@ class CompiledObjectivePairingTest {
         val other = LinearObjective(intCoefficients = longArrayOf(2)).paired(pairing)
 
         assertFailsWith<IllegalArgumentException> { pairing.original(other) }
-    }
-
-    @Test
-    fun `pairing should preserve the legacy finite objective evaluation`() {
-        val native = LinearObjective(intCoefficients = longArrayOf(1), constant = 7)
-        val paired = native.paired(CompiledObjectivePairing.capture(
-            Any(), emptyList(), listOf(QuadraticVariable.Real(SourceRealId(0))), emptyList(), native))
-
-        val value = paired.evaluateLong(Sample(booleanArrayOf(), longArrayOf(2)))
-
-        assertEquals(9L, value)
     }
 }

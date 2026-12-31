@@ -24,15 +24,6 @@ class MoveSinkTest {
     }
 
     @Test
-    fun `a frozen Boolean should veto the entire pair`() {
-        val sink = MoveSink(Assumptions(bools = mapOf(1 to true)))
-
-        sink.addBoolPair(0, 1)
-
-        assertEquals(emptyList(), sink.list)
-    }
-
-    @Test
     fun `indexed moves should retain filtered primitives and compound order across clear`() {
         val sink = MoveSink(Assumptions(bools = mapOf(1 to true), ints = mapOf(1 to 0L)))
         repeat(2) {

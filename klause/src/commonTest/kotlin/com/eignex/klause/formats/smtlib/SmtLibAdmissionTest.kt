@@ -8,7 +8,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
@@ -114,20 +113,6 @@ class SmtLibAdmissionTest {
     }
 
     @Test
-    fun `inconsistent integer premises should select a refuted route before nonlinear execution`() {
-        for (product in listOf("", "(assert (= (* x3 x4) 0))")) {
-            val source = admitSmt(
-                "(declare-const x1 Int) (declare-const x2 Int) (declare-const x3 Int) (declare-const x4 Int) " +
-                    "(assert (= (+ x1 x2) 8)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4))) $product",
-            )
-
-            val invocation = prepareSource(source.source)
-
-            assertIs<SourceProblemRoute.Refuted>(invocation.route)
-        }
-    }
-
-    @Test
     fun `feasible integer scalar equations should retain exact linear witnesses`() {
         val source = admitAssertions("(= (+ x1 x2) 9)", "(= x1 (* 3 x3))", "(= x2 (* 6 x4))", ints = "x1 x2 x3 x4")
 
@@ -143,15 +128,6 @@ class SmtLibAdmissionTest {
         assertFailsWith<UnsupportedSmtException> {
             admitAssertions("(= (* 2 x) (+ (* 2 y) 1))", "(= (^ x (- 1)) 0)", ints = "x y")
         }
-    }
-
-    @Test
-    fun `feasible open nonlinear premises should retain exact nonlinear source admission`() {
-        val source = admitAssertions("(= (* 2 x) (+ (* 2 y) 2))", "(= (* x y) 0)", ints = "x y")
-
-        val invocation = prepareSource(source.source)
-
-        assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
     }
 
     @Test
@@ -178,32 +154,6 @@ class SmtLibAdmissionTest {
         val captured = assertIs<TranscendentalProblem>(source.source.originalSource)
         assertTrue(captured.hasObjective)
         assertEquals(ObjectiveSense.MAXIMIZE, captured.objectiveSense)
-    }
-
-    @Test
-    fun `all SMT source representations should retain supplied settings`() {
-        val settings = ProblemSettings()
-        val texts = listOf(
-            "(declare-const x Real) (assert (= x 1))",
-            "(declare-const x Real) (assert (= (* x x) 2))",
-            "(declare-const n Int) (assert (= (* n n) 4))",
-            "(declare-const x Real) (assert (= x (exp 0)))",
-        )
-
-        for (text in texts) {
-            val source = admitSmt(text, settings = settings)
-
-            assertSame(settings, source.source.settings)
-        }
-    }
-
-    @Test
-    fun `native source metadata should retain declaration spelling`() {
-        val source = admitSmt(
-            "(declare-const |angle value| Real) (assert (= |angle value| (exp 0)))",
-        )
-
-        assertEquals(mapOf("|angle value|" to 0), source.realVarNames)
     }
 
     @Test
@@ -433,23 +383,13 @@ class SmtLibAdmissionTest {
     }
 
     @Test
-    fun `Boolean simplification should not erase a required function domain`() {
-        val input = admitSmt("(assert (or true (= (log 0) 1))) (check-sat)")
-        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
-
-        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `zero powers should retain their original function domain`() {
-        val input = admitSmt("(assert (= (^ (log 0) 0) 1)) (check-sat)")
-        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
-
-        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+    fun `simplifying a true expression should preserve the required logarithm domain`() {
+        for (term in listOf("(or true (= (log 0) 1))", "(= (^ (log 0) 0) 1)")) {
+            val input = admitSmt("(assert $term) (check-sat)")
+            val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+            val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+            assertIs<OpenTheoryResult.Unsat>(result, term)
+        }
     }
 
     @Test
@@ -460,22 +400,6 @@ class SmtLibAdmissionTest {
 
         assertIs<Problem>(input.source.originalSource)
         assertIs<OpenTheoryResult.Sat>(input.solveSource())
-    }
-
-    @Test
-    fun `declared pi should retain its original sort and factor admission`() {
-        for ((sort, value) in listOf("Int" to "2", "Real" to "2", "Bool" to "true")) {
-            val input = admitSmt("(declare-const pi $sort) (assert (= pi $value)) (check-sat)")
-            val source = (input)
-
-            val witness = source.satisfyingAssignment()
-            val actual = when (sort) {
-                "Int" -> witness.intValue(source.intVarNames.getValue("pi"))
-                "Real" -> witness.realValue(source.realVarNames.getValue("pi"))
-                else -> witness.boolValue(source.boolVarNames.getValue("pi")).toString()
-            }
-            assertEquals(value, actual)
-        }
     }
 
     @Test

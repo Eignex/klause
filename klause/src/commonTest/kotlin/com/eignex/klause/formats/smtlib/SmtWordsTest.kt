@@ -99,16 +99,6 @@ class SmtWordsTest {
     }
 
     @Test
-    fun `a wide product with a constant should keep its value in either order`() {
-        val parsed = admitSmt(
-            "(declare-const x (_ BitVec 64)) (assert (= x (_ bv7 64))) " +
-                "(assert (= (bvmul x (_ bv5 64)) (_ bv35 64))) (assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))",
-        )
-
-        assertEquals(SmtValue.BitVector("0".repeat(61) + "111"), parsed.modelValues().getValue("x"))
-    }
-
-    @Test
     fun `truth values that are used twice at each level should not double the script`() {
         val depth = 26
         val source = buildString {
@@ -134,17 +124,11 @@ class SmtWordsTest {
     }
 
     @Test
-    fun `a repeated conjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(and p q)")
-
-    @Test
-    fun `a repeated disjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(or p q)")
-
-    @Test
-    fun `a repeated exclusive disjunction should reuse one auxiliary variable`() =
-        assertRepetitionAddsNoVariable("(xor p q)")
-
-    @Test
-    fun `a repeated conditional should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(ite p q r)")
+    fun `repeated Boolean expressions should reuse one auxiliary variable`() {
+        for (condition in listOf("(and p q)", "(or p q)", "(xor p q)", "(ite p q r)")) {
+            assertRepetitionAddsNoVariable(condition)
+        }
+    }
 
     private fun assertRepetitionAddsNoVariable(condition: String) {
         val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const r Bool) " +

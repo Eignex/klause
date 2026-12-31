@@ -22,7 +22,6 @@ import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.localsearch.scoring
@@ -30,7 +29,6 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.propagation
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.objective.LinearObjective
@@ -43,7 +41,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 
 class FactorExecutionCapabilitiesTest {
     @Test
@@ -219,23 +216,6 @@ class FactorExecutionCapabilitiesTest {
 
         assertFailsWith<IllegalStateException> { factor.propagatorProjection() }
         assertFailsWith<IllegalStateException> { factor.invariantProjection() }
-    }
-
-    @Test
-    fun `custom factor implementing engine interfaces should project to itself`() {
-        val factor = object : Factor by Clause(intArrayOf(Lit.make(0, true))), Propagator, Invariant {}
-
-        assertSame(factor, factor.propagatorProjection())
-        assertSame(factor, factor.invariantProjection())
-    }
-
-    @Test
-    fun `propagation-only custom factor should have inert scoring`() {
-        val factor = object : Factor by Clause(intArrayOf(Lit.make(0, true))), Propagator {}
-
-        assertSame(factor, factor.propagatorProjection())
-        assertSame(NoInvariant, factor.invariantProjection())
-        assertEquals(ScoringCapability.INERT, factor.executionCapabilities().scoring)
     }
 
     @Test

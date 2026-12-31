@@ -63,12 +63,9 @@ class BacktrackCompletionTest {
             ))
 
     @Test
-    fun `a linear leaf infeasible beyond the slack should be refuted`() {
-        assertIs<SolveResult.Unsat>(solve(gap(0.99)))
-    }
-
-    @Test
-    fun `an absolute value beyond the slack should be refuted`() {
-        assertIs<SolveResult.Unsat>(solve(magnitude(0.6)))
+    fun `leaf constraints infeasible beyond the slack should be refuted`() {
+        for (source in listOf(gap(0.99), magnitude(0.6))) {
+            assertIs<SolveResult.Unsat>(solve(source))
+        }
     }
 }

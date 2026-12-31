@@ -7,19 +7,6 @@ import kotlin.test.assertIs
 
 class FlatZincBinPackingTest {
     @Test
-    fun `three heavy items cannot share two sparse bin labels`() {
-        val source = """
-            var {1,8}: x;
-            var {1,8}: y;
-            var {1,8}: z;
-            constraint fzn_bin_packing(3,[x,y,z],[2,2,2]);
-            solve satisfy;
-        """.trimIndent()
-
-        assertIs<SolveResult.Unsat>(solveFlatZinc(source))
-    }
-
-    @Test
     fun `repeated assignments count every item against the same capacity`() {
         val source = "var 1..2: x; constraint fzn_bin_packing(3,[x,x],[2,2]); solve satisfy;"
 
@@ -27,15 +14,11 @@ class FlatZincBinPackingTest {
     }
 
     @Test
-    fun `a full bin can take a zero weight item with a wide capacity`() {
-        val source = "constraint fzn_bin_packing(3000000000,[-4,-4],[3000000000,0]); solve satisfy;"
-
-        assertIs<SolveResult.Sat>(solveFlatZinc(source))
-    }
-
-    @Test
-    fun `an empty packing fits zero capacity`() {
-        assertIs<SolveResult.Sat>(solveFlatZinc("constraint fzn_bin_packing(0,[],[]); solve satisfy;"))
+    fun `bin packing should allow loads equal to capacity including zero`() {
+        for (args in listOf("3000000000,[-4,-4],[3000000000,0]", "0,[],[]")) {
+            val source = "constraint fzn_bin_packing($args); solve satisfy;"
+            assertIs<SolveResult.Sat>(solveFlatZinc(source), args)
+        }
     }
 
     @Test

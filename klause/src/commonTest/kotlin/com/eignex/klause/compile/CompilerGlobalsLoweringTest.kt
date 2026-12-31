@@ -15,7 +15,6 @@ import com.eignex.klause.schema.costRegular
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class CompilerGlobalsLoweringTest {
@@ -37,19 +36,6 @@ class CompilerGlobalsLoweringTest {
         val sat = assertIs<SolveResult.Sat>(result)
         assertEquals(1L, sat.assignment.intValue(compiled.intVarIdByName.getValue("x")))
         assertEquals(4L, sat.assignment.intValue(compiled.intVarIdByName.getValue("c")))
-    }
-
-    @Test
-    fun `cost regular should reject a zero based initial state`() {
-        class ZeroInitial : VariableSchema() {
-            val x by intVar(min = 1, max = 1)
-            val c by intVar(min = 5, max = 5)
-            val r by constraint {
-                costRegular(listOf(x), 1, 1, listOf(1), listOf(5), 0, listOf(1), c)
-            }
-        }
-
-        assertFailsWith<IllegalArgumentException> { ZeroInitial().compile() }
     }
 
     @Test
@@ -129,34 +115,21 @@ class CompilerGlobalsLoweringTest {
     }
 
     @Test
-    fun `empty cost regular should reject a nonzero cost when initial is accepting`() {
-        val compiled = SchemaDef<SchemaEntry>(
-            mapOf(
-                "c" to IntSpec(1, 1),
-                "r" to NamedConstraint(
-                    CostRegularExpr(emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(1), IntRef("c")),
+    fun `empty cost regular should require both zero cost and an accepting initial state`() {
+        for ((cost, finalState) in listOf(1 to 1, 0 to 2)) {
+            val compiled = SchemaDef<SchemaEntry>(
+                mapOf(
+                    "c" to IntSpec(cost, cost),
+                    "r" to NamedConstraint(
+                        CostRegularExpr(
+                            emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(finalState), IntRef("c"),
+                        ),
+                    ),
                 ),
-            ),
-        ).compile()
+            ).compile()
 
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<SolveResult.Unsat>(result)
-    }
-
-    @Test
-    fun `empty cost regular should reject an empty sequence when initial is not accepting`() {
-        val compiled = SchemaDef<SchemaEntry>(
-            mapOf(
-                "c" to IntSpec(0, 0),
-                "r" to NamedConstraint(
-                    CostRegularExpr(emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(2), IntRef("c")),
-                ),
-            ),
-        ).compile()
-
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<SolveResult.Unsat>(result)
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            assertIs<SolveResult.Unsat>(result, "cost=$cost final=$finalState")
+        }
     }
 }

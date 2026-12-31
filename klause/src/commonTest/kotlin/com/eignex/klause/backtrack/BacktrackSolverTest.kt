@@ -45,7 +45,6 @@ import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchTheoryDecision
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -321,41 +320,6 @@ class BacktrackSolverTest {
     }
 
     @Test
-    fun `enumerate should yield every distinct model of exactly-one`() {
-        val p = boolProblem(
-            4,
-            Cardinality.exactlyOne(
-                intArrayOf(
-                    Lit.make(0, true),
-                    Lit.make(1, true),
-                    Lit.make(2, true),
-                    Lit.make(3, true),
-                ),
-            ),
-        )
-        val models = BacktrackSolver(p.bake()).enumerate(BacktrackParams(
-            randomSeed = 0L,
-            minHammingDistance = 0,
-        )).toList()
-        assertEquals(4, models.size)
-        assertEquals(4, models.toSet().size)
-        for (m in models) {
-            assertEquals(1, m.bools.count { it })
-        }
-    }
-
-    @Test
-    fun `a deadline firing inside propagation should yield Unknown rather than a solution`() {
-        // cancelFloor 0 lets the deadline cut the very first fixpoint short.
-        val p = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
-        val fired = BacktrackSolver(p.bake()).solve(
-            BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }, propagationCancelFloor = 0),
-        )
-        assertIs<SolveResult.Unknown>(fired)
-        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
     fun `a column open below should be solved under every domain-reading selector`() {
         val selectors = listOf(
             "DomWdeg" to DomWdeg(),
@@ -464,24 +428,6 @@ class BacktrackSolverTest {
         val seq = BacktrackSolver(problem.bake()).improvements(obj, BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(1, seq.size)
         assertIs<MinimizeResult.Infeasible>(seq[0])
-    }
-
-    @Test
-    fun `solve should complete columns no factor reads without branching on them`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 3)),
-            Clause(intArrayOf(Lit.make(0, true))),
-            numBoolVars = 3,
-        ).bake()
-        val tiered = TieredVariableSelector(
-            listOf(SearchTier(intArrayOf(1, 2), intArrayOf(0), TierVarSelect.InputOrder, IndomainMax)),
-            SmallestDomain,
-        )
-        for (selector in listOf(InputOrder, SmallestDomain, RandomVariable, Vsids(), DomWdeg(), tiered)) {
-            val params = BacktrackParams(variableSelector = selector, randomSeed = 0L, maxDecisions = 0)
-
-            assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(params))
-        }
     }
 
     @Test

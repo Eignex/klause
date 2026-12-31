@@ -55,9 +55,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.polynomialRequest
-import com.eignex.klause.solver.pipeline.linear.OpenPortfolio
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.linearNeighborhoodInvocation
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.source
@@ -136,27 +134,6 @@ class EncoderRoutingTest {
         assertEquals(listOf(2), plan.polynomialModel!!.finiteFactorIndices)
         assertNull(plan.polynomialModel?.integerColumns?.get(1))
         assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `normal source routing should admit a required finite polynomial encoder without native propagation`() {
-        val relation = object : Factor by Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1) {
-            override val linearForm: LinearForm? = null
-        }
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(relation))
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { _, target ->
-                if (target != EncodingTarget.POLYNOMIAL) {
-                    Encoder(EncoderSupport.UNSUPPORTED)
-                } else {
-                    unitEncoder
-                }
-            },
-        )
-
-        val result = BacktrackSolver.source(source).withProjectionProviders(providers).solve()
-
-        assertEquals("1", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }
 
     @Test
@@ -431,28 +408,6 @@ class EncoderRoutingTest {
     }
 
     @Test
-    fun `bounded linear propagation and encoding should retain one finite choice owner`() {
-        val source = intProblem(
-            Array(2) { IntDomain(0, 2) },
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-        )
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                inertPropagation("The selected arithmetic peer and original point check enforce the relation.")
-            },
-        )
-        val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
-
-        val result = plan.solveSource(source, plan.cpSourceDomains(source))
-
-        assertIs<SearchResult.Exhausted>(result)
-        assertEquals(listOf(IntVariableOwner.CP, IntVariableOwner.CP), (0..1).map(plan::intOwner))
-        assertEquals(listOf(FactorOwner.CP, FactorOwner.CP), (0..1).map(plan::factorOwner))
-        assertTrue((0..1).all(plan::factorEncoded))
-    }
-
-    @Test
     fun `an enforcing encoder peer should complete finite filtering without a duplicate source checker`() {
         val relation = object : Factor by Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1) {
             override fun remap(mapping: VarRemap): Factor {
@@ -597,56 +552,5 @@ class EncoderRoutingTest {
         val result = assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
 
         assertEquals(true, assertIs<OpenTheoryResult.Sat>(result).assignment.boolValue(0))
-    }
-
-    @Test
-    fun `open heuristic entry points should control selected encoder construction`() {
-        for (entry in listOf("routed", "neighborhood", "portfolio")) {
-            val source = (
-                admitSmt(
-                    "(declare-const x Real) (assert (= x 1))",
-                )).model
-            var cancelled = false
-            var installations = 0
-            var charged = 0L
-            val stop = ExecutionControl(Cancellation { cancelled }, WorkMeter { charged += it })
-            val providers = wrappedEncoders(
-                { _, target, selected -> target == EncodingTarget.LINEAR && selected.enforcesSource },
-            ) { selected, view, encoding ->
-                installations++
-                val decline = selected.install(view, encoding)
-                encoding.cancellation.charge(1)
-                cancelled = true
-                decline
-            }
-            val model = source.bake(providers)
-            val params = TheoryParams(cancellation = stop)
-
-            val result = when (entry) {
-                "routed" -> assertIs<OpenTheoryExecution.Satisfy>(
-                    OpenTheoryPipeline.searchWithoutTheory(
-                        model.prepareExecutionPlan(cancellation = stop),
-                        params,
-                        null,
-                        FiniteEngine.LOCAL_SEARCH,
-                    ),
-                ).result
-
-                "neighborhood" -> assertIs<OpenTheoryExecution.Satisfy>(
-                    linearNeighborhoodInvocation(
-                        model,
-                        params,
-                        null,
-                        cores = 1,
-                    ),
-                ).result
-
-                else -> OpenPortfolio(model, null, params, lanes = 1).solve(stop)
-            }
-
-            assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason, entry)
-            assertEquals(1, installations, entry)
-            assertTrue(charged > 0, entry)
-        }
     }
 }

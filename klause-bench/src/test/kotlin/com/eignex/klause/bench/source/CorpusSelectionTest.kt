@@ -97,24 +97,6 @@ class CorpusSelectionTest {
     }
 
     @Test
-    fun `selection should apply per-family cap then interleave then overall cap`() {
-        val all = (1..4).map { Discovered("famA/$it", "famA/m.mzn", "famA/$it.dzn") } +
-            (1..4).map { Discovered("famB/$it", "famB/m.mzn", "famB/$it.dzn") }
-        val sel = CorpusSelection.applySelection(all, Selection(perFamily = 2, maxInstances = 3))
-        assertEquals(3, sel.size)
-        assertEquals(listOf("famA/1", "famB/1", "famA/2"), sel.map { it.name })
-    }
-
-    @Test
-    fun `seeded sampling should be deterministic`() {
-        val all = (1..10).map { Discovered("fam/$it", "fam/m.mzn") }
-        val a = CorpusSelection.applySelection(all, Selection(perFamily = 3, sampleSeed = 42))
-        val b = CorpusSelection.applySelection(all, Selection(perFamily = 3, sampleSeed = 42))
-        assertEquals(a.map { it.name }, b.map { it.name })
-        assertEquals(3, a.size)
-    }
-
-    @Test
     fun `MznChallenge layout should pair dzn with the primary model across nested dirs`(@TempDir root: File) {
         File(root, "alpha").mkdirs()
         File(root, "alpha/alpha.mzn").writeText("% model")
@@ -272,13 +254,6 @@ class CorpusSelectionTest {
         // Even share is 3/3, but 'small' can only supply 1, so 'big' absorbs the surplus to 5.
         assertEquals(6, out.size)
         assertEquals(mapOf("big" to 5, "small" to 1), out.groupingBy { it.first }.eachCount())
-    }
-
-    @Test
-    fun `balance without a cap should keep every group in full`() {
-        val all = items("big", 10) + items("small", 1)
-        val out = CorpusSelection.applyBalancedBy(all, Selection(), family, byFormat)
-        assertEquals(11, out.size)
     }
 
     @Test

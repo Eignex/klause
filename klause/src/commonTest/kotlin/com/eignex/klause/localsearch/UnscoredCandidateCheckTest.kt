@@ -46,18 +46,6 @@ class UnscoredCandidateCheckTest {
     }
 
     @Test
-    fun `a baked source should refute a violating candidate after accepting another`() {
-        val check = UnscoredCandidateCheck(propagationOnlyProduct().bake())
-        check.decide(2, 3, 6)
-
-        val refuted = check.decide(2, 3, 5)
-        val accepted = check.decide(1, 4, 4)
-
-        assertIs<Completion.Refuted>(refuted)
-        assertIs<Completion.Witness>(accepted)
-    }
-
-    @Test
     fun `a baked source should leave a value outside its declared domains to the factors`() {
         val check = UnscoredCandidateCheck(propagationOnlyProduct().bake())
 

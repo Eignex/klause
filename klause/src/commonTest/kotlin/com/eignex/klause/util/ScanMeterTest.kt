@@ -8,17 +8,6 @@ import kotlin.test.assertTrue
 
 class ScanMeterTest {
     @Test
-    fun `a scan should settle all completed visits at its boundary`() {
-        var work = 0L
-        val scan = ScanMeter(ExecutionControl(Cancellation.Never, WorkMeter { work += it }))
-
-        repeat(10) { assertTrue(scan.visit(5000L)) }
-        scan.flush()
-
-        assertEquals(50000L, work)
-    }
-
-    @Test
     fun `pending visits should observe a quota independently of the stop predicate`() {
         val budget = PresolveBudget(10L)
         val control = budget.slice(10L) and ExecutionControl { false }

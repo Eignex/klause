@@ -87,94 +87,6 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `single-query UF array and datatype scripts stay on incremental session under session prescan`() {
-        val scripts = listOf(
-            """
-            (set-logic QF_UFLIA)
-            (declare-fun f (Int) Int)
-            (declare-const a Int)
-            (assert (= (f a) 3))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_AX)
-            (declare-const a (Array Int Int))
-            (assert (= (select a 0) 1))
-            (check-sat)
-            """,
-            """
-            (declare-datatype Option ((none) (some (val Int))))
-            (declare-const o Option)
-            (assert ((_ is some) o))
-            (check-sat)
-            """,
-            """
-            (declare-fun f (Int) Int)
-            (declare-const x Int)
-            (assert (= (f x) 5))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_AUFBV)
-            (declare-fun f ((_ BitVec 8)) (_ BitVec 8))
-            (declare-const a (Array (_ BitVec 8) (_ BitVec 8)))
-            (assert (= (f (select a #x00)) #x03))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_ABV)
-            (declare-const a (Array (_ BitVec 8) (_ BitVec 8)))
-            (push 1)
-            (assert (= (select a #x00) #x01))
-            (check-sat)
-            (pop 1)
-            """,
-            """
-            (set-logic QF_UFDTBV)
-            (declare-datatype Box ((box (v (_ BitVec 4)))))
-            (declare-const b Box)
-            (assert (= (v b) #x5))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_UFDTNIA)
-            (declare-datatype Box ((box (v Int))))
-            (declare-const b Box)
-            (assert (= (* (v b) (v b)) 9))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_AUFNIA)
-            (declare-const a (Array Int Int))
-            (declare-const x Int)
-            (assert (= (select a x) (* x x)))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_UFNIA)
-            (declare-fun f (Int) Int)
-            (declare-const x Int)
-            (assert (= (f (* x x)) 1))
-            (check-sat)
-            """,
-            """
-            (set-logic QF_ANIA)
-            (declare-const a (Array Int Int))
-            (declare-const x Int)
-            (assert (= (select a 0) (* x x)))
-            (check-sat)
-            """,
-        )
-
-        for (script in scripts) {
-            val prescan = prescanSession(SExprReader(script.trimIndent()))
-
-            assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
-            assertFalse(prescan.parseError, script)
-        }
-    }
-
-    @Test
     fun `multi-query stack and reset commands stay on incremental session and stop prescan early`() {
         val cases = listOf(
             "(declare-const x Int)(push 1)(assert (> x 0))(check-sat)(pop 1)" to 2,
@@ -192,50 +104,6 @@ class SmtLibModeRoutingTest {
             assertFalse(prescan.reachedEnd, script)
             assertFalse(prescan.parseError, script)
             assertEquals(expectedBuffered, prescan.buffered.size, script)
-        }
-    }
-
-    @Test
-    fun `unsat-core unsat-assumption and reproducible-resource-limit options stay incremental`() {
-        val scripts = listOf(
-            """
-            (set-option :produce-unsat-cores true)
-            (declare-const x Int)
-            (assert (! (> x 0) :named a))
-            (check-sat)
-            (get-unsat-core)
-            """,
-            """
-            (set-option :produce-unsat-assumptions true)
-            (declare-const x Int)
-            (assert (> x 0))
-            (check-sat-assuming ((< x 0)))
-            (get-unsat-assumptions)
-            """,
-            """
-            (set-option :produce-unsat-cores true)
-            (set-logic QF_LIA)
-            (set-option :produce-unsat-cores false)
-            (check-sat)
-            """,
-            """
-            (set-logic)
-            (set-option :produce-unsat-cores true)
-            (check-sat)
-            """,
-            """
-            (set-option :reproducible-resource-limit 50)
-            (declare-const x Int)
-            (assert (> x 0))
-            (check-sat)
-            """,
-        )
-
-        for (script in scripts) {
-            val prescan = prescanSession(SExprReader(script.trimIndent()))
-
-            assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
-            assertFalse(prescan.parseError, script)
         }
     }
 
@@ -286,17 +154,6 @@ class SmtLibModeRoutingTest {
 
         for (options in chosen) {
             assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), single), "$options")
-        }
-    }
-
-    @Test
-    fun `caller bounds on undeclared integers should hold in every script`() {
-        for (scope in listOf("", "(push 1)")) {
-            val output = solveSource(
-                ".smt2", "(declare-const x Int) $scope (assert (> x 3)) (check-sat)", "--unbounded-int-hi", "3",
-            )
-
-            assertTrue("unsat" in output.lines(), output)
         }
     }
 

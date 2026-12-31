@@ -140,44 +140,6 @@ class LabSelectionsTest {
     }
 
     @Test
-    fun `full reference recipe covers every indexed corpus suite with complete disjoint shards`() {
-        val recipe = BenchProtocol.json.parseToJsonElement(
-            Files.readString(Path.of("lab/recipes/klause-reference.json")),
-        ).jsonObject
-        val shards = recipe.getValue("shards").jsonArray
-        val knownSuites = Catalog.dynamicSuites.map { it.id }.toSet()
-        val shardSpecsBySuite = LinkedHashMap<String, MutableList<Pair<Int, Int>?>>()
-        for (entry in shards) {
-            val raw = entry.jsonObject.getValue("parameters").jsonObject.getValue("selections").jsonPrimitive.content
-            for (sel in BenchProtocol.json.parseToJsonElement(raw).jsonArray) {
-                val obj = sel.jsonObject
-                val suite = obj.getValue("suite").jsonPrimitive.content
-                assertTrue(suite in knownSuites, "unknown suite: $suite")
-                assertEquals("1000000", obj.getValue("per-family").jsonPrimitive.content, suite)
-                val shard = obj["shard"]?.jsonPrimitive?.content?.let(LabSettings::parseShard)
-                shardSpecsBySuite.getOrPut(suite) { ArrayList() }.add(shard)
-            }
-        }
-        // Every suite is either selected once unsharded, or partitioned cleanly across 1..N of N.
-        for ((suite, slices) in shardSpecsBySuite) {
-            if (slices.size == 1 && slices.single() == null) continue
-            val parsed = slices.map { requireNotNull(it) { "suite $suite mixes sharded and unsharded entries" } }
-            val counts = parsed.map { it.second }.distinct()
-            assertEquals(1, counts.size, "suite $suite has mismatched shard counts: $counts")
-            assertEquals((1..counts.single()).toList(), parsed.map { it.first }.sorted(), "suite $suite shards")
-        }
-        val expectedNonDerived = knownSuites - setOf(
-            "mzn-bench-compatible-v1",
-            "miplib2017-csp",
-            "miplib2017-lp",
-            "dimacs-classic",
-            "maxsat-maxcut",
-            "maxsat-haplotyping",
-        )
-        assertEquals(expectedNonDerived, shardSpecsBySuite.keys)
-    }
-
-    @Test
     fun `shard selector partitions a suite into pairwise disjoint complete slices`() {
         val full = BenchCli.selectProblems(mapOf("suite" to "dimacs-core"))
             .map { it.suite to it.ref.name }

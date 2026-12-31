@@ -36,14 +36,10 @@ class IntOperatorsTest {
     }
 
     @Test
-    fun `negating an Int MIN_VALUE literal should keep its exact magnitude`() {
-        assertEquals(IntScale(-1, IntLit(Int.MIN_VALUE)), -IntLit(Int.MIN_VALUE))
-    }
-
-    @Test
-    fun `negating an Int MIN_VALUE coefficient should keep its exact magnitude`() {
-        val scaled = IntScale(Int.MIN_VALUE, IntRef("x"))
-        assertEquals(IntScale(-1, scaled), -scaled)
+    fun `negating the minimum Int should preserve its magnitude`() {
+        for (term in listOf<IntExpr>(IntLit(Int.MIN_VALUE), IntScale(Int.MIN_VALUE, IntRef("x")))) {
+            assertEquals(IntScale(-1, term), -term)
+        }
     }
 
     @Test

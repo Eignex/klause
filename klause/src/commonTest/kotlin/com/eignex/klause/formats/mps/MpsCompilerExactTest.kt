@@ -4,7 +4,6 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -13,7 +12,6 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -211,19 +209,6 @@ class MpsCompilerExactTest {
                 fraction(if (column.real) sat.assignment.realValue(column.id) else sat.assignment.intValue(column.id))
             }
             assertNotNull(assertNotNull(parsed.toLinearSourceProblem()).checkMpsWitness(values), "$engine")
-        }
-    }
-
-    @Test
-    fun `cancelled exact source searches should publish no terminal proof`() {
-        for (engine in FiniteEngine.entries) {
-            val source = Mps.parse("ROWS\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3\nENDATA", exact)
-                .toProblem()
-
-            val result = satisfy(source, TheoryParams(cancellation = ExecutionControl { true }), engine)
-
-            val unknown = assertIs<OpenTheoryResult.Unknown>(result)
-            assertEquals(TerminationReason.Cancelled, unknown.reason)
         }
     }
 

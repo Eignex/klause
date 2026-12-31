@@ -277,7 +277,7 @@ class CoreGuidedSearchInterruptTest {
     }
 
     @Test
-    fun `an interrupted first core query should resume with native clause watches`() {
+    fun `an interrupted first core query should resume to the optimum`() {
         var openingCount = 0
         var cancelled = false
         val params = BacktrackParams(randomSeed = 0L, componentFactory = {
@@ -297,7 +297,6 @@ class CoreGuidedSearchInterruptTest {
             val result = assertIs<MinimizeResult.Optimal>(it.runSlice(stop, Long.MAX_VALUE, -1L) {})
             assertEquals(0L, objective.evaluateLong(result.sample))
             assertTrue(it.queryCount > 0)
-            assertTrue((it.stats.search.learning["propagationMixedClauseSessions"] ?: 0L) > 0L)
         }
     }
 

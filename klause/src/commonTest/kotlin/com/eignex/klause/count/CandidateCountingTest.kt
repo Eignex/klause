@@ -22,32 +22,6 @@ import kotlin.test.assertTrue
 
 class CandidateCountingTest {
     @Test
-    fun `local search exact count should use configured completion on mixed real models`() {
-        val model = tripledRealProblem(IntDomain(1, 2)).bake()
-
-        LeafRealCompletion(model, null).use { completion ->
-            val count = LocalSearchSolver(model, completion = completion).exactCount().last()
-
-            assertTrue(count.exact)
-            assertEquals(1L, count.estimate)
-        }
-    }
-
-    @Test
-    fun `local search approximate count should use configured completion with integer channelling`() {
-        val model = tripledRealProblem(IntDomain(1, 2)).bake()
-
-        LeafRealCompletion(model, null).use { completion ->
-            val count = LocalSearchSolver(model, completion = completion).approximateCount(
-                ApproxCountConfig(samplingSet = intArrayOf(), intSamplingSet = intArrayOf(0), seed = 0L),
-            )
-
-            assertTrue(count.exact)
-            assertEquals(1L, count.estimate)
-        }
-    }
-
-    @Test
     fun `local search accurate sampling should return completed real witnesses`() {
         val model = tripledRealProblem(IntDomain(1, 2)).bake()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)

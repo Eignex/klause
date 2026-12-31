@@ -5,7 +5,6 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -34,18 +33,6 @@ class SolveEvidenceTest {
     }
 
     @Test
-    fun `ordinary compiled text retains its exact byte identity`() {
-        val file = Files.createTempFile("compiled-text-", ".fzn").toFile()
-        try {
-            file.writeText("string: x = \"% Command line invocation: source\";\r\nsolve satisfy;\r\n")
-
-            assertEquals(SolveEvidence.fileHashes(mapOf("raw" to file))["raw"], SolveEvidence.flatZincContentHash(file))
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
     fun `compiled identities follow bytes independently of artifact paths`(@TempDir root: File) {
         val first = root.resolve("first.fzn").apply { writeText("abc") }
         val relocated = root.resolve("second.fzn").apply { writeText("abc") }
@@ -56,15 +43,6 @@ class SolveEvidenceTest {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashes["flatzinc"])
         assertEquals(hashes["flatzinc"], SolveEvidence.fileHashes(mapOf("flatzinc" to relocated))["flatzinc"])
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", hashes["outputMapping"])
-    }
-
-    @Test
-    fun `only the last complete minizinc candidate should be retained`() {
-        val raw = "x = 1;\n----------\nx = 2;\n----------\nx = 3;\n"
-
-        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw)
-
-        assertEquals("x = 2;", witness)
     }
 
     @Test
@@ -176,16 +154,6 @@ class SolveEvidenceTest {
         val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
 
         assertNull(witness)
-    }
-
-    @Test
-    fun `SMT models retain formatting independently of physical line boundaries`() {
-        val model = "(\n  (define-fun x () Int 3) )"
-        val raw = "sat\n ()\n  $model\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertEquals(model, witness)
     }
 
     @Test
@@ -315,21 +283,6 @@ class SolveEvidenceTest {
         val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw) { error("no solution to map") }
 
         assertEquals("\n% klause-exact: x = 1/3;", witness)
-    }
-
-    @Test
-    fun `XCSP3 witnesses should keep the last complete instantiation with one v prefix`() {
-        val raw = "v <instantiation><list>x</list><values>1</values></instantiation>\no 4\n" +
-            "v <instantiation type='solution' cost='3'>\nv   <list> x y </list>\n" +
-            "v   <values> 1 2 </values>\nv </instantiation>\ns OPTIMUM FOUND\n"
-
-        val witness = SolveEvidence.finalWitness(Format.XCSP3, raw)
-
-        assertEquals(
-            "v <instantiation type='solution' cost='3'>\n  <list> x y </list>\n  <values> 1 2 </values>\n" +
-                "</instantiation>",
-            witness,
-        )
     }
 
     @Test

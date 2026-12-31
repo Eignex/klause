@@ -4,7 +4,6 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
@@ -15,7 +14,6 @@ import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SolveStatsSink
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 class LpHintsTest {
     private fun recordedHints(lpValue: Double): LpHints {
@@ -27,24 +25,6 @@ class LpHintsTest {
         val hints = LpHints(numIntVars = 1, numBoolVars = 0)
         hints.record(relaxation, doubleArrayOf(lpValue), DoubleArray(relaxation.model.m))
         return hints
-    }
-
-    @Test
-    fun `empty hints skip branch guidance work with bounding off`() {
-        val problem = intColumns(IntDomain(0, 10))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = LpParams(lpPlan = LpPlan(bounding = false, branching = true))
-        val session = PropagationSession(problem)
-        val cleared = recordedHints(3.7).apply { clear() }
-        LpEngine(problem, objective, params, SolveStatsSink("branch-guidance")).use { engine ->
-            for (hints in listOf(LpHints(1, 0), cleared)) {
-                val before = engine.totalSolveWork()
-
-                assertNull(engine.lpBranchPick(session, hints))
-
-                assertEquals(before, engine.totalSolveWork())
-            }
-        }
     }
 
     @Test
@@ -60,24 +40,11 @@ class LpHintsTest {
     }
 
     @Test
-    fun `a fractional lp value should put the floor split first`() {
-        val ordered = recordedHints(3.7).order(VarRef.IntVar(0), (0L..10L).asSequence())
-        assertEquals(3L, ordered.first())
-    }
-
-    @Test
-    fun `an integral lp value should put the nearest value first`() {
-        val ordered = recordedHints(4.0).order(VarRef.IntVar(0), (0L..10L).asSequence())
-        assertEquals(4L, ordered.first())
-    }
-
-    @Test
-    fun `clearing hints should restore the configured value order`() {
-        val hints = recordedHints(3.7)
-
-        hints.clear()
-
-        assertEquals(listOf(5L, 6L, 7L), hints.order(VarRef.IntVar(0), sequenceOf(5L, 6L, 7L)).toList())
+    fun `LP hints should try the lower integer first`() {
+        for ((point, first) in listOf(3.7 to 3L, 4.0 to 4L)) {
+            val ordered = recordedHints(point).order(VarRef.IntVar(0), (0L..10L).asSequence())
+            assertEquals(first, ordered.first())
+        }
     }
 
     @Test

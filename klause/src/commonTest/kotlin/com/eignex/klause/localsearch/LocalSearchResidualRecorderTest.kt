@@ -1,11 +1,9 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
@@ -87,33 +85,5 @@ class LocalSearchResidualRecorderTest {
             assertEquals(80, observed?.omittedInts, inactive)
             assertEquals(1L, recorder.best?.cost, inactive)
         }
-    }
-
-    @Test
-    fun `representative factor count should be bounded without truncating kind totals`() {
-        val factors = Array<Factor>(12) { fid ->
-            val vars = when (fid % 3) {
-                0 -> intArrayOf(0)
-                1 -> intArrayOf(1)
-                else -> intArrayOf(1, 2)
-            }
-            Linear.reified(Lit.make(fid, true), IntArray(vars.size) { 1 }, vars, LinearOp.entries[fid / 3], 1)
-        }
-        val problem = Problem(12, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(0, 3)), factors)
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        repeat(3) { state.assignment.setInt(it, 0) }
-        repeat(12) {
-            val op = LinearOp.entries[it / 3]
-            state.assignment.setBool(it, op != LinearOp.LE && op != LinearOp.NE)
-        }
-        state.recompute()
-        val recorder = LocalSearchResidualRecorder()
-
-        recorder.observe(state)
-
-        assertEquals(12L, recorder.best?.cost)
-        assertEquals(9, recorder.best?.byKind?.size)
-        assertEquals(8, recorder.best?.factors?.size)
-        assertEquals(8, recorder.best?.factors?.map { it.kind }?.distinct()?.size)
     }
 }

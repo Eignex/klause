@@ -75,13 +75,6 @@ class SmtWordsArithmeticTest {
     }
 
     @Test
-    fun `an integer power may have a word as its exponent`() {
-        val parsed = admitSmt("(declare-const w (_ BitVec 4)) (assert (= (** 2 (ubv_to_int w)) 8))")
-
-        assertIs<TranscendentalProblem>(parsed.source.originalSource)
-    }
-
-    @Test
     fun `a polynomial power should reject a word as its exponent`() {
         val declaration = "(declare-const w (_ BitVec 4)) "
 

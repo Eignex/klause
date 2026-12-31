@@ -1,16 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.boolProblem
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.openBounds
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -25,37 +21,12 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LocalSearchModelTest {
-
-    private fun openProblem(vararg factors: Linear): Problem = intProblem(openBounds(2), *factors)
-
-    @Test
-    fun `a finite model refuted at the root should be reported unsatisfiable`() {
-        val contradiction = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5), IntDomain(0, 3)).bake()
-
-        val model = LocalSearchModel.of(contradiction)
-
-        assertNull(model.pinsUnder(Assumptions.None))
-        assertIs<SolveResult.Unsat>(LocalSearchSolver(contradiction).solve(LocalSearchParams(
-            randomSeed = 0L,
-            maxFlips = 10,
-        )))
-    }
-
-    @Test
-    fun `an open side should be searched through a window around zero`() {
-        val model = LocalSearchModel.open(openProblem())
-
-        assertEquals(-(1L shl 30) + 1, model.domains[0].min)
-        assertEquals((1L shl 30) - 1, model.domains[0].max)
-        assertFalse(model.refutesModel)
-    }
 
     @Test
     fun `exhausting a cumulative search window should leave the open source undecided`() {

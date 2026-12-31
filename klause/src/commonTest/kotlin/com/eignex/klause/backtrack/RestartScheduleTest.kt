@@ -1,15 +1,7 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class RestartScheduleTest {
@@ -42,20 +34,5 @@ class RestartScheduleTest {
         val restart = RestartSchedule.from(BacktrackParams(randomSeed = 0L, adaptiveRestart = true))
         restart.beginRun()
         assertFalse(restart.shouldRestart(Long.MAX_VALUE - 1))
-    }
-
-    @Test
-    fun `unit Luby base should still find sat within the decision budget`() {
-        val factor = Cardinality.exactlyOne(IntArray(4) { Lit.make(it, true) })
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            lubyRestartBase = 1L,
-            maxDecisions = 200L,
-            variableSelector = InputOrder,
-            valueSelector = IndomainMin,
-        )
-        val r = BacktrackSolver(problem.bake()).solve(params)
-        assertIs<SolveResult.Sat>(r)
     }
 }

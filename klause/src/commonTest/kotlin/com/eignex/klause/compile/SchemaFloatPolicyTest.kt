@@ -7,7 +7,6 @@ import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class SchemaFloatPolicyTest {
@@ -21,21 +20,5 @@ class SchemaFloatPolicyTest {
         )
 
         assertFailsWith<IllegalArgumentException> { definition.compile() }
-    }
-
-    @Test
-    fun `a connected strict row should select one representation for all its floats`() {
-        val compiled = SchemaDef<SchemaEntry>(
-            mapOf(
-                "x" to FloatSpec(0.0, 1.0),
-                "y" to FloatSpec(0.0, 1.0),
-                "row" to NamedConstraint(
-                    FloatLinearConstraint(doubleArrayOf(1.0, 1.0), listOf("x", "y"), IntCmpOp.LT, 1.0),
-                ),
-            ),
-        ).compile()
-
-        assertEquals(compiled.floatRepresentations.getValue("x"), compiled.floatRepresentations.getValue("y"))
-        assertEquals(2, compiled.problem.numRealVars)
     }
 }

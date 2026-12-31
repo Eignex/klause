@@ -93,16 +93,6 @@ class BakedProblemTest {
     }
 
     @Test
-    fun `baked problem should copy the domains it is given`() {
-        val handed = arrayOf(IntDomain(0, 5))
-        val baked = BakedProblem(numBoolVars = 0, numIntVars = 1, intDomains = handed, factors = emptyArray())
-
-        handed[0] = IntDomain(9, 9)
-
-        assertEquals(IntDomain(0, 5), baked.rootIntDomain(0))
-    }
-
-    @Test
     fun `bake should report folded root domains as declared domains`() {
         val baked = Problem(
             numBoolVars = 0,

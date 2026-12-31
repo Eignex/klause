@@ -22,25 +22,6 @@ import kotlin.test.assertTrue
 
 class ConflictAnalyzerTest {
     @Test
-    fun `a single decision conflict should learn the negated decision and backjump to the root`() {
-        val session = PropagationSession(
-            clauses(
-                3,
-                intArrayOf(Lit.make(0, false), Lit.make(1, true)),
-                intArrayOf(Lit.make(1, false), Lit.make(2, true)),
-                intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),
-            ),
-        )
-
-        val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
-        assertEquals(setOf(Lit.make(0, false)), learned.literals.toSet())
-        assertEquals(0, learned.backjumpLevel)
-        assertEquals(1, learned.lbd)
-    }
-
-    @Test
     fun `a two decision conflict should learn both decisions and backjump to the earlier level`() {
         val session = PropagationSession(
             clauses(

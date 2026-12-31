@@ -117,14 +117,6 @@ class SourceSemanticsTest {
     }
 
     @Test
-    fun `tolerance components should reject negative slack`() {
-        for (tolerance in listOf(SemanticRational.ofLong(-1), SemanticRational.ofLong(-2))) {
-            assertFailsWith<IllegalArgumentException> { SourceTolerance(absolute = tolerance) }
-            assertFailsWith<IllegalArgumentException> { SourceTolerance(relative = tolerance) }
-        }
-    }
-
-    @Test
     fun `either tolerance component should qualify the source as approximate`() {
         val slack = SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000))
 

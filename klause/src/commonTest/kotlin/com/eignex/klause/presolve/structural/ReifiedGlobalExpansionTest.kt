@@ -17,10 +17,9 @@ import kotlin.test.assertNotNull
 
 class ReifiedGlobalExpansionTest {
     @Test
-    fun `a false support table should forbid its written rows`() = assertOpposite(negative = false)
-
-    @Test
-    fun `a false conflict table should allow only its written rows`() = assertOpposite(negative = true)
+    fun `a false table should impose the opposite relation`() {
+        for (negative in listOf(false, true)) assertOpposite(negative)
+    }
 
     private fun assertOpposite(negative: Boolean) {
         val xs = intArrayOf(0, 1)

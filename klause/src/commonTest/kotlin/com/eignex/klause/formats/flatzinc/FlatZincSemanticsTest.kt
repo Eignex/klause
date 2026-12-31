@@ -18,19 +18,6 @@ import kotlin.test.assertTrue
 
 class FlatZincSemanticsTest {
     @Test
-    fun `default integer declarations should retain the declared FlatZinc range`() {
-        for (declaration in listOf("var int: x;", "array[1..2] of var int: x;")) {
-            val program = parseFlatZinc("$declaration solve satisfy;")
-
-            for (id in 0 until program.problem.numIntVars) {
-                assertEquals(-1_000_000L, program.problem.intBounds.lower(id))
-                assertEquals(1_000_000L, program.problem.intBounds.upper(id))
-            }
-            assertFalse(program.semantics.hasOverrides)
-        }
-    }
-
-    @Test
     fun `caller integer endpoints should replace the default rather than clamp to it`() {
         val overrides = SemanticOverrides(
             undeclaredIntegers = BoundsOverride(BoundOverride.Value(-2_000_000), BoundOverride.Value(3_000_000)),

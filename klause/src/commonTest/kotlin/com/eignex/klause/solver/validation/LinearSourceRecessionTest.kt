@@ -19,6 +19,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -191,17 +192,12 @@ class LinearSourceRecessionTest {
     }
 
     @Test
-    fun `a ray level only in binary64 should prove no recession when read exactly`() {
+    fun `a rounded ray level should pass only when binary64 rounding is permitted`() {
         val (base, ray) = binary64LevelRay()
-
-        assertFalse(checkLinearSourceRecession(base, ray, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `a ray level only in binary64 should prove recession within rounding`() {
-        val (base, ray) = binary64LevelRay()
-
-        assertTrue(checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = true))
+        for (withinRounding in listOf(false, true)) {
+            val valid = checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = withinRounding)
+            assertEquals(withinRounding, valid, "withinRounding=$withinRounding")
+        }
     }
 
     @Test

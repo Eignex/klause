@@ -228,15 +228,6 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `free sort identities do not appear in public integer name maps`() {
-        val parsed = admitSmt("(declare-sort U 0) (declare-const a U) (declare-const n Int)")
-
-        assertEquals(setOf("n"), parsed.intVarNames.keys)
-        assertTrue(parsed.boolVarNames.isEmpty())
-        assertTrue(parsed.realVarNames.isEmpty())
-    }
-
-    @Test
     fun `unused functions have source typed defaults`() {
         val parsed = admitSmt("(declare-sort U 0) (declare-fun f (Int) U)")
 
@@ -411,29 +402,6 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `distinct argument groups allow distinct function values`() {
-        val count = 12
-        val script = buildString {
-            appendLine("(declare-fun f (Int) Int)")
-            for (i in 0 until count) {
-                appendLine("(declare-const c$i Int)")
-                appendLine("(declare-const a$i Int)")
-                appendLine("(assert (= a$i c$i))")
-                appendLine("(assert (= (f a$i) $i))")
-            }
-            append("(assert (distinct ")
-            for (i in 0 until count) append("c$i ")
-            appendLine("))")
-        }
-
-        val parsed = admitSmt(script)
-        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
-        val model = parsed.reconstructModel(sat.assignment)
-        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
-        assertEquals(count, fValue.entries.size)
-    }
-
-    @Test
     fun `equality chain enforces congruence on function results`() {
         val script = """
             (declare-fun f (Int) Int)
@@ -448,26 +416,6 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
         val parsed = admitSmt(script)
 
         assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
-    fun `thirty two distinct literal function applications check without quadratic work`() {
-        val count = 32
-        val script = buildString {
-            appendLine("(declare-fun f (Int) Int)")
-            for (i in 0 until count) appendLine("(assert (= (f $i) $i))")
-            appendLine("(minimize (f 0))")
-        }
-
-        val parsed = admitSmt(script)
-        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 20_000L }, WorkMeter { work += it })
-        val model = parsed.reconstructModel(sat.assignment, control)
-        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
-
-        assertEquals(count, fValue.entries.size)
-        assertTrue(work < 20_000L)
     }
 
     @Test

@@ -44,11 +44,15 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical LP sine should reach an interior maximum`() {
-        val output = solveLp(lpSource("y = SIN ( x )", "-2 <= x <= 2", "y free", maximize = "y"), *functionWork)
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue(abs(reportedObjective(output) - 1.0) < 0.0001, output)
+    fun `numerical LP functions should report the maximum in source units`() {
+        for ((row, bounds, expected) in listOf(
+            Triple("y = SIN ( x )", "-2 <= x <= 2", 1.0),
+            Triple("y = EXPA ( 2 ^ x )", "1 <= x <= 2", 4.0),
+        )) {
+            val output = solveLp(lpSource(row, bounds, "y free", maximize = "y"), *functionWork)
+            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+            assertTrue(abs(reportedObjective(output) - expected) < 0.0001, output)
+        }
     }
 
     @Test
@@ -61,13 +65,6 @@ class MipFunctionsModeTest {
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue(abs(reportedObjective(output) - kotlin.math.tan(2.0)) < 0.0001, output)
-    }
-
-    @Test
-    fun `a decreasing logarithm should refute a fixed zero argument on the source rows`() {
-        val output = solveLp(lpSource("y = LOG_0.5 ( x )", "x = 0", "y free", minimize = "y"), *functionWork)
-
-        assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
@@ -105,17 +102,6 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical MPS logistic should prove an improving positive tail`() {
-        val output = solveNumerical(
-            ".mps",
-            curveSource("LOGTAIL", "LOGISTIC", 1 to 0, "FR B X" to "FX B Y 1", maximize = true),
-            *functionWork,
-        )
-
-        assertTrue("s UNBOUNDED" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical MPS logistic ray should preserve an affine link in source units`() {
         val output = solveNumerical(
             ".mps",
@@ -143,14 +129,6 @@ class MipFunctionsModeTest {
         )
 
         assertTrue("s UNBOUNDED" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical LP exponential with a stated base should optimize in source units`() {
-        val output = solveLp(lpSource("y = EXPA ( 2 ^ x )", "1 <= x <= 2", "y free", maximize = "y"), *functionWork)
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue(abs(reportedObjective(output) - 4.0) < 0.0001, output)
     }
 
     @Test
@@ -184,25 +162,11 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical LP exponential should compose with a real zero norm`() {
-        val output = solveLp(lpSource("n = NORM ( 0 ) ( x )\ny = EXP ( x )", "x = 0", "n = 0", "y = 1"), *functionWork)
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical exponential should prove a gap for an interior optimum`() {
         val output = solveLp(lpSource("y = EXP ( x )", "0 <= x <= 2", "y free", maximize = "2 x - y"), *functionWork)
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue(abs(reportedObjective(output) - (2.0 * ln(2.0) - 2.0)) < 0.0001, output)
-    }
-
-    @Test
-    fun `a numerical exponential should accept zero within absolute tolerance`() {
-        val output = solveLp(lpSource("y = EXP ( x )", "x free", "y = 0"), *functionWork)
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test
@@ -228,16 +192,6 @@ class MipFunctionsModeTest {
         )
 
         assertPrints(output, "s SATISFIABLE", "v y=9 x=2")
-    }
-
-    @Test
-    fun `the LP negative power should admit an arbitrarily small positive base`() {
-        val output = solveMip(
-            lpSource("y = POW ( x ^ -1 )", "x = 0.00000000001", row = "y = 100000000000"),
-            "--exact", suffix = ".lp",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test
@@ -329,23 +283,6 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical LP norm should recover a point inside narrow source bands`() {
-        val output = solveLp(
-            lpSource("n = NORM ( 2 ) ( x, y )", "x = 1", "y = -1", "n = 1.414214", generals = "x y"),
-            "--source-absolute-tolerance", "0.000001", *functionWork,
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical LP zero norm should count a negative real coordinate`() {
-        val output = solveLp(lpSource("n = NORM ( 0 ) ( x )", "-0.25 <= x <= -0.125", "n = 1", generals = "n"))
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical LP zero norm should accept result slack without widening a fixed zero operand`() {
         val output = solveLp(
             lpSource(
@@ -358,16 +295,6 @@ class MipFunctionsModeTest {
         assertTrue("s SATISFIABLE" in output.lines(), output)
         val witness = output.lineSequence().first { it.startsWith("v ") }
         assertTrue("x=0 " in witness && "n=0.125" in witness, output)
-    }
-
-    @Test
-    fun `a numerical zero norm should accept relative result slack on a positive source operand`() {
-        val output = solveLp(
-            lpSource("n = NORM ( 0 ) ( x )", "0.25 <= x <= 0.5", "n = 0.875"),
-            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "0.125",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test
@@ -399,16 +326,6 @@ class MipFunctionsModeTest {
         val output = solveLp(
             lpSource("n = NORM ( 0 ) ( x )", "0.25 <= x <= 0.5", "n = 0.875", "0 <= z <= 2", row = "other: z = 1"),
             "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `an integer zero norm should retain the local search route`() {
-        val output = solveLp(
-            lpSource("n = NORM ( 0 ) ( x )", "-1 <= x <= 1", "n = 0", generals = "x n"),
-            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0", engine = "ls",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)

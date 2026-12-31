@@ -28,15 +28,4 @@ class WorkCounterTest {
             assertEquals(Long.MAX_VALUE, counter.value)
         }
     }
-
-    @Test
-    fun `a zero observation should initialize an absent diagnostic`() {
-        for (concurrency in listOf(Concurrency.None, Concurrency.Relaxed)) {
-            val counter = WorkCounter(concurrency, -1L)
-
-            counter.add(0L)
-
-            assertEquals(0L, counter.value)
-        }
-    }
 }

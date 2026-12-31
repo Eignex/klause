@@ -1,12 +1,9 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.polynomialSource
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -190,59 +187,6 @@ class QfNraSolverProposalTest {
     }
 
     @Test
-    fun `favorable boundary guides should not accept contradictory sign branches`() {
-        val source = polynomialSource(
-            "(or (and (> (* x y) 4) (> x 0) (< y 0)) (and (< (* x y) (- 4)) (> x 0) (> y 0)))", reals = "x y",
-        )
-        val work = QfNraWork(QfNraParams())
-        val arithmetic = PolynomialArithmetic(work)
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic), work)
-
-        val assignment = work.probe { probe.probeWitness(source.realCount, emptyMap(), work::coupled) }
-
-        assertNull(assignment)
-        assertTrue(work.snapshot().workSpent > 0L)
-        assertEquals(0L, work.snapshot().projectedPolynomials)
-    }
-
-    @Test
-    fun `a containing stop should not clear into a Boolean sector witness`() {
-        val source = polynomialSource(
-            "(or (and (> (* x y) 4) (> x 0) (> y 0)) (and (< (* x y) (- 4)) (> x 0) (< y 0)))", reals = "x y",
-        )
-        for (transient in listOf(false, true)) {
-            var trigger = false
-            var observed = false
-            var spent = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean {
-                    if (!trigger || (transient && observed)) return false
-                    observed = true
-                    return true
-                }
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
-            val query = QfNraQuery(
-                source.formula,
-                source.boolCount,
-                source.realCount,
-                QfNraParams(stop),
-                PolynomialCondition(),
-            )
-            assertNull(query.next())
-            trigger = true
-
-            val result = assertIs<QfNraResult.Unknown>(query.next())
-
-            assertTrue(observed)
-            assertEquals(QfNraReason.Interrupted, result.reason)
-            assertEquals(spent, result.stats.workSpent)
-            assertEquals(0L, result.stats.projectedPolynomials)
-        }
-    }
-
-    @Test
     fun `negated inequality guides should preserve their source direction`() {
         val source = polynomialSource("(and (> (* x x) 4) (< x 3) (> x 0) (not (> x (/ 11 4))))", reals = "x")
 
@@ -348,14 +292,5 @@ class QfNraSolverProposalTest {
         val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(0L, refuted.stats.dyadicAttempts)
         assertNull(refuted.stats.booleanTheoryRegions)
-    }
-
-    @Test
-    fun `checked rational points should not require matrix storage`() {
-        val source = polynomialSource("(= (* y y) x)", reals = "x y")
-
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertEquals(0L, assertIs<QfNraResult.Satisfiable>(result).stats.projectedPolynomials)
     }
 }

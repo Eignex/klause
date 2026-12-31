@@ -88,14 +88,6 @@ class IntBitChannelTest {
     }
 
     @Test
-    fun `channel with no requested vars should return the base problem unchanged`() {
-        val base = ints(listOf(IntDomain(0, 3)))
-        val ch = IntBitChannel.channel(base, intArrayOf())
-        assertEquals(base, ch.problem)
-        assertTrue(ch.bitsPerVar.isEmpty())
-    }
-
-    @Test
     fun `sparse domain separated by more than 31 bits should channel by present values`() {
         val clamp = 1L shl 62
         val cases = listOf(

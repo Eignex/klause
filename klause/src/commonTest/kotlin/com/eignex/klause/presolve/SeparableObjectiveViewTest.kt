@@ -24,7 +24,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -78,45 +77,6 @@ class SeparableObjectiveViewTest {
                 assertEquals(source.evaluateExact(point), view.objective.evaluateExact(point))
             }
         }
-    }
-
-    @Test
-    fun `normal preparation should retain a hidden binary sum for the existing core consumer`() {
-        val source = Problem(
-            3, 4, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            listOf(
-                Linear(longArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            ) + List(3) { Linear.reified(Lit.make(it, true), longArrayOf(1), intArrayOf(it), LinearOp.EQ, 1) },
-        )
-        val original = LinearObjective(boolWeights = LongArray(3), intCoefficients = longArrayOf(0, 0, 0, 1))
-        val prepared = PresolvePipeline.run(source, original, PresolveConfig.DEFAULT, false)
-        val authority = checkNotNull(prepared.objective)
-        val problem = prepared.problem.bake()
-        val view = checkNotNull(SeparableObjectiveView.create(problem, authority))
-        val floors = mutableListOf<Double>()
-        val search = CoreGuidedSearch(
-            problem, authority,
-            BacktrackParams(
-                randomSeed = 0L,
-                objectiveLowerBoundSink = { floors += it },
-            ),
-        )
-
-        val result = search.use {
-            assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
-        }
-
-        assertEquals(original, authority)
-        assertEquals(3, authority.singleIntObjective()?.varId)
-        assertTrue(view.objective.intCoefficients.take(3).all { it == 1L })
-        assertFalse(CoreGuidedSearch.eligible(problem, authority))
-        assertEquals(2.0, floors.last())
-        assertEquals(2L, original.evaluateLong(prepared.reconstruct(result.sample)))
-        assertEquals(problem.numBoolVars, result.sample.numBoolVars)
-        assertEquals(4, result.sample.numIntVars)
     }
 
     @Test

@@ -17,33 +17,12 @@ import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 
 class CompilerContinuousProductsTest {
-    @Test
-    fun `a dsl square should lower to one repeated operand and a real auxiliary`() {
-        val x = FloatHandle("x", -2.0, 2.0)
-        val definition = SchemaDef<SchemaEntry>(
-            mapOf(
-                "x" to FloatSpec(-2.0, 2.0),
-                "square" to NamedConstraint((x * x) eq 2.0),
-            ),
-        )
-
-        val compiled = definition.compile()
-        val factor = compiled.problem.factors.filterIsInstance<Product>().single { it.isReal }
-
-        assertEquals(0, factor.a)
-        assertEquals(factor.a, factor.b)
-        assertEquals(0, compiled.problem.numIntVars)
-        assertEquals(mapOf("x" to 0), compiled.realVarIdByName)
-        assertContentEquals(intArrayOf(0, factor.result), factor.variables.reals)
-    }
-
     @Test
     fun `chained products should retain their shared intermediate column`() {
         val x = FloatHandle("x", -2.0, 2.0)

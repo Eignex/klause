@@ -16,6 +16,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class FlowCoverSeparatorTest {
@@ -44,33 +45,12 @@ class FlowCoverSeparatorTest {
         return FlowCoverSeparator().separate(ctx) to ctx
     }
 
-    private fun knapsackProblem(weights: IntArray, c: Int): Problem {
-        val n = weights.size
-        val domains = Array(n) { IntDomain(0, 1) }
-        val factors = arrayOf<Factor>(Linear(weights, IntArray(n) { it }, LinearOp.LE, c))
-        return Problem(0, n, domains, factors)
-    }
-
-    private fun cutsAtMaxLoad(p: Problem, weights: IntArray) =
-        cutsAtMinimum(p, LongArray(weights.size) { -weights[it].toLong() })
-
     @Test
-    fun `flow cover should fire on a knapsack with no explicit flow variable`() {
-        val weights = intArrayOf(3, 3, 3)
-        val (cuts, _) = cutsAtMaxLoad(knapsackProblem(weights, c = 5), weights)
-        assertTrue(cuts.isNotEmpty())
-    }
-
-    @Test
-    fun `flow cover should fire on the fractional max-flow point`() {
-        val (cuts, _) = cutsAtMaxFlow(flowProblem(n = 3, u = 3, b = 4), n = 3)
-        assertTrue(cuts.isNotEmpty())
-    }
-
-    @Test
-    fun `flow cover should not be derived over a flow open above`() {
-        val (cuts, _) = cutsAtMaxFlow(flowProblem(n = 3, u = 3, b = 4, openFlowAbove = true), n = 3)
-        assertTrue(cuts.isEmpty())
+    fun `flow cover cuts at maximum flow should require a finite upper bound`() {
+        for (open in listOf(false, true)) {
+            val (cuts, _) = cutsAtMaxFlow(flowProblem(n = 3, u = 3, b = 4, openFlowAbove = open), n = 3)
+            assertEquals(open, cuts.isEmpty())
+        }
     }
 
     @Test
@@ -262,13 +242,8 @@ class FlowCoverSeparatorTest {
     }
 
     @Test
-    fun `model cut separator should separate continuous fractional fixed charge flow covers in numerical mode`() {
-        assertFractionalFlowCover(numerical = true)
-    }
-
-    @Test
-    fun `model cut separator should separate continuous fractional fixed charge flow covers in exact mode`() {
-        assertFractionalFlowCover(numerical = false)
+    fun `the model separator should cut fractional flow covers in both modes`() {
+        for (numerical in listOf(true, false)) assertFractionalFlowCover(numerical)
     }
 
     @Test

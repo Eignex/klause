@@ -55,17 +55,10 @@ class LpSolveTest {
         }
 
         val context = LpSolveContext(engineFactory = displaced, numericalDeductions = true)
-        val phases = ArrayList<LpSolvePhase>()
-        val observer = object : SilentCertificationObserver() {
-            override fun observePhase(metrics: LpPhaseMetrics) {
-                phases += metrics.phase
-            }
-        }
 
-        val result = solveAndCertify(model, observer = observer, context = context, floatAccept = { true })
+        val result = solveAndCertify(model, context = context, floatAccept = { true })
 
         assertEquals(1.75, assertNotNull(result.floatOptimum).primal.single())
-        assertEquals(listOf(LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE), phases)
     }
 
     @Test

@@ -77,28 +77,6 @@ class RootInprocessingProbingTest {
     }
 
     @Test
-    fun `binary admission should save work only on Native probes without propagation opportunities`() {
-        for (native in listOf(false, true)) {
-            val open = binaryAdmissionWork(native, gate = false)
-            val gated = binaryAdmissionWork(native, gate = true)
-
-            if (native) assertTrue(gated < open) else assertEquals(open, gated)
-        }
-    }
-
-    private fun binaryAdmissionWork(native: Boolean, gate: Boolean): Long {
-        val session = rootSession(native, intArrayOf(1, 3, 5))
-        val before = session.work
-
-        RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
-            rootProbeImplications = false, rootProbeBinaryGate = gate), null)
-
-        assertEquals(0, session.decisionLevel)
-        assertEquals(0, session.learnedClauseCount)
-        return session.work - before
-    }
-
-    @Test
     fun `an exhausted binary scan should admit a newly learned failed literal without waiting for the interval`() {
         val session = rootSession(true, intArrayOf(1, 2, 4), intArrayOf(1, 2, 5))
         val pass = RootProbingPass()

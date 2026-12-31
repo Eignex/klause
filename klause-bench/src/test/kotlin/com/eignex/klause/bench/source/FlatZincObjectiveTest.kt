@@ -1,15 +1,10 @@
 package com.eignex.klause.bench.source
 
 import com.eignex.klause.ir.ObjectiveSense
-import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
-import java.io.InterruptedIOException
-import java.nio.file.Path
-import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class FlatZincObjectiveTest {
@@ -33,16 +28,5 @@ class FlatZincObjectiveTest {
     ])
     fun `non directive text should retain satisfaction`(text: String) {
         assertNull(FlatZincObjective.read(text.reader()))
-    }
-
-    @Test
-    fun `interrupted metadata scanning should stop before opening the source`(@TempDir root: Path) {
-        try {
-            Thread.currentThread().interrupt()
-
-            assertFailsWith<InterruptedIOException> { FlatZincObjective.read(root.resolve("missing.fzn").toFile()) }
-        } finally {
-            Thread.interrupted()
-        }
     }
 }

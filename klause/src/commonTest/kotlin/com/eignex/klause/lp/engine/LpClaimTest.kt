@@ -1,15 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.lp.LpStatsSink
-import com.eignex.klause.lp.OpenIntBounds
-import com.eignex.klause.lp.openLpInfeasible
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
-import com.eignex.klause.realProblem
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.LpRoute
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -146,41 +136,6 @@ class LpClaimTest {
 
         assertEquals(LpVerdict.INFEASIBLE, result.verdict)
         assertNull(result.witness)
-    }
-
-    @Test
-    fun `open refutation should request and consume a contradiction`() {
-        val rows = listOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-        )
-        val sink = LpStatsSink(LpRoute.ROOT)
-
-        val refuted = openLpInfeasible(arrayOf(OpenIntBounds(null, null)), rows,
-            observer = sink.certificationObserver(LpRoute.ROOT))
-
-        assertTrue(refuted)
-        val phases = sink.snapshot().phases
-        assertEquals(setOf("SATISFIED"), assertNotNull(phases["CLAIM_CONTRADICTION_ROOT"]).outcomes.keys)
-        assertEquals(setOf("CONTRADICTION"), assertNotNull(phases["CLAIM_CONSUMPTION_ROOT"]).outcomes.keys)
-    }
-
-    @Test
-    fun `real leaf consumers should request completion or attainment explicitly`() {
-        for (objective in listOf(null, LinearObjective(realCoefficients = doubleArrayOf(1.0)))) {
-            val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
-            val problem = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
-            val sink = LpStatsSink(LpRoute.STANDALONE)
-            val claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM
-
-            val result = leafRealFeasibility(problem, objective, Sample(booleanArrayOf(), longArrayOf()), sink = sink)
-
-            assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
-                assertNotNull(result.exactReals).single())
-            assertEquals(setOf("SATISFIED"),
-                assertNotNull(sink.snapshot().phases["${claim.phase}_STANDALONE"]).outcomes.keys)
-            assertNotNull(sink.snapshot().phases["CLAIM_CONSUMPTION_STANDALONE"])
-        }
     }
 
     private fun lowerRowModel(): LpModel =

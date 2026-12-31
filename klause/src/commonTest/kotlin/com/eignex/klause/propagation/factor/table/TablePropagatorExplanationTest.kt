@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.recordingState
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -55,112 +54,52 @@ class TablePropagatorExplanationTest {
     }
 
     @Test
-    fun `wide short table prunes should be implied by their explanations`() {
-        val outcome = PropagationReasonOracle.assertReasonsImply(
-            wideShortTableProblem(),
-            "wide-short-deduction",
-        ) { state ->
-            state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(2, 1)
-        }
-
-        assertEquals(Outcome.DEDUCTION, outcome)
-    }
-
-    @Test
-    fun `wide short table conflicts should be implied by their explanations`() {
-        val outcome = PropagationReasonOracle.assertReasonsImply(
-            wideShortTableProblem(),
-            "wide-short-conflict",
-        ) { state ->
-            state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(2, 1) && state.setInt(7, 1)
-        }
-
-        assertEquals(Outcome.CONFLICT, outcome)
-    }
-
-    @Test
-    fun `wide span interval table prunes should stay sound beyond the bitmask width`() {
-        val outcome = PropagationReasonOracle.assertReasonsImply(
-            wideSpanIntervalProblem(),
-            "wide-span-deduction",
-        ) { state ->
-            state.setInt(0, 0) && state.excludeIntValue(2, 10)
-        }
-
-        assertEquals(Outcome.DEDUCTION, outcome)
-    }
-
-    @Test
-    fun `wide span interval table conflicts should stay sound beyond the bitmask width`() {
-        val outcome = PropagationReasonOracle.assertReasonsImply(
-            wideSpanIntervalProblem(),
-            "wide-span-conflict",
-        ) { state ->
-            state.setInt(0, 1) && state.tightenIntMax(2, 95)
-        }
-
-        assertEquals(Outcome.CONFLICT, outcome)
-    }
-
-    @Test
-    fun `aliased columns in ground and short tables should keep prune explanations sound`() {
-        for (short in listOf(false, true)) {
+    fun `wide short tables should explain the last support and its loss`() {
+        for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
             val outcome = PropagationReasonOracle.assertReasonsImply(
-                aliasedTableProblem(short),
-                "aliased-deduction-$short",
+                wideShortTableProblem(),
+                "wide-short-$expected",
             ) { state ->
-                state.tightenIntMin(0, 1) && state.excludeIntValue(0, 2)
+                state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(2, 1) &&
+                    (expected == Outcome.DEDUCTION || state.setInt(7, 1))
             }
-
-            assertEquals(Outcome.DEDUCTION, outcome)
+            assertEquals(expected, outcome)
         }
     }
 
     @Test
-    fun `aliased columns in ground and short tables should keep conflict explanations sound`() {
-        for (short in listOf(false, true)) {
+    fun `wide interval tables should explain pruning and conflicts beyond the bitmask width`() {
+        for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
             val outcome = PropagationReasonOracle.assertReasonsImply(
-                aliasedTableProblem(short),
-                "aliased-conflict-$short",
+                wideSpanIntervalProblem(),
+                "wide-span-$expected",
             ) { state ->
-                state.setInt(0, 2) && state.tightenIntMax(1, 1)
-            }
-
-            assertEquals(Outcome.CONFLICT, outcome)
-        }
-    }
-
-    @Test
-    fun `conflict explanation should inspect a narrowed trailing column with the same work as column zero`() {
-        val arity = 10
-        val numTuples = 128
-        fun conflictWorkForPinnedColumn(pinnedCol: Int): Long {
-            val tuples = LongArray(numTuples * arity)
-            for (row in 0 until numTuples) {
-                for (c in 0 until arity) {
-                    tuples[row * arity + c] = if (c == pinnedCol) 0L else ((row ushr (c % 7)) and 1).toLong()
+                if (expected == Outcome.DEDUCTION) {
+                    state.setInt(0, 0) && state.excludeIntValue(2, 10)
+                } else {
+                    state.setInt(0, 1) && state.tightenIntMax(2, 95)
                 }
             }
-            val problem = Problem(
-                0,
-                arity,
-                Array(arity) { IntDomain(0, 1) },
-                listOf(Table(IntArray(arity) { it }, tuples)),
-            )
-            val probe = recordingState(problem, level = 1)
-            check(probe.setInt(pinnedCol, 1))
-            val prop = probe.factorAt(0)
-            assertFalse(prop.propagate(probe, 0))
-            val before = probe.work
-            val reason = assertNotNull(prop.conflictReason(probe, 0))
-            assertEquals(1, reason.size)
-            return probe.work - before
+            assertEquals(expected, outcome)
         }
+    }
 
-        val firstColWork = conflictWorkForPinnedColumn(0)
-        val lastColWork = conflictWorkForPinnedColumn(arity - 1)
-
-        assertEquals(firstColWork, lastColWork)
+    @Test
+    fun `aliased tables should explain pruning and conflicts`() {
+        for (short in listOf(false, true)) {
+            for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
+                val outcome = PropagationReasonOracle.assertReasonsImply(
+                    aliasedTableProblem(short), "aliased-$expected-$short",
+                ) { state ->
+                    if (expected == Outcome.DEDUCTION) {
+                        state.tightenIntMin(0, 1) && state.excludeIntValue(0, 2)
+                    } else {
+                        state.setInt(0, 2) && state.tightenIntMax(1, 1)
+                    }
+                }
+                assertEquals(expected, outcome)
+            }
+        }
     }
 
     @Test

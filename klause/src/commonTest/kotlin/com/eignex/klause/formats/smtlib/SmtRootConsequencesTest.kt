@@ -8,38 +8,16 @@ import kotlin.test.assertTrue
 // Polynomial powers whose exponent has a value only by what other assertions say, in scripts that hold a theory.
 class SmtRootConsequencesTest {
     @Test
-    fun `an exponent should follow the choice that a later assertion settles`() {
-        assertExponentIsTwo("(ite p 2 3)", "(assert p)")
-    }
-
-    @Test
-    fun `an exponent should be the number that a later assertion gives to the chosen term`() {
-        assertExponentIsTwo("(ite p n 3)", "(assert p) (assert (= n 2))")
-    }
-
-    @Test
-    fun `an exponent should follow a comparison of known numbers`() {
-        assertExponentIsTwo("(ite (< n 1) 2 3)", "(assert (= n 0))")
-    }
-
-    @Test
-    fun `an exponent should be the element of an array that is defined later`() {
-        assertExponentIsTwo("(select a n)", "(assert (= a (store b 0 2))) (assert (= n 0))")
-    }
-
-    @Test
-    fun `an exponent should be the result for an equal argument`() {
-        assertExponentIsTwo("(f n)", "(assert (= (f 0) 2)) (assert (= n 0))")
-    }
-
-    @Test
-    fun `an exponent should be the product of numbers known later`() {
-        assertExponentIsTwo("(* n m)", "(assert (= n 2)) (assert (= m 1))")
-    }
-
-    @Test
-    fun `an exponent should be rounded from a number known later`() {
-        assertExponentIsTwo("(to_int r)", "(assert (= r 2.5))")
+    fun `an exponent should use the value determined by later assertions`() {
+        val cases = listOf(
+            "(ite p n 3)" to "(assert p) (assert (= n 2))",
+            "(ite (< n 1) 2 3)" to "(assert (= n 0))",
+            "(select a n)" to "(assert (= a (store b 0 2))) (assert (= n 0))",
+            "(f n)" to "(assert (= (f 0) 2)) (assert (= n 0))",
+            "(* n m)" to "(assert (= n 2)) (assert (= m 1))",
+            "(to_int r)" to "(assert (= r 2.5))",
+        )
+        for ((exponent, premises) in cases) assertExponentIsTwo(exponent, premises)
     }
 
     @Test

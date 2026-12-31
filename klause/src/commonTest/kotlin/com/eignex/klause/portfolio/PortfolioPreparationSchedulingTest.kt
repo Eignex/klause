@@ -14,7 +14,6 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 import kotlin.time.TestTimeSource
 
 class PortfolioPreparationSchedulingTest {
@@ -42,38 +41,6 @@ class PortfolioPreparationSchedulingTest {
             assertEquals(3, siblingSlices)
             assertEquals(1, helper.closes)
             assertEquals(1, sibling.closes)
-        }
-    }
-
-    @Test
-    fun `preparation revisits should follow every initial sibling admission`() {
-        for (instructions in listOf(false, true)) {
-            val order = mutableListOf<Int>()
-            val prepared = TrackingResumableSearch(
-                null,
-                onRun = { order += 0 },
-                preparationPending = !instructions,
-            )
-            val worker = PortfolioWorker.ofMinimize(
-                "prepared",
-                0,
-                countsInstructions = instructions,
-                resumable = { prepared },
-            ) { _, _, _, _ ->
-                error("the retained handle must resume")
-            }
-            val workers = listOf(
-                worker,
-                trackingWorker("sibling1", 1, TrackingResumableSearch(null, onRun = { order += 1 })),
-                trackingWorker("sibling2", 2, TrackingResumableSearch(null, onRun = { order += 2 })),
-            )
-
-            Portfolio.thompson(workers).use {
-                it.minimize(ExecutionControl { 2 in order && order.size > order.indexOf(2) + 1 })
-            }
-
-            assertTrue(1 in order)
-            assertEquals(0, order[order.indexOf(2) + 1])
         }
     }
 

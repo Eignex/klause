@@ -318,23 +318,14 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     }
 
     @Test
-    fun `a finite optimum closed to within the gap should be optimal with its bound only under a positive gap`() {
-        val bound = BigFraction.of(bigIntOf(14_999), bigIntOf(10_000))
+    fun `a finite optimum within a positive gap should report the proved bound in either direction`() {
+        for ((maximize, numerator) in listOf(false to 14_999L, true to 15_001L)) {
+            val bound = BigFraction.of(bigIntOf(numerator), bigIntOf(10_000))
+            val outcome = finiteGapOutcome(bound, maximize = maximize)
 
-        val outcome = finiteGapOutcome(bound, maximize = false)
-
-        assertEquals(numericalOnly, outcome.conclusion)
-        assertEquals(bound.takeIf { !exact }, outcome.gapBound)
-    }
-
-    @Test
-    fun `a maximized gap optimum should report its proved bound above the incumbent`() {
-        val bound = BigFraction.of(bigIntOf(15_001), bigIntOf(10_000))
-
-        val outcome = finiteGapOutcome(bound, maximize = true)
-
-        assertEquals(numericalOnly, outcome.conclusion)
-        assertEquals(bound.takeIf { !exact }, outcome.gapBound)
+            assertEquals(numericalOnly, outcome.conclusion)
+            assertEquals(bound.takeIf { !exact }, outcome.gapBound)
+        }
     }
 
     @Test

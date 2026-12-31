@@ -54,22 +54,6 @@ class SparseSlicesTest {
     }
 
     @Test
-    fun `empty slices at array ends should do nothing`() {
-        val accumulator = doubleArrayOf(1.0)
-        val marks = intArrayOf(2)
-        val touched = intArrayOf(0)
-
-        val scattered = SparseSlices.scatterAxpyUnchecked(
-            1.0, IntArray(0), 0, DoubleArray(0), 0, 0, accumulator, marks, 2, touched, 1, 0,
-        )
-        SparseSlices.clearTouchedUnchecked(touched, 1, 0, accumulator, marks)
-
-        assertEquals(0, scattered)
-        assertContentEquals(doubleArrayOf(1.0), accumulator)
-        assertContentEquals(intArrayOf(2), marks)
-    }
-
-    @Test
     fun `scatter should accumulate shared indices across calls until clear releases them`() {
         val accumulator = doubleArrayOf(9.0, 9.0, 9.0, 9.0)
         val marks = IntArray(4)

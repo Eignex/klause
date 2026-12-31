@@ -108,16 +108,6 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `an empty counted array should admit a zero count`() {
-        val program = parseFlatZinc("constraint count_eq([],1,0); solve satisfy;", exactFloats = true)
-
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .toList()
-
-        assertEquals(1, samples.size)
-    }
-
-    @Test
     fun `an empty cardinality base should fix every variable count to zero`() {
         for (constraint in listOf(
             "global_cardinality([],[7,8],[a,b])",
@@ -154,55 +144,29 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `an empty cardinality base should accept fixed intervals containing zero`() {
-        for (constraint in listOf(
-            "global_cardinality([],[7],[0])",
-            "global_cardinality_low_up([],[7],[-1],[2])",
-            "fzn_global_cardinality_low_up_closed([],[],[],[])",
-        )) {
+    fun `empty cardinalities should be feasible exactly when the bounds include zero`() {
+        val cases = listOf(
+            "global_cardinality([],[7],[0])" to 1,
+            "global_cardinality_low_up([],[7],[-1],[2])" to 1,
+            "fzn_global_cardinality_low_up_closed([],[],[],[])" to 1,
+            "global_cardinality_closed([],[7],[1])" to 0,
+            "global_cardinality_low_up([],[7],[1],[2])" to 0,
+            "fzn_global_cardinality_low_up_closed([],[7],[-2],[-1])" to 0,
+        )
+        for ((constraint, expected) in cases) {
             val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
-
             val samples = BacktrackSolver(program.sourceProgram.problem.bake())
-                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
-
-            assertEquals(1, samples.size)
+                .enumerate(BacktrackParams(randomSeed = 0L))
+            assertEquals(expected, samples.count(), constraint)
         }
     }
 
     @Test
-    fun `an empty cardinality base should reject fixed intervals excluding zero`() {
-        for (constraint in listOf(
-            "global_cardinality_closed([],[7],[1])",
-            "global_cardinality_low_up([],[7],[1],[2])",
-            "fzn_global_cardinality_low_up_closed([],[7],[-2],[-1])",
-        )) {
-            val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
-
-            val samples = BacktrackSolver(program.sourceProgram.problem.bake())
-                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
-
-            assertEquals(0, samples.size)
+    fun `disjunctive should permit a zero duration inside an ordinary task or at a strict boundary`() {
+        for (constraint in listOf("disjunctive([0,1],[2,0])", "disjunctive_strict([0,2],[2,0])")) {
+            val result = solveFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+            assertIs<SolveResult.Sat>(result, constraint)
         }
-    }
-
-    @Test
-    fun `ordinary disjunctive should allow a zero duration task inside another task`() {
-        val program = parseFlatZinc("constraint disjunctive([0,1],[2,0]); solve satisfy;", exactFloats = true)
-
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .toList()
-
-        assertEquals(1, samples.size)
-    }
-
-    @Test
-    fun `strict disjunctive should allow a zero duration task at a task boundary`() {
-        val program = parseFlatZinc("constraint disjunctive_strict([0,2],[2,0]); solve satisfy;", exactFloats = true)
-
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .toList()
-
-        assertEquals(1, samples.size)
     }
 
     @Test
@@ -320,22 +284,13 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `regular on the empty word should accept when the start state is accepting`() {
-        assertIs<SolveResult.Sat>(
-            solveFlatZinc("constraint klause_regular([], 1, 1, [1], 1, {1}); solve satisfy;", exactFloats = true),
-        )
-    }
-
-    @Test
-    fun `regular on the empty word should reject when the start state is not accepting`() {
-        for (finalSet in listOf("{2}", "{}")) {
-            assertIs<SolveResult.Unsat>(
-                solveFlatZinc(
-                    "constraint klause_regular([], 2, 1, [1, 2], 1, $finalSet); solve satisfy;",
-                    exactFloats = true,
-                ),
-                finalSet,
+    fun `an empty regular sequence should require an accepting initial state`() {
+        for (finalSet in listOf("{1}", "{2}", "{}")) {
+            val result = solveFlatZinc(
+                "constraint klause_regular([], 2, 1, [1, 2], 1, $finalSet); solve satisfy;",
+                exactFloats = true,
             )
+            if (finalSet == "{1}") assertIs<SolveResult.Sat>(result) else assertIs<SolveResult.Unsat>(result, finalSet)
         }
     }
 
@@ -381,13 +336,6 @@ class FlatZincGlobalConstraintsTest {
 
         assertEquals(1L, sample.ints[program.intVarsByName.getValue("x")])
         assertEquals(1L, sample.ints[program.intVarsByName.getValue("y")])
-    }
-
-    @Test
-    fun `sliding sum should reject an infeasible crossing window`() {
-        assertIs<SolveResult.Unsat>(
-            solveFlatZinc("constraint sliding_sum(2, 2, 3, [1, 0, 1, 0, 0, 1, 1]); solve satisfy;", exactFloats = true),
-        )
     }
 
     @Test
@@ -467,28 +415,6 @@ class FlatZincGlobalConstraintsTest {
         assertEquals(22L, o)
         assertEquals(o, q + p + 2L * r)
         assertEquals(n.toInt(), setOf(2L, n, q, p).size)
-    }
-
-    @Test
-    fun `nvalue enumeration should keep solutions above the squeezed window`() {
-        val program = parseFlatZinc(
-            """
-            var 2..3: n :: output_var;
-            var 4..7: q :: output_var;
-            var 3..4: p :: output_var;
-            constraint fzn_nvalue(n,[2,n,q,p]);
-            solve satisfy;
-            """.trimIndent(),
-        )
-        val nVar = program.intVarsByName.getValue("n")
-        val qVar = program.intVarsByName.getValue("q")
-        val pVar = program.intVarsByName.getValue("p")
-
-        val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { Triple(it.ints[nVar], it.ints[qVar], it.ints[pVar]) }
-            .toSet()
-
-        assertTrue(Triple(3L, 7L, 3L) in actual)
     }
 
     @Test

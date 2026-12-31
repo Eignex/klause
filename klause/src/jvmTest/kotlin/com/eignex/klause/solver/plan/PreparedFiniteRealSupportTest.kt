@@ -28,7 +28,6 @@ import kotlin.test.assertTrue
 class PreparedFiniteRealSupportTest(
     private val name: String,
     private val factor: Factor,
-    private val engine: FiniteEngine,
     private val operations: Set<ExecutionOperation>,
 ) {
     companion object {
@@ -37,7 +36,7 @@ class PreparedFiniteRealSupportTest(
         fun initializeRuntime() = FiniteTranscendentalWorkerTest.initializeRuntime()
 
         @JvmStatic
-        @Parameterized.Parameters(name = "{0} {2}")
+        @Parameterized.Parameters(name = "{0}")
         fun cases(): List<Array<Any>> {
             val finite = ExecutionOperation.entries.toSet()
             val polynomial = setOf(ExecutionOperation.SATISFY, ExecutionOperation.OPTIMIZE)
@@ -77,9 +76,7 @@ class PreparedFiniteRealSupportTest(
                     listOf(BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO, false,
                     Linear.Reification.EQUIVALENT, Lit.make(0, true)), emptySet()),
             )
-            return (samples + variants).flatMap { (name, factor, operations) ->
-                FiniteEngine.entries.map { arrayOf(name, factor, it, operations) }
-            }
+            return (samples + variants).map { (name, factor, operations) -> arrayOf(name, factor, operations) }
         }
     }
 
@@ -90,10 +87,12 @@ class PreparedFiniteRealSupportTest(
         val plan = source.prepareExecutionPlan(preferFinite = true)
             .withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
 
-        for (operation in ExecutionOperation.entries) {
-            val admission = plan.capabilities.admission(engine, operation)
-            assertEquals(operation in operations, admission.runnable, "$name $engine $operation")
-            if (!admission.runnable) assertTrue(admission.declines.isNotEmpty())
+        for (engine in FiniteEngine.entries) {
+            for (operation in ExecutionOperation.entries) {
+                val admission = plan.capabilities.admission(engine, operation)
+                assertEquals(operation in operations, admission.runnable, "$name $engine $operation")
+                if (!admission.runnable) assertTrue(admission.declines.isNotEmpty())
+            }
         }
     }
 }

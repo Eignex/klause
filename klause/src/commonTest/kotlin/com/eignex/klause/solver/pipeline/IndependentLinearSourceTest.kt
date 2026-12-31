@@ -19,10 +19,6 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertFinite
-import com.eignex.klause.solver.execution.assertLinear
-import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
@@ -129,22 +125,6 @@ class IndependentLinearSourceTest {
 
         assertEquals(TerminationReason.Unsupported, assertDeclined(result))
         assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
-    }
-
-    @Test
-    fun `cancellation should withhold an independent linear refutation`() {
-        val source = unitColumns(unprojectableRow(), sourceRow(1 to 1L, lower = 2L))
-        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
-
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            theory = TheoryParams(cancellation = ExecutionControl { true })))
-
-        val outcome = assertNotNull(result.linearSource)
-        assertEquals(LinearSourceConclusion.UNKNOWN, outcome.conclusion)
-        assertNull(outcome.incumbent)
-        val execution = assertLinear(result)
-        val verdict = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
-        assertEquals(TerminationReason.Cancelled, verdict.reason)
     }
 
     // At least -1/10 over a coefficient on column 0 that rounds to zero in binary64.

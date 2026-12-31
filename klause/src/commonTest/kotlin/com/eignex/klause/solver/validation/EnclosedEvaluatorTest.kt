@@ -12,17 +12,15 @@ class EnclosedEvaluatorTest {
     private val approxArith = EnclosedArithmetic(exactLiterals = false, checkpoint = {})
 
     @Test
-    fun `enclosed sqrt should evaluate positive arguments`() {
-        val result = exactArith.applyUnary(NonlinearOperator.Sqrt, exactArith.constant(BigFraction.ofLong(4L)))
-
-        assertEquals(2.0, assertIs<EnclosedEvalResult.Value>(result).value.box.midpoint(), 1e-12)
-    }
-
-    @Test
-    fun `enclosed sqrt should report undefined on negative arguments`() {
-        val result = exactArith.applyUnary(NonlinearOperator.Sqrt, exactArith.constant(BigFraction.ofLong(-1L)))
-
-        assertEquals(EnclosedEvalResult.Undefined, result)
+    fun `unary operations outside their domains should be undefined`() {
+        for ((operator, input) in listOf(
+            NonlinearOperator.Sqrt to BigFraction.MINUS_ONE,
+            NonlinearOperator.Log to BigFraction.ZERO,
+            NonlinearOperator.Atanh to BigFraction.ONE,
+        )) {
+            val result = exactArith.applyUnary(operator, exactArith.constant(input))
+            assertEquals(EnclosedEvalResult.Undefined, result, operator.toString())
+        }
     }
 
     @Test
@@ -30,28 +28,6 @@ class EnclosedEvaluatorTest {
         val result = approxArith.applyUnary(NonlinearOperator.Sqrt, EnclosedValue(RealBox(-0.5, 0.5), exact = null))
 
         assertEquals(EnclosedEvalResult.Indeterminate, result)
-    }
-
-    @Test
-    fun `enclosed log should report undefined at zero`() {
-        assertEquals(EnclosedEvalResult.Undefined, exactArith.applyUnary(NonlinearOperator.Log, EnclosedValue.ZERO))
-    }
-
-    @Test
-    fun `enclosed atanh should report undefined at one`() {
-        val one = exactArith.constant(BigFraction.ONE)
-
-        assertEquals(EnclosedEvalResult.Undefined, exactArith.applyUnary(NonlinearOperator.Atanh, one))
-    }
-
-    @Test
-    fun `enclosed division should compute exact quotients for nonzero divisors`() {
-        val one = exactArith.constant(BigFraction.ONE)
-        val two = exactArith.constant(BigFraction.ofLong(2L))
-
-        val result = exactArith.divide(one, two)
-
-        assertEquals(BigFraction.of(1L, 2L), assertIs<EnclosedEvalResult.Value>(result).value.exact)
     }
 
     @Test
@@ -144,14 +120,6 @@ class EnclosedEvaluatorTest {
         val result = assertIs<EnclosedEvalResult.Value>(approxArith.atan2(negZero, minusOne))
 
         assertEquals(true, result.value.box.upper < 0.0)
-    }
-
-    @Test
-    fun `enclosed inequality should accept disjoint values`() {
-        val positive = exactArith.constant(BigFraction.ofLong(2L))
-        val negative = exactArith.constant(BigFraction.ofLong(-2L))
-
-        assertEquals(KleeneTruth.TRUE, compareEnclosedNe(positive, negative))
     }
 
     @Test

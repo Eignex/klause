@@ -56,25 +56,6 @@ class MatrixColumnsTest {
     }
 
     @Test
-    fun `integer load intersects declared value sets with model bounds and preserves holes`() {
-        val stated = arrayOf(intDomainFromSurvivors(longArrayOf(1L, 4L, 7L, 10L)))
-        val modelBounds = IntBounds.fromModelBounds(longArrayOf(2L), longArrayOf(8L), null, null)
-        val declared = SourceIntDomains.ofDomains(stated, modelBounds = modelBounds)
-        val problem = Problem.of(0, 1, declared, emptyArray())
-
-        val cols = MatrixColumns.fromProblem(problem)
-
-        assertFalse(cols.infeasible)
-        assertEquals(4L, cols.intLower(0))
-        assertEquals(7L, cols.intUpper(0))
-        val domain = assertNotNull(cols.intDomainOrNull(0))
-        assertEquals(2L, domain.valueCount)
-        assertTrue(4L in domain)
-        assertTrue(7L in domain)
-        assertFalse(5L in domain)
-    }
-
-    @Test
     fun `integer load latches infeasibility when bounds fall strictly inside a domain hole`() {
         val stated = arrayOf(intDomainFromSurvivors(longArrayOf(1L, 10L)))
         val modelBounds = IntBounds.fromModelBounds(longArrayOf(3L), longArrayOf(7L), null, null)

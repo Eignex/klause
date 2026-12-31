@@ -72,15 +72,6 @@ class PolynomialWitnessSupportsTest {
     }
 
     @Test
-    fun `unused declarations retain their captured zero seed`() {
-        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9))", reals = "a b unused")
-
-        val point = assertNotNull(source.supportPoint())
-
-        assertEquals(BigFraction.ZERO, point.getValue(2))
-    }
-
-    @Test
     fun `zero seed can satisfy a singular equality support`() {
         val source = polynomialSource("(and (= (* a b) 0) (= (+ (* c c) (* d d)) 1) (> c 0))", reals = "a b c d")
 

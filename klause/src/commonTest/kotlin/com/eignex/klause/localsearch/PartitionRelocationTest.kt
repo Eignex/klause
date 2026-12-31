@@ -19,8 +19,11 @@ class PartitionRelocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `relocation should decline when the final label changes a caller pin`() {
-        assertNull(pickRelocation(pin = "e" to 2L))
+    fun `relocation should decline when canonical labels would change a caller pin`() {
+        for (indicator in listOf(false, true)) {
+            val pin = if (indicator) null else "e" to 2L
+            assertNull(pickRelocation(pin = pin, pinIndicator = indicator))
+        }
     }
 
     @Test
@@ -29,22 +32,11 @@ class PartitionRelocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `relocation should decline when the final equality changes a Boolean pin`() {
-        assertNull(pickRelocation(pinIndicator = true))
-    }
-
-    @Test
-    fun `relocation should reconcile an equality reading a changed prefix maximum`() {
-        val result = pickRelocation(prefixChannel = true)
-
-        assertEquals(listOf(1L, 2L, 1L, 2L, 3L), assertNotNull(result))
-    }
-
-    @Test
-    fun `relocation should carry a maintained member of the equality class`() {
-        val result = pickRelocation(maintainedAlias = true)
-
-        assertEquals(listOf(1L, 2L, 1L, 2L, 3L), assertNotNull(result))
+    fun `relocation should reconcile linked equality members`() {
+        for (prefix in listOf(true, false)) {
+            val result = pickRelocation(prefixChannel = prefix, maintainedAlias = !prefix)
+            assertEquals(listOf(1L, 2L, 1L, 2L, 3L), assertNotNull(result))
+        }
     }
 
     private fun pickRelocation(

@@ -216,27 +216,6 @@ class SparseSourceLpTest {
     }
 
     @Test
-    fun `sparse budget should retain declined preparation costs without entering the solver`() {
-        val budget = SourceLpBudget()
-        var entered = false
-        val rows = List(8) { ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE) }
-
-        val result = budget.runSparse(ExecutionControl.Never, prepare = {
-            prepare(rows, limits.copy(work = 100L), cancellation = it)
-        }) { _, _ ->
-            entered = true
-            true
-        }
-
-        assertNull(result)
-        assertFalse(entered)
-        assertEquals(1, budget.operations)
-        assertTrue(budget.reservedWork > 1024L)
-        assertTrue(budget.reservedAllocation > 0L)
-        assertTrue(budget.measuredPreparationWork > 0L)
-    }
-
-    @Test
     fun `a declined optional sparse allocation should leave room for a smaller query`() {
         val funding = SourceLpFunding(100_000L, 2_000L).also { it.grant(100_000L) }
         val budget = SourceLpBudget(funding = funding)

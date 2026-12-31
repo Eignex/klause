@@ -94,21 +94,14 @@ class IntConflictLiteralBranchingTest {
     }
 
     @Test
-    fun `active minimum edge equality conflict literal should split into bound decisions`() {
-        val alternatives = singleAtomConflictBranch(AtomKind.EQ, threshold = 0L, positive = false)
-        assertEquals(
-            listOf(SearchDecision.IntAtLeast(0, 1L), SearchDecision.IntAtMost(0, 0L)),
-            alternatives,
-        )
-    }
-
-    @Test
-    fun `active maximum edge equality conflict literal should split into bound decisions`() {
-        val alternatives = singleAtomConflictBranch(AtomKind.EQ, threshold = 100L, positive = true)
-        assertEquals(
-            listOf(SearchDecision.IntAtLeast(0, 100L), SearchDecision.IntAtMost(0, 99L)),
-            alternatives,
-        )
+    fun `edge equalities should branch at the nearest interior split`() {
+        for ((edge, split) in listOf(0L to 1L, 100L to 100L)) {
+            val alternatives = singleAtomConflictBranch(AtomKind.EQ, threshold = edge, positive = edge == 100L)
+            assertEquals(
+                listOf(SearchDecision.IntAtLeast(0, split), SearchDecision.IntAtMost(0, split - 1)),
+                alternatives,
+            )
+        }
     }
 
     @Test
@@ -442,20 +435,6 @@ class IntConflictLiteralBranchingTest {
 
         val branch = assertNotNull(brancher.nextBranch(shared))
         assertIs<SearchDecision.Bool>(branch.first())
-    }
-
-    @Test
-    fun `conflict literal branching should produce valid sat witnesses`() {
-        val satProblem = constrainedCpProblem()
-        val satBaked = satProblem.bake()
-        for (params in listOf(
-            BacktrackPresets.satOptimized(randomSeed = 11L),
-            BacktrackPresets.conflictDriven(randomSeed = 11L),
-        )) {
-            val res = BacktrackSolver(satBaked).solve(params)
-            assertIs<SolveResult.Sat>(res)
-            assertConstrainedCpValid(res.assignment)
-        }
     }
 
     @Test

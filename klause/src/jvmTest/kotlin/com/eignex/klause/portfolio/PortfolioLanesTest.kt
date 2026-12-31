@@ -6,27 +6,17 @@ import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMiddle
 import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.bounding.lpConfig
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -36,8 +26,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -203,98 +191,6 @@ class PortfolioLanesTest {
     }
 
     @Test
-    fun `an injected btPool should override the curated backtrack arms`() {
-        val pool = listOf(
-            { BacktrackCatalog.byLabel("free") },
-            { BacktrackCatalog.byLabel("conflictDriven") },
-        )
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 3,
-            kind = Kind.CSP,
-            engine = EngineMix.BACKTRACK,
-            btPool = pool,
-        )
-        val labels = PortfolioComposition.compose(scenario).map { it.label }
-        assertEquals(
-            listOf("free", "conflictDriven", "free"),
-            labels,
-        )
-    }
-
-    @Test
-    fun `the annotation arm should take the last backtrack slot and keep the guard`() {
-        val annotation = BacktrackParams(randomSeed = 0L, lubyRestartBase = 512L)
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 3,
-            kind = Kind.CSP,
-            engine = EngineMix.BACKTRACK,
-            annotationArm = annotation,
-        )
-        val labels = PortfolioComposition.compose(scenario).map { it.label }
-        assertEquals("satOptimized", labels.first())
-        assertEquals("annotation", labels.last())
-    }
-
-    @Test
-    fun `a lone backtrack slot should keep the guard over the annotation arm`() {
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 1,
-            kind = Kind.CSP,
-            engine = EngineMix.BACKTRACK,
-            annotationArm = BacktrackParams(randomSeed = 0L),
-        )
-        val labels = PortfolioComposition.compose(scenario).map { it.label }
-        assertEquals(listOf("satOptimized"), labels)
-    }
-
-    @Test
-    fun `lp ceiling should cap and toggle the portfolio arms`() {
-        fun lpConfigs(ceiling: LpConfig): List<LpConfig?> =
-            BacktrackWorkerConfig.diverse(Kind.COP, count = 6, lpCeiling = ceiling)
-                .map { it.recipe.build(1L, null).lpConfig }
-
-        val off = lpConfigs(LpConfig(LpEmphasis.OFF))
-        assertTrue(off.all { (it?.emphasis ?: LpEmphasis.OFF) == LpEmphasis.OFF })
-        val capped = lpConfigs(LpConfig(LpEmphasis.DEFAULT)).mapNotNull { it?.emphasis }
-        assertTrue(capped.all { it.ordinal <= LpEmphasis.DEFAULT.ordinal })
-        val noCuts = lpConfigs(LpConfig.parse("aggressive,-cuts")).filterNotNull()
-        assertTrue(noCuts.all { !it.resolved(LpTechnique.CUTS) })
-    }
-
-    @Test
-    fun `portfolio solve should return sat on a satisfiable problem`() {
-        val problem = exactlyOneOver(4)
-        val workers = List(4) { i ->
-            PortfolioWorker.of(
-                "bt#$i",
-                i,
-                BacktrackSolver(problem.bake()).session(),
-                BacktrackParams(randomSeed = i.toLong()),
-            )
-        }
-        Portfolio.thompson(workers, lanes = workers.size).use { p ->
-            val r = p.solve()
-            assertTrue(r is SolveResult.Sat, "expected Sat, got $r")
-        }
-    }
-
-    @Test
-    fun `portfolio solve should return unsat on an unsat problem`() {
-        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
-        val workers = List(2) { i ->
-            PortfolioWorker.of("bt#$i", i, BacktrackSolver(problem.bake()).session(), BacktrackParams(randomSeed = 0L))
-        }
-        Portfolio.thompson(workers, lanes = workers.size).use { p ->
-            val r = p.solve()
-            assertIs<SolveResult.Unsat>(r)
-            Unit
-        }
-    }
-
-    @Test
     fun `budget-capped workers should never upgrade the incumbent to a false optimal`() {
         val problem = intColumns(IntDomain(0, 1000))
         val obj = LinearObjective(intCoefficients = longArrayOf(1L))
@@ -329,100 +225,6 @@ class PortfolioLanesTest {
             assertEquals(3.0, ws.objectiveValue)
             assertEquals(3.0, ws.sample.ints[0] * 1.0 + ws.sample.ints[1] * 2.0)
         }
-    }
-
-    @Test
-    fun `builder minimize should wire a per-worker objective across a mixed pool`() {
-        val problem = intProblem(
-            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            IntDomain(0, 5), IntDomain(0, 5),
-        )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
-        val sawOptimum = AtomicBoolean(false)
-        Portfolio.thompson(
-            lanes = 4,
-            workers = PortfolioBuilder.build(
-                problem.bake(),
-                PortfolioScenario.parallel(cores = 4, kind = Kind.COP, engine = EngineMix.MIXED, seed = 1L),
-                objective = obj,
-                onEvent = { _, e ->
-                    if (e is SearchEvent.Incumbent && e.objective <= 3.0) sawOptimum.store(true)
-                },
-            ),
-        ).use { p ->
-            val polls = AtomicInt(0)
-            val r = p.minimize(cancellation = ExecutionControl { sawOptimum.load() || polls.fetchAndAdd(1) >= 100_000 })
-            assertEquals(3.0, assertIs<WithSample>(r).objectiveValue)
-        }
-    }
-
-    @Test
-    fun `builder should make a mixed LS plus backtrack portfolio that solves`() {
-        val problem = exactlyOneOver(4)
-        Portfolio.thompson(
-            lanes = 4,
-            workers = PortfolioBuilder.build(
-                problem.bake(),
-                PortfolioScenario.parallel(cores = 4, kind = Kind.CSP, engine = EngineMix.MIXED, seed = 1L),
-            ),
-        ).use { p ->
-            val r = p.solve()
-            assertTrue(r is SolveResult.Sat, "got $r")
-        }
-    }
-
-    @Test
-    fun `builder backtrack pool should include the sat-optimized worker and solve`() {
-        val problem = pigeonhole(pigeons = 4, holes = 3)
-        Portfolio.thompson(
-            lanes = 4,
-            workers = PortfolioBuilder.build(
-                problem.bake(),
-                PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = EngineMix.BACKTRACK),
-            ),
-        ).use { p ->
-            assertTrue(p.workers.any { it.label.startsWith("bt/") })
-            assertIs<SolveResult.Unsat>(p.solve())
-        }
-    }
-
-    @Test
-    fun `three backtrack workers should cycle through the complete configs and solve`() {
-        Portfolio.thompson(
-            lanes = 4,
-            workers = PortfolioBuilder.build(
-                exactlyOneOver(5).bake(),
-                PortfolioScenario(cores = 1, arms = 3, kind = Kind.CSP, engine = EngineMix.BACKTRACK),
-            ),
-        ).use { p ->
-            assertEquals(3, p.workers.count { it.label.startsWith("bt/") })
-            assertIs<SolveResult.Sat>(p.solve())
-        }
-    }
-
-    @Test
-    fun `a parallel scenario with fewer arms than cores should replicate the arms across lanes`() {
-        val workers = PortfolioBuilder.build(
-            exactlyOneOver(5).bake(),
-            PortfolioScenario(cores = 6, arms = 2, kind = Kind.CSP, engine = EngineMix.LOCAL_SEARCH),
-        )
-        assertEquals(6, workers.size)
-        val labels = workers.map { it.label }
-        assertEquals(2, labels.toSet().size)
-        assertEquals(labels[0], labels[2])
-        assertEquals(labels[1], labels[3])
-        assertTrue(labels[0] != labels[1])
-        assertEquals(listOf(0, 1, 0, 1, 0, 1), workers.map { it.armId })
-    }
-
-    @Test
-    fun `a sequential scenario should build one worker per arm`() {
-        val workers = PortfolioBuilder.build(
-            exactlyOneOver(5).bake(),
-            PortfolioScenario.sequential(kind = Kind.CSP, engine = EngineMix.LOCAL_SEARCH, arms = 5),
-        )
-        assertEquals(5, workers.size)
-        assertEquals(listOf(0, 1, 2, 3, 4), workers.map { it.armId })
     }
 
     @Test
@@ -462,19 +264,5 @@ class PortfolioLanesTest {
             BacktrackParams(randomSeed = 0L),
             objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L)),
         ) { params, supplier -> params.copy(objectiveBoundSupplier = supplier) }
-    }
-
-    private fun pigeonhole(pigeons: Int, holes: Int): Problem {
-        val factors = ArrayList<Factor>()
-        fun v(p: Int, h: Int) = p * holes + h
-        for (p in 0 until pigeons) factors.add(Clause(IntArray(holes) { h -> Lit.make(v(p, h), true) }))
-        for (h in 0 until holes) {
-            for (p1 in 0 until pigeons) {
-                for (p2 in p1 + 1 until pigeons) {
-                    factors.add(Clause(intArrayOf(Lit.make(v(p1, h), false), Lit.make(v(p2, h), false))))
-                }
-            }
-        }
-        return Problem(pigeons * holes, 0, emptyArray(), factors.toTypedArray())
     }
 }

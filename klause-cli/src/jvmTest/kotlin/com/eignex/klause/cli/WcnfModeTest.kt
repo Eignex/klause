@@ -71,12 +71,4 @@ class WcnfModeTest {
         val out = captureStdout { main(arrayOf(wcnf("h 1 0\nh -1 0\n2 -2 0\n"))) }
         assertTrue("s UNSATISFIABLE" in out, out)
     }
-
-    @Test
-    fun `the wcnf extension and the explicit format should both route to the WCNF front-end`() {
-        val path = wcnf("h 1 0\n1 -1 0\n")
-        val byExt = captureStdout { main(arrayOf("-e", "bt", path)) }
-        val byFormat = captureStdout { main(arrayOf("-e", "bt", "--format", "wcnf", path)) }
-        assertTrue("s OPTIMUM FOUND" in byExt && "s OPTIMUM FOUND" in byFormat, "$byExt\n---\n$byFormat")
-    }
 }

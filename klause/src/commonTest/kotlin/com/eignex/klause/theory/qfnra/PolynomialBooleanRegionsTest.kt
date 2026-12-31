@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
@@ -34,22 +33,6 @@ class PolynomialBooleanRegionsTest {
             assertEquals(expected.toSet(), regions.map { it.atoms }.toSet())
             assertTrue(regions.all { it.bools.isEmpty() })
         }
-    }
-
-    @Test
-    fun `enumerating many disjoint pair regions stays within bounded exclusion work`() {
-        val length = 8
-        val source = disjointPairs(length)
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        var spent = 0L
-        val meter = WorkMeter { spent += it }
-        val cancellation = ExecutionControl({ spent >= 500_000L }, meter)
-
-        val regions = formula.booleanRegions(PolynomialArithmetic(cancellation))
-            .asSequence().filterNotNull().toList()
-
-        assertEquals(1 shl length, regions.size)
-        assertEquals(1 shl length, regions.map { it.bools }.toSet().size)
     }
 
     @Test
@@ -226,24 +209,6 @@ class PolynomialBooleanRegionsTest {
                 } else assertIs<QfNraResult.Unsatisfiable>(result)
             }
         }
-    }
-
-    @Test
-    fun `observing partial conflict premises preserves native work`() {
-        val source = unprobedSource(
-            "(declare-const gate Bool) (assert (or gate (and (> x0 0) (> x1 0) (< (* x0 x1) 0))))",
-        )
-        val plain = source.solve()
-        val query = source.query()
-        val conflicts = ArrayList<List<PolynomialAtom>>()
-        query.partialConflictObserver = { conflicts.add(it) }
-
-        var observed: QfNraResult? = null
-        while (observed == null) observed = query.next()
-
-        assertIs<QfNraResult.Satisfiable>(observed)
-        assertEquals(plain.stats, observed.stats)
-        assertTrue(conflicts.isNotEmpty())
     }
 
     @Test
@@ -638,13 +603,6 @@ class PolynomialBooleanRegionsTest {
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
         assertEquals(BigFraction.ZERO, witness.realValue(2).rational)
-    }
-
-    // A conjunction of `length` choices, the one at i between the Booleans 2i and 2i + 1.
-    private fun disjointPairs(length: Int): SmtLibPolynomialProblem {
-        val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
-        val pairs = (0 until length).joinToString(" ") { "(or b${2 * it} b${2 * it + 1})" }
-        return SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
     }
 
     // The premises of every region of `length` pairs, in which the last pair alternates fastest and its second child

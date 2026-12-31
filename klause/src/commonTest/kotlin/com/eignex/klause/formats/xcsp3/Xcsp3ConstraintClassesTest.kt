@@ -12,7 +12,6 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.bake
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -119,15 +118,6 @@ class Xcsp3ConstraintClassesTest {
     }
 
     @Test
-    fun `a symmetry class over domain restrictions should keep the flag through the bake`() {
-        val problem = streamed(
-            """<instantiation class="symmetry-breaking"><list>x[0]</list><values>0</values></instantiation>""",
-        )
-
-        assertTrue(problem.bake().hasSymmetryBreaking)
-    }
-
-    @Test
     fun `a shared definition should stay implied only while every reader is classified`() {
         val indicator = { factor: Factor ->
             factor is Linear && factor.isEquivalent && factor.vars.contentEquals(intArrayOf(0))
@@ -186,13 +176,13 @@ class Xcsp3ConstraintClassesTest {
     }
 
     @Test
-    fun `automatic symmetry breaking should defer to a classified source`() {
-        assertTrue(symmetryFires("channeling", override = null))
-        assertFalse(symmetryFires("symmetry-breaking", override = null))
-    }
-
-    @Test
-    fun `an explicit symmetry override should still run over a classified source`() {
-        assertTrue(symmetryFires("symmetry-breaking", override = true))
+    fun `automatic symmetry should defer to classified breaking unless explicitly enabled`() {
+        for ((classification, override, expected) in listOf(
+            Triple("channeling", null, true),
+            Triple("symmetry-breaking", null, false),
+            Triple("symmetry-breaking", true, true),
+        )) {
+            assertEquals(expected, symmetryFires(classification, override), "$classification override=$override")
+        }
     }
 }

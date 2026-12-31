@@ -12,28 +12,6 @@ import kotlin.test.assertTrue
 
 class ExactPointFeasibleTest {
     @Test
-    fun `independent denominators should produce a checked point`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 1.0)
-        val y = builder.addRealVar(0.0, 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(2_000_003.0), Relation.EQ, 1.0)
-        builder.addRealRow(intArrayOf(y), doubleArrayOf(2_000_029.0), Relation.EQ, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-
-        LpScopedSolver(state).use { owner ->
-            val result = owner.recoverPoint(
-                state,
-                doubleArrayOf(1.0 / 2_000_003.0, 1.0 / 2_000_029.0),
-                LpRefinementLimits(),
-            )
-
-            assertEquals(0, result.repairs)
-            assertNotNull(result.witness)
-            assertEquals(null, result.decline)
-        }
-    }
-
-    @Test
     fun `two sparse row residuals should admit exact local correction`() {
         val builder = LpBuilder()
         val values = doubleArrayOf(

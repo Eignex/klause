@@ -59,25 +59,17 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `exhausted work while arrays are stated should decline and preserve document reuse`() =
-        assertDeclinesHalfway(
+    fun `exhausting work during preparation should leave the document reusable`() {
+        val scripts = listOf(
             "(declare-const a (Array Int Int)) (declare-const i Int) (declare-const j Int) " +
                 "(assert (= (select (store a i 1) j) 2)) (assert (= (select a i) 3))",
-        )
-
-    @Test
-    fun `exhausted work while functions are stated should decline and preserve document reuse`() =
-        assertDeclinesHalfway(
             "(declare-sort U 0) (declare-fun f (U) U) (declare-const a U) (declare-const b U) " +
                 "(assert (distinct (f a) (f b))) (assert (= (f (f a)) b))",
-        )
-
-    @Test
-    fun `exhausted work while datatypes are stated should decline and preserve document reuse`() =
-        assertDeclinesHalfway(
             "(declare-datatype Nat ((zero) (succ (pred Nat)))) (declare-const m Nat) (declare-const n Nat) " +
                 "(assert (distinct m n)) (assert (= (pred m) (pred n)))",
         )
+        for (script in scripts) assertDeclinesHalfway(script)
+    }
 
     // Stops the preparation of [script] after half of the work that it needs.
     private fun assertDeclinesHalfway(script: String) {

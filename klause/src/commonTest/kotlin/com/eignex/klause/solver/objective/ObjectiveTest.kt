@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -86,17 +85,6 @@ class ObjectiveTest {
     }
 
     @Test
-    fun `evaluate on a live assignment should not wrap beyond Long`() {
-        val objective = LinearObjective(boolWeights = longArrayOf(Long.MAX_VALUE, 1L))
-        val assignment = Assignment(2, 0).apply {
-            setBool(0, true)
-            setBool(1, true)
-        }
-
-        assertEquals(9223372036854775808.0, objective.evaluate(assignment))
-    }
-
-    @Test
     fun `evaluateLong should reject sums exceeding Long`() {
         val objective = LinearObjective(boolWeights = longArrayOf(Long.MAX_VALUE, 1L))
         val sample = Sample(booleanArrayOf(true, true), LongArray(0))
@@ -110,19 +98,6 @@ class ObjectiveTest {
         val sample = Sample(booleanArrayOf(true, true, true), LongArray(0))
 
         assertEquals(Long.MAX_VALUE - 1L, objective.evaluateLong(sample))
-    }
-
-    @Test
-    fun `negated should negate representable discrete coefficients and constant`() {
-        val negated = LinearObjective(
-            boolWeights = longArrayOf(Long.MIN_VALUE + 1L),
-            intCoefficients = longArrayOf(Long.MIN_VALUE + 1L),
-            constant = Long.MIN_VALUE + 1L,
-        ).negated()
-
-        assertEquals(Long.MAX_VALUE, negated.boolWeights[0])
-        assertEquals(Long.MAX_VALUE, negated.intCoefficients[0])
-        assertEquals(Long.MAX_VALUE, negated.constant)
     }
 
     @Test

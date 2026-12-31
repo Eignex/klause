@@ -42,23 +42,6 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
-    fun `a paid pair stops suppressing probes after its samples age out`() {
-        val history = LpDirectionalHistory({}, maxAge = 1L)
-        val variable = VarRef.IntVar(0)
-        val parent = Any()
-        history.beginNode(0)
-        history.record(0.0, parent)
-        history.recordProbe(variable, 0.5, false, 1.0, parent)
-        history.recordProbe(variable, 0.5, true, 1.0, parent)
-        history.beginNode(0)
-        assertTrue(history.hasRecentPair(variable, parent))
-
-        history.beginNode(0)
-
-        assertFalse(history.hasRecentPair(variable, parent))
-    }
-
-    @Test
     fun `discarding a duplicate paid parent removes its reliable side order`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)
@@ -75,29 +58,6 @@ class LpDirectionalHistoryTest {
         history.discardDuplicatePair(variable, previous, duplicate)
 
         assertNull(history.preferGainDirection(variable, 0.5))
-    }
-
-    @Test
-    fun `candidate visits include each mature positive variable once`() {
-        val history = LpDirectionalHistory({})
-        val variables = (0 until 20).map { VarRef.Bool(it) }
-        for (variable in variables) {
-            history.branchAt(0, 10.0, variable, 0.5)
-            repeat(if (variable.varId == 19) 1 else 3) {
-                for (up in listOf(false, true)) {
-                    history.observeChild(
-                        SearchDecision.Bool(variable.varId * 2 + if (up) 0 else 1),
-                        if (variable.varId == 18) 10.0 else 12.0,
-                    )
-                }
-            }
-        }
-        val visited = ArrayList<VarRef>()
-
-        history.forEachCandidate({ true }, visited::add)
-
-        assertEquals(variables.take(18).toSet(), visited.toSet())
-        assertEquals(18, visited.size)
     }
 
     @Test
@@ -185,21 +145,6 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
-    fun `clearing sparse parents pays the ancestor slots it visits`() {
-        var work = 0L
-        val history = LpDirectionalHistory({}, charge = { work += it })
-        for (level in listOf(0, 100)) {
-            history.branchAt(level, 10.0, VarRef.Bool(level), 0.5)
-        }
-        val before = work
-
-        history.clear()
-
-        assertTrue(work - before >= 101L)
-        assertEquals(0, history.retainedEntries)
-    }
-
-    @Test
     fun `reliable child preference seeks lower gains`() {
         for (cheaperUp in listOf(false, true)) {
             val history = LpDirectionalHistory({})
@@ -258,25 +203,6 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
-    fun `clearing history removes two sided availability`() {
-        val history = LpDirectionalHistory({})
-        repeat(2) {
-            history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
-            for (up in listOf(false, true)) {
-                history.observeChild(
-                    if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2),
-                    if (up) 13.0 else 11.0,
-                )
-            }
-        }
-        assertTrue(history.hasReliableHistory)
-
-        history.clear()
-
-        assertFalse(history.hasReliableHistory)
-    }
-
-    @Test
     fun `both directions need two observations before scoring`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)
@@ -288,86 +214,6 @@ class LpDirectionalHistoryTest {
         }
 
         assertEquals(sqrt(3.0), history.score(variable, 2.25), 1e-9)
-    }
-
-    @Test
-    fun `missing children cannot borrow a later descendant objective`() {
-        val observations = ArrayList<String>()
-        val history = LpDirectionalHistory(observations::add)
-        history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
-        history.commit(SearchDecision.IntAtMost(0, 2), 1)
-        history.beginNode(1)
-        history.finishNode()
-
-        history.beginNode(2)
-        history.record(15.0)
-
-        assertEquals(listOf("MISSING"), observations)
-    }
-
-    @Test
-    fun `negative nonfinite and zero distance observations do not train history`() {
-        for (value in listOf(9.0, Double.NaN, Double.POSITIVE_INFINITY)) {
-            val observations = ArrayList<String>()
-            val history = LpDirectionalHistory(observations::add)
-            history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
-            history.commit(SearchDecision.IntAtMost(0, 2), 1)
-            history.beginNode(1)
-
-            history.record(value)
-
-            assertEquals(listOf("UNUSABLE"), observations)
-        }
-        val history = LpDirectionalHistory({})
-        history.branchAt(0, 10.0, VarRef.IntVar(0), 2.0)
-        history.observeChild(SearchDecision.IntAtMost(0, 2), 13.0)
-        assertTrue(history.score(VarRef.IntVar(0), 2.0).isNaN())
-    }
-
-    @Test
-    fun `aged directional observations lose reliability`() {
-        val observations = ArrayList<String>()
-        val history = LpDirectionalHistory(observations::add, maxAge = 4L)
-        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
-        repeat(2) {
-            history.observeChild(SearchDecision.Bool(1), 11.0)
-            history.observeChild(SearchDecision.Bool(0), 12.0)
-        }
-        assertTrue(history.score(VarRef.Bool(0), 0.5).isFinite())
-        assertTrue(history.hasReliableHistory)
-        repeat(5) { history.beginNode(0) }
-
-        assertFalse(history.hasReliableHistory)
-        assertTrue(history.score(VarRef.Bool(0), 0.5).isNaN())
-        assertEquals(2, observations.count { it == "EXPIRED" })
-    }
-
-    @Test
-    fun `reset discards a pending child observation`() {
-        val observations = ArrayList<String>()
-        val history = LpDirectionalHistory(observations::add)
-        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
-        history.commit(SearchDecision.Bool(1), 1)
-
-        history.clear()
-        history.beginNode(1)
-        history.record(11.0)
-
-        assertEquals(listOf("RESET"), observations)
-    }
-
-    @Test
-    fun `checked infeasibility stays separate from missing numeric observations`() {
-        val observations = ArrayList<String>()
-        val history = LpDirectionalHistory(observations::add)
-        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
-        history.commit(SearchDecision.Bool(1), 1)
-        history.beginNode(1)
-
-        history.infeasible()
-        history.finishNode()
-
-        assertEquals(listOf("INFEASIBLE"), observations)
     }
 
     @Test

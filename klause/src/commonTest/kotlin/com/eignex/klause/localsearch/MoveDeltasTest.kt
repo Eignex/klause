@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.solution.Move
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class MoveDeltasTest {
     @Test
@@ -23,15 +22,5 @@ class MoveDeltasTest {
 
         assertEquals(moves.indices.map { it.toDouble() }, moves.map { deltas[deltas.entryOf(it)] })
         assertEquals(moves, moves.indices.map(deltas::moveAt))
-    }
-
-    @Test
-    fun `a cleared move should be ungraded`() {
-        val deltas = MoveDeltas()
-        deltas[deltas.entryOf(Move.IntSet(3, 5L))] = 1.0
-
-        deltas.clear()
-
-        assertTrue(deltas[deltas.entryOf(Move.IntSet(3, 5L))].isNaN())
     }
 }

@@ -142,27 +142,19 @@ class SourceDefinitionProjectionTest {
     }
 
     @Test
-    fun `competing definition hints should leave their output searched`() {
-        val source = "var -2..2: x; var 0..2: y; var 0..2: result; " +
-            "constraint int_abs(x, result) :: defines_var(result); " +
-            "constraint int_plus(y, 0, result) :: defines_var(result); solve minimize result;"
-        val program = parseFlatZinc(source)
-
-        val sweep = DefinitionalSweep.fromSource(program.problem, program.definitionHints)
-
-        assertNull(sweep)
-    }
-
-    @Test
-    fun `cyclic definition hints should leave their outputs searched`() {
-        val source = "var 0..2: x; var 1..3: y; " +
-            "constraint int_plus(x, 1, y) :: defines_var(y); " +
-            "constraint int_plus(y, -1, x) :: defines_var(x); solve minimize y;"
-        val program = parseFlatZinc(source)
-
-        val sweep = DefinitionalSweep.fromSource(program.problem, program.definitionHints)
-
-        assertNull(sweep)
+    fun `ambiguous or cyclic definitions should leave their outputs searched`() {
+        val sources = listOf(
+            "var -2..2: x; var 0..2: y; var 0..2: result; " +
+                "constraint int_abs(x, result) :: defines_var(result); " +
+                "constraint int_plus(y, 0, result) :: defines_var(result); solve minimize result;",
+            "var 0..2: x; var 1..3: y; " +
+                "constraint int_plus(x, 1, y) :: defines_var(y); " +
+                "constraint int_plus(y, -1, x) :: defines_var(x); solve minimize y;",
+        )
+        for (source in sources) {
+            val program = parseFlatZinc(source)
+            assertNull(DefinitionalSweep.fromSource(program.problem, program.definitionHints), source)
+        }
     }
 
     @Test

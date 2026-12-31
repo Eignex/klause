@@ -29,49 +29,19 @@ class ProblemBakingConflictMappingTest {
     }
 
     @Test
-    fun `propagating a dimacs source with unused variables should report source conflict ids`() {
-        val problem = prepareDimacs(
-            """
-            p cnf 4 1
-            3 4 0
-            """.trimIndent(),
+    fun `conflicts should report source ids across unused Boolean variables`() {
+        val problems = listOf(
+            prepareDimacs("p cnf 4 1\n3 4 0") to mapOf(2 to false, 3 to false),
+            prepareWcnf("p wcnf 4 2 10\n10 3 4 0\n1 -3 0") to mapOf(0 to true, 2 to false, 3 to false),
+            prepareOpb("* #variable= 4 #constraint= 1\n+1 x3 +1 x4 >= 1 ;") to
+                mapOf(1 to false, 2 to false, 3 to false),
         )
 
-        val result = problem.propagate(Assumptions(bools = mapOf(2 to false, 3 to false)))
-
-        val unsat = assertIs<PropagationResult.Unsat>(result)
-        assertEquals(setOf(2, 3), unsat.conflictBools.toSet())
-    }
-
-    @Test
-    fun `propagating a wcnf source with unused variables should report source conflict ids`() {
-        val problem = prepareWcnf(
-            """
-            p wcnf 4 2 10
-            10 3 4 0
-            1 -3 0
-            """.trimIndent(),
-        )
-
-        val result = problem.propagate(Assumptions(bools = mapOf(0 to true, 2 to false, 3 to false)))
-
-        val unsat = assertIs<PropagationResult.Unsat>(result)
-        assertEquals(setOf(2, 3), unsat.conflictBools.toSet())
-    }
-
-    @Test
-    fun `propagating an opb source with unused variables should report source conflict ids`() {
-        val problem = prepareOpb(
-            """
-            * #variable= 4 #constraint= 1
-            +1 x3 +1 x4 >= 1 ;
-            """.trimIndent(),
-        )
-
-        val result = problem.propagate(Assumptions(bools = mapOf(1 to false, 2 to false, 3 to false)))
-
-        val unsat = assertIs<PropagationResult.Unsat>(result)
-        assertEquals(setOf(2, 3), unsat.conflictBools.toSet())
+        for ((problem, pins) in problems) {
+            val result = problem.propagate(Assumptions(bools = pins))
+            val unsat = assertIs<PropagationResult.Unsat>(result)
+            assertEquals(setOf(2, 3), unsat.conflictBools.toSet(), pins.toString())
+        }
     }
 
     @Test

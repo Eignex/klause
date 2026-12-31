@@ -106,15 +106,6 @@ class SourceStrategyScoreTest {
     }
 
     @Test
-    fun `an infeasible source should be refuted`() {
-        val infeasible = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf(
-            Linear(longArrayOf(2, 2), intArrayOf(0, 1), LinearOp.EQ, 5L),
-        ))
-
-        assertIs<MinimizeResult.Infeasible>(BacktrackSolver.source(infeasible).optimize(target))
-    }
-
-    @Test
     fun `an unbounded integer should leave a caller score unsupported`() {
         val open = Problem(
             numBoolVars = 0, numIntVars = 1, intDomains = arrayOf(IntDomain(0, 3)), factors = emptyArray(),

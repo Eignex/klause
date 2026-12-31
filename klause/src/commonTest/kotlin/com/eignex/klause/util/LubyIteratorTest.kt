@@ -6,17 +6,11 @@ import kotlin.test.assertEquals
 class LubyIteratorTest {
 
     @Test
-    fun `iterator should yield the canonical prefix`() {
+    fun `reset should replay the canonical Luby sequence`() {
         val luby = LubyIterator()
-        val terms = List(15) { luby.value.also { luby.advance() } }
-        assertEquals(listOf(1L, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8), terms)
-    }
-
-    @Test
-    fun `reset should start the sequence again`() {
-        val luby = LubyIterator()
-        repeat(6) { luby.advance() }
+        val expected = listOf(1L, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8)
+        assertEquals(expected, List(expected.size) { luby.value.also { luby.advance() } })
         luby.reset()
-        assertEquals(listOf(1L, 1, 2), List(3) { luby.value.also { luby.advance() } })
+        assertEquals(expected.take(3), List(3) { luby.value.also { luby.advance() } })
     }
 }

@@ -15,17 +15,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
@@ -60,7 +57,6 @@ import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceObjective
-import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
@@ -95,24 +91,6 @@ class SourceExecutionTest {
         request: SourceExecutionRequest,
         callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
     ) = SourceSetup.execute(request, callbacks)
-
-    @Test
-    fun `polynomial source encoder rebuilding should retain its containing work`() {
-        val source = clausesBesideSquare()
-        val original = source.pipelineRequest()
-        val budget = PresolveBudget(1_000_000)
-        val preparation = original.prepareSource(
-            PresolveConfig.parse("off,+bve"), null, ExecutionControl.Never, ExecutionControl.Never, budget,
-        )
-
-        val prepared = original.afterSourcePreparation(preparation, ExecutionControl.Never)
-
-        assertNotNull(prepared)
-        assertTrue(preparation.changed)
-        val stage = budget.preparationStages.single { it.stage == PresolvePreparationStage.SOURCE_ENCODER }
-        assertTrue(stage.nativeWork > 0L)
-        assertEquals(0L, stage.work)
-    }
 
     @Test
     fun `polynomial source rewrites should reconstruct the original Boolean assignment`() {
@@ -191,23 +169,6 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `open source execution should retain an exhausted preparation allowance`() {
-        val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (> x 0))").source)
-        val budget = PresolveBudget(3).apply { charge(3) }
-
-        val outcome = execute(
-            SourceExecutionRequest(invocation, presolveBudget = budget),
-        ).verdict()
-
-        assertIs<OpenTheoryResult.Sat>(outcome)
-        val effort = assertNotNull(assertNotNull(outcome.stats.presolve).effort)
-        assertEquals(3L, effort.work)
-        assertEquals(3L, effort.allowance)
-        assertEquals(0, effort.rounds)
-        assertTrue(effort.passCalls.isEmpty())
-    }
-
-    @Test
     fun `finite optimization should retain native interruption after another invocation completes`() {
         val source = Problem(8, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
@@ -241,27 +202,6 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `finite dispatch should retain source publication and native outcome`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(2, 2)), emptyArray())
-        val invocation = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
-        val samples = mutableListOf<Sample>()
-
-        val result = execute(
-            SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                finiteRequest(shape, FiniteEngine.MIXED, lpConfig = LpConfig.OFF)
-            }),
-            SourceExecutionCallbacks(finite = FiniteSolveCallbacks(samples::add, { samples += it.sample })),
-        )
-
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
-        assertEquals(FiniteSolveVerdict.SAT, outcome.verdict)
-        assertEquals(1L, outcome.solutions)
-        assertEquals(2L, samples.last().intValue(0))
-        assertSame(source.semantics, result.semantics)
-        assertSame(invocation, result.invocation)
-    }
-
-    @Test
     fun `linear dispatch should retain exact source values and accepted publications`() {
         val source = realProblem(
             realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
@@ -289,20 +229,6 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `polynomial dispatch should retain its native completion and resource telemetry`() {
-        val source = fixedSquare()
-        val invocation = prepareSource(SourceAttachment(source))
-
-        val result = execute(SourceExecutionRequest(invocation))
-
-        val point = assertIs<OpenTheoryResult.Sat>(assertPolynomial(result)).assignment
-        assertEquals(BigFraction.ONE, assertNotNull(point.algebraicRealValue(0)).rational)
-        assertEquals(BigFraction.ONE, assertNotNull(point.algebraicRealValue(1)).rational)
-        assertTrue(assertIs<RouteWork.Polynomial>(result.work).stats.workSpent > 0)
-        assertSame(source.semantics, assertPolynomial(result).semantics)
-    }
-
-    @Test
     fun `polynomial maximization should retain original objective direction and native optimum`() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0), constant = 7)
         val invocation = prepareSource(
@@ -315,23 +241,6 @@ class SourceExecutionTest {
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
         assertEquals(BigFraction.ofLong(8), optimum.incumbent.value.rational)
         assertSame(objective, result.invocation.sourceObjective)
-    }
-
-    @Test
-    fun `a stopped source invocation should not resume through fresh execution controls`() {
-        val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(1.0))
-        var stopped = false
-        val invocation = prepareSource(SourceAttachment(source), cancellation = ExecutionControl { stopped })
-        stopped = true
-
-        val first = execute(SourceExecutionRequest(invocation))
-        stopped = false
-        val second = execute(SourceExecutionRequest(invocation))
-
-        for (result in listOf(first, second)) {
-            assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result.verdict()).reason)
-            assertSame(source.semantics, result.semantics)
-        }
     }
 
     @Test

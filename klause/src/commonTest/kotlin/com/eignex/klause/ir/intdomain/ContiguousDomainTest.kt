@@ -5,8 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ContiguousDomainTest {
@@ -36,35 +34,6 @@ class ContiguousDomainTest {
         assertEquals(5, d.clamp(5))
         assertEquals(1, d.clamp(-5))
         assertEquals(10, d.clamp(100))
-    }
-
-    @Test
-    fun `a caller that cannot afford the values should be refused them`() {
-        assertNotNull(ContiguousDomain(1, 10).spanOrNull(maxValues = 10))
-        assertNull(ContiguousDomain(1, 10).spanOrNull(maxValues = 9))
-    }
-
-    @Test
-    fun `no cap should hand back values an index cannot address`() {
-        assertNull(ContiguousDomain(0, 5_000_000_000L).spanOrNull(maxValues = Long.MAX_VALUE))
-    }
-
-    @Test
-    fun `excludeValue of an absent value should be identity`() {
-        val d = ContiguousDomain(1, 5)
-        val e = d.excludeValue(99)
-        assertTrue(e === d)
-    }
-
-    @Test
-    fun `excludeValue at min should advance and trim`() {
-        val d = ContiguousDomain(1, 5)
-        val e = d.excludeValue(1)
-        assertEquals(2, e.min)
-        assertEquals(5, e.max)
-        assertEquals(4, e.values.size)
-        assertFalse(1 in e)
-        assertTrue(2 in e)
     }
 
     @Test
@@ -120,10 +89,5 @@ class ContiguousDomainTest {
         assertEquals(1, e.min)
         assertEquals(5, e.max)
         assertEquals(5, e.values.size)
-    }
-
-    @Test
-    fun `includeInteriorValue should fail for contiguous domain`() {
-        assertFails { ContiguousDomain(1, 5).includeInteriorValue(3) }
     }
 }

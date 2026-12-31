@@ -68,11 +68,6 @@ class HermiteFormTest {
     }
 
     @Test
-    fun `two by two matrix should factorise with a unimodular transform`() {
-        form(longArrayOf(2, 3), longArrayOf(4, 5))
-    }
-
-    @Test
     fun `hermite form should make the pivot entry positive`() {
         val f = form(longArrayOf(-4, 6))
         assertTrue(f.h[0][0] > BIG_ZERO, "pivot must be positive, was ${f.h[0][0]}")

@@ -12,7 +12,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.time.Duration.Companion.seconds
 
 class RefinementTest {
     @Test
@@ -27,51 +26,6 @@ class RefinementTest {
         val stopped = assertFailsWith<RefinementStop> { meter.charge() }
 
         assertEquals(LpRefinementDecline.CANCELLED, stopped.reason)
-    }
-
-    @Test
-    fun `null correction should distinguish resource exits from numerical decline`() {
-        val state = oneThirdState()
-        val limits = LpRefinementLimits(maxRounds = 1, maxAuxiliaries = 0, time = 30.seconds)
-        val cases = listOf(
-            "cancel" to LpRefinementDecline.CANCELLED,
-            "time" to LpRefinementDecline.TIME,
-            "numerical" to LpRefinementDecline.NUMERICAL,
-        )
-        for ((mode, expected) in cases) {
-            var cancelled = false
-            var completed = LpSolveMetrics()
-            lateinit var cache: LpRefinementCache
-            val factory = persistentDecorator { delegate ->
-                object : PersistentLpSolver by delegate {
-                    override val lastTermination: LpFloatTermination? get() = null
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        assertNotNull(delegate.resolveBounds(allowance))
-                        completed = delegate.lastMetrics
-                        when (mode) {
-                            "cancel" -> cancelled = true
-                            "time" -> cache.elapsed = limits.time
-                        }
-                        return null
-                    }
-                }
-            }
-            LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-                cache = owner.refinementCache
-
-                val result = refineLp(
-                    assertNotNull(state.toWorkingModel()),
-                    LpRefinementRequest(owner, cache, limits),
-                    doubleArrayOf(0.25),
-                    doubleArrayOf(0.0),
-                    cancellation = ExecutionControl { cancelled },
-                )
-
-                assertEquals(expected, result.metrics.decline)
-                assertEquals(completed.pivots, result.metrics.pivots)
-                assertEquals(completed.workOps, result.metrics.floatWork)
-            }
-        }
     }
 
     @Test

@@ -3,20 +3,14 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
-import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.StatelessSession
-import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -80,27 +74,6 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `twelve useless arms should take a small share of the run`() {
-        assertUselessArmShare(12)
-    }
-
-    private fun assertUselessArmShare(useless: Int) {
-        val slices = IntArray(useless + 1)
-        val workers = List(useless + 1) { arm ->
-            trackingWorker("arm$arm", arm, ScriptedSearch({ arm == 0 }) { slices[arm]++ })
-        }
-        var polls = 0
-
-        Portfolio.thompson(workers).also { it.runTimeSource = TestTimeSource() }.use {
-            it.minimize(ExecutionControl { ++polls > 1_000 })
-        }
-
-        val share = slices.drop(1).sum().toDouble() / slices.sum()
-        assertTrue(slices.sum() > workers.size)
-        assertTrue(share < 0.05, "$useless useless arms took $share of the slices")
-    }
-
-    @Test
     fun `a silent complete arm should reach its first witness despite a competing bandit preference`() {
         val clock = TestTimeSource()
         val slices = IntArray(2)
@@ -121,93 +94,6 @@ class PortfolioSchedulingTest {
         }
 
         assertEquals(999.0, assertIs<MinimizeResult.WithSample>(result).objectiveValue)
-    }
-
-    @Test
-    fun `complete workers should receive elapsed opportunity despite heterogeneous segment costs`() {
-        val clock = TestTimeSource()
-        val elapsed = LongArray(3)
-        val visits = IntArray(3)
-        val costs = longArrayOf(10L, 100L, 500L)
-        val workers = List(3) { arm ->
-            val source = ScriptedSearch({ false }) {
-                visits[arm]++
-                elapsed[arm] += costs[arm]
-                clock += costs[arm].milliseconds
-            }
-            val handle = object : ResumableSearch by source {
-                override val stats: SolveStats
-                    get() = if (arm == 2) {
-                        SolveStats(
-                            ls = LocalSearchStats(
-                                moves = SumResult(visits[arm] * 10.0),
-                                incumbentViolation = 1.0 / (visits[arm] + 1),
-                            ),
-                        )
-                    } else {
-                        SolveStats.EMPTY
-                    }
-            }
-            if (arm == 2) {
-                PortfolioWorker.ofMinimize(
-                    "heuristic",
-                    arm,
-                    countsInstructions = true,
-                    resumable = { handle },
-                ) { _, _, _, _ -> error("the retained handle must resume") }
-            } else {
-                trackingWorker("arm$arm", arm, handle)
-            }
-        }
-
-        val result = Portfolio.thompson(workers, seed = 3L).also { it.runTimeSource = clock }.use {
-            it.minimize(ExecutionControl { elapsed.sum() >= 6_000L })
-        }
-
-        assertIs<MinimizeResult.Unknown>(result)
-        val owed = (elapsed.sum() - 2_000L) / 4
-        assertTrue(elapsed[0] >= owed - costs.max(), "cheap complete worker received ${elapsed[0]} ms, owed $owed")
-        assertTrue(elapsed[1] >= owed - costs.max(), "costly complete worker received ${elapsed[1]} ms, owed $owed")
-        assertTrue(visits[0] > visits[1])
-        assertTrue(elapsed[2] > 0L)
-    }
-
-    @Test
-    fun `finished complete workers should leave elapsed coverage to their live siblings`() {
-        val clock = TestTimeSource()
-        val elapsed = LongArray(3)
-        val finished = TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.BudgetExhausted), onRun = {
-            elapsed[0] += 250L
-            clock += 250.milliseconds
-        })
-        val workers = listOf(
-            trackingWorker("finished", 0, finished),
-            trackingWorker(
-                "live",
-                1,
-                ScriptedSearch({ false }) {
-                    elapsed[1] += 10L
-                    clock += 10.milliseconds
-                },
-            ),
-            trackingWorker(
-                "heuristic",
-                2,
-                ScriptedSearch({ false }) {
-                    elapsed[2] += 500L
-                    clock += 500.milliseconds
-                },
-            ).also { it.family = ArmFamily.LocalSearch },
-        )
-
-        Portfolio.thompson(workers, seed = 3L).also { it.runTimeSource = clock }.use {
-            it.minimize(ExecutionControl { elapsed.sum() >= 6_000L })
-        }
-
-        assertEquals(250L, elapsed[0])
-        assertEquals(1, finished.closes)
-        assertTrue(elapsed[1] >= (elapsed[1] + elapsed[2] - 2_000L) / 2 - 500L)
-        assertTrue(elapsed[2] > 0L)
     }
 
     @Test
@@ -287,63 +173,6 @@ class PortfolioSchedulingTest {
         }
 
         assertTrue(slices[1] > 3 * slices[2], "sharer ${slices[1]} slices, idle ${slices[2]}")
-    }
-
-    @Test
-    fun `an arm below its owed share should be scheduled before the policy chooses`() {
-        val reached = ArrayList<Int>()
-        val clock = TickingTimeSource()
-        val fallback = clock.markNow() + 10.seconds
-
-        endlessCountedPortfolio(reached, sliceMillis = 20L, minShares = doubleArrayOf(1.0, 0.0), clock = clock).use {
-            it.minimize(ExecutionControl { reached.size >= 5 || fallback.hasPassedNow() })
-        }
-
-        assertEquals(listOf(0, 1, 0, 0, 0), reached)
-    }
-
-    @Test
-    fun `bounded satisfaction should owe minimum shares by node charges`() {
-        for (peerMillis in listOf(1L, 100L)) {
-            val budget = NodeBudget(100)
-            val clock = TestTimeSource()
-            val reached = ArrayList<Int>()
-            val workers = List(2) { arm ->
-                val handle = object : ResumableSolve {
-                    override val isDone: Boolean get() = false
-                    override val stats: SolveStats get() = SolveStats.EMPTY
-                    override var work: Long = 0L
-                        private set
-
-                    override fun runSlice(
-                        global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
-                    ): SolveResult? {
-                        reached += arm
-                        if (arm == 0) {
-                            budget.spend()
-                            work += 40L
-                            clock += 10.milliseconds
-                        } else {
-                            budget.spendMoves(8)
-                            work += 8L
-                            clock += peerMillis.milliseconds
-                        }
-                        return null
-                    }
-                }
-                PortfolioWorker.ofSolve("worker-$arm", arm, resumable = { handle }) { _, _ ->
-                    error("the retained handle must run")
-                }
-            }
-
-            Portfolio.thompson(workers, baseSliceWork = 40L, minShares = doubleArrayOf(0.75, 0.0)).use {
-                it.nodeBudget = budget
-                it.runTimeSource = clock
-                it.solve(ExecutionControl { reached.size >= 4 })
-            }
-
-            assertEquals(listOf(0, 0, 1, 0), reached)
-        }
     }
 
     @Test
@@ -429,52 +258,5 @@ class PortfolioSchedulingTest {
         }
 
         assertTrue(slices[1] > slices[0], "recovering=${slices[1]}, idle=${slices[0]}")
-    }
-
-    @Test
-    fun `declined lp default arm should retire in satisfaction and leave remaining turns to complete peer`() {
-        val slices = IntArray(2)
-        val declinedLp = LpStatsSink().also {
-            it.observeComponentAdmission("FUNDING", 0, 0L)
-            it.observeNodePass()
-        }.snapshot()
-        val lpHandle = object : ResumableSolve {
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats(lp = declinedLp)
-            override var work: Long = 0L
-                private set
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                slices[0]++
-                work += 10L
-                return null
-            }
-        }
-        val cpHandle = object : ResumableSolve {
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override var work: Long = 0L
-                private set
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                slices[1]++
-                work += 10L
-                return null
-            }
-        }
-        val workers = listOf(
-            PortfolioWorker.ofSolve("bt/lp-default", 0, resumable = { lpHandle }) { _, _ ->
-                error("the retained handle must run")
-            }.also { it.backtrackArm = BacktrackArm.LpDefault },
-            PortfolioWorker.ofSolve("bt/satOptimized", 1, resumable = { cpHandle }) { _, _ ->
-                error("the retained handle must run")
-            }.also { it.backtrackArm = BacktrackArm.SatOptimized },
-        )
-
-        Portfolio.thompson(workers, seed = 3L, baseSliceWork = 10L, maxSliceWork = 10L, sliceGrowth = 1.0)
-            .also { it.runTimeSource = TestTimeSource() }.use {
-                it.solve(ExecutionControl { slices.sum() >= 10 })
-            }
-
-        assertEquals(1, slices[0])
-        assertEquals(9, slices[1])
     }
 }

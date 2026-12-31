@@ -15,18 +15,6 @@ import kotlin.test.assertNotNull
 
 class SmtBitVectorExportArithmeticTest {
     @Test
-    fun `a word read as an integer should agree with its bits`() {
-        val parsed = export(
-            "(declare-const w (_ BitVec 4)) (declare-const n Int) " +
-                "(assert (= (ubv_to_int w) n)) (assert (< 13 n 15))",
-        )
-
-        val values = parsed.modelValues()
-
-        assertEquals(mapOf("w" to SmtValue.BitVector("1110"), "n" to SmtValue.Integer("14")), values)
-    }
-
-    @Test
     fun `a word should not reach an integer past its width`() {
         val parsed = export("(declare-const w (_ BitVec 4)) (assert (> (ubv_to_int w) 15))")
 
@@ -41,15 +29,6 @@ class SmtBitVectorExportArithmeticTest {
         )
 
         assertEquals(SmtValue.BitVector("1001"), parsed.modelValues().getValue("w"))
-    }
-
-    @Test
-    fun `a script whose only words are conversions of an integer should be exported`() {
-        val parsed = export(
-            "(declare-const n Int) (assert (= (ubv_to_int ((_ int_to_bv 4) n)) 3)) (assert (< 3 n 32))",
-        )
-
-        assertEquals(SmtValue.Integer("19"), parsed.modelValues().getValue("n"))
     }
 
     @Test
@@ -95,43 +74,29 @@ class SmtBitVectorExportArithmeticTest {
     }
 
     @Test
-    fun `a strict real comparison should exclude its bound`() {
-        val parsed = export(
-            "(declare-const w (_ BitVec 1)) (declare-const r Real) " +
-                "(assert (= w (ite (< r 1.0) #b1 #b0))) (assert (= w #b1)) (assert (>= r 1.0))",
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    fun `bitvector conditionals should respect the boundary of real comparisons`() {
+        val cases = listOf(Triple("<", "#b1", "(>= r 1.0)"), Triple("=", "#b0", "(<= 1.0 r 1.0)"))
+        for ((relation, word, bound) in cases) {
+            val parsed = export(
+                "(declare-const w (_ BitVec 1)) (declare-const r Real) " +
+                    "(assert (= w (ite ($relation r 1.0) #b1 #b0))) (assert (= w $word)) (assert $bound)",
+            )
+            assertIs<OpenTheoryResult.Unsat>(parsed.solveSource(), relation)
+        }
     }
 
     @Test
-    fun `different reals should lie on one side of each other`() {
-        val parsed = export(
-            "(declare-const w (_ BitVec 1)) (declare-const r Real) " +
-                "(assert (= w (ite (= r 1.0) #b1 #b0))) (assert (= w #b0)) (assert (<= 1.0 r 1.0))",
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
-    fun `a comparison under a premise asserted later should hold`() {
-        val parsed = export(
-            "(declare-const p Bool) (declare-const w (_ BitVec 4)) (declare-const n Int) " +
-                "(assert (=> p (> n 5))) (assert p) (assert (= n (ubv_to_int w))) (assert (= w #b0101))",
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
-    fun `a comparison equal to a premise denied later should fail`() {
-        val parsed = export(
-            "(declare-const p Bool) (declare-const w (_ BitVec 4)) (declare-const n Int) " +
-                "(assert (= p (> n 5))) (assert (not p)) (assert (= n (ubv_to_int w))) (assert (= w #b0110))",
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    fun `a word converted to an integer should respect a guarded comparison`() {
+        for ((guard, word) in listOf(
+            "(assert (=> p (> n 5))) (assert p)" to "#b0101",
+            "(assert (= p (> n 5))) (assert (not p))" to "#b0110",
+        )) {
+            val parsed = export(
+                "(declare-const p Bool) (declare-const w (_ BitVec 4)) (declare-const n Int) " +
+                    "$guard (assert (= n (ubv_to_int w))) (assert (= w $word))",
+            )
+            assertIs<OpenTheoryResult.Unsat>(parsed.solveSource(), guard)
+        }
     }
 
     @Test

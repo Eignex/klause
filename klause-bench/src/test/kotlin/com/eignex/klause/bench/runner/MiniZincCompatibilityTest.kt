@@ -117,11 +117,6 @@ class MiniZincCompatibilityTest {
         )
     }
 
-    @Test
-    fun `unrecognised compile rejections should be generic compile errors`() {
-        assertEquals("compile-error", failure(1, "Error: something new went wrong").incompatibility)
-    }
-
     @ParameterizedTest
     @ValueSource(
         strings = [

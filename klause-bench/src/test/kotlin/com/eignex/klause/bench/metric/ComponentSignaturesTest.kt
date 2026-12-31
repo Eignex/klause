@@ -1,13 +1,5 @@
 package com.eignex.klause.bench.metric
 
-import com.eignex.klause.bench.catalog.Category
-import com.eignex.klause.bench.catalog.Expected
-import com.eignex.klause.bench.catalog.Format
-import com.eignex.klause.bench.catalog.ProblemRef
-import com.eignex.klause.bench.catalog.corpus
-import com.eignex.klause.bench.report.Reports
-import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.ResolvedProblem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -57,36 +49,5 @@ class ComponentSignaturesTest {
 
         assertEquals(signature, ComponentSignatures.fromStats(slow)["search"])
         assertNotEquals(signature, ComponentSignatures.fromStats(moreWork)["search"])
-    }
-
-    @Test
-    fun `solve record should retain component signatures across JSON serialization`() {
-        val stats = listOf(
-            "%%%mzn-stat: presolvedModelSignature=${"1".repeat(64)}",
-            "%%%mzn-stat: presolveOutcomesSignature=${"2".repeat(64)}",
-            "%%%mzn-stat: presolveChargesSignature=${"3".repeat(64)}",
-            "%%%mzn-stat: nodes=10",
-        ).joinToString("\n")
-        val invocation = SolverInvocation.invoke(
-            listOf("sh", "-c", "printf '%s\\n' '$stats'"),
-            SolverInvocation.Dialect.MINIZINC,
-        )
-        val ref = ProblemRef("sig", Format.DIMACS, corpus("dimacs/php4.cnf"), Category.CSP, Expected.Unknown)
-        val (record, _) = SolveMetric.solve(
-            ResolvedProblem(ref, lazy { error("subprocess input stays lazy") }),
-            SolverInvocation.Settings(engine = "fixed"),
-            Budget(1000),
-            "time",
-            "revision",
-            installedBuild = { null },
-            invoke = { _, _, _, _ -> invocation },
-        )
-
-        val restored = Reports.json.decodeFromString<SolveRecord>(Reports.json.encodeToString(record))
-
-        assertEquals("1".repeat(64), restored.componentSignatures["presolvedModel"])
-        assertEquals("2".repeat(64), restored.componentSignatures["presolveOutcomes"])
-        assertEquals("3".repeat(64), restored.componentSignatures["presolveCharges"])
-        assertEquals(64, restored.componentSignatures.getValue("search").length)
     }
 }

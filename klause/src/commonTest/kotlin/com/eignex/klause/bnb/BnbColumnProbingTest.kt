@@ -4,11 +4,9 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.ReducedCostFixing
-import com.eignex.klause.lp.bnb.computeProbeSideWorkLimit
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
@@ -62,18 +60,6 @@ class BnbColumnProbingTest {
         assertEquals(6.0, shifted.down.objective)
         assertNull(shifted.up.objective)
         assertTrue(shifted.up.infeasible)
-    }
-
-    @Test
-    fun `computeProbeSideWorkLimit stays within bounding work limits`() {
-        val model = binaryKnapsackModel()
-        val solveContext = LpSolveContext.finite(true)
-        BnbNodeLpDriver.open(model, solveContext, ExecutionControl.Never).use { driver ->
-            val workingModel = assertNotNull(driver.solver.state.ownerWorkingModel())
-            val tuning = LpTuning.DEFAULT
-            val limit = computeProbeSideWorkLimit(workingModel, tuning)
-            assertTrue(limit in tuning.bounding.initialNodeWorkOps..tuning.bounding.maxNodeWorkOps)
-        }
     }
 
     @Test

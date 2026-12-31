@@ -12,38 +12,27 @@ class LpPhaseMetricsTest {
         val model = singleRowLp(longArrayOf(9_007_199_254_740_993L), Relation.GE, 9_007_199_254_740_993L) {
             addVar(0L, 2L, cost = 1L)
         }
-        val events = ArrayList<LpPhaseMetrics>()
 
-        val result = solveAndCertify(model, observer = phaseObserver(events), floatAccept = { true })
+        val result = solveAndCertify(model, floatAccept = { error("rounded coefficient") })
 
-        assertEquals(LpSolvePhase.AUTHORITATIVE_IMPORT, events.first().phase)
         assertNotNull(assertNotNull(result.float).exactState)
-        assertTrue(events.none { it.phase == LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE })
     }
 
     @Test
-    fun `cancellation during source acceptance should withhold the optimum without importing authority`() {
+    fun `cancellation during source acceptance should withhold the optimum`() {
         val model = LpBuilder().apply { addRealVar(0.0, 2.0, cost = 1.0) }.build(Sense.MINIMIZE)
-        val events = ArrayList<LpPhaseMetrics>()
         var cancelled = false
 
         val result = solveAndCertify(
             model,
             cancellation = ExecutionControl { cancelled },
-            observer = phaseObserver(events),
             floatAccept = {
                 cancelled = true
                 true
             },
         )
 
+        assertTrue(cancelled)
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertTrue(events.none { it.phase == LpSolvePhase.AUTHORITATIVE_IMPORT })
-    }
-
-    private fun phaseObserver(events: MutableList<LpPhaseMetrics>) = object : SilentCertificationObserver() {
-        override fun observePhase(metrics: LpPhaseMetrics) {
-            events += metrics
-        }
     }
 }

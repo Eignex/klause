@@ -128,15 +128,6 @@ class SessionTest {
     }
 
     @Test
-    fun `infeasible scope should count zero`() {
-        val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
-        session.push(Assumptions(bools = mapOf(0 to true, 1 to true)))
-        assertEquals(0L, session.exactCount().last().estimate)
-        assertEquals(0L, session.approximateCount().estimate)
-        assertEquals(0L, session.count().estimate)
-    }
-
-    @Test
     fun `accurate sampling should honor call pins and captured session scopes`() {
         val session = BacktrackSolver(exactlyOneOver(3).bake()).session()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 1L)

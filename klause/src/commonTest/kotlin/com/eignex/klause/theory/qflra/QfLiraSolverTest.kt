@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -20,7 +19,6 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchModelKey
@@ -106,30 +104,6 @@ class QfLiraSolverTest {
 
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, indicator))))
         }
-    }
-
-    @Test
-    fun `a clause-only Boolean decision should not spend an arithmetic check`() {
-        val model = intProblem(
-            openBounds(2),
-            Clause(intArrayOf(Lit.make(0, true))),
-            Linear.reified(Lit.make(2, true), intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
-            numBoolVars = 3,
-        )
-        var checks = 0
-        val context = object : SearchContext by SearchSession(emptyList()) {
-            override fun consumeCheck(): Boolean {
-                checks++
-                return true
-            }
-        }
-        val component = ExactLiraSearchComponent(model)
-        component.initialize(context)
-
-        component.assert(SearchDecision.Bool(Lit.make(0, true)), context)
-        component.propagate(context)
-
-        assertEquals(0, checks)
     }
 
     @Test

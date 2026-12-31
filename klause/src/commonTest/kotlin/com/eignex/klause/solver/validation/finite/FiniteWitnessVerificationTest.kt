@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.validation.finite
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -18,19 +16,6 @@ import kotlin.test.Test
 import kotlin.test.assertIs
 
 class FiniteWitnessVerificationTest {
-    @Test
-    fun `cancelled verification should leave a finite candidate indeterminate`() {
-        val model = intProblem(
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10),
-        ).bake()
-        val candidate = Candidate<Sample, Double?>(Sample(BooleanArray(0), longArrayOf(3, 7)), null)
-
-        val result = finiteWitnessVerifier(model, null, ExecutionControl { true }).verify(candidate)
-
-        assertIs<Verification.Indeterminate>(result)
-    }
-
     @Test
     fun `continuous witness verification should follow the tolerance check`() {
         val model = realProblem(

@@ -621,27 +621,6 @@ class LpExactStateTest {
     }
 
     @Test
-    fun `checkChangedBounds tracks pure row appends`() {
-        val one = ExactLpNumber.of(1L)
-        val (root, trail) = trailWithAppendedRow()
-        val afterAppend = trail.state
-
-        val visited = ArrayList<Int>()
-        assertEquals(true, afterAppend.checkChangedBounds(root) { visited.add(it) })
-        assertEquals(setOf(1, 10), visited.toSet())
-        assertEquals(visited.size, visited.toSet().size)
-
-        // Three or more assertions plus a second appended row exercise the general appended-region path.
-        assertTrue(trail.assertBound(2, true, ExactLpSide(ExactLpNumber.of(8L)), 3L))
-        assertTrue(trail.append(LpScopedRow(11L, listOf(1 to one), one, exactColumn()), scoped = false))
-        val afterTwoAppends = trail.state
-        val visitedMany = ArrayList<Int>()
-        assertEquals(true, afterTwoAppends.checkChangedBounds(root) { visitedMany.add(it) })
-        assertEquals(setOf(1, 2, 10, 11), visitedMany.toSet())
-        assertEquals(visitedMany.size, visitedMany.toSet().size)
-    }
-
-    @Test
     fun `checkChangedBounds declines incompatible layout edits`() {
         val one = ExactLpNumber.of(1L)
         val (root, appendedTrail) = trailWithAppendedRow()

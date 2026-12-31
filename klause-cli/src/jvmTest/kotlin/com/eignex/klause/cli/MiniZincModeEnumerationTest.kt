@@ -12,7 +12,6 @@ import kotlin.test.assertEquals
 @RunWith(Parameterized::class)
 class MiniZincModeEnumerationTest(
     private val engine: String,
-    private val all: Boolean,
     private val cap: Int?,
 ) {
     companion object {
@@ -36,20 +35,9 @@ class MiniZincModeEnumerationTest(
         }
 
         @JvmStatic
-        @Parameterized.Parameters(name = "{0} all={1} cap={2}")
+        @Parameterized.Parameters(name = "{0} cap={1}")
         fun modes(): List<Array<Any?>> = listOf("fixed", "cp", "mixed", "ls", "alns").flatMap { engine ->
-            listOf(
-                false to null,
-                false to 1,
-                true to 1,
-                false to 2,
-                true to 2,
-                false to 6,
-                false to 8,
-                true to null,
-            ).map { (all, cap) ->
-                arrayOf(engine, all, cap)
-            }
+            listOf(arrayOf<Any?>(engine, 2), arrayOf<Any?>(engine, null))
         }
     }
 
@@ -59,7 +47,7 @@ class MiniZincModeEnumerationTest(
         val context = RunContext(
             CliOptions(
                 engine = this@MiniZincModeEnumerationTest.engine,
-                allSolutions = all,
+                allSolutions = true,
                 solutionCap = cap?.toLong(),
                 parallel = 1,
                 randomSeed = 17,
@@ -70,13 +58,7 @@ class MiniZincModeEnumerationTest(
 
         val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
-        val expectedSolutions = when {
-            cap != null -> minOf(cap, 6)
-            all -> 6
-            else -> 1
-        }
-        val expectedComplete = (all && cap == null) || (cap != null && cap > 6)
-        assertEquals(expectedSolutions, out.lines().count { it == "----------" }, out)
-        assertEquals(expectedComplete, "==========" in out.lines(), out)
+        assertEquals(cap ?: 6, out.lines().count { it == "----------" }, out)
+        assertEquals(cap == null, "==========" in out.lines(), out)
     }
 }

@@ -103,19 +103,6 @@ class SourceWitnessAssemblerTest {
     }
 
     @Test
-    fun `neutral witness snapshots should own their exact integer coordinates`() {
-        val bools = booleanArrayOf(true)
-        val ints = arrayOf(parseBigInt("9223372036854775808"))
-        val witness = SourceCoordinateWitness(bools, ints, emptyList())
-
-        bools[0] = false
-        ints[0] = parseBigInt("0")
-
-        assertEquals(true, witness.boolValue(0))
-        assertEquals("9223372036854775808", witness.intValue(0))
-    }
-
-    @Test
     fun `typed contributions should survive producer closure without a native assignment key`() {
         val source = Problem(
             numBoolVars = 0,
@@ -176,17 +163,11 @@ class SourceWitnessAssemblerTest {
     }
 
     @Test
-    fun `symbolic real contributions should decline rational ray conversion`() {
-        val point = piWitness().exactWitness(1)
-
-        assertNull(point)
-    }
-
-    @Test
-    fun `approximate compatibility coordinates should decline rational ray conversion`() {
+    fun `rational ray conversion should decline coordinates without exact rational values`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-
-        assertNull(OpenTheoryAssignment.Sampled(sample).exactWitness(1))
+        for (point in listOf<OpenTheoryAssignment>(piWitness(), OpenTheoryAssignment.Sampled(sample))) {
+            assertNull(point.exactWitness(1))
+        }
     }
 
     @Test

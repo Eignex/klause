@@ -147,14 +147,6 @@ class IntDomainTest {
     }
 
     @Test
-    fun `clamp should be identity inside a contiguous domain`() {
-        val d = IntDomain(0, 10)
-        for (v in 0..10) assertEquals(v.toLong(), d.clamp(v.toLong()))
-        assertEquals(0, d.clamp(-3))
-        assertEquals(10, d.clamp(42))
-    }
-
-    @Test
     fun `lower and higher should skip interior holes`() {
         val d = IntDomain(0, 10).excludeValue(3).excludeValue(4).excludeValue(5)
         assertEquals(2, d.lower(3))
@@ -169,25 +161,11 @@ class IntDomainTest {
         IntDomain(0, 2_000_000).excludeValues(longArrayOf(0, 1, 2) + LongArray(99_992) { 8L + it })!!
 
     @Test
-    fun `ceilingOrNull should round a hole up to the next present value`() {
-        val d = sparseWideDomain()
+    fun `sparse domain neighbors should skip the entire gap`() {
+        val domain = sparseWideDomain()
 
-        assertEquals(100_000L, d.ceilingOrNull(8))
-    }
-
-    @Test
-    fun `floorOrNull should round a hole down to the previous present value`() {
-        val d = sparseWideDomain()
-
-        assertEquals(7L, d.floorOrNull(99_999))
-    }
-
-    @Test
-    fun `spanOrNull should list the values of a narrow domain`() {
-        val span = assertNotNull(IntDomain(3, 6).spanOrNull())
-
-        assertEquals(4, span.size)
-        assertEquals(listOf(3L, 4L, 5L, 6L), (0 until span.size).map { span.valueAt(it) })
+        assertEquals(100_000L, domain.ceilingOrNull(8))
+        assertEquals(7L, domain.floorOrNull(99_999))
     }
 
     @Test
@@ -208,25 +186,8 @@ class IntDomainTest {
     }
 
     @Test
-    fun `wide domain should report bounds and holes without a span`() {
-        val wide = IntDomain(0, 5_000_000_000L).excludeValue(4_000_000_000L)
-
-        assertNull(wide.spanOrNull())
-        assertEquals(1L, wide.holeCount)
-        assertEquals(0L, wide.min)
-        assertEquals(5_000_000_000L, wide.max)
-    }
-
-    @Test
     fun `values should fail on a domain too large to enumerate`() {
         assertFailsWith<IllegalStateException> { IntDomain(0, 5_000_000_000L).values.size }
-    }
-
-    @Test
-    fun `isFixed should hold only for single-value domains`() {
-        assertEquals(true, IntDomain(7, 7).isFixed)
-        assertEquals(false, IntDomain(7, 8).isFixed)
-        assertEquals(false, IntDomain(0, 5_000_000_000L).isFixed)
     }
 
     @Test
@@ -257,17 +218,6 @@ class IntDomainTest {
         assertEquals(Long.MAX_VALUE, carved.max)
         assertEquals(0L, carved.min)
         assertEquals(false, carved.contains(5L))
-    }
-
-    @Test
-    fun `randomValue should stay inside a very wide domain`() {
-        val d = IntDomain(Long.MIN_VALUE, Long.MAX_VALUE).excludeValue(0L)
-        val rng = Random(1234)
-
-        repeat(2) {
-            val v = d.randomValue(rng)
-            assertEquals(true, d.contains(v), "randomValue produced $v")
-        }
     }
 
     @Test

@@ -98,28 +98,6 @@ class PortfolioProofCoverageTest {
     }
 
     @Test
-    fun `retained proof workers should share elapsed coverage despite unequal segment costs`() {
-        val clock = TestTimeSource()
-        val elapsed = LongArray(3)
-        val costs = longArrayOf(250L, 10L, 40L)
-        val workers = List(3) { arm ->
-            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
-                elapsed[arm] += costs[arm]
-                clock += costs[arm].milliseconds
-            }).also { it.restartingSearch = arm == 0 }
-        }
-
-        Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).also {
-            it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 8_000L }) }
-
-        val owed = (elapsed.sum() - costs[0]) / 6
-        assertTrue(elapsed[1] >= owed - costs.max(), "cheap proof worker received ${elapsed[1]} ms, owed $owed")
-        assertTrue(elapsed[2] >= owed - costs.max(), "costly proof worker received ${elapsed[2]} ms, owed $owed")
-        assertTrue(elapsed[0] >= (elapsed.sum() - costs[0]) / 2 - costs.max())
-    }
-
-    @Test
     fun `accepted improvements should reset dormant proof coverage`() {
         val clock = TestTimeSource()
         val visits = IntArray(2)

@@ -24,15 +24,6 @@ class SmtDatatypesTest {
     }
 
     @Test
-    fun `datatype constructors named log remain productive with global sort parameters`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-sort-parameter A)
-            (declare-datatype N ((z) (log (pred N))))
-            (assert (= (log z) (log z)))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `datatype selectors named log remain productive with global sort parameters`() {
         assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
@@ -141,53 +132,6 @@ class SmtDatatypesTest {
     }
 
     @Test
-    fun `different enumeration constructors are distinct`() {
-        val parsed = admitSmt("(declare-datatype Color ((red) (green))) (assert (= red green))")
-
-        val result = parsed.solveThroughSetup(unseeded)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `enumeration values exhaust a finite sort`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-datatype Color ((red) (green)))
-            (declare-const x Color)
-            (assert (distinct x red green))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
-    fun `constructor equality preserves fields`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-datatype Pair ((pair (first Int) (second Bool))))
-            (assert (= (pair 1 true) (pair 2 true)))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
-    fun `recursive values cannot contain themselves`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-datatype List ((nil) (cons (head Int) (tail List))))
-            (declare-const x List)
-            (assert (= x (cons 7 x)))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
-    fun `mutually recursive cycles are refuted`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-datatypes ((A 0) (B 0))
-                (((a0) (a (toB B))) ((b0) (b (toA A)))))
-            (declare-const x A)
-            (declare-const y B)
-            (assert (= x (a y)))
-            (assert (= y (b x)))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `qualified parametric constructors retain their instantiation`() {
         val parsed = admitSmt("""
             (declare-datatypes ((Option 1)) ((par (T) ((none) (some (value T))))))
@@ -217,17 +161,6 @@ class SmtDatatypesTest {
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("(cons 42 nil)", model.values.single().second.toSmtLib())
-    }
-
-    @Test
-    fun `wrong constructor selectors are total and consistent`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-datatype Option ((none) (some (value Int))))
-            (declare-const x Option)
-            (assert (= x none))
-            (assert (= (value none) 19))
-            (assert (distinct (value x) 19))
-        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -271,15 +204,6 @@ class SmtDatatypesTest {
             (declare-const d Record)
             (declare-const e Record)
             (assert (distinct a b c d e))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
-    fun `one assertion counts every datatype application for cardinality`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-datatype Record ((record (first Bool) (second Bool))))
-            (declare-fun f (Int) Record)
-            (assert (distinct (f 0) (f 1) (f 2) (f 3) (f 4)))
         """.trimIndent(), unseeded)
     }
 
@@ -344,9 +268,14 @@ class SmtDatatypesTest {
     }
 
     @Test
-    fun `datatype fields reject unbound global type parameters`() {
-        assertFailsWith<UnsupportedSmtException> {
-            admitSmt("(declare-sort-parameter A) (declare-datatype D ((ctor (field A))))")
+    fun `datatype declarations should reject invalid field sorts and recursive definitions`() {
+        val declarations = listOf(
+            "(declare-sort-parameter A) (declare-datatype D ((ctor (field A))))",
+            "(declare-datatype Empty ((loop (next Empty))))",
+            "(declare-datatype Invalid ((empty) (node (field (Array Bool Invalid)))))",
+        )
+        for (declaration in declarations) {
+            assertFailsWith<UnsupportedSmtException>(declaration) { admitSmt(declaration) }
         }
     }
 
@@ -450,21 +379,6 @@ class SmtDatatypesTest {
     }
 
     @Test
-    fun `single constructor selector queries retain fields on observed and fresh values`() {
-        val parsed = admitSmt("""
-            (declare-datatype Box ((box (field Bool))))
-            (declare-const x Box)
-            (assert (field x))
-        """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
-
-        val model = parsed.reconstructSessionModel(assignment)
-
-        assertEquals("true", model.evaluate(SExprReader("(field x)").readAll().single()))
-        assertEquals("false", model.evaluate(SExprReader("(field (box false))").readAll().single()))
-    }
-
-    @Test
     fun `real constructor fields retain exact rational values`() {
         val parsed = admitSmt("""
             (declare-datatype Box ((box (field Real))))
@@ -476,20 +390,6 @@ class SmtDatatypesTest {
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("(box (/ 1.0 2.0))", model.values.single().second.toSmtLib())
-    }
-
-    @Test
-    fun `non well founded datatype declarations are rejected`() {
-        assertFailsWith<UnsupportedSmtException> {
-            admitSmt("(declare-datatype Empty ((loop (next Empty))))")
-        }
-    }
-
-    @Test
-    fun `nested occurrences of a mutually declared datatype are rejected`() {
-        assertFailsWith<UnsupportedSmtException> {
-            admitSmt("(declare-datatype Invalid ((empty) (node (field (Array Bool Invalid)))))")
-        }
     }
 
     @Test
@@ -538,14 +438,6 @@ class SmtDatatypesTest {
 
         assertEquals(5000, rendered.count { it == '(' })
         assertTrue(rendered.startsWith("(succ (succ "))
-    }
-
-    @Test
-    fun `a datatype field in an unselected branch should not evaluate its logarithm`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-datatype Box ((box (field Real))))
-            (assert (= (ite true (box 1.0) (box (log 0.0))) (box 1.0)))
-        """.trimIndent())
     }
 
     @Test

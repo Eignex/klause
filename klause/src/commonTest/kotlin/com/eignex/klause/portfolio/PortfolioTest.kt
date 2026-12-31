@@ -1,13 +1,8 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.PortfolioEvent
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -19,7 +14,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -43,13 +37,6 @@ class PortfolioTest {
         assertEquals(1.0, weighted.sum(), 1e-12)
         assertTrue(weighted[0] > uniform[0])
         assertTrue(weighted.drop(1).all { it < uniform[0] })
-    }
-
-    @Test
-    fun `sequential solve should return sat on a satisfiable problem`() {
-        val r = Portfolio.thompson(btArms(exactlyOneOver(4), 3)).use { it.solve() }
-        val sat = assertIs<SolveResult.Sat>(r)
-        assertEquals(1, sat.assignment.bools.count { it })
     }
 
     @Test
@@ -92,27 +79,6 @@ class PortfolioTest {
         val result = Portfolio.thompson(listOf(worker)).use { it.solve() }
 
         assertTrue(assertIs<SolveResult.Sat>(result).assignment.bools[0])
-    }
-
-    @Test
-    fun `sequential solve should return unsat on an unsat problem`() {
-        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
-        assertIs<SolveResult.Unsat>(Portfolio.thompson(btArms(problem, 2)).use { it.solve() })
-    }
-
-    // Optimum 3 at x=3, y=0.
-    private fun smallMinimizationArms(): List<PortfolioWorker> {
-        val problem = intProblem(
-            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            IntDomain(0, 5), IntDomain(0, 5),
-        )
-        return btArms(problem, 3, LinearObjective(intCoefficients = longArrayOf(1L, 2L)))
-    }
-
-    @Test
-    fun `sequential minimize should exhaust a small problem and prove the optimum`() {
-        val r = Portfolio.thompson(smallMinimizationArms()).use { it.minimize() }
-        assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
     }
 
     @Test

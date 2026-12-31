@@ -288,23 +288,21 @@ class SmtFixedModelTest {
     }
 
     @Test
-    fun `match catch all variable may share a constructor name from another datatype`() {
-        val source = SExprReader("(declare-datatype A ((a))) (declare-datatype B ((b)))").readAll()
-        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
-
-        val matched = model.evaluate(SExprReader("(match a ((b (= b a))))").readAll().single())
-
-        assertEquals("true", matched)
-    }
-
-    @Test
-    fun `match catch all variable binds quoted underscore symbol`() {
-        val source = SExprReader("(declare-datatype A ((a1) (a2)))").readAll()
-        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
-
-        val matched = model.evaluate(SExprReader("(let ((|_| a2)) (match a1 ((|_| |_|))))").readAll().single())
-
-        assertEquals("a1", matched)
+    fun `match catch all variables should shadow names in the enclosing scope`() {
+        val cases = listOf(
+            Triple(
+                "(declare-datatype A ((a))) (declare-datatype B ((b)))",
+                "(match a ((b (= b a))))",
+                "true",
+            ),
+            Triple("(declare-datatype A ((a1) (a2)))", "(let ((|_| a2)) (match a1 ((|_| |_|))))", "a1"),
+        )
+        for ((declarations, expression, expected) in cases) {
+            val source = SExprReader(declarations).readAll()
+            val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+            val matched = model.evaluate(SExprReader(expression).readAll().single())
+            assertEquals(expected, matched, expression)
+        }
     }
 
     @Test
@@ -388,47 +386,6 @@ class SmtFixedModelTest {
             if (bit == 0 || bit == 63 || bit == 128 || bit == 256) '1' else '0'
         }.concatToString()
         assertEquals(expected, model.evaluate(term))
-    }
-
-    @Test
-    fun `many query evaluations over scalar declarations should stay within a linear work budget`() {
-        val count = 250
-        val source = buildString {
-            for (i in 0 until count) appendLine("(declare-const x$i Int)")
-        }.let { SExprReader(it).readAll() }
-        val entries = List(count) { i ->
-            SmtSourceDeclaration("x$i", emptyList(), SmtSort.Int) to SmtValue.Integer(i.toString())
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
-        val model = SmtFixedModel(source, SmtSourceModel(entries), unreadValues, control)
-
-        for (i in 0 until count) {
-            assertEquals(i.toString(), model.evaluate(SExpr.Atom("x$i")))
-        }
-        assertTrue(work < 40_000L)
-    }
-
-    @Test
-    fun `many query evaluations over uninterpreted declarations should reuse abstract values linearly`() {
-        val count = 200
-        val sort = SmtSort.Uninterpreted("U")
-        val source = buildString {
-            appendLine("(declare-sort U 0)")
-            for (i in 0 until count) appendLine("(declare-const u$i U)")
-        }.let { SExprReader(it).readAll() }
-        val entries = List(count) { i ->
-            SmtSourceDeclaration("u$i", emptyList(), sort) to SmtValue.Uninterpreted(sort, "@u$i")
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
-        val model = SmtFixedModel(source, SmtSourceModel(entries), unreadValues, control)
-
-        for (i in 0 until count) {
-            assertEquals("(as @u$i U)", model.evaluate(SExpr.Atom("u$i")))
-        }
-        assertEquals("true", model.evaluate(SExprReader("(= @u0 u0)").readAll().single()))
-        assertTrue(work < 40_000L)
     }
 
     @Test

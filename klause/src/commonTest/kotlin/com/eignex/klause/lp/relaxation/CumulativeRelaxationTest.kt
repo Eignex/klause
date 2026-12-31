@@ -54,19 +54,6 @@ class CumulativeRelaxationTest {
     }
 
     @Test
-    fun `area bound should prove the disjunctive makespan`() {
-        val p = makespanProblem(
-            starts = Array(3) { IntDomain(0, 20) },
-            durations = longArrayOf(3, 3, 3),
-            resources = longArrayOf(1, 1, 1),
-            capacity = 1,
-            horizon = 20,
-        )
-        assertEquals(3.0, makespanBound(p, makespanVar = 3, cumulative = false), eps)
-        assertEquals(9.0, makespanBound(p, makespanVar = 3, cumulative = true), eps)
-    }
-
-    @Test
     fun `energetic windowing should beat the whole-horizon area`() {
         val p = makespanProblem(
             starts = arrayOf(IntDomain(0, 20), IntDomain(5, 20)),

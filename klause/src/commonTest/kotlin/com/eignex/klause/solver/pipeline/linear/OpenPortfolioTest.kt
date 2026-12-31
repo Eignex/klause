@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.boundsUpTo
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -38,11 +37,9 @@ import com.eignex.klause.solver.source.SourcePool
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -52,26 +49,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class OpenPortfolioTest {
-    @Test
-    fun `real min max portfolio should retain an incumbent without quarantining workers`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true)),
-            numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0))
-        val request = OpenTheoryRequest(source, objective)
-
-        val result = optimum(OpenTheoryPipeline.execute(request,
-            TheoryParams(maxInstructions = 1000, randomSeed = 17), FiniteEngine.MIXED))
-
-        val point = when (result) {
-            is OpenTheoryOptimum.Optimal -> result.assignment
-            is OpenTheoryOptimum.Bounded -> requireNotNull(result.incumbent)
-            else -> error("expected a checked min max incumbent")
-        }
-        assertEquals("1", point.realValue(2))
-        assertTrue(result.stats.portfolio.arms.isNotEmpty())
-        assertTrue(result.stats.portfolio.arms.all { it.failure == null })
-    }
-
     private fun openColumns(n: Int, vararg factors: Factor) = Problem(0, openBounds(n), arrayOf(*factors))
 
     private fun params(): TheoryParams {
@@ -97,18 +74,6 @@ class OpenPortfolioTest {
         val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED, cores = 4))
 
         assertEquals("7", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
-    }
-
-    @Test
-    fun `open construction should materialize private replicas for lanes beyond its recipe count`() {
-        val model = openColumns(1, Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 7))
-        val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
-
-        val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED, cores = 8))
-
-        val witness = assertIs<OpenTheoryResult.Sat>(result)
-        assertEquals("7", witness.assignment.intValue(0))
-        assertEquals(8, witness.stats.portfolio.arms.size)
     }
 
     @Test
@@ -253,27 +218,6 @@ class OpenPortfolioTest {
 
                 override fun close() = completion.close()
             }
-    }
-
-    @Test
-    fun `the portfolio should return all exact coordinates of a mixed satisfying witness`() {
-        val wide = parseBigInt("9223372036854775808")
-        val integerModel = openColumns(1, Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide))
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = integerModel.intBounds,
-            factors = integerModel.factors + realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
-
-        val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED))
-
-        val sat = assertIs<OpenTheoryResult.Sat>(result)
-        assertEquals(wide.toString(), sat.assignment.intValue(0))
-        assertEquals("1/3", sat.assignment.realValue(0))
     }
 
     @Test

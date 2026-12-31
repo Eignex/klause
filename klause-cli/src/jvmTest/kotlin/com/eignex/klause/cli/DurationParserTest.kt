@@ -8,24 +8,16 @@ import kotlin.test.assertTrue
 
 class DurationParserTest {
     @Test
-    fun `bare integer parses as milliseconds`() {
-        assertEquals(0L, parseDurationMillis("0", "-t"))
-        assertEquals(5000L, parseDurationMillis("5000", "-t"))
-    }
-
-    @Test
-    fun `single unit suffixes convert to milliseconds`() {
-        assertEquals(250L, parseDurationMillis("250ms", "-t"))
-        assertEquals(30_000L, parseDurationMillis("30s", "-t"))
-        assertEquals(120_000L, parseDurationMillis("2m", "-t"))
-        assertEquals(3_600_000L, parseDurationMillis("1h", "-t"))
-        assertEquals(1500L, parseDurationMillis("1.5s", "-t"))
-    }
-
-    @Test
-    fun `compound durations sum their components`() {
-        assertEquals(90_000L, parseDurationMillis("1m30s", "-t"))
-        assertEquals(3_720_500L, parseDurationMillis("1h2m500ms", "-t"))
+    fun `duration parsing should convert bare milliseconds and unit expressions to milliseconds`() {
+        val cases = listOf(
+            "0" to 0L,
+            "5000" to 5_000L,
+            "250ms" to 250L,
+            "1.5s" to 1_500L,
+            "1m30s" to 90_000L,
+            "1h2m500ms" to 3_720_500L,
+        )
+        for ((text, expected) in cases) assertEquals(expected, parseDurationMillis(text, "-t"), text)
     }
 
     @Test

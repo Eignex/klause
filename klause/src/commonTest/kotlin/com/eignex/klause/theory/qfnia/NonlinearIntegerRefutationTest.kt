@@ -29,21 +29,13 @@ class NonlinearIntegerRefutationTest {
     }
 
     @Test
-    fun `univariate even power equations should tighten positive square root bounds`() {
-        val result = refute("(declare-const x Int) (assert (and (>= x 0) (= (* x x) 9)))")
-
-        assertFalse(result.infeasible)
-        assertEquals(BigFraction.ofLong(3), result.lower[0])
-        assertEquals(BigFraction.ofLong(3), result.upper[0])
-    }
-
-    @Test
-    fun `univariate odd power equations should tighten negative cube root bounds`() {
-        val result = refute("(declare-const x Int) (assert (= (* x x x) (- 8)))")
-
-        assertFalse(result.infeasible)
-        assertEquals(BigFraction.ofLong(-2), result.lower[0])
-        assertEquals(BigFraction.ofLong(-2), result.upper[0])
+    fun `a unique integer power root should fix both bounds`() {
+        for ((formula, root) in listOf("(and (>= x 0) (= (* x x) 9))" to 3L, "(= (* x x x) (- 8))" to -2L)) {
+            val result = refute("(declare-const x Int) (assert $formula)")
+            assertFalse(result.infeasible)
+            assertEquals(BigFraction.ofLong(root), result.lower[0])
+            assertEquals(BigFraction.ofLong(root), result.upper[0])
+        }
     }
 
     @Test
@@ -207,12 +199,17 @@ class NonlinearIntegerRefutationTest {
     }
 
     @Test
-    fun `linear integer disequalities should tighten matching domain endpoints`() {
-        val remainder = refute("(declare-const r Int) (assert (and (>= r 0) (<= r 1) (not (= r 0))))")
-
-        assertFalse(remainder.infeasible)
-        assertEquals(BigFraction.ofLong(1), remainder.lower[0])
-        assertEquals(BigFraction.ofLong(1), remainder.upper[0])
+    fun `integer disequalities should exclude exact roots at domain endpoints`() {
+        val cases = listOf(
+            "(and (>= x 0) (<= x 1) (not (= x 0)))" to 1L,
+            "(and (>= x (- 1)) (<= x 1) (not (= (* x x) 1)))" to 0L,
+        )
+        for ((formula, remaining) in cases) {
+            val result = refute("(declare-const x Int) (assert $formula)")
+            assertFalse(result.infeasible, formula)
+            assertEquals(BigFraction.ofLong(remaining), result.lower[0], formula)
+            assertEquals(BigFraction.ofLong(remaining), result.upper[0], formula)
+        }
     }
 
     @Test
@@ -224,15 +221,6 @@ class NonlinearIntegerRefutationTest {
         assertFalse(product.infeasible)
         assertEquals(BigFraction.ofLong(1), product.lower[0])
         assertEquals(BigFraction.ofLong(1), product.lower[1])
-    }
-
-    @Test
-    fun `univariate power disequalities should exclude matching exact root endpoints`() {
-        val square = refute("(declare-const x Int) (assert (and (>= x (- 1)) (<= x 1) (not (= (* x x) 1))))")
-
-        assertFalse(square.infeasible)
-        assertEquals(BigFraction.ofLong(0), square.lower[0])
-        assertEquals(BigFraction.ofLong(0), square.upper[0])
     }
 
     @Test

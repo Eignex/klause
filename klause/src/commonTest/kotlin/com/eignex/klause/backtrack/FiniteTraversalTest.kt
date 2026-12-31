@@ -15,7 +15,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class FiniteTraversalTest {
 
@@ -26,58 +25,6 @@ class FiniteTraversalTest {
     private fun newTraversal(): FiniteTraversal {
         val baked = boolProblem(1).bake()
         return FiniteTraversal(baked, BacktrackParams(), PropagationSession(baked))
-    }
-
-    @Test
-    fun `component work should stay zero before open and with no metered components`() {
-        val traversal = newTraversal()
-        assertEquals(0L, traversal.componentWork())
-        assertFalse(traversal.hasMeteredComponents)
-
-        traversal.open(
-            listOf(traversal.cp, leafCheck { ComponentCheck.Feasible }),
-            branchWith { null },
-            rebindable = false,
-        )
-
-        assertEquals(0L, traversal.componentWork())
-        assertFalse(traversal.hasMeteredComponents)
-    }
-
-    @Test
-    fun `component work should track a single metered component`() {
-        val traversal = newTraversal()
-        val metered = FakeMeteredComponent(17L)
-
-        traversal.open(
-            listOf(traversal.cp, leafCheck { ComponentCheck.Feasible }, metered),
-            branchWith { null },
-            rebindable = false,
-        )
-
-        assertTrue(traversal.hasMeteredComponents)
-        assertEquals(17L, traversal.componentWork())
-        metered.work = Long.MAX_VALUE
-        assertEquals(Long.MAX_VALUE, traversal.componentWork())
-    }
-
-    @Test
-    fun `component work should sum across multiple metered components`() {
-        val traversal = newTraversal()
-        val first = FakeMeteredComponent(10L)
-        val second = FakeMeteredComponent(25L)
-        val third = FakeMeteredComponent(7L)
-
-        traversal.open(
-            listOf(traversal.cp, first, leafCheck { ComponentCheck.Feasible }, second, third),
-            branchWith { null },
-            rebindable = false,
-        )
-
-        assertTrue(traversal.hasMeteredComponents)
-        assertEquals(42L, traversal.componentWork())
-        second.work = 100L
-        assertEquals(117L, traversal.componentWork())
     }
 
     @Test

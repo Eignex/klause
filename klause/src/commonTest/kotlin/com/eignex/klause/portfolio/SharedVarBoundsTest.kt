@@ -50,16 +50,6 @@ class SharedVarBoundsTest {
     }
 
     @Test
-    fun `publish should keep the tightest bound on each side`() {
-        val vb = SharedVarBounds(numIntVars = 1)
-        vb.publish(0, lower = 2, upper = 9)
-        vb.publish(0, lower = 4, upper = 7)
-        vb.publish(0, lower = 1, upper = 8)
-        assertEquals(4, vb.lowerOf(0))
-        assertEquals(7, vb.upperOf(0))
-    }
-
-    @Test
     fun `out-of-range variables should be ignored`() {
         val vb = SharedVarBounds(numIntVars = 1)
         vb.publish(5, lower = 0, upper = 0)

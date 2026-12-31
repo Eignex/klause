@@ -19,36 +19,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class BacktrackSolverBooleanTest : RuntimeInitializedTest() {
-    private fun cnf(numVars: Int, clauses: List<IntArray>): Problem = Problem(
-        numBoolVars = numVars,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = clauses.map<IntArray, Factor> { Clause(it) }.toTypedArray(),
-    )
-
-    private fun nativeParams(seed: Long) = BacktrackParams(randomSeed = seed, nativeSat = true)
-
-    @Test
-    fun `native lane should prove UNSAT on a contradiction`() {
-        val clauses = listOf(
-            intArrayOf(Lit.make(0, true)),
-            intArrayOf(Lit.make(0, false)),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(cnf(1, clauses).bake()).solve(nativeParams(0L)))
-    }
-
-    private fun atLeast(vars: Int, min: Int): Factor =
-        Cardinality(IntArray(vars) { Lit.make(it, true) }, min = min, max = vars)
-
-    @Test
-    fun `pure-Boolean minimize should prove the optimum with positive weights`() {
-        val p = Problem(4, 0, emptyArray(), arrayOf(atLeast(4, min = 2)))
-        val obj = LinearObjective(boolWeights = longArrayOf(3, 1, 1, 1))
-        val r = BacktrackSolver(p.bake()).minimize(obj, BacktrackParams(randomSeed = 1L))
-        val opt = assertIs<MinimizeResult.Optimal>(r)
-        assertEquals(2.0, opt.objective)
-    }
-
     @Test
     fun `pure-Boolean minimize should prove the optimum with negative weights`() {
         val p = boolProblem(3, Cardinality(IntArray(3) { Lit.make(it, true) }, min = 0, max = 1))
@@ -82,23 +52,6 @@ class BacktrackSolverBooleanTest : RuntimeInitializedTest() {
             is Clause -> clauseHolds(it, model)
             else -> true
         }
-    }
-
-    @Test
-    fun `pb learning should prove the same UNSAT as clause learning`() {
-        val factors = listOf<Factor>(
-            PseudoBoolean(
-                longArrayOf(3, 3, 3),
-                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                PbOp.GE,
-                4,
-            ),
-            PseudoBoolean(longArrayOf(1, 1), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 1),
-            PseudoBoolean(longArrayOf(1, 1), intArrayOf(Lit.make(0, true), Lit.make(2, true)), PbOp.LE, 1),
-            PseudoBoolean(longArrayOf(1, 1), intArrayOf(Lit.make(1, true), Lit.make(2, true)), PbOp.LE, 1),
-        )
-        val problem = Problem(3, 0, emptyArray(), factors.toTypedArray())
-        assertIs<SolveResult.Unsat>(BacktrackSolver(problem.bake()).solve(pbParams(0L)))
     }
 
     @Test

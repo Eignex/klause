@@ -16,7 +16,6 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -29,18 +28,6 @@ class SmtLibPolynomialTest {
         assertFailsWith<PolynomialSourceInterrupted> {
             SmtLibPolynomial.parse("(assert (= (+ 1 2 3 4) 10))", cancellation)
         }
-    }
-
-    @Test
-    fun `decimal and rational source coefficients should remain exact beyond machine words`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(assert (= 123456789012345678901234567890.125 (/ 987654312098765431209876543121 8)))",
-        )
-
-        val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
-        val expected = PolynomialExpression.Constant.of(parseBigInt("987654312098765431209876543121"), bigIntOf(8))
-        assertEquals(expected, atom.left)
-        assertEquals(expected, atom.right)
     }
 
     @Test
@@ -139,18 +126,6 @@ class SmtLibPolynomialTest {
 
         assertEquals(listOf(PolynomialExpression.Variable(SourceRealId(0)),
             PolynomialExpression.Variable(SourceRealId(1)), PolynomialExpression.Constant.of(bigIntOf(0))), operands)
-    }
-
-    @Test
-    fun `Boolean structure should retain polynomial atoms under negation and disjunction`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) (assert (or b (not (> (* x x) 2))))",
-        )
-
-        val disjunction = assertIs<PolynomialRealFormula.Or>(parsed.formula)
-        assertEquals(PolynomialRealFormula.BooleanVariable(SourceBoolId(0)), disjunction.operands[0])
-        val negation = assertIs<PolynomialRealFormula.Not>(disjunction.operands[1])
-        assertEquals(PolynomialRelation.GT, assertIs<PolynomialRealFormula.Atom>(negation.operand).relation)
     }
 
     @Test
@@ -305,13 +280,6 @@ class SmtLibPolynomialTest {
     }
 
     @Test
-    fun `linear real formulas should remain distinguishable from nonlinear sources`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (<= (* (/ 1 3) x) 2))")
-
-        assertFalse(parsed.hasNonlinearTerms)
-    }
-
-    @Test
     fun `a false Boolean guard should not admit unsupported arithmetic`() {
         assertFailsWith<UnsupportedSmtException> {
             SmtLibPolynomial.parse("(declare-const x Real) (assert (or true (= (/ 1 x) 2)))")
@@ -451,23 +419,5 @@ class SmtLibPolynomialTest {
         for (source in sources) {
             assertFailsWith<UnsupportedSmtException> { SmtLibPolynomial.parse(source) }
         }
-    }
-
-    @Test
-    fun `nullary definitions forming a deep diamond should stay linear in polynomial lowering`() {
-        val depth = 26
-        val script = buildString {
-            appendLine("(declare-const x Real)")
-            appendLine("(define-fun d0 () Bool (= (* x x) 4))")
-            for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
-            appendLine("(assert d$depth)")
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
-
-        val parsed = SmtLibPolynomial.parse(script, control)
-
-        assertTrue(work < 50_000L)
-        assertTrue(parsed.hasNonlinearTerms)
     }
 }

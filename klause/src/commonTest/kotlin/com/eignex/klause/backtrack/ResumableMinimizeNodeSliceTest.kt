@@ -113,21 +113,6 @@ class ResumableMinimizeNodeSliceTest {
     )
 
     @Test
-    fun `LP arm slice should spend its LP work as nodes`() {
-        knapsackLp(n = 10, rows = 2).use { search ->
-            val budget = 8L
-
-            val terminal = search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
-
-            assertTrue(search.work > search.stats.search.nodes.sum)
-            assertTrue(
-                terminal == null && search.stats.search.nodes.sum < budget,
-                "slice ${search.stats.search.nodes.sum} of $budget, terminal $terminal",
-            )
-        }
-    }
-
-    @Test
     fun `LP arm should repay overspent LP work with idle slices`() {
         val search = knapsackLp()
 

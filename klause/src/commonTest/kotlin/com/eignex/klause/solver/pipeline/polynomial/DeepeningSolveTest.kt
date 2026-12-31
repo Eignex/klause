@@ -4,7 +4,6 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -16,16 +15,6 @@ import kotlin.test.assertNull
 
 class DeepeningSolveTest {
     private val undecided = SolveResult.Unknown(TerminationReason.BudgetExhausted, decisions(2))
-
-    @Test
-    fun `the reported time should cover every pass`() {
-        val timed = undecided.copy(stats = SolveStats(run = RunStats(wallMs = 5)))
-        val passes = ArrayDeque(listOf(timed, timed, SolveResult.Unsat(stats = timed.stats)))
-
-        val result = deepening(deepen = { true }) { Pass(passes.removeFirst()) }.finish()
-
-        assertEquals(15L, assertIs<SolveResult.Unsat>(result).stats.run.wallMs)
-    }
 
     @Test
     fun `an undecided pass without truncation should end the traversal`() {

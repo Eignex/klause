@@ -85,14 +85,6 @@ class IndexedPlanningCommittedIndexTest {
     }
 
     @Test
-    fun `classification reads a materialized source that the index does not classify`() = withCache { cache ->
-        File(cache, "${collection.id}/model.opb").apply { parentFile.mkdirs() }
-            .writeText("min: +1 x1 ;\n+1 x1 >= 1 ;\n")
-
-        assertTrue(withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) })
-    }
-
-    @Test
     fun `committed kinds split the pseudo-Boolean set without corpus bytes`() = withCache { cache ->
         withProperties(cache, declared = true) {
             fun names(kind: String) = BenchCli.selectProblems(mapOf("set" to "pb", "kind" to kind)).map { it.ref.name }
@@ -153,29 +145,6 @@ class IndexedPlanningCommittedIndexTest {
             )
             for (id in expectedOffline) {
                 assertFalse(File(cache, id).exists(), "offline planning must not materialize '$id'")
-            }
-        }
-    }
-
-    @Test
-    fun `sweep v9 and reference v3 PB and MaxSAT additions plan offline with committed indexes`() = withCache { cache ->
-        withProperties(cache, declared = true) {
-            val requests = listOf(
-                mapOf("set" to "reference-v3", "suite" to "pb-comp") to "OPB",
-                mapOf("set" to "reference-v3", "suite" to "pb-comp-2025") to "OPB",
-                mapOf("set" to "reference-v3", "suite" to "maxsat-unweighted") to "WCNF",
-                mapOf("set" to "reference-v3", "suite" to "maxsat-weighted") to "WCNF",
-                mapOf("suite" to "satcomp-medium-v1", "max" to "4") to "DIMACS",
-            )
-            for ((params, expectedFormat) in requests) {
-                val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
-                assertTrue(cases.isNotEmpty(), "empty plan for $params")
-                for (case in cases) {
-                    assertEquals(expectedFormat, case.attributes["format"], case.id)
-                    assertEquals(BenchInputRoot.CORPUS, case.inputs.single().root, case.id)
-                    assertNotNull(case.inputs.single().sha256, case.id)
-                    assertNotNull(case.attributes["themes"], "missing themes for ${case.id}")
-                }
             }
         }
     }

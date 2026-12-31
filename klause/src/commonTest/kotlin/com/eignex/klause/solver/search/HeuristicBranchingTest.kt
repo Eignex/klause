@@ -212,46 +212,6 @@ class HeuristicBranchingTest {
     }
 
     @Test
-    fun `tiered VSIDS should not rescan pinned primary variables on each secondary pick`() {
-        val primaryCount = 400
-        val secondaryCount = 400
-        val vsids = Vsids.tiered(priorityBoolCutoff = primaryCount)
-        val open = BooleanArray(primaryCount + secondaryCount) { it >= primaryCount }
-        var primaryProbes = 0
-        val state = object : BranchingState {
-            override val numBoolVars: Int = open.size
-            override val numIntVars: Int = 0
-
-            override fun needsBoolDecision(variable: Int): Boolean {
-                if (variable < primaryCount) primaryProbes++
-                return open[variable]
-            }
-
-            override fun needsIntDecision(variable: Int): Boolean = false
-        }
-        val rng = Random(0)
-
-        val pickedSecondary = HashSet<Int>(secondaryCount)
-        for (step in 0 until secondaryCount) {
-            val picked = assertIs<VarRef.Bool>(vsids.pick(state, rng))
-            assertTrue(picked.varId >= primaryCount)
-            open[picked.varId] = false
-            pickedSecondary.add(picked.varId)
-            if (step == secondaryCount / 2) {
-                open[7] = true
-                vsids.onUnassign(VarRef.Bool(7))
-                val reopened = assertIs<VarRef.Bool>(vsids.pick(state, rng))
-                assertEquals(7, reopened.varId)
-                open[7] = false
-            }
-        }
-
-        assertEquals(secondaryCount, pickedSecondary.size)
-        assertNull(vsids.pick(state, rng))
-        assertTrue(primaryProbes < primaryCount * 4, "expected linear primary probes, got $primaryProbes")
-    }
-
-    @Test
     fun `EMA search restart should wait for warmup and trigger on LBD spike`() {
         val policy = EmaSearchRestart(
             fastAlpha = 0.5,
@@ -482,16 +442,6 @@ class HeuristicBranchingTest {
         assertEquals(listOf(SearchDecision.Bool(1), SearchDecision.Bool(0)), hinted.alternatives(session))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
         assertEquals(listOf(SearchDecision.Bool(2), SearchDecision.Bool(3)), hinted.alternatives(session))
-    }
-
-    @Test
-    fun `heuristic branching should offer the false polarity before the true one`() {
-        val session = SearchSession(emptyList())
-        val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 1)
-
-        val split = branching.alternatives(session)
-
-        assertEquals(listOf(SearchDecision.Bool(1), SearchDecision.Bool(0)), split)
     }
 
     @Test

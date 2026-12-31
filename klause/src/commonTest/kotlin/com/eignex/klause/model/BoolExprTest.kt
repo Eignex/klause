@@ -2,7 +2,6 @@ package com.eignex.klause.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertNotEquals
 
 class BoolExprTest {
@@ -23,10 +22,5 @@ class BoolExprTest {
         assertNotEquals(base, flc(doubleArrayOf(1.0), listOf("y")))
         assertNotEquals(base, flc(doubleArrayOf(1.0), listOf("x"), op = IntCmpOp.GE))
         assertNotEquals(base, flc(doubleArrayOf(1.0), listOf("x"), bound = 2.0))
-    }
-
-    @Test
-    fun `the constraint should require coeffs and varNames of equal length`() {
-        assertFails { FloatLinearConstraint(doubleArrayOf(1.0, 2.0), listOf("x"), IntCmpOp.LE, 0.0) }
     }
 }

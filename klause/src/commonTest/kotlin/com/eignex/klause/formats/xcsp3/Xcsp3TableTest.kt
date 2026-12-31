@@ -9,22 +9,12 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class Xcsp3TableTest {
 
     private fun rows(text: String, arity: Int): ShortRows = Compiler.Builder().parseShortRows(text, arity)
-
-    @Test
-    fun `a ground table should parse point bounds`() {
-        val r = rows("(0,1)(2,3)", 2)
-
-        assertFalse(r.short)
-        assertEquals(listOf(0L, 1L, 2L, 3L), r.lo.toList())
-        assertEquals(listOf(0L, 1L, 2L, 3L), r.hi.toList())
-    }
 
     @Test
     fun `an interval cell should give the table distinct bounds arrays`() {
@@ -146,20 +136,16 @@ class Xcsp3TableTest {
     }
 
     @Test
-    fun `table cells should reject overflowing integers`() {
-        for (text in listOf("9223372036854775808", "-9223372036854775809", "0..9223372036854775808")) {
+    fun `table cells should reject invalid integer ranges`() {
+        for (text in listOf("9223372036854775808", "-9223372036854775809", "0..9223372036854775808", "2..1")) {
             assertFailsWith<IllegalArgumentException>(text) { rows(text, 1) }
         }
+        rows("1..2", 1)
     }
 
     @Test
     fun `a table tuple wider than the variable list should raise a format error`() {
         assertFailsWith<UnsupportedXcsp3Exception> { rows("(0,1,2)", 2) }
-    }
-
-    @Test
-    fun `table cells should reject reversed intervals`() {
-        assertFailsWith<IllegalArgumentException> { rows("2..1", 1) }
     }
 
     @Test

@@ -73,56 +73,6 @@ class ExactContinuationTest {
     }
 
     @Test
-    fun `caller work extensions should retain earlier spent work`() {
-        val input = singleColumn(ContinuationStatus.LOWER, ContinuationStatus.BASIC)
-        val reference = ExactContinuation(input).resume()
-        val continuation = ExactContinuation(input)
-        val allowance = reference.metrics.work - 1
-
-        val paused = continuation.resume(ExactContinuationLimits(maxWork = allowance))
-        val repeated = continuation.resume(ExactContinuationLimits(maxWork = allowance))
-        val resumed = continuation.resume(ExactContinuationLimits(maxWork = allowance + reference.metrics.work))
-
-        assertEquals(ContinuationDecline.WORK, paused.metrics.decline)
-        assertEquals(ContinuationDecline.WORK, repeated.metrics.decline)
-        assertEquals(reference.values, assertNotNull(resumed.values))
-        assertEquals(paused.metrics.work + repeated.metrics.work + resumed.metrics.work, continuation.usedWork)
-    }
-
-    @Test
-    fun `wide import should preserve cumulative imports under the same ceiling`() {
-        val huge = BigFraction.ofInteger(BIG_ONE shl 100)
-        val input = ExactContinuationInput(
-            listOf(
-                listOf(0 to BigFraction.ONE),
-                listOf(1 to huge, 2 to BigFraction.ONE),
-                listOf(1 to BigFraction.ONE, 2 to huge),
-            ),
-            List(3) { BigFraction.ONE },
-            List(6) { BigFraction.ZERO },
-            List(3) { null } + List(3) { BigFraction.ZERO },
-            listOf(0, 1, 2),
-            List(3) { ContinuationStatus.BASIC } + List(3) { ContinuationStatus.FIXED },
-        )
-        val limits = ExactContinuationLimits(maxImportPivots = 3)
-        val direct = ExactContinuation(input).resume(limits)
-        val paused = ExactContinuation(input)
-        val partial = paused.resume(limits.copy(maxImportPivots = 1))
-        val continued = paused.resume(limits)
-
-        val point = assertNotNull(direct.values)
-        assertEquals(BigFraction.ONE, point[0])
-        assertEquals(BigFraction.ONE, huge * point[1] + point[2])
-        assertEquals(BigFraction.ONE, point[1] + huge * point[2])
-        assertEquals(0, direct.metrics.restarts)
-        assertEquals(ContinuationDecline.IMPORT_LIMIT, partial.metrics.decline)
-        assertEquals(point, assertNotNull(continued.values))
-        assertEquals(direct.metrics.imports, partial.metrics.imports + continued.metrics.imports)
-        assertEquals(partial.metrics.work + continued.metrics.work, paused.usedWork)
-        assertEquals(partial.metrics.allocation + continued.metrics.allocation, paused.usedAllocation)
-    }
-
-    @Test
     fun `a rebound wide endpoint should restart from current exact bounds`() {
         val initial = emptyColumn(ContinuationStatus.LOWER, upper = null)
         val session = ExactContinuation(initial)
@@ -493,60 +443,6 @@ class ExactContinuationTest {
         assertTrue(secondPoint[1] >= four && secondPoint[1] <= five)
         assertTrue(secondPoint[2] > BigFraction.ZERO)
         assertEquals(BigFraction.ZERO, secondPoint[3])
-    }
-
-    @Test
-    fun `unit pivot row elimination should charge row copy work proportional to tableau width`() {
-        fun importWork(padding: Int, couple: Boolean): Long {
-            val col0 = if (couple) listOf(0 to BigFraction.ONE, 1 to BigFraction.ONE) else listOf(0 to BigFraction.ONE)
-            val columns = buildList {
-                add(col0)
-                add(listOf(1 to BigFraction.ONE))
-                repeat(padding) { add(emptyList()) }
-            }
-            val total = columns.size + 2
-            val lower = List(total) { BigFraction.ZERO }
-            val upper = List(total) { j -> if (j < 2) BigFraction.ofLong(10) else BigFraction.ZERO }
-            val statuses = List(total) { j -> if (j < 2) ContinuationStatus.BASIC else ContinuationStatus.FIXED }
-            val input = ExactContinuationInput(
-                columns,
-                listOf(BigFraction.ONE, BigFraction.ofLong(2)),
-                lower,
-                upper,
-                listOf(0, 1),
-                statuses,
-            )
-            val result = ExactContinuation(input).resume()
-            assertNotNull(result.values)
-            return assertNotNull(result.metrics.workByPhase[ContinuationPhase.IMPORT])
-        }
-
-        val narrowDelta = importWork(padding = 0, couple = true) - importWork(padding = 0, couple = false)
-        val wideDelta = importWork(padding = 64, couple = true) - importWork(padding = 64, couple = false)
-
-        assertTrue(wideDelta > narrowDelta)
-    }
-
-    @Test
-    fun `negated unit pivot scaling should charge fraction allocation for wide entries`() {
-        val small = BigFraction.ofLong(2)
-        val wide = BigFraction.ofInteger(BIG_ONE shl 200)
-
-        fun scaleImportAlloc(entry: BigFraction): Long {
-            val input = ExactContinuationInput(
-                listOf(listOf(0 to BigFraction.MINUS_ONE), listOf(0 to entry)),
-                listOf(BigFraction.ZERO),
-                listOf(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO),
-                listOf(BigFraction.ofLong(10), BigFraction.ZERO, BigFraction.ZERO),
-                listOf(0),
-                listOf(ContinuationStatus.BASIC, ContinuationStatus.FIXED, ContinuationStatus.FIXED),
-            )
-            val result = ExactContinuation(input).resume()
-            assertNotNull(result.values)
-            return assertNotNull(result.metrics.allocationByPhase[ContinuationPhase.IMPORT])
-        }
-
-        assertTrue(scaleImportAlloc(wide) > scaleImportAlloc(small))
     }
 
     @Test

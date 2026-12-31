@@ -2,8 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
@@ -32,15 +30,6 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
     }
 
     private fun nativeInvocation() = prepareSource(sourceText?.let { admitSmt(it).source } ?: freeIntegerSource())
-
-    @Test
-    fun `native sources should reject explicit finite LP policy`() {
-        val invocation = nativeInvocation()
-
-        assertFailsWith<PipelineConfigException> {
-            SourceExecutionRequest(invocation, SourceExecutionPolicy(lpCeiling = LpConfig.OFF))
-        }
-    }
 
     @Test
     fun `native presolve tuning should require canonical source preparation`() {

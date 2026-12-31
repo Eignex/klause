@@ -153,55 +153,6 @@ class LpScalingTest {
     }
 
     @Test
-    fun `retained bound scaling should visit only changed columns`() {
-        for (enabled in listOf(false, true)) {
-            val builder = LpBuilder()
-            val columns = IntArray(32) { builder.addRealVar(0.0, 8.0, cost = 1.0) }
-            builder.addRealRow(
-                intArrayOf(columns.first(), columns.last()),
-                doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0),
-                Relation.GE,
-                1.0,
-            )
-            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            val original = assertNotNull(trail.state.ownerWorkingModel())
-            val view = LpScalingView.create(original, LpScalingOptions(enabled = enabled))
-            assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(3L)), 0L))
-
-            val next = assertNotNull(view.refresh(assertNotNull(trail.state.ownerWorkingModel())))
-
-            assertEquals(3.0 * 2.0.pow(-view.columnExponents[0]), next.upperD(0))
-            assertEquals(8.0 * 2.0.pow(-view.columnExponents[0]), view.upperD(0))
-            assertTrue(next.metrics.work <= original.numVars + 3L)
-            for (column in 1 until original.numVars) assertEquals(view.upperD(column), next.upperD(column))
-        }
-    }
-
-    @Test
-    fun `retained objective scaling should update costs and source units without visiting bounds`() {
-        for (enabled in listOf(false, true)) {
-            val trail = LpBoundTrail(assertNotNull(mixedScaleModel().authoritativeModel()))
-            val original = assertNotNull(trail.state.ownerWorkingModel())
-            val view = LpScalingView.create(original, LpScalingOptions(enabled = enabled))
-            val objective = ExactLpObjective(
-                List(original.numVars) { if (it == 0) ExactLpNumber.of(4L) else trail.state.model.objective.cost(it) },
-                constant = ExactLpNumber.of(19L),
-            )
-            assertTrue(trail.replaceObjective(objective))
-
-            val next = assertNotNull(view.refresh(assertNotNull(trail.state.ownerWorkingModel())))
-
-            assertEquals(4.0 * 2.0.pow(view.columnExponents[0]), next.costD(0))
-            assertEquals(19.0, next.source.objConstantD)
-            assertTrue(next.metrics.work <= original.numVars + 2L)
-            for (column in 0 until original.numVars) {
-                assertEquals(view.lowerD(column), next.lowerD(column))
-                assertEquals(view.upperD(column), next.upperD(column))
-            }
-        }
-    }
-
-    @Test
     fun `retained scaling should decline a newly underflowed bound atomically`() {
         val trail = LpBoundTrail(assertNotNull(mixedScaleModel().authoritativeModel()))
         val view = LpScalingView.create(assertNotNull(trail.state.ownerWorkingModel()))

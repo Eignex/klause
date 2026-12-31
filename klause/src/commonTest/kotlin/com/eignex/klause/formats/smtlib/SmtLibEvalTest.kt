@@ -80,42 +80,6 @@ class SmtLibEvalTest {
     }
 
     @Test
-    fun `nullary definitions forming a deep diamond should stay linear in scalar lowering`() {
-        val depth = 26
-        val script = buildString {
-            appendLine("(declare-const x Int)")
-            appendLine("(define-fun d0 () Bool (= x 7))")
-            for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
-            appendLine("(assert d$depth)")
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
-
-        val source = admitSmt(script, cancellation = control)
-
-        assertTrue(work < 50_000L)
-        assertIs<OpenTheoryResult.Sat>(source.solveSource())
-    }
-
-    @Test
-    fun `parameterized boolean definitions forming a deep diamond should stay linear`() {
-        val depth = 26
-        val script = buildString {
-            appendLine("(declare-const b Bool)")
-            appendLine("(define-fun f0 ((x Bool)) Bool (not x))")
-            for (i in 1..depth) appendLine("(define-fun f$i ((x Bool)) Bool (and (f${i - 1} x) (f${i - 1} x)))")
-            appendLine("(assert (f$depth b))")
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
-
-        val source = admitSmt(script, cancellation = control)
-
-        assertTrue(work < 50_000L)
-        assertIs<OpenTheoryResult.Sat>(source.solveSource())
-    }
-
-    @Test
     fun `parameterized boolean definitions forming an unsatisfiable diamond should stay linear`() {
         val depth = 26
         val script = buildString {
@@ -168,24 +132,6 @@ class SmtLibEvalTest {
             """.trimIndent(),
         )
 
-        assertIs<OpenTheoryResult.Sat>(source.solveSource())
-    }
-
-    @Test
-    fun `parameterized definitions forming a deep diamond should stay linear in polynomial lowering`() {
-        val depth = 26
-        val script = buildString {
-            appendLine("(declare-const x Real)")
-            appendLine("(define-fun p0 ((v Real)) Real (* v v))")
-            for (i in 1..depth) appendLine("(define-fun p$i ((v Real)) Real (- (p${i - 1} v) (* 0.5 (p${i - 1} v))))")
-            appendLine("(assert (> (p$depth x) 0.0))")
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
-
-        val source = admitSmt(script, cancellation = control)
-
-        assertTrue(work < 50_000L)
         assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 }

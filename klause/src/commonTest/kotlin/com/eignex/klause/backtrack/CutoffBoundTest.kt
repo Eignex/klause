@@ -37,17 +37,14 @@ class CutoffBoundTest {
     }
 
     @Test
-    fun `a column already bounded below the cutoff should stay as it is`() {
-        val bounds = objectiveCutoffBounds(problem(hi = 4L), objective, incumbent = 31L)
-
-        assertTrue(bounds.isEmpty())
-    }
-
-    @Test
-    fun `a column the box also opened below should stay open`() {
-        val bounds = objectiveCutoffBounds(problem(openLo = true), objective, incumbent = 31L)
-
-        assertTrue(bounds.isEmpty())
+    fun `a cutoff that cannot tighten a column should yield no bounds`() {
+        for ((model, incumbent) in listOf(
+            problem(hi = 4L) to 31L,
+            problem(openLo = true) to 31L,
+            problem() to 0L,
+        )) {
+            assertTrue(objectiveCutoffBounds(model, objective, incumbent).isEmpty())
+        }
     }
 
     @Test
@@ -55,13 +52,6 @@ class CutoffBoundTest {
         val free = LinearObjective(intCoefficients = longArrayOf(0L, 1L))
 
         val bounds = objectiveCutoffBounds(problem(), free, incumbent = 31L)
-
-        assertTrue(bounds.isEmpty())
-    }
-
-    @Test
-    fun `an incumbent nothing can beat should yield no bound at all`() {
-        val bounds = objectiveCutoffBounds(problem(), objective, incumbent = 0L)
 
         assertTrue(bounds.isEmpty())
     }

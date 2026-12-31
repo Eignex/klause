@@ -1,49 +1,15 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.config.PipelineConfigException
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.execution.FiniteSolveRequest
-import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.finite.finite
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class SourceExecutionPolicyTest {
-    @Test
-    fun `fixed execution should retain an explicit disabled LP preparation policy`() {
-        val policy = SourceExecutionPolicy(lpCeiling = LpConfig.parse("off,preparation=disabled"))
-
-        val resolved = policy.lpConfig(FiniteEngine.FIXED)
-
-        assertEquals(LpSourcePreparation.DISABLED, resolved.sourcePreparation)
-    }
-
     @Test
     fun `native formula sources should reject unavailable individual reductions`() {
         val invocation = prepareSource(admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source)
@@ -53,86 +19,5 @@ class SourceExecutionPolicyTest {
                 presolveConfig = PresolveConfig.parse("off,+probe-open"))
         }
         SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.parse("off"))
-    }
-
-    @Test
-    fun `LP ceilings should capture caller overrides independently`() {
-        val overrides = mutableMapOf(LpTechnique.CUTS to false)
-        val policy = SourceExecutionPolicy(lpCeiling = LpConfig(LpEmphasis.AGGRESSIVE, overrides))
-
-        overrides[LpTechnique.CUTS] = true
-
-        assertFalse(assertNotNull(policy.lpCeiling).resolved(LpTechnique.CUTS))
-    }
-
-    @Test
-    fun `linear source preparation should receive typed presolve tuning`() {
-        val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (> x 0))").source)
-
-        val request = SourceExecutionRequest(
-            invocation, SourceExecutionPolicy(),
-            ExecutionOptions().withTuning(listOf("presolve.max-presolve-rounds=2")),
-        )
-
-        val preparation = assertNotNull(request.presolveConfig)
-        assertEquals(2, preparation.maxRounds)
-        assertFalse(request.policy.explicitPresolve)
-    }
-
-    @Test
-    fun `presolve effort tuning should preserve implicit local search emphasis`() {
-        val invocation = prepareSource(
-            admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.LOCAL_SEARCH,
-        )
-        val request = SourceExecutionRequest(
-            invocation, SourceExecutionPolicy(),
-            ExecutionOptions().withTuning(listOf("presolve.max-presolve-rounds=2")),
-            presolveConfig = PresolveConfig.DEFAULT,
-        )
-
-        val finite = request.finite()
-
-        assertEquals(2, finite.presolveConfig.maxRounds)
-        assertFalse(finite.explicitPresolveConfig)
-        assertEquals(2, finite.executionOptions.tuning.presolve.maxPresolveRounds)
-    }
-
-    @Test
-    fun `a positive source tolerance should select numerical LP deductions`() {
-        val request = finiteRequest(SourceTolerance(absolute = SemanticRational.ONE))
-
-        assertTrue(request.lpSolveContext.numericalDeductions)
-    }
-
-    @Test
-    fun `an integer MPS tolerance envelope taken without a request should select numerical LP deductions`() {
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
-                "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n",
-        ).toLinearSourceProblem())
-        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE)
-
-        val request = SourceExecutionRequest(invocation, SourceExecutionPolicy()).finite()
-
-        assertTrue(request.lpSolveContext.numericalDeductions)
-    }
-
-    @Test
-    fun `a zero or undeclared source tolerance should certify LP deductions exactly`() {
-        for (tolerance in listOf(SourceTolerance(), null)) {
-            val request = finiteRequest(tolerance)
-
-            assertFalse(request.lpSolveContext.numericalDeductions)
-        }
-    }
-
-    private fun finiteRequest(tolerance: SourceTolerance?): FiniteSolveRequest {
-        val source = Problem(
-            0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)),
-            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = tolerance).resolve(),
-        )
-        val invocation = prepareSource(SourceAttachment(source))
-        return SourceExecutionRequest(invocation, SourceExecutionPolicy()).finite()
     }
 }

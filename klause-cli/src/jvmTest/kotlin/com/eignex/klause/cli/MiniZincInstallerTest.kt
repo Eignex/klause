@@ -43,16 +43,14 @@ class MiniZincInstallerTest {
     }
 
     @Test
-    fun `solver config escapes control characters in executable paths`() {
-        val json = MiniZincInstaller.renderSolverConfig("cli${1.toChar()}bin")
-
-        assertTrue(""""executable": "cli\u0001bin"""" in json, json)
-    }
-
-    @Test
-    fun `solver config escapes backslashes and quotes in executable paths`() {
-        val json = MiniZincInstaller.renderSolverConfig("""C:\Program Files\Klause\klause.exe""")
-
-        assertTrue(""""executable": "C:\\Program Files\\Klause\\klause.exe"""" in json, json)
+    fun `solver config escapes special characters in executable paths`() {
+        val paths = listOf(
+            "cli${1.toChar()}bin" to """cli\u0001bin""",
+            """C:\Program Files\Klause\klause.exe""" to """C:\\Program Files\\Klause\\klause.exe""",
+        )
+        for ((path, escaped) in paths) {
+            val json = MiniZincInstaller.renderSolverConfig(path)
+            assertTrue(""""executable": "$escaped"""" in json, json)
+        }
     }
 }
