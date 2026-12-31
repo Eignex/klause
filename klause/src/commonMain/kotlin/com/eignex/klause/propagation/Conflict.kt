@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
@@ -121,9 +122,12 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
     if (conflictSeedFactors.isEmpty()) return emptyIntArray()
     val scratch = conflictFactorScratch
     scratch.clear()
+    scratch.visitedInts.ensureCapacity(intDomains.size)
     val reasons = booleanReasons
     val frontier = scratch.frontier
     fun addIntReasons(v: Int) {
+        // Every incident factor and bound atom sees the same narrowing history during this walk.
+        if (!scratch.visitedInts.add(v)) return
         val rMin = intMinReason[v]
         if (rMin >= 0) scratch.add(rMin)
         val rMax = intMaxReason[v]
@@ -186,9 +190,11 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
 
 internal class ConflictFactorScratch {
     private val seen = DynamicBits()
+    val visitedInts = GenerationMarks(0)
     val frontier = IntArrayList()
 
     fun clear() {
+        visitedInts.clear()
         for (i in 0 until frontier.size) seen[frontier[i]] = false
         frontier.clear()
     }
