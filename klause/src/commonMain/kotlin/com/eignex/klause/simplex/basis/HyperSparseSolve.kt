@@ -373,17 +373,21 @@ internal open class BasisReadBuffer {
     }
 
     private fun copy(column: BasisColumn, out: Int) {
-        if (column is JoinedBasisColumn) {
-            copy(column.left, out)
-            copy(column.right, out + column.left.count)
-        } else if (column is BasisSlice) {
-            val end = column.offset + column.count
-            column.indices.copyInto(indices, out, column.offset, end)
-            column.values.copyInto(values, out, column.offset, end)
+        var part = column
+        var position = out
+        while (part is JoinedBasisColumn) {
+            copy(part.left, position)
+            position += part.left.count
+            part = part.right
+        }
+        if (part is BasisSlice) {
+            val end = part.offset + part.count
+            part.indices.copyInto(indices, position, part.offset, end)
+            part.values.copyInto(values, position, part.offset, end)
         } else {
-            column as BasisCoefficient
-            indices[out] = column.index
-            values[out] = column.value
+            part as BasisCoefficient
+            indices[position] = part.index
+            values[position] = part.value
         }
     }
 }
