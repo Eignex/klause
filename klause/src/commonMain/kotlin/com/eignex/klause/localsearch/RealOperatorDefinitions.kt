@@ -37,9 +37,6 @@ internal class RealOperatorDefinitions private constructor(
     private val boolConsumers: Array<IntArray>,
     private val nodeOfReal: IntArray,
     private val definingFactorMask: BooleanArray,
-    private val readsRealArr: BooleanArray,
-    private val readsIntArr: BooleanArray,
-    private val readsBoolArr: BooleanArray,
 ) {
     val size: Int get() = outputs.size
 
@@ -58,11 +55,11 @@ internal class RealOperatorDefinitions private constructor(
     fun isDefiningFactor(factorId: Int): Boolean =
         factorId in definingFactorMask.indices && definingFactorMask[factorId]
 
-    fun readsReal(realVar: Int): Boolean = realVar in readsRealArr.indices && readsRealArr[realVar]
+    fun readsReal(realVar: Int): Boolean = realVar in realConsumers.indices && realConsumers[realVar].isNotEmpty()
 
-    fun readsInt(intVar: Int): Boolean = intVar in readsIntArr.indices && readsIntArr[intVar]
+    fun readsInt(intVar: Int): Boolean = intVar in intConsumers.indices && intConsumers[intVar].isNotEmpty()
 
-    fun readsBool(boolVar: Int): Boolean = boolVar in readsBoolArr.indices && readsBoolArr[boolVar]
+    fun readsBool(boolVar: Int): Boolean = boolVar in boolConsumers.indices && boolConsumers[boolVar].isNotEmpty()
 
     // Recomputes every defined real output in topological order directly on the assignment before factor init.
     fun sweep(state: LocalSearchState) {
@@ -78,19 +75,26 @@ internal class RealOperatorDefinitions private constructor(
         }
     }
 
-    fun forEachAffected(
+    inline fun forEachAffected(
         probe: LocalSearchProbe,
         move: Move,
         net: InvariantNetwork?,
         affected: IntArrayList?,
-        action: (realVar: Int) -> Unit,
+        action: (idx: Int, realVar: Int) -> Unit,
     ) {
-        seedCone(probe, move, net, affected)
+        enqueued.clear()
+        heapSize = 0
+        probe.forEachInput(
+            move, net, affected,
+            bool = { enqueueConsumers(probe, boolConsumers[it]) },
+            int = { enqueueConsumers(probe, intConsumers[it]) },
+            real = { enqueueConsumers(probe, realConsumers[it]) },
+        )
         while (heapSize > 0) {
             probe.checkWork()
             val idx = heapRemoveLeast(heap, heapSize--) { it }
             val r = outputs[idx]
-            action(r)
+            action(idx, r)
             enqueueConsumers(probe, realConsumers[r])
         }
     }
@@ -100,17 +104,13 @@ internal class RealOperatorDefinitions private constructor(
         move: Move,
         net: InvariantNetwork?,
         affected: IntArrayList?,
-        onUpdatedReal: ((Int) -> Unit)? = null,
+        onUpdatedReal: (Int) -> Unit,
     ) {
         val probe = state.probe
-        seedCone(probe, move, net, affected)
         val reader = RealReader { state.assignment.realValue(it) }
         val lower = state.problem.realLower
         val upper = state.problem.realUpper
-        while (heapSize > 0) {
-            probe.checkWork()
-            val idx = heapRemoveLeast(heap, heapSize--) { it }
-            val r = outputs[idx]
+        forEachAffected(probe, move, net, affected) { idx, r ->
             if (!probe.moveSetsReal(move, r)) {
                 val comp = computed[idx]
                 val raw = if (comp is LinearRealDefinition) {
@@ -122,11 +122,10 @@ internal class RealOperatorDefinitions private constructor(
                     val target = raw.coerceIn(lower[r], upper[r])
                     if (target.toRawBits() != state.assignment.realValue(r).toRawBits()) {
                         state.applyRealSet(r, target)
-                        onUpdatedReal?.invoke(r)
+                        onUpdatedReal(r)
                     }
                 }
             }
-            enqueueConsumers(probe, realConsumers[r])
         }
     }
 
@@ -279,37 +278,6 @@ internal class RealOperatorDefinitions private constructor(
         }
     }
 
-    private fun seedCone(
-        probe: LocalSearchProbe,
-        move: Move,
-        net: InvariantNetwork?,
-        affected: IntArrayList?,
-    ) {
-        enqueued.clear()
-        heapSize = 0
-        fun seedMove(part: Move) {
-            probe.checkWork()
-            when (part) {
-                is Move.RealSet -> if (readsRealArr[part.varId]) enqueueConsumers(probe, realConsumers[part.varId])
-                is Move.IntSet -> if (readsIntArr[part.varId]) enqueueConsumers(probe, intConsumers[part.varId])
-                is Move.BoolFlip -> if (readsBoolArr[part.varId]) enqueueConsumers(probe, boolConsumers[part.varId])
-                is Move.Compound -> for (sub in part.parts) seedMove(sub)
-            }
-        }
-        seedMove(move)
-        if (net != null && affected != null) {
-            for (pos in 0 until affected.size) {
-                probe.checkWork()
-                val node = net.node(affected[pos])
-                if (node.outIsBool) {
-                    if (readsBoolArr[node.out]) enqueueConsumers(probe, boolConsumers[node.out])
-                } else if (readsIntArr[node.out]) {
-                    enqueueConsumers(probe, intConsumers[node.out])
-                }
-            }
-        }
-    }
-
     private fun enqueueConsumers(probe: LocalSearchProbe, consumers: IntArray) {
         for (idx in consumers) {
             probe.checkWork()
@@ -457,18 +425,19 @@ internal class RealOperatorDefinitions private constructor(
             var head = 0
             var tail = 0
             for (i in 0 until m) if (inDegree[i] == 0) queue[tail++] = i
-            val topoRaw = IntArray(m)
-            var topoCount = 0
             while (head < tail) {
                 val u = queue[head++]
-                topoRaw[topoCount++] = u
                 val nexts = edges[u]
                 for (k in 0 until nexts.size) {
                     val v = nexts[k]
                     if (--inDegree[v] == 0) queue[tail++] = v
                 }
             }
-            return if (topoCount == 0) null else topoRaw.copyOf(topoCount)
+            return when (head) {
+                0 -> null
+                m -> queue
+                else -> queue.copyOf(head)
+            }
         }
 
         private fun assemble(
@@ -492,9 +461,6 @@ internal class RealOperatorDefinitions private constructor(
             val realConsumerLists = Array(problem.numRealVars) { IntArrayList() }
             val intConsumerLists = Array(problem.numIntVars) { IntArrayList() }
             val boolConsumerLists = Array(problem.numBoolVars) { IntArrayList() }
-            val readsReal = BooleanArray(problem.numRealVars)
-            val readsInt = BooleanArray(problem.numIntVars)
-            val readsBool = BooleanArray(problem.numBoolVars)
             seen.fill(0)
             var mark = 0
             for (pos in 0 until topoCount) {
@@ -507,44 +473,31 @@ internal class RealOperatorDefinitions private constructor(
                 for (op in comp.operands) {
                     if (op in seen.indices && seen[op] != mark) {
                         seen[op] = mark
-                        readsReal[op] = true
                         realConsumerLists[op].add(pos)
                     }
                 }
                 val factor = problem.factors[fid]
                 for (iv in discreteIntInputsOf(factor)) {
-                    if (iv in 0 until problem.numIntVars) {
-                        readsInt[iv] = true
-                        intConsumerLists[iv].add(pos)
-                    }
+                    if (iv in intConsumerLists.indices) intConsumerLists[iv].add(pos)
                 }
                 for (bv in discreteBoolInputsOf(factor)) {
-                    if (bv in 0 until problem.numBoolVars) {
-                        readsBool[bv] = true
-                        boolConsumerLists[bv].add(pos)
-                    }
+                    if (bv in boolConsumerLists.indices) boolConsumerLists[bv].add(pos)
                 }
             }
             return RealOperatorDefinitions(
                 factorIds = factorIds,
                 outputs = outputs,
                 computed = computedArr,
-                realConsumers = Array(problem.numRealVars) {
-                    if (realConsumerLists[it].size == 0) emptyIntArray() else realConsumerLists[it].toIntArray()
-                },
-                intConsumers = Array(problem.numIntVars) {
-                    if (intConsumerLists[it].size == 0) emptyIntArray() else intConsumerLists[it].toIntArray()
-                },
-                boolConsumers = Array(problem.numBoolVars) {
-                    if (boolConsumerLists[it].size == 0) emptyIntArray() else boolConsumerLists[it].toIntArray()
-                },
+                realConsumers = realConsumerLists.freeze(),
+                intConsumers = intConsumerLists.freeze(),
+                boolConsumers = boolConsumerLists.freeze(),
                 nodeOfReal = nodeOfReal,
                 definingFactorMask = definingMask,
-                readsRealArr = readsReal,
-                readsIntArr = readsInt,
-                readsBoolArr = readsBool,
             )
         }
+
+        private fun Array<IntArrayList>.freeze(): Array<IntArray> =
+            Array(size) { if (this[it].size == 0) emptyIntArray() else this[it].toIntArray() }
 
         private fun discreteIntInputsOf(factor: Factor): IntArray = when (factor) {
             is Product -> if (factor.kind == Product.Kind.MIXED) intArrayOf(factor.intOperand) else emptyIntArray()

@@ -29,27 +29,6 @@ internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propo
     // baseline that "newly regressed" is measured against.
     val baseDegree = repairChainDegrees.also { it.clear() }
 
-    return runRepairChain(
-        first, maxDepth, propose, parts, inverses, savedSlots, savedTouched,
-        savedCounts, pinnedSlots, baseDegree, startCost, oldStep,
-    )
-}
-
-@Suppress("LongParameterList")
-private fun LocalSearchState.runRepairChain(
-    first: Move,
-    maxDepth: Int,
-    propose: MoveSink,
-    parts: ArrayList<Move>,
-    inverses: ArrayList<Move>,
-    savedSlots: IntArrayList,
-    savedTouched: LongArrayList,
-    savedCounts: IntArrayList,
-    pinnedSlots: IntHashSet,
-    baseDegree: RepairChainDegrees,
-    startCost: Long,
-    oldStep: Long,
-): List<Move>? {
     fun applyPart(p: Move) {
         val slot = slotOf(p)
         if (pinnedSlots.add(slot)) {
@@ -72,17 +51,14 @@ private fun LocalSearchState.runRepairChain(
     var depth = 0
     try {
         while (next != null) {
-            when (val m = next) {
-                is Move.Compound -> for (q in m.parts) applyPart(q)
-                else -> applyPart(m)
-            }
+            next.forEachPart { applyPart(it) }
             depth++
             if (parts.size >= 2 && cost < bestPrefixCost) {
                 bestPrefixCost = cost
                 bestPrefixLen = parts.size
             }
             if (cost < startCost || depth >= maxDepth) break
-            val target = worstRegressedFactor(baseDegree)
+            val target = baseDegree.worstRegressed(factorDegree, weights.factorWeights)
             next = if (target < 0) null else pickChainRepair(target, pinnedSlots, propose)
         }
         return if (bestPrefixLen >= 2) parts.subList(0, bestPrefixLen) else null
@@ -97,40 +73,24 @@ private fun LocalSearchState.runRepairChain(
 }
 
 // Keeps each factor's first sighting, the chain-start baseline.
-internal fun LocalSearchState.recordBaseDegrees(p: Move, base: RepairChainDegrees) {
+private fun LocalSearchState.recordBaseDegrees(p: Move, base: RepairChainDegrees) {
+    fun record(occurrences: IntArray) {
+        for (fid in occurrences) base.record(fid, factorDegree[fid])
+    }
     when (p) {
-        is Move.BoolFlip -> {
-            for (fid in projection.boolOccurrences[p.varId]) recordFirstDegree(base, fid)
-            recordConeDegrees(intSeeds = EMPTY_INTS, boolSeeds = intArrayOf(p.varId), base)
-        }
-
-        is Move.IntSet -> {
-            for (fid in projection.intOccurrences[p.varId]) recordFirstDegree(base, fid)
-            recordConeDegrees(intSeeds = intArrayOf(p.varId), boolSeeds = EMPTY_INTS, base)
-        }
-
-        is Move.RealSet -> for (fid in projection.realOccurrences[p.varId]) recordFirstDegree(base, fid)
-
-        is Move.Compound -> error("chain parts are primitive by construction")
+        is Move.BoolFlip -> record(projection.boolOccurrences[p.varId])
+        is Move.IntSet -> record(projection.intOccurrences[p.varId])
+        is Move.RealSet -> return record(projection.realOccurrences[p.varId])
+        is Move.Compound -> error("Compound parts must be primitive")
     }
-}
-
-internal fun LocalSearchState.recordFirstDegree(base: RepairChainDegrees, fid: Int) {
-    base.record(fid, factorDegree[fid])
-}
-
-internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: IntArray, base: RepairChainDegrees) {
     val net = invariants ?: return
-    for (idx in net.affectedNodes(intSeeds, boolSeeds)) {
+    val ints = if (p is Move.IntSet) intArrayOf(p.varId) else EMPTY_INTS
+    val bools = if (p is Move.BoolFlip) intArrayOf(p.varId) else EMPTY_INTS
+    for (idx in net.affectedNodes(ints, bools)) {
         val n = net.node(idx)
-        val occ = if (n.outIsBool) projection.boolOccurrences[n.out] else projection.intOccurrences[n.out]
-        for (fid in occ) recordFirstDegree(base, fid)
+        record(if (n.outIsBool) projection.boolOccurrences[n.out] else projection.intOccurrences[n.out])
     }
 }
-
-// -1 when nothing regressed.
-internal fun LocalSearchState.worstRegressedFactor(base: RepairChainDegrees): Int =
-    base.worstRegressed(factorDegree, weights.factorWeights)
 
 // Ties are broken uniformly; null ends the chain.
 internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashSet, propose: MoveSink): Move? {
@@ -141,13 +101,7 @@ internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashS
     var ties = 0
     outer@ for (i in 0 until propose.size) {
         val m = propose.moveAt(i)
-        when (m) {
-            is Move.Compound -> {
-                for (q in m.parts) if (slotOf(q) in pinnedSlots) continue@outer
-            }
-
-            else -> if (slotOf(m) in pinnedSlots) continue@outer
-        }
+        m.forEachPart { if (slotOf(it) in pinnedSlots) continue@outer }
         val d = if (m is Move.BoolFlip && repairChainClauseOnly && invariants?.readsBool(m.varId) != true) {
             boolBreakCount[m.varId].toLong() - boolMakeCount[m.varId]
         } else {
@@ -164,12 +118,3 @@ internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashS
     }
     return best
 }
-
-internal fun LocalSearchState.inverseOf(part: Move): Move = when (part) {
-    is Move.BoolFlip -> part
-    is Move.IntSet -> Move.IntSet(part.varId, assignment.intValue(part.varId))
-    is Move.RealSet -> Move.RealSet(part.varId, assignment.realValue(part.varId))
-    is Move.Compound -> error("Compound parts are primitive by construction")
-}
-
-internal fun LocalSearchState.slotOf(part: Move): Int = tabu.slotOf(MoveSink.keyOf(part))

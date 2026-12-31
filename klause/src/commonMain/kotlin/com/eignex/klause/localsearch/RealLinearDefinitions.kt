@@ -22,18 +22,26 @@ internal class RealLinearDefinitions private constructor(
     // The factor whose row fixes `r`, or -1.
     fun definingFactor(r: Int): Int = factorForReal[r]
 
+    private fun visitRows(
+        probe: LocalSearchProbe,
+        move: Move,
+        occurrences: IntArray,
+        action: (Int, Int) -> Unit,
+    ) {
+        for (fid in occurrences) {
+            probe.checkWork()
+            val r = definedRealForFactor[fid]
+            if (r >= 0 && !probe.moveSetsReal(move, r)) action(fid, r)
+        }
+    }
+
     fun forEachAffectedByReal(
         state: LocalSearchState,
         move: Move,
         realVar: Int,
         action: (factorId: Int, realVar: Int) -> Unit,
     ) {
-        if (!readsRealArr[realVar]) return
-        for (fid in state.projection.realOccurrences[realVar]) {
-            state.probe.checkWork()
-            val r = definedRealForFactor[fid]
-            if (r >= 0 && !state.probe.moveSetsReal(move, r)) action(fid, r)
-        }
+        if (readsReal(realVar)) visitRows(state.probe, move, state.projection.realOccurrences[realVar], action)
     }
 
     fun forEachAffected(
@@ -43,40 +51,14 @@ internal class RealLinearDefinitions private constructor(
         affected: IntArrayList?,
         action: (factorId: Int, realVar: Int) -> Unit,
     ) {
-        fun visitOccurrences(occurrences: IntArray) {
-            for (fid in occurrences) {
-                state.probe.checkWork()
-                val r = definedRealForFactor[fid]
-                if (r >= 0 && !state.probe.moveSetsReal(move, r)) action(fid, r)
-            }
-        }
-        fun visitPart(part: Move) {
-            state.probe.checkWork()
-            when (part) {
-                is Move.BoolFlip -> if (readsBoolArr[part.varId]) {
-                    visitOccurrences(state.projection.boolOccurrences[part.varId])
-                }
-                is Move.IntSet -> if (readsIntArr[part.varId]) {
-                    visitOccurrences(state.projection.intOccurrences[part.varId])
-                }
-                is Move.RealSet -> if (readsRealArr[part.varId]) {
-                    visitOccurrences(state.projection.realOccurrences[part.varId])
-                }
-                is Move.Compound -> for (sub in part.parts) visitPart(sub)
-            }
-        }
-        visitPart(move)
-        if (net != null && affected != null) {
-            for (position in 0 until affected.size) {
-                state.probe.checkWork()
-                val node = net.node(affected[position])
-                if (node.outIsBool) {
-                    if (readsBoolArr[node.out]) visitOccurrences(state.projection.boolOccurrences[node.out])
-                } else if (readsIntArr[node.out]) {
-                    visitOccurrences(state.projection.intOccurrences[node.out])
-                }
-            }
-        }
+        val probe = state.probe
+        val projection = state.projection
+        probe.forEachInput(
+            move, net, affected,
+            bool = { if (readsBool(it)) visitRows(probe, move, projection.boolOccurrences[it], action) },
+            int = { if (readsInt(it)) visitRows(probe, move, projection.intOccurrences[it], action) },
+            real = { forEachAffectedByReal(state, move, it, action) },
+        )
     }
 
     companion object {

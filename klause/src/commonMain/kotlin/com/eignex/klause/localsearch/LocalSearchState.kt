@@ -657,7 +657,7 @@ class LocalSearchState private constructor(
 
     internal fun cumulativeRepairFraction(): Double = probe.cumulativeRepairFraction()
 
-    internal fun elementPreservingMove(move: Move, eligibility: MoveSink): Move? {
+    internal fun elementPreservingMove(move: Move, eligibility: MoveSink): Move.Compound? {
         if (cost == 0L || probe.active || !probe.hasVariableElements) return null
         val repairs = evaluateMove(move, elementEligibility = eligibility).elementRepairs ?: return null
         if (repairs.isEmpty()) return null

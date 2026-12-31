@@ -234,11 +234,7 @@ internal class LocalSearchProbe(
             checkWork()
             if (marks.add(slot)) slots.add(slot)
         }
-        if (move is Move.Compound) {
-            for (part in move.parts) saveSlot(state.slotOf(part))
-        } else {
-            saveSlot(state.slotOf(move))
-        }
+        move.forEachPart { saveSlot(state.slotOf(it)) }
         val net = state.invariants
         val affected = state.probeDefinitions(move)
         if (net != null && affected != null) {
@@ -250,7 +246,7 @@ internal class LocalSearchProbe(
         val realOps = state.realOperators
         val realDefs = state.realDefinitions
         if (realOps != null) {
-            realOps.forEachAffected(this, move, net, affected) { realVar ->
+            realOps.forEachAffected(this, move, net, affected) { _, realVar ->
                 saveSlot(problem.numBoolVars + problem.numIntVars + realVar)
                 realDefs?.forEachAffectedByReal(state, move, realVar) { _, definedReal ->
                     saveSlot(problem.numBoolVars + problem.numIntVars + definedReal)

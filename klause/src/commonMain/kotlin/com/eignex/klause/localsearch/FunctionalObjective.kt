@@ -244,7 +244,14 @@ internal class FunctionalObjective internal constructor(
     override fun deltaIfApplied(assignment: Assignment, move: Move): Double {
         val moved = MutableIntLongMap()
         val flipped = IntHashSet()
-        collectMoves(move, moved, flipped)
+        move.forEachPart { part ->
+            when (part) {
+                is Move.IntSet -> moved.put(part.varId, part.newValue)
+                is Move.BoolFlip -> if (!flipped.remove(part.varId)) flipped.add(part.varId)
+                is Move.RealSet -> Unit
+                is Move.Compound -> error("Compound parts must be primitive")
+            }
+        }
         if (moved.isEmpty() && flipped.isEmpty()) return 0.0
         val cur = objValue({ id -> assignment.intValue(id) }, { id -> assignment.boolValue(id) })
         val nxt = objValue(
@@ -252,15 +259,5 @@ internal class FunctionalObjective internal constructor(
             { id -> if (id in flipped) !assignment.boolValue(id) else assignment.boolValue(id) },
         )
         return (nxt - cur).toDouble()
-    }
-
-    // Toggling nets out a bool var flipped an even number of times within a compound move.
-    private fun collectMoves(move: Move, moved: MutableIntLongMap, flipped: IntHashSet) {
-        when (move) {
-            is Move.IntSet -> moved.put(move.varId, move.newValue)
-            is Move.BoolFlip -> if (!flipped.remove(move.varId)) flipped.add(move.varId)
-            is Move.RealSet -> {}
-            is Move.Compound -> for (p in move.parts) collectMoves(p, moved, flipped)
-        }
     }
 }
