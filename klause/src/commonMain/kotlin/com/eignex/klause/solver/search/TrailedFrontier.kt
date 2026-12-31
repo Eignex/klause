@@ -24,6 +24,8 @@ internal class TrailedFrontier(private val session: SearchSession) {
         private var completedMask = 0L
         private var completedExtra: DynamicBits? = null
 
+        val alternativeCount: Int get() = if (preferredLiteral >= 0) 2 else decisions.size
+
         fun markCompleted(index: Int) {
             if (index < Long.SIZE_BITS) {
                 completedMask = completedMask or (1L shl index)
@@ -111,40 +113,25 @@ internal class TrailedFrontier(private val session: SearchSession) {
             val frame = frames[depth - 1]
             if (!fresh && session.decisionLevel > frame.level) session.popTo(frame.level)
             val preferred = frame.preferredLiteral
-            if (preferred >= 0) {
-                while (frame.next < 2) {
-                    before()?.let { return it }
-                    val level = session.decisionLevel
-                    val index = frame.next++
-                    val result = enterBool(frame, index, preferred xor index, level)
-                    when (result) {
-                        TrailAdvance.Cancelled -> frame.next--
-                        TrailAdvance.Expanded, TrailAdvance.Paused, TrailAdvance.Budget -> Unit
-                        TrailAdvance.Exhausted -> break
-                        null -> {
-                            if (depth == 0 || frames[depth - 1] !== frame) break
-                            continue
-                        }
-                    }
-                    return result
+            while (frame.next < frame.alternativeCount) {
+                before()?.let { return it }
+                val level = session.decisionLevel
+                val index = frame.next++
+                val result = if (preferred >= 0) {
+                    enterBool(frame, index, preferred xor index, level)
+                } else {
+                    enter(frame, index, frame.decisions[index], level)
                 }
-            } else {
-                while (frame.next < frame.decisions.size) {
-                    before()?.let { return it }
-                    val level = session.decisionLevel
-                    val index = frame.next++
-                    val result = enter(frame, index, frame.decisions[index], level)
-                    when (result) {
-                        TrailAdvance.Cancelled -> frame.next--
-                        TrailAdvance.Expanded, TrailAdvance.Paused, TrailAdvance.Budget -> Unit
-                        TrailAdvance.Exhausted -> break
-                        null -> {
-                            if (depth == 0 || frames[depth - 1] !== frame) break
-                            continue
-                        }
+                when (result) {
+                    TrailAdvance.Cancelled -> frame.next--
+                    TrailAdvance.Expanded, TrailAdvance.Paused, TrailAdvance.Budget -> Unit
+                    TrailAdvance.Exhausted -> break
+                    null -> {
+                        if (depth == 0 || frames[depth - 1] !== frame) break
+                        continue
                     }
-                    return result
                 }
+                return result
             }
             if (depth > 0 && frames[depth - 1] === frame) discardLast()
             if (fresh) break
