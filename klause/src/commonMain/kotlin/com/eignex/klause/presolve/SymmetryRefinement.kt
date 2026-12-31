@@ -329,10 +329,10 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
     var arcs = 0
         private set
 
-    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) {
-        for (v in factor.intVars) action(v)
-        for (v in factor.boolVars) action(nInt + v)
-        for (r in factor.variables.reals) action(discreteCount + r)
+    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) = with(factor.variables) {
+        for (v in ints) action(v)
+        for (v in boolVars) action(nInt + v)
+        for (r in reals) action(discreteCount + r)
     }
 
     private inline fun forEachVertexWithPortKey(factor: Factor, action: (vertex: Int, portKey: Long) -> Unit): Boolean {
