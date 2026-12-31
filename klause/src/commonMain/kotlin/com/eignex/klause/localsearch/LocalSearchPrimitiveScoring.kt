@@ -172,23 +172,23 @@ internal fun TabuFilter.filterSink(
     val n = sink.size
     if (tenure > 0) {
         val pickLimit = state.tuning.maxPickProbeWork
+        var canProbe = when (aspiration) {
+            AspirationCriterion.AllowAllWhenAllTabu -> false
+            AspirationCriterion.OrImproving -> true
+        }
         for (i in 0 until n) {
-            if (!state.tabu.isTabooAt(sink, i, tenure) ||
-                (!state.probe.shouldStopPick(pickLimit) && aspiration.admitsTabuAt(state, sink, i))
-            ) output.add(i)
+            if (state.tabu.isTabooAt(sink, i, tenure)) {
+                if (!canProbe) continue
+                canProbe = !state.probe.shouldStopPick(pickLimit)
+                if (!canProbe || !state.improves(sink.keyAt(i), sink.operandAt(i), sink.compoundOrNullAt(i))) continue
+            }
+            output.add(i)
         }
     }
     if (output.size == 0) {
         for (i in 0 until n) output.add(i)
     }
 }
-
-private fun AspirationCriterion.admitsTabuAt(state: LocalSearchState, sink: MoveSink, index: Int): Boolean =
-    when (this) {
-        AspirationCriterion.AllowAllWhenAllTabu -> false
-        AspirationCriterion.OrImproving ->
-            state.improves(sink.keyAt(index), sink.operandAt(index), sink.compoundOrNullAt(index))
-    }
 
 private fun LocalSearchState.improves(key: Long, operand: Long, move: Move?): Boolean {
     val delta = netDelta(key, operand, move)

@@ -193,7 +193,7 @@ class SourceDrivenStrategy(
         }
 
         collectMoves(state, cancellation, stalled)
-        return selectMove(state, stall, stalled)
+        return selectMove(state, stall)
     }
 
     private fun collectMoves(
@@ -259,18 +259,8 @@ class SourceDrivenStrategy(
         }
     }
 
-    private fun selectMove(
-        state: LocalSearchState,
-        stall: StallSchedule?,
-        stalled: Boolean,
-    ): Move? {
+    private fun selectMove(state: LocalSearchState, stall: StallSchedule?): Move? {
         tabu.filterSink(state, noiseSink, noiseAdmitted)
-        // While stalled, never let tabu starve the noise pool into a null pick (a restart that discards
-        // plateau progress): fall back to the unfiltered candidates so the search keeps walking the plateau.
-        if (noiseAdmitted.size == 0 && stalled) {
-            for (i in 0 until noiseSink.size) noiseAdmitted.add(i)
-        }
-        val noisePool = noiseAdmitted
         tabu.filterSink(state, scoreSink, scoreAdmitted)
         tabu.filterSink(state, alternativeSink, altAdmitted)
         val useFeasibleObjective = state.cost == 0L && (
@@ -279,11 +269,11 @@ class SourceDrivenStrategy(
                     state.shaping.feasibilityGated && state.shaping.objective != null)
             )
         extraScore.clear()
-        val preselected = preselectAlternatives(state, noisePool, useFeasibleObjective)
+        val preselected = preselectAlternatives(state, noiseAdmitted, useFeasibleObjective)
         // The noise schedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
         // noise-free rules ignore the level.
         val noiseSchedule = schedule.noise
-        val hasCandidates = noisePool.size > 0 || scoreAdmitted.size > 0 || extraScore.size > 0
+        val hasCandidates = noiseAdmitted.size > 0 || scoreAdmitted.size > 0 || extraScore.size > 0
         val effectiveAcceptance = when {
             state.cost == 0L && feasibleAcceptance != null -> feasibleAcceptance
 
@@ -295,7 +285,7 @@ class SourceDrivenStrategy(
             else -> acceptance
         }
         return chooseFromSinks(
-            state, effectiveAcceptance, noisePool, scoreAdmitted, extraScore, useFeasibleObjective,
+            state, effectiveAcceptance, noiseAdmitted, scoreAdmitted, extraScore, useFeasibleObjective,
             preselected?.first, preselected?.second ?: Double.POSITIVE_INFINITY,
         )
     }
