@@ -212,4 +212,195 @@ class CongruenceClosureComponentWatchTest {
         assertEquals(count, delivered)
         assertTrue(cc.areDisequal(pairs.last().first, pairs.last().second))
     }
+
+    @Test
+    fun `interrupted watch transfer with interleaved late registrations should propagate and retract cleanly`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val d = cc.addConstant()
+        val e = cc.addConstant()
+        val count = 192
+        val mergeAB = Lit.make(0, true)
+        val mergeBC = Lit.make(1, true)
+        val mergeBD = Lit.make(2, true)
+        val mergeAE = Lit.make(3, true)
+        val endWatchVar = count + 4
+        val lateBVar = count + 5
+        val lateAVar = count + 6
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeBC, b, c, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeBD, b, d, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeAE, a, e, reified = false))
+        repeat(count) { i ->
+            assertTrue(cc.addEqualityLiteral(Lit.make(i + 4, true), a, cc.addConstant()))
+        }
+        assertTrue(cc.addEqualityLiteral(Lit.make(endWatchVar, true), a, c))
+        var remaining = 80L
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 7))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(mergeAB)))
+        assertTrue(cc.areEqual(a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(lateBVar, true), b, d))
+        assertTrue(cc.addEqualityLiteral(Lit.make(lateAVar, true), a, e))
+        var result: ComponentResult = ComponentResult.Indeterminate
+        repeat(16) {
+            if (result is ComponentResult.Indeterminate) {
+                remaining = 80L
+                result = session.propagate()
+            }
+        }
+        assertIs<ComponentResult.Consistent>(result)
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBD)))
+        assertEquals(true, session.boolValue(lateBVar))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
+        assertEquals(true, session.boolValue(endWatchVar))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAE)))
+        assertEquals(true, session.boolValue(lateAVar))
+
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
+        assertEquals(null, session.boolValue(endWatchVar))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBD)))
+        assertEquals(true, session.boolValue(lateBVar))
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAE)))
+        assertEquals(true, session.boolValue(lateAVar))
+    }
+
+    @Test
+    fun `retracting a paused watch transfer after an interleaved registration should discard transferred prefix`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val d = cc.addConstant()
+        val count = 256
+        val mergeAB = Lit.make(0, true)
+        val mergeBC = Lit.make(1, true)
+        val mergeBD = Lit.make(2, true)
+        val firstWatchVar = 3
+        val lateWatchVar = count + 4
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeBC, b, c, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeBD, b, d, reified = false))
+        assertTrue(cc.addEqualityLiteral(Lit.make(firstWatchVar, true), a, c))
+        repeat(count) { i ->
+            assertTrue(cc.addEqualityLiteral(Lit.make(i + 4, true), a, cc.addConstant()))
+        }
+        var remaining = 80L
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 5))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(mergeAB)))
+        assertTrue(cc.areEqual(a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(lateWatchVar, true), b, d))
+        remaining = 80L
+        assertIs<ComponentResult.Indeterminate>(session.propagate())
+
+        session.popTo(0)
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
+        assertEquals(null, session.boolValue(firstWatchVar))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBD)))
+        assertEquals(true, session.boolValue(lateWatchVar))
+    }
+
+    @Test
+    fun `repeated merges into one survivor across levels should restore watches after partial and full retraction`() {
+        val cc = CongruenceClosureComponent()
+        val hub = cc.addConstant()
+        repeat(4) { assertTrue(cc.addUnconditionalEquality(hub, cc.addConstant())) }
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val d = cc.addConstant()
+        val x = cc.addConstant()
+        val y = cc.addConstant()
+        val z = cc.addConstant()
+        val w = cc.addConstant()
+        val mergeHubA = Lit.make(0, true)
+        val mergeHubB = Lit.make(1, true)
+        val mergeHubC = Lit.make(2, true)
+        val mergeHubD = Lit.make(3, true)
+        val mergeHubX = Lit.make(4, true)
+        val mergeHubY = Lit.make(5, true)
+        val mergeHubZ = Lit.make(6, true)
+        val mergeHubW = Lit.make(7, true)
+        val watchAX = 8
+        val watchBY = 9
+        val watchCZ = 10
+        val watchDW = 11
+        val mergeAX = Lit.make(12, true)
+        val mergeDW = Lit.make(13, true)
+        assertTrue(cc.addEqualityLiteral(mergeHubA, hub, a, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubB, hub, b, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubC, hub, c, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubD, hub, d, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubX, hub, x, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubY, hub, y, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubZ, hub, z, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeHubW, hub, w, reified = false))
+        assertTrue(cc.addEqualityLiteral(Lit.make(watchAX, true), a, x))
+        assertTrue(cc.addEqualityLiteral(Lit.make(watchBY, true), b, y))
+        assertTrue(cc.addEqualityLiteral(Lit.make(watchCZ, true), c, z))
+        assertTrue(cc.addEqualityLiteral(Lit.make(watchDW, true), d, w))
+        assertTrue(cc.addEqualityLiteral(mergeAX, a, x, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeDW, d, w, reified = false))
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(14))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeHubA)))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubB))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeHubC)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeHubX)))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubY))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubZ))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(watchAX))
+        assertEquals(true, session.boolValue(watchBY))
+        assertEquals(true, session.boolValue(watchCZ))
+
+        session.popTo(1)
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubD))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeHubZ)))
+        assertEquals(null, session.boolValue(watchCZ))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubX))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubY))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubW))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(watchAX))
+        assertEquals(true, session.boolValue(watchBY))
+        assertEquals(true, session.boolValue(watchDW))
+
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeHubX)))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubY))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubZ))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeHubW))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(null, session.boolValue(watchAX))
+        assertEquals(null, session.boolValue(watchBY))
+        assertEquals(null, session.boolValue(watchCZ))
+        assertEquals(null, session.boolValue(watchDW))
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAX)))
+        assertIs<ComponentResult.Consistent>(session.publish(mergeDW))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(watchAX))
+        assertEquals(true, session.boolValue(watchDW))
+    }
 }
