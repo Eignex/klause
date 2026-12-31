@@ -680,14 +680,8 @@ class DefinitionalSweep internal constructor(
             override val out: Int = node.out
             override val outIsBool: Boolean get() = false
             override val boolInputs: IntArray get() = emptyIntArray()
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-                val value = if (node is FunctionalObjective.Extreme) {
-                    node.extremum(assignment::intValue)
-                } else {
-                    node.compute { id -> assignment.intValue(id) }
-                }
-                return domains[out].clamp(value)
-            }
+            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long =
+                domains[out].clamp(node.compute(assignment::intValue))
         }
 
         /** `out ↔ ⋀ ins` or `out ↔ ⋁ ins` over polarity-encoded [Lit] literals. */

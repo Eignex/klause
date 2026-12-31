@@ -147,7 +147,7 @@ private class Residuals(size: Int) {
 private fun FunctionalObjective.Lin.residuals(
     state: LocalSearchState,
     goal: Long,
-    value: (Int) -> Long,
+    value: IntReader,
 ): Residuals? {
     var prefix = subExactOrNull(c, mulExactOrNull(outCoeff, goal) ?: return null) ?: return null
     val result = Residuals(ins.size)
@@ -206,15 +206,10 @@ internal class ExtremumEvaluation(private val net: InvariantNetwork) {
             touched.add(variable)
             evaluated.put(variable, value)
         }
-        fun read(variable: Int): Long {
+        val read = IntReader { variable ->
             state.checkScoringWork()
-            return evaluated.getOrDefault(variable, state.assignment.intValue(variable))
+            evaluated.getOrDefault(variable, state.assignment.intValue(variable))
         }
-        val reader = ::read
-
-        // Inline the lookup across wide extrema so their operand ids and values stay unboxed.
-        fun compute(definition: FunctionalObjective.Node): Long =
-            if (definition is FunctionalObjective.Extreme) definition.extremum(::read) else definition.compute(reader)
 
         // A proposed write may change an element index, so the current assignment cannot filter readers.
         val affected = net.affectedNodes(touched, noBooleans, null, traversal)
@@ -222,9 +217,9 @@ internal class ExtremumEvaluation(private val net: InvariantNetwork) {
             val writer = net.node(affected[position]) as? DefinitionalSweep.SweepNode.IntDef ?: continue
             if (state.assumptions.isFrozenInt(writer.out)) continue
             touched.add(writer.out)
-            evaluated.put(writer.out, state.rootDomains[writer.out].clamp(compute(writer.node)))
+            evaluated.put(writer.out, state.rootDomains[writer.out].clamp(writer.node.compute(read)))
         }
         val definition = net.intDefinition(output) ?: return false
-        return compute(definition) == target && read(output) == target
+        return definition.compute(read) == target && read(output) == target
     }
 }

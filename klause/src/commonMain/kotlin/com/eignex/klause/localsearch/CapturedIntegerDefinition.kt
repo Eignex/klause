@@ -15,7 +15,7 @@ internal class CapturedIntegerDefinition(
 ) : FunctionalObjective.Node {
     override val out: Int get() = hint.output
 
-    override fun compute(valOf: (Int) -> Long): Long {
+    override fun compute(valOf: IntReader): Long {
         val value = when (val source = hint) {
             is DefinitionHint.Abs -> return inputs[0].value(valOf).let {
                 if (it == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(it)

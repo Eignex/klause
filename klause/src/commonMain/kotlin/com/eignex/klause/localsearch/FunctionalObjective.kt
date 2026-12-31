@@ -23,6 +23,10 @@ import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 
+internal fun interface IntReader {
+    operator fun invoke(id: Int): Long
+}
+
 // Integer and Boolean definitions share a topological order and retain separate coordinate spaces.
 internal class FunctionalObjective internal constructor(
     // Each term is a cone var evaluated through definitions, or a bare int leaf.
@@ -52,7 +56,7 @@ internal class FunctionalObjective internal constructor(
 
     // A negative varId marks a literal constant.
     class Operand internal constructor(val varId: Int, val const: Long) {
-        inline fun value(valOf: (Int) -> Long): Long = if (varId >= 0) valOf(varId) else const
+        fun value(valOf: IntReader): Long = if (varId >= 0) valOf(varId) else const
         companion object {
             fun v(id: Int) = Operand(id, 0L)
             fun c(value: Long) = Operand(-1, value)
@@ -61,15 +65,13 @@ internal class FunctionalObjective internal constructor(
 
     sealed interface Node {
         val out: Int
-        fun compute(valOf: (Int) -> Long): Long
+        fun compute(valOf: IntReader): Long
     }
     class Abs(override val out: Int, val a: Operand) : Node {
-        override fun compute(valOf: (Int) -> Long): Long = abs(a.value(valOf))
+        override fun compute(valOf: IntReader): Long = abs(a.value(valOf))
     }
     class Extreme(override val out: Int, val ins: Array<Operand>, val max: Boolean) : Node {
-        override fun compute(valOf: (Int) -> Long): Long = extremum(valOf)
-
-        inline fun extremum(valOf: (Int) -> Long): Long {
+        override fun compute(valOf: IntReader): Long {
             var acc = ins[0].value(valOf)
             for (k in 1 until ins.size) {
                 val v = ins[k].value(valOf)
@@ -79,19 +81,19 @@ internal class FunctionalObjective internal constructor(
         }
     }
     class Power(override val out: Int, val base: Operand, val exponent: Int) : Node {
-        override fun compute(valOf: (Int) -> Long): Long = saturatedIntegerPower(base.value(valOf), exponent)
+        override fun compute(valOf: IntReader): Long = saturatedIntegerPower(base.value(valOf), exponent)
     }
     class Times(override val out: Int, val a: Operand, val b: Operand) : Node {
-        override fun compute(valOf: (Int) -> Long): Long = a.value(valOf) * b.value(valOf)
+        override fun compute(valOf: IntReader): Long = a.value(valOf) * b.value(valOf)
     }
     class Plus(override val out: Int, val a: Operand, val b: Operand) : Node {
-        override fun compute(valOf: (Int) -> Long): Long = a.value(valOf) + b.value(valOf)
+        override fun compute(valOf: IntReader): Long = a.value(valOf) + b.value(valOf)
     }
 
     // `outCoeff·out + Σ coeffs(k)·ins(k) = c`; the compiler guarantees the quotient is integral.
     class Lin(override val out: Int, val outCoeff: Long, val coeffs: LongArray, val ins: Array<Operand>, val c: Long) :
         Node {
-        override fun compute(valOf: (Int) -> Long): Long {
+        override fun compute(valOf: IntReader): Long {
             var rhs = c
             for (k in ins.indices) rhs -= coeffs[k] * ins[k].value(valOf)
             return rhs / outCoeff
