@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.scheduling
 
+import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.lastTime
 import com.eignex.klause.factor.scheduling.startReaching
@@ -36,20 +37,13 @@ import com.eignex.util.numbers.subExact
 // starts, an edge-finding bound the set that must precede the task and the subset that sets the bound, an
 // energetic bound the tasks inside its window, a height bound the compulsory parts stacked on its peak.
 // Bounds are cited only as far as the deduction needs them, and each failure records its own reason.
-internal class CumulativePropagator(
-    intVars: IntArray,
-    starts: IntArray,
-    durations: LongArray,
-    resources: LongArray,
-    private val capacity: Long,
-    presents: IntArray,
-    durationVars: IntArray,
-    resourceVars: IntArray,
-    private val capacityVar: Int,
-    n: Int,
-    private val unarySubset: HighDemandUnarySubset? = null,
-) : TaskPropagator(intVars, starts, durations, presents, durationVars, n, resources, resourceVars),
-    InterruptiblePropagator {
+internal class CumulativePropagator(factor: Cumulative) : TaskPropagator(
+    factor.intVars, factor.starts, factor.durations, factor.presents, factor.durationVars, factor.n,
+    factor.resources, factor.resourceVars,
+), InterruptiblePropagator {
+    private val capacity = factor.capacity
+    private val capacityVar = factor.capacityVar
+    private val unarySubset = factor.highDemandUnarySubset()
 
     override fun explain(
         state: PropagationState,

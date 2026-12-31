@@ -25,29 +25,28 @@ private inline fun forEachStartShift(
     }
 }
 
-// Overage change of adding [load] to every slot of the times `[from, to)`, without applying it.
-private fun simulateLoad(ls: CumulativeLsState, from: Long, to: Long, load: Long): Long {
-    val cap = ls.cap
-    val usage = ls.usage
+private inline fun CumulativeLsState.loadDelta(
+    from: Long,
+    to: Long,
+    load: Long,
+    update: (slot: Int, value: Long) -> Unit,
+): Long {
+    val capacity = cap
     var delta = 0L
-    for (t in ls.slot(from) until ls.slot(to)) {
-        val u = usage[t]
-        delta += max(0L, u + load - cap) - max(0L, u - cap)
+    for (t in slot(from) until slot(to)) {
+        val old = usage[t]
+        val new = old + load
+        update(t, new)
+        delta += max(0L, new - capacity) - max(0L, old - capacity)
     }
     return delta
 }
 
+private fun simulateLoad(ls: CumulativeLsState, from: Long, to: Long, load: Long): Long =
+    ls.loadDelta(from, to, load) { _, _ -> }
+
 private fun applyLoad(ls: CumulativeLsState, from: Long, to: Long, load: Long) {
-    val cap = ls.cap
-    val usage = ls.usage
-    var delta = 0L
-    for (t in ls.slot(from) until ls.slot(to)) {
-        val u = usage[t]
-        val nu = u + load
-        usage[t] = nu
-        delta += max(0L, nu - cap) - max(0L, u - cap)
-    }
-    ls.overage += delta
+    ls.overage += ls.loadDelta(from, to, load) { t, value -> ls.usage[t] = value }
 }
 
 private fun CumulativeLsState.slot(time: Long): Int = (time - tLow).coerceIn(0L, usage.size.toLong()).toInt()
@@ -97,13 +96,15 @@ fun applyCumulativeResDelta(ls: CumulativeLsState, s: Long, d: Long, oldR: Long,
     if (d > 0 && oldR != newR) applyLoad(ls, s, s + d, newR - oldR)
 }
 
-/** Overage Δ when capacity changes; full O(horizon) rescan. */
-fun cumulativeCapacityDelta(ls: CumulativeLsState, newCap: Long): Long {
-    if (newCap == ls.cap) return 0
-    var newOv = 0L
-    for (u in ls.usage) if (u > newCap) newOv += u - newCap
-    return newOv - ls.overage
+internal fun cumulativeOverage(usage: LongArray, cap: Long): Long {
+    var overage = 0L
+    for (u in usage) if (u > cap) overage += u - cap
+    return overage
 }
+
+/** Overage Δ when capacity changes; full O(horizon) rescan. */
+fun cumulativeCapacityDelta(ls: CumulativeLsState, newCap: Long): Long =
+    if (newCap == ls.cap) 0L else cumulativeOverage(ls.usage, newCap) - ls.overage
 
 /** Applies a capacity change to [newCap] in place; rescans the usage array to recompute overage. */
 fun applyCumulativeCapacityDelta(ls: CumulativeLsState, newCap: Long) {
