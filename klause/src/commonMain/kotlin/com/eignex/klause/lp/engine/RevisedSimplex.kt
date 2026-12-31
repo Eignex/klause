@@ -1455,6 +1455,29 @@ internal class RevisedSimplex(
         if (failure != null) throw failure
     }
 
+    private fun restoreScaledView(savedNumerical: LpScalingView, savedMatrix: SimplexMatrixView) {
+        val failure = basisLifecycle.retire()
+        numerical = savedNumerical.withFallbacks(numerical.metrics.fallbacks)
+        columns = savedMatrix.columns
+        colPtr = savedMatrix.colPtr
+        rowIdx = savedMatrix.rowIdx
+        colVal = savedMatrix.colVal
+        rowPtr = savedMatrix.rowPtr
+        rowCols = savedMatrix.rowCols
+        rowVals = savedMatrix.rowVals
+        rowMaxAbs = savedMatrix.rowMaxAbs
+        maxColNnz = savedMatrix.maxColNnz
+        refactorPolicy = RefactorPolicy(refactorPolicyConfig)
+        artificialBounds.clear()
+        costPerturbation.clear()
+        invalidateBasisDependentState()
+        if (failure != null) throw failure
+    }
+
+    private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = allowUnscaledFallback): Boolean =
+        allowFallback && numerical.applied && numerical.unscaledFallbackSafe &&
+            !solveControl.restartsExhausted(progress)
+
     private fun replaceModel(next: LpModel) {
         dualBoundPresence.adopt(model, next)
         model = next
@@ -1640,17 +1663,25 @@ internal class RevisedSimplex(
         continuationAvailable = true
         numericalFailure = false
         val candidate = block(reset)
-        if (candidate == null && allowUnscaledFallback && numerical.applied &&
-            infeasibleRay == null && numericalFailure && resourcesRemain(progress) &&
-            !solveControl.restartsExhausted(progress)
+        if (candidate == null && canRetryUnscaled(progress, allowUnscaledFallback) &&
+            infeasibleRay == null && numericalFailure && resourcesRemain(progress)
         ) {
+            val persistent = model.exactState != null
+            val savedNumerical = if (persistent) numerical else null
+            val savedMatrix = if (persistent) matrixView() else null
             installUnscaledFallback(model)
             progress.dualStallPressure = 0
             progress.dualEpochSteps = 0L
             progress.dualEscalations = 0
             progress.dualNumericalRecoveryTried = false
             progress.primalDegenerate = 0
-            return numericalSolve(progress, block, false, reset = false)
+            val retry = numericalSolve(progress, block, false, reset = false)
+            if (savedNumerical != null && savedMatrix != null && retry == null && !basisLifecycle.kept &&
+                infeasibleRay == null && floatRecession == null && stoppedContinuationBasis == null
+            ) {
+                restoreScaledView(savedNumerical, savedMatrix)
+            }
+            return retry
         }
         val result = if (model.exactState != null && cancellation()) {
             observations.termination = LpFloatTermination.CANCELLED
@@ -2113,10 +2144,20 @@ internal class RevisedSimplex(
             return CoreStepOutcome.Done(result)
         }
         if (!residualChecked) recordSourceResiduals(beta, result.duals)
-        val primalBad = !observations.sourcePrimalResidual.isFinite() ||
-            observations.sourcePrimalResidual > feasibilityTolerance
-        val boundBad = !observations.sourceBoundViolation.isFinite() ||
-            observations.sourceBoundViolation > feasibilityTolerance
+        val primalResidual = if (numerical.applied) {
+            observations.scaledPrimalResidual
+        } else {
+            observations.sourcePrimalResidual
+        }
+        val boundViolation = if (numerical.applied) {
+            observations.scaledBoundViolation
+        } else {
+            observations.sourceBoundViolation
+        }
+        val primalBad = !observations.sourcePrimalResidual.isFinite() || !primalResidual.isFinite() ||
+            primalResidual > feasibilityTolerance
+        val boundBad = !observations.sourceBoundViolation.isFinite() || !boundViolation.isFinite() ||
+            boundViolation > feasibilityTolerance
         if (!primalBad && !boundBad) {
             retainOptimalResult(result, enforced, residualsChecked = true)
             return CoreStepOutcome.Done(result)
@@ -2247,7 +2288,8 @@ internal class RevisedSimplex(
         var violation = 0.0
         if (model.hasFiniteLower(col)) violation = maxOf(violation, model.lowerD(col) - sourceValue)
         if (model.hasFiniteUpper(col)) violation = maxOf(violation, sourceValue - model.upperD(col))
-        return if (violation > feasibilityTolerance) -1.0 else violation
+        val effective = if (numerical.applied) numerical.scaleColumnResidual(col, violation) else violation
+        return if (!effective.isFinite() || effective > feasibilityTolerance) -1.0 else violation
     }
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod")
@@ -2718,14 +2760,28 @@ internal class RevisedSimplex(
             }
         }
         for (i in 0 until m) residual[i] += values[n + i]
-        observations.sourcePrimalResidual = residual.maxOfOrNull { abs(it) } ?: 0.0
+        var maxSourceResidual = 0.0
+        var maxScaledResidual = 0.0
+        for (i in 0 until m) {
+            maxSourceResidual = maxOf(maxSourceResidual, abs(residual[i]))
+            maxScaledResidual = maxOf(maxScaledResidual, abs(numerical.scaleRowResidual(i, residual[i])))
+        }
+        observations.sourcePrimalResidual = maxSourceResidual
+        observations.scaledPrimalResidual = maxScaledResidual
 
         var boundViolation = 0.0
+        var scaledBoundViolation = 0.0
         for (j in 0 until numVars) {
-            if (model.hasFiniteLower(j)) boundViolation = maxOf(boundViolation, model.lowerD(j) - values[j])
-            if (model.hasFiniteUpper(j)) boundViolation = maxOf(boundViolation, values[j] - model.upperD(j))
+            var columnViolation = 0.0
+            if (model.hasFiniteLower(j)) columnViolation = maxOf(columnViolation, model.lowerD(j) - values[j])
+            if (model.hasFiniteUpper(j)) columnViolation = maxOf(columnViolation, values[j] - model.upperD(j))
+            if (columnViolation > 0.0 || !columnViolation.isFinite()) {
+                boundViolation = maxOf(boundViolation, columnViolation)
+                scaledBoundViolation = maxOf(scaledBoundViolation, numerical.scaleColumnResidual(j, columnViolation))
+            }
         }
         observations.sourceBoundViolation = maxOf(0.0, boundViolation)
+        observations.scaledBoundViolation = maxOf(0.0, scaledBoundViolation)
 
         var dualResidual = 0.0
         for (v in basicVar) {
@@ -2741,7 +2797,10 @@ internal class RevisedSimplex(
         observations.sourceBasicDualResidual = dualResidual
         if (numerical.applied &&
             (!observations.sourcePrimalResidual.isFinite() ||
-                !observations.sourceBoundViolation.isFinite() || !dualResidual.isFinite())
+                !observations.sourceBoundViolation.isFinite() ||
+                !observations.scaledPrimalResidual.isFinite() ||
+                !observations.scaledBoundViolation.isFinite() ||
+                !dualResidual.isFinite())
         ) {
             throw LpScalingArithmeticException()
         }
@@ -3086,10 +3145,8 @@ internal class RevisedSimplex(
     // ratio test passes crossings that leave a negative slope. FAILED with w > 0 is only an infeasibility candidate.
     private suspend fun primalPhase1(progress: SolveProgress): IterationResult =
         profiled(SimplexProfilePhase.FEASIBILITY_REPAIR) {
-            val canRetryUnscaled = allowUnscaledFallback && numerical.applied &&
-                !solveControl.restartsExhausted(progress)
             when (primalPhases.repair(
-                model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled,
+                model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled(progress),
             )) {
                 PrimalPhaseResult.COMPLETE -> IterationResult.CONTINUE
                 PrimalPhaseResult.RESTART -> IterationResult.RESTART
@@ -3137,7 +3194,7 @@ internal class RevisedSimplex(
                 is CoreStepOutcome.Done -> return step.result
                 is CoreStepOutcome.Restart -> {
                     if (!beginRestart(progress)) return stopped(requireNotNull(observations.termination))
-                    if (allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress) &&
+                    if (canRetryUnscaled(progress) &&
                         tuning.perturbationMaxRounds > 0 &&
                         progress.restarts >= 3 * (tuning.perturbationMaxRounds + 1)
                     ) {
@@ -3208,7 +3265,7 @@ internal class RevisedSimplex(
         }
         return when (primalPhases.optimize(
             model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
-            canRetryUnscaled = allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress),
+            canRetryUnscaled = canRetryUnscaled(progress),
         )) {
             PrimalPhaseResult.COMPLETE -> if ((model.exactState == null || numericalMode) && !primalFeasible(beta)) {
                 numericalFailure = true

@@ -269,4 +269,52 @@ class RevisedSimplexRecoveryTest {
             assertTrue(verifyExactBasis(childModel, second.basis).complementary)
         }
     }
+
+    @Test
+    fun `numerical failure on extreme matrix preserves equilibration instead of unscaled fallback`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+            val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+            val z = addRealVar(0.0, 1.0, cost = 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.EQ, 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0 + 1e-8, 1.0), Relation.EQ, 2.0)
+            addRealRow(intArrayOf(z), doubleArrayOf(1e15), Relation.LE, 1e15)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(numericalMode = true),
+            numericalMode = true,
+        ).use { solver ->
+            assertNull(solver.solve())
+
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertTrue(solver.scalingMetrics.applied)
+            assertEquals(0, solver.scalingMetrics.fallbacks)
+        }
+    }
+
+    @Test
+    fun `failed unscaled retry on persistent solver restores equilibration for subsequent solves`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+            val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+            val z = addRealVar(0.0, 1.0, cost = 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.EQ, 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0 + 1e-8, 1.0), Relation.EQ, 2.0)
+            addRealRow(intArrayOf(z), doubleArrayOf(1e6), Relation.LE, 1e6)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(numericalMode = true),
+            numericalMode = true,
+        ).use { solver ->
+            assertNull(solver.solve())
+
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertTrue(solver.scalingMetrics.applied)
+            assertEquals(1, solver.scalingMetrics.fallbacks)
+        }
+    }
 }
