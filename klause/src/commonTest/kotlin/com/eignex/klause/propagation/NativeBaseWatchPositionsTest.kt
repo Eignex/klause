@@ -16,10 +16,8 @@ class NativeBaseWatchPositionsTest {
         positions.move(63, 0, 260, 259)
         positions.move(65, 1, 260, 258)
 
-        assertEquals(listOf(259, 1, 0, 258), listOf(
-            positions[63, 0, 260], positions[63, 1, 260],
-            positions[65, 0, 260], positions[65, 1, 260],
-        ))
+        assertEquals(259 to 1, positions.read(63, 260) { a, b -> a to b })
+        assertEquals(0 to 258, positions.read(65, 260) { a, b -> a to b })
     }
 
     @Test
@@ -32,10 +30,8 @@ class NativeBaseWatchPositionsTest {
         positions.move(0, 0, 8, 7)
 
         assertTrue(copyWork > 0L)
-        assertEquals(listOf(7, 5, 0, 1, 6, 1), listOf(
-            positions[0, 0, 8], positions[0, 1, 8],
-            positions[255, 0, 8], positions[255, 1, 8],
-            positions[256, 0, 8], positions[256, 1, 8],
-        ))
+        assertEquals(7 to 5, positions.read(0, 8) { a, b -> a to b })
+        assertEquals(0 to 1, positions.read(255, 8) { a, b -> a to b })
+        assertEquals(6 to 1, positions.read(256, 8) { a, b -> a to b })
     }
 }

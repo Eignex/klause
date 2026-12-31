@@ -19,13 +19,13 @@ internal class NativeBaseWatchPositions private constructor(
         builder.factors.size, builder.wideRows, builder.wideStarts, IntArray(2 * builder.count),
     )
 
-    operator fun get(handle: Int, slot: Int, length: Int): Int {
-        val delta = if (length <= PACKED_LIMIT) {
-            val packed = contiguous?.get(handle) ?: checkNotNull(packedPages)[handle]
-            (packed.toInt() ushr (4 * slot)) and 15
-        } else wide[wideOffset(handle) + slot]
-        // A zero-initialized row watches the first two literals.
-        return delta xor slot
+    // A zero-initialized row watches the first two literals.
+    inline fun <T> read(handle: Int, length: Int, use: (Int, Int) -> T): T = if (length <= PACKED_LIMIT) {
+        val packed = (contiguous?.get(handle) ?: checkNotNull(packedPages)[handle]).toInt()
+        use(packed and 15, ((packed ushr 4) and 15) xor 1)
+    } else {
+        val offset = wideOffset(handle)
+        use(wide[offset], wide[offset + 1] xor 1)
     }
 
     fun move(handle: Int, slot: Int, length: Int, position: Int): Long {

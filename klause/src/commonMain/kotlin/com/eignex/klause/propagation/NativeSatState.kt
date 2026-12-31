@@ -134,9 +134,10 @@ internal class NativeSatState(
         val retired = retiredRootSources ?: IntHashSet().also { retiredRootSources = it }
         retired.add(factor)
         val literals = (baseFactors[factor] as Clause).literals
-        if (literals.size < 2) return
-        watches.markRootSourceRetired(literals[watchPos[factor, 0, literals.size]])
-        watches.markRootSourceRetired(literals[watchPos[factor, 1, literals.size]])
+        if (literals.size >= 2) watchPos.read(factor, literals.size) { first, second ->
+            watches.markRootSourceRetired(literals[first])
+            watches.markRootSourceRetired(literals[second])
+        }
     }
 
     private var initialized = false
@@ -1191,20 +1192,19 @@ internal class NativeSatState(
                 }
                 val h = raw
                 val lits: IntArray
-                val litStart: Int
+                var litStart = 0
                 val len: Int
-                val learnedRow: IntArray?
-                val rowOffset: Int
-                val i0: Int
-                val i1: Int
+                var learnedRow: IntArray? = null
+                var rowOffset = 0
+                var i0 = 0
+                var i1 = 0
                 if (h < baseCount) {
                     lits = baseRow ?: baseLitsOf(h)
-                    litStart = 0
                     len = lits.size
-                    learnedRow = null
-                    rowOffset = 0
-                    i0 = watchPos[h, 0, len]
-                    i1 = watchPos[h, 1, len]
+                    watchPos.read(h, len) { first, second ->
+                        i0 = first
+                        i1 = second
+                    }
                 } else {
                     val learnedIdx = h - baseCount
                     val page = learnedPayloads.pageFor(learnedIdx)
