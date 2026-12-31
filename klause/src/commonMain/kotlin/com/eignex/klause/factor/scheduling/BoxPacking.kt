@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -25,7 +26,8 @@ internal class BoxPacking(
     override fun remap(mapping: VarRemap): Factor =
         BoxPacking(dimensions, mapping.ints(origins), mapping.ints(lengths), nonStrict)
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.int(dimensions)
         sink.bool(nonStrict)
         sink.intVars(origins)

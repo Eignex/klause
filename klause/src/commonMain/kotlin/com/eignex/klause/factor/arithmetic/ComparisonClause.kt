@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -33,7 +34,8 @@ class ComparisonClause(val vars: IntArray, val ops: Array<LinearOp>, val consts:
 
     override fun remap(mapping: VarRemap): Factor = ComparisonClause(mapping.ints(vars), ops, consts)
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         // Positional per-literal payload: a rewrite through remap keeps the literal order, so the
         // materialised key and the remapped hash stay in lockstep without a canonical sort.
         for (i in vars.indices) {

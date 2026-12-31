@@ -44,9 +44,11 @@ internal fun LinearSourceExtension.AbsoluteSum.signs(
         if (stop.stoppedAfter()) return null
         val column = operands[index]
         val band = source.variableValues[column].numericalDeclarationBand(tolerance, column in source.binaryColumns)
+        val bandLower = band.lower
+        val bandUpper = band.upper
         when {
-            band.lower != null && band.lower >= SemanticRational.ZERO -> 1
-            band.upper != null && band.upper <= SemanticRational.ZERO -> -1
+            bandLower != null && bandLower >= SemanticRational.ZERO -> 1
+            bandUpper != null && bandUpper <= SemanticRational.ZERO -> -1
             else -> 0
         }
     }

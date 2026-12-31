@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.OptionalFactor
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Factor
@@ -124,7 +125,8 @@ class Cumulative(
     }
 
     // Position-faithful: task i is identified by index, so every array keeps its order.
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.long(capacity)
         sink.intVarOrSelf(capacityVar)
         sink.constLongs(durations)

@@ -26,6 +26,7 @@ plugins {
 
 // Published com.eignex:klause-* library modules, in dependency order.
 val publishedLibraryModules = listOf(
+    ":klause-core",
     ":klause",
 )
 
@@ -124,7 +125,7 @@ allprojects {
     configurations.matching {
         it.name == "commonMainApi" || it.name == "commonMainImplementation" || it.name == "implementation"
     }.all {
-        val pins = if (name == "commonMainApi") utilPins else skemaPins + kumulantPins + utilPins
+        val pins = if (name == "commonMainApi") utilPins + kumulantPins else skemaPins + kumulantPins + utilPins
         for ((module, pinned) in pins) {
             targetProject.dependencies.constraints.add(name, "com.eignex:$module:$pinned") {
                 version { strictly(pinned) }

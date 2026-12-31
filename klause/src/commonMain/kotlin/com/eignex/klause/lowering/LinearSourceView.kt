@@ -147,8 +147,10 @@ internal fun lowerLinearSource(
         if (!binaryTolerance) return GuardChannelKind.BOTH
         val variable = source.variableValues[column]
         val trigger = if (whenOne) BigFraction.ONE else BigFraction.ZERO
-        if (variable.lower != null && variable.lower.fraction() >= trigger) return GuardChannelKind.UPPER_ONLY
-        if (variable.upper != null && variable.upper.fraction() <= trigger) return GuardChannelKind.LOWER_ONLY
+        val varLower = variable.lower
+        val varUpper = variable.upper
+        if (varLower != null && varLower.fraction() >= trigger) return GuardChannelKind.UPPER_ONLY
+        if (varUpper != null && varUpper.fraction() <= trigger) return GuardChannelKind.LOWER_ONLY
         return GuardChannelKind.BOTH
     }
     val nonBinaryGuards = LinkedHashMap<Pair<Int, Boolean>, GuardChannelKind>()
@@ -208,8 +210,10 @@ internal fun lowerLinearSource(
         if (stop.stoppedAfter()) return null
         val reference = columns[index]
         if (Term.isBool(reference)) {
+            val varLower = variable.lower
+            val varUpper = variable.upper
             fun excludes(value: SemanticRational): Boolean =
-                (variable.lower != null && variable.lower > value) || (variable.upper != null && variable.upper < value)
+                (varLower != null && varLower > value) || (varUpper != null && varUpper < value)
             val lit = Term.lit(reference)
             if (excludes(SemanticRational.ZERO)) factors += Clause(intArrayOf(lit))
             if (excludes(SemanticRational.ONE)) factors += Clause(intArrayOf(Lit.negate(lit)))
@@ -333,11 +337,11 @@ internal fun lowerLinearSource(
         } else {
             emitReal { variables, coefficients -> realRow(variables, coefficients, relation, projected(bound)) }
         }
-        if (original.lower != null && original.lower == original.upper) {
-            add(original.lower, LinearOp.EQ)
-        } else if (original.lower != null && original.upper != null) {
-            val lo = original.lower
-            val hi = original.upper
+        val lo = original.lower
+        val hi = original.upper
+        if (lo != null && lo == hi) {
+            add(lo, LinearOp.EQ)
+        } else if (lo != null && hi != null) {
             if (exactRow) {
                 emitExact { refs, coefficients, reification, activatorLit ->
                     buildExactIntervalRow(

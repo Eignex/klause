@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
@@ -25,7 +26,8 @@ class Xor(
         require(targetParity == 0 || targetParity == 1) { "targetParity must be 0 or 1" }
     }
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.int(targetParity)
         sink.sortedBoolLits(literals)
     }

@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.circuit
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -41,7 +42,8 @@ class Circuit(
     override fun remap(mapping: VarRemap): Factor = Circuit(mapping.ints(succ), subcircuit)
 
     // Position-faithful over `succ`, and keyed by `subcircuit`.
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.bool(subcircuit)
         sink.intVars(succ)
     }

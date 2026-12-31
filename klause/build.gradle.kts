@@ -17,13 +17,12 @@ val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            api("com.eignex:util:0.0.1-ci.52926816227.1-20261231.075410-1")
+            api(project(":klause-core"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {
                 version { strictly(skemaPin) }
             }
-            implementation("com.eignex:kumulant:0.3.4-ci.50669543317.1-20261220.192743-1")
         }
         commonTest.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
