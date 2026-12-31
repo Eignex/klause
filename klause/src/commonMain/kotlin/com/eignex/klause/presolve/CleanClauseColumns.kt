@@ -28,7 +28,6 @@ internal class CleanClauseScanState {
     internal val clauseSlots = IntArrayList()
     internal var clauseSlotsArray: IntArray = EMPTY_SLOTS
 
-    internal var maxClauseSize: Int = 0
     internal var nextSlot: Int = 0
     internal var nextPinVar: Int = 0
     internal var nextPinOccIdx: Int = 0
@@ -76,7 +75,6 @@ internal class CleanClauseScanState {
         eligible = BooleanArray(0)
         clauseSlots.clear()
         clauseSlotsArray = EMPTY_SLOTS
-        maxClauseSize = 0
         nextSlot = 0
         nextPinVar = 0
         nextPinOccIdx = 0
@@ -123,7 +121,7 @@ internal fun PresolveMatrix.cleanClauseColumns(
     while (state.nextSlot < state.slotCount) {
         val slot = state.nextSlot
         control.charge(workWeight)
-        if (isLive(slot) && visitClauseScopeSlot(slot, nb, eligible, state, control)) {
+        if (isLive(slot) && visitClauseScopeSlot(slot, nb, eligible, state.clauseSlots, control)) {
             changed = true
         }
         state.nextSlot = slot + 1
@@ -154,7 +152,7 @@ private fun PresolveMatrix.visitClauseScopeSlot(
     slot: Int,
     nb: Int,
     eligible: BooleanArray,
-    state: CleanClauseScanState,
+    clauseSlots: IntArrayList,
     control: ExecutionControl,
 ): Boolean {
     val row = rowOrNull(slot)
@@ -180,8 +178,7 @@ private fun PresolveMatrix.visitClauseScopeSlot(
         tombstone(slot, control)
         return true
     }
-    state.maxClauseSize = maxOf(state.maxClauseSize, factor.literals.size)
-    state.clauseSlots.add(slot)
+    clauseSlots.add(slot)
     return false
 }
 

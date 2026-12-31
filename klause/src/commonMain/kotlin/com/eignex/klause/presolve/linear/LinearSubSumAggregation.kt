@@ -4,11 +4,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.CandidateSweep
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
-import com.eignex.klause.presolve.MatrixExecution
 import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixReadBatch
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.MatrixWorkers
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.SweepResume
 import com.eignex.klause.util.ExecutionControl
@@ -24,8 +22,6 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExact
-import com.eignex.util.numbers.saturatedAdd
-import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 
@@ -226,11 +222,6 @@ internal object LinearSubSumAggregation {
         var stopped = false
             private set
 
-        // Worker visits are already charged. Include them only in the cadence of the next serial poll.
-        fun advance(visited: Long) {
-            visits += visited
-        }
-
         fun visit(): Boolean {
             if (stopped) return false
             if ((visits and SUB_SUM_CANCEL_POLL_MASK) == 0L && cancellation()) {
@@ -336,7 +327,6 @@ internal object LinearSubSumAggregation {
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
         resume: SparsifyResume = SparsifyResume(),
-        execution: MatrixExecution? = null,
     ): MatrixPassResult {
         matrix.resultWithoutPass(cursor, control, empty = matrix.numIntVars < 1, resuming = resume.hasPending)
             ?.let { return it }
@@ -360,13 +350,10 @@ internal object LinearSubSumAggregation {
         }
 
         val sweep = resume.begin(matrix, ints = true) { cheapestFirst(resume.estimates) { resume.equalities[it] } }
-        fun visit(workers: MatrixWorkers?): Boolean {
-            val batch = MatrixReadBatch(matrix, workers)
-            return sweep.visitAll { premiseSlot ->
-                visitSparsifyPremise(matrix, batch, control, work, resume, premiseSlot, maxScale, sweep)
-            }
+        val batch = MatrixReadBatch(matrix)
+        val completed = sweep.visitAll { premiseSlot ->
+            visitSparsifyPremise(matrix, batch, control, work, resume, premiseSlot, maxScale, sweep)
         }
-        val completed = execution?.run(control, matrix.tuning, matrix.liveRowCount, ::visit) ?: visit(null)
         // A refuted matrix leaves nothing to resume.
         val done = completed || matrix.infeasible
         val result = resume.end(matrix, cursor, sweep, done)
@@ -578,55 +565,6 @@ internal object LinearSubSumAggregation {
         sweep: CandidateSweep,
     ): Boolean {
         val scratch = resume.target
-        fun replace(slot: Int, replacement: MatrixRow) {
-            matrix.replaceRow(
-                slot, replacement, foldSingleVar = replacement.size == 0, control = ExecutionControl.Never,
-            )
-            resume.rewritten.add(slot)
-            resume.retained.add(premiseSlot)
-            sweep.markChanged()
-        }
-
-        // Candidate collection deduplicates targets and excludes the premise. Rewriting one target
-        // cannot change the coefficients or numerical semantics read for any other target.
-        val workers = batch.workers
-        val candidates = resume.candidates
-        val pivots = resume.pivots
-        while (workers != null && scratch.activeTargetSlot < 0 && resume.candIdx < candidates.size) {
-            val start = resume.candIdx
-            val end = workers.prefix(start, candidates.size) { i ->
-                val size = matrix.rowOrNull(candidates[i])?.size?.toLong() ?: return@prefix Long.MAX_VALUE
-                // Magnitude and ratio scans, then at most one full merge per shared term.
-                val merge = size + eqRow.size + 2
-                saturatedAdd(size * 2, saturatedMul(minOf(size, eqRow.size.toLong()), merge))
-            }
-            if (end == start) break
-            val proposals = arrayOfNulls<MatrixRow>(end - start)
-            val complete = batch.analyze(start, end) { _, from, limit, meter ->
-                val local = SparsifyTarget()
-                val visits = Work(meter)
-                for (i in from until limit) {
-                    val slot = candidates[i]
-                    val row = checkNotNull(batch.integerRow(slot))
-                    meter.rows++
-                    local.begin(slot, row)
-                    proposals[i - start] = batch.processSparsifyTarget(
-                        local, pivots, eqRow, eqMag, row, maxScale, visits,
-                    )
-                    if (visits.stopped) break
-                }
-            }
-            if (!complete) return false
-            work.advance(workers.lastWork)
-            while (resume.candIdx < end) {
-                if (matrix.infeasible || control()) return false
-                val slot = candidates[resume.candIdx]
-                val replacement = proposals[resume.candIdx - start]
-                if (replacement != null) replace(slot, replacement)
-                resume.candIdx++
-            }
-            workers.published()
-        }
         resume.candIdx = batch.scan<MatrixRow>(
             resume.candIdx, resume.candidates.size, slotAt = { resume.candidates[it] },
             canStart = { !matrix.infeasible },
@@ -648,7 +586,14 @@ internal object LinearSubSumAggregation {
                 if (!work.stopped) scratch.clear()
                 replacement
             },
-            commit = ::replace,
+            commit = { slot, replacement ->
+                matrix.replaceRow(
+                    slot, replacement, foldSingleVar = replacement.size == 0, control = ExecutionControl.Never,
+                )
+                resume.rewritten.add(slot)
+                resume.retained.add(premiseSlot)
+                sweep.markChanged()
+            },
         )
         return resume.candIdx == resume.candidates.size
     }

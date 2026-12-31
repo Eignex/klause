@@ -434,7 +434,7 @@ enum class PresolvePass(
         )
 
         SPARSIFY_LINEAR_ROWS -> LinearSubSumAggregation.sparsifyOnMatrix(
-            matrix, state.sparsifyCursor, control, state.sparsifyResume, ctx.analysis,
+            matrix, state.sparsifyCursor, control, state.sparsifyResume,
         )
 
         DROP_DEPENDENT_EQUALITIES -> DependentEqualities.dropImpliedOnMatrix(matrix, state.dependentCursor, control)
@@ -578,7 +578,7 @@ enum class PresolvePass(
         )
 
         ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
-            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume, ctx.analysis,
+            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume,
         )
 
         MERGE_AMO_CLIQUES ->
