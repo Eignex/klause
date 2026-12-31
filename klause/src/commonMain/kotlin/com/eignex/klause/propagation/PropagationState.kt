@@ -484,15 +484,6 @@ class PropagationState private constructor(
         return scan(indices).also { activeIndexScratch = indices }
     }
 
-    private var elementExclusionScratch: LongArrayList? = null
-
-    // Only bounded domain walks borrow this list. Trail entries and lazy reasons own their arrays.
-    internal fun elementExclusions(): LongArrayList {
-        val values = elementExclusionScratch ?: LongArrayList().also { elementExclusionScratch = it }
-        values.clear()
-        return values
-    }
-
     internal var schedulingSortScratch: SchedulingSortScratch? = null
 
     // Reuse scratch when building pseudo-Boolean reasons that a consumer will read.
@@ -503,8 +494,6 @@ class PropagationState private constructor(
     // every fire, so a propagator reads only its own record.
     internal var failureReason: IntArray? = null
 
-    // Retained DivMod cells have a state-wide allowance; replaced payloads reuse their reservation.
-    internal var divModSupportCells: Int = 0
     internal var divModSupportScratch: Array<LongHashSet>? = null
 
     internal var mddPathWeightCells: Int = 0
