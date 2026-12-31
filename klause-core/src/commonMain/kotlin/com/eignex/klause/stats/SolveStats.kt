@@ -58,8 +58,6 @@ data class SolveStats(
     val smt: SmtStats = SmtStats(),
     /** Shared learned-clause telemetry for an open-theory solve. */
     val openTheoryClauses: OpenTheoryClauseStats = OpenTheoryClauseStats(),
-    /** Unverified open-model branch-order hint accounting. */
-    val openHints: OpenHintUsageStats = OpenHintUsageStats(),
     /** Presolve outcome; null when presolve did not run or finite preparation was a no-op. */
     val presolve: PresolveStats? = null,
     /** What a sequential portfolio scheduled, arm by arm; empty for any other solve. */
@@ -93,7 +91,6 @@ data class SolveStats(
             ),
             smt = smt.mergedWith(other.smt),
             openTheoryClauses = openTheoryClauses.mergedWith(other.openTheoryClauses),
-            openHints = openHints.mergedWith(other.openHints),
             presolve = presolve ?: other.presolve,
             portfolio = portfolio.mergedWith(other.portfolio),
             alns = alns.mergedWith(other.alns),
@@ -133,7 +130,6 @@ class SolveStatsSink(var backend: String, val lpProbeRoute: LpRoute = LpRoute.NO
     var openTheory: OpenTheoryWorkStats = OpenTheoryWorkStats()
     var smt: SmtStats = SmtStats()
     var openTheoryClauses: OpenTheoryClauseStats = OpenTheoryClauseStats()
-    var openHints: OpenHintUsageStats = OpenHintUsageStats()
 
     var presolve: PresolveStats? = null
 
@@ -173,7 +169,6 @@ class SolveStatsSink(var backend: String, val lpProbeRoute: LpRoute = LpRoute.NO
             openTheory = openTheory,
             smt = smt,
             openTheoryClauses = openTheoryClauses,
-            openHints = openHints,
             presolve = presolve,
         )
     }

@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.arithmetic.difference.realDifferenceFragmentOf
+import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
+import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.admitSmt
@@ -10,9 +11,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
@@ -66,8 +64,7 @@ class DifferencePropagationTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(3, component)
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
@@ -99,8 +96,7 @@ class DifferencePropagationTest {
                 ),
             ),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(3, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
@@ -127,8 +123,7 @@ class DifferencePropagationTest {
                 exactReifiedDiff(Lit.make(2, true), 0, 1, LinearOp.EQ, BigFraction.ofLong(3L)),
             ),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(4, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
@@ -156,8 +151,7 @@ class DifferencePropagationTest {
                 ),
             ),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
@@ -176,8 +170,7 @@ class DifferencePropagationTest {
             intBounds = openBounds(0),
             realLower = doubleArrayOf(0.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component))
 
             val conflict = assertIs<ComponentResult.Conflict>(session.initialize())
@@ -210,8 +203,7 @@ class DifferencePropagationTest {
                 Clause(intArrayOf(Lit.make(0, true))),
             ),
         )
-        ExactLiraSearchComponent(satModel).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(satModel).use { component ->
             val session = startedSession(1, component)
 
             val sat = assertIs<SearchResult.Satisfied>(session.solve(1))
@@ -220,32 +212,6 @@ class DifferencePropagationTest {
             val diff = witness.reals[0] - witness.reals[1]
             assertTrue(diff > bound)
             assertTrue(diff < next)
-        }
-    }
-
-    @Test
-    fun `overridden certification should bypass real difference refutation`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-            realRow(intArrayOf(2, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, -1.0),
-            intBounds = openBounds(0),
-            realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
-            component.solveWith(
-                LpSolveContext(
-                    certificationPolicy = LpCertificationPolicy { certifier, success ->
-                        success && certifier != LpCertifier.EXACT_FARKAS && certifier != LpCertifier.RATIONAL
-                    },
-                ),
-            )
-            val session = SearchSession(listOf(component))
-
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<SearchResult.Indeterminate>(session.solve(0))
         }
     }
 
@@ -304,8 +270,7 @@ class DifferencePropagationTest {
             realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(3, component)
 
             assertEquals(false, session.boolValue(0))
@@ -332,8 +297,7 @@ class DifferencePropagationTest {
                 ),
             ),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(1, component)
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -370,8 +334,7 @@ class DifferencePropagationTest {
             realUpper = DoubleArray(numReals) { Double.POSITIVE_INFINITY },
             factors = factors.toTypedArray(),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
+        sourceComponent(model).use { component ->
             val session = startedSession(numBools, component)
 
             // Root pass sweeps at most 64 open buckets (0..63), so bucket numTargets - 1 is not swept yet.
@@ -386,42 +349,28 @@ class DifferencePropagationTest {
     @Test
     fun `one real difference guard sweep should imply violated guards across distinct target buckets`() {
         val multiCount = 8
-        val multiFactors = ArrayList<Linear>()
+        val edges = ArrayList<RealDifferenceEdge>()
         for (i in 0 until multiCount) {
-            multiFactors += realRow(intArrayOf(i, multiCount), doubleArrayOf(1.0, -1.0), LinearOp.LE, -1.0)
-            multiFactors += reifiedRealRow(
-                Lit.make(i, true), intArrayOf(multiCount, i), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0,
-            )
+            edges += RealDifferenceEdge(multiCount, i, BigFraction.MINUS_ONE)
+            edges += RealDifferenceEdge(i, multiCount, BigFraction.ZERO, guard = Lit.make(i, true))
         }
-        val multiModel = Problem(
-            numBoolVars = multiCount + 1,
-            intBounds = openBounds(0),
-            numRealVars = multiCount + 1,
-            realLower = DoubleArray(multiCount + 1) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(multiCount + 1) { Double.POSITIVE_INFINITY },
-            factors = multiFactors.toTypedArray(),
-        )
-        val fragment = assertNotNull(
-            realDifferenceFragmentOf(
-                multiModel.factors, multiModel.numRealVars, multiModel.realLower, multiModel.realUpper, complete = true,
-            ),
-        )
+        val fragment = RealDifferenceFragment(edges)
         val prop = assertNotNull(
-            DifferencePropagation.prepare(fragment, multiModel.numBoolVars, ExecutionControl.Never),
+            DifferencePropagation.prepare(fragment, multiCount, ExecutionControl.Never),
         )
-        val session = startedSession(multiModel.numBoolVars)
+        val session = startedSession(multiCount)
         val trail = IntArrayList()
-        val bools = IntArray(multiModel.numBoolVars) { LIRA_UNASSIGNED }
-        val levels = IntArray(multiModel.numBoolVars) { -1 }
+        val bools = IntArray(multiCount) { LIRA_UNASSIGNED }
+        val levels = IntArray(multiCount) { -1 }
         val impliedLits = ArrayList<Int>()
-        val singlePass = prop.propagate(trail, bools, levels, session, ExecutionControl.Never) { lit, reason ->
+        val singlePass = prop.propagate(trail, bools, levels, session, ExecutionControl.Never, imply = { lit, reason ->
             impliedLits += lit
             val v = Lit.variable(lit)
             bools[v] = if (Lit.isPositive(lit)) LIRA_TRUE else 0
             levels[v] = 0
             trail.add(v)
             session.imply(lit, reason)
-        }
+        })
         assertIs<ComponentResult.Consistent>(singlePass)
         assertEquals(multiCount, impliedLits.size)
         for (i in 0 until multiCount) {

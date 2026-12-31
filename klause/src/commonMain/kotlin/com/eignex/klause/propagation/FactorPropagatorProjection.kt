@@ -59,7 +59,11 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ComparisonClause -> ComparisonClausePropagator(vars, ops, consts)
 
-    is Cumulative -> cumulativePropagator()
+    is Cumulative -> if (unary) {
+        DisjunctivePropagator(intVars, starts, durations, presents, durationVars, n)
+    } else {
+        CumulativePropagator(this)
+    }
 
     is BoxPacking -> BoxPackingPropagator(this)
 
@@ -159,24 +163,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is Xor -> XorPropagator(boolVars, literals, targetParity)
 
     else -> error("no propagation projection for ${this::class.simpleName}")
-}
-
-private fun Cumulative.cumulativePropagator(): Propagator = if (unary) {
-    DisjunctivePropagator(intVars, starts, durations, presents, durationVars, n)
-} else {
-    CumulativePropagator(
-        intVars,
-        starts,
-        durations,
-        resources,
-        capacity,
-        presents,
-        durationVars,
-        resourceVars,
-        capacityVar,
-        n,
-        highDemandUnarySubset(),
-    )
 }
 
 private fun SymmetryHandling.symmetryPropagator(): Propagator {

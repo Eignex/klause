@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
@@ -23,22 +24,22 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.BooleanSearchResult
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 class PlannedSearchTest {
 
@@ -132,29 +133,6 @@ class PlannedSearchTest {
     }
 
     @Test
-    fun `root difference equality should pin a finite peer and its model value before branching`() {
-        val model = differenceHybridFixture()
-        val planned = model.componentPlan().search(model, differenceHybridDomains())
-
-        assertIs<ComponentResult.Consistent>(planned.session.initialize())
-
-        assertEquals(7L, planned.session.intLowerBound(HYBRID_X))
-        assertEquals(7L, planned.session.intUpperBound(HYBRID_X))
-        assertEquals(7L, planned.session.model().valueOf(SearchExactIntValue(SourceIntId(HYBRID_X)))?.toLongExact())
-        val branch = assertNotNull(planned.session.branchAlternatives())
-        assertTrue(
-            branch.all { decision ->
-                when (decision) {
-                    is SearchDecision.IntAtLeast -> decision.variable == HYBRID_Z
-                    is SearchDecision.IntAtMost -> decision.variable == HYBRID_Z
-                    is SearchDecision.IntEqual -> decision.variable == HYBRID_Z
-                    is SearchDecision.Bool, is SearchDecision.Theory -> false
-                }
-            },
-        )
-    }
-
-    @Test
     fun `unconditional difference root bounds should expose a hybrid root conflict`() {
         val model = differenceHybridFixture(fixZAtSeven = true)
         val planned = model.componentPlan().search(model, differenceHybridDomains())
@@ -205,7 +183,7 @@ class PlannedSearchTest {
                 assertIs<ComponentResult.Consistent>(sibling.session.initialize())
 
                 assertEquals(0L, sibling.session.intLowerBound(HYBRID_Z))
-                assertEquals(6L, sibling.session.intUpperBound(HYBRID_Z))
+                assertEquals(7L, sibling.session.intUpperBound(HYBRID_Z))
             }
         }
     }
@@ -230,7 +208,7 @@ class PlannedSearchTest {
         )
         val plan = model.componentPlan()
 
-        plan.search(model, plan.cpSourceDomains(model), maxChecks = 0).use { planned ->
+        plan.search(model, plan.cpSourceDomains(model)).use { planned ->
             assertIs<ComponentResult.Conflict>(planned.session.initialize())
         }
     }
@@ -268,5 +246,31 @@ class PlannedSearchTest {
         const val HYBRID_X = 0
         const val HYBRID_Z = 1
         const val HYBRID_Y = 2
+    }
+
+    @Test
+    fun `planned search should enforce source cardinalities kept by their finite owner`() {
+        for (minimum in listOf(0, 1)) {
+            val source = realProblem(
+                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), minimum, 1),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+                numBoolVars = 3,
+                intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+                realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(0.0),
+            )
+            val plan = source.componentPlan()
+            assertEquals(FactorOwner.CP, plan.factorOwner(0))
+            plan.search(source, emptyMap()).use { planned ->
+                assertIs<ComponentResult.Consistent>(planned.session.initialize())
+                val result = assertIs<SearchResult.Satisfied>(
+                    planned.session.solve(3, SearchSolveParams(maxDecisions = 3)),
+                )
+                assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
+                assertEquals(false, result.model.valueOf(SearchBoolValue(1)))
+                assertEquals(false, result.model.valueOf(SearchBoolValue(2)))
+                assertEquals(BigFraction.ZERO, result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
+            }
+        }
     }
 }

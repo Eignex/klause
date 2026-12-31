@@ -7,8 +7,6 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
@@ -19,15 +17,11 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SearchStopCause
-import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
@@ -38,77 +32,9 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class QfLiraSolverBranchingTest {
-    @Test
-    fun `an allowance supplied by the controls should stop a partial Boolean assertion`() {
-        val model = Problem(
-            numBoolVars = 3,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
-        )
-        var spent = false
-        val controls = SearchExecutionControlAdapter(allowance = { parent ->
-            ExecutionControl { parent() || spent }
-        })
-        val context = object : SearchContext by SearchSession(emptyList()) {
-            override val executionControls = controls
-        }
-
-        ExactLiraSearchComponent(model).use { component ->
-            assertIs<ComponentResult.Consistent>(component.initialize(context))
-            spent = true
-
-            val asserted = component.assert(SearchDecision.Bool(Lit.make(0, true)), context)
-
-            assertIs<ComponentResult.Indeterminate>(asserted)
-            assertEquals(SearchStopCause.OperationAllowance, controls.stopCause)
-        }
-    }
-
-    @Test
-    fun `branching should decline when its operation allowance expires`() {
-        val model = nonNegativeBinary()
-        var spent = false
-        val controls = SearchExecutionControlAdapter(allowance = { parent -> ExecutionControl { parent() || spent } })
-        val context = SearchSession(emptyList(), executionControls = controls)
-
-        ExactLiraSearchComponent(model).use { component ->
-            assertIs<ComponentResult.Consistent>(component.initialize(context))
-            spent = true
-
-            assertNull(component.nextBranch(context))
-            assertIs<ComponentCheck.Indeterminate>(component.check(context))
-            assertTrue(component.operationBudgetExhausted)
-            assertTrue(!context.cancelled())
-        }
-    }
-
-    @Test
-    fun `successful theory assertions and checks should receive fresh operation allowances`() {
-        val model = nonNegativeBinary()
-        var attempts = 0
-        var firstSpent = false
-        val controls = SearchExecutionControlAdapter(allowance = { parent ->
-            val attempt = ++attempts
-            ExecutionControl { parent() || (attempt == 1 && firstSpent) }
-        })
-        val context = SearchSession(emptyList(), executionControls = controls)
-
-        ExactLiraSearchComponent(model).use { component ->
-            assertIs<ComponentResult.Consistent>(component.initialize(context))
-            firstSpent = true
-
-            assertIs<ComponentResult.Consistent>(component.assert(SearchDecision.IntAtMost(0, 1L), context))
-            assertIs<ComponentResult.Consistent>(component.propagate(context))
-            assertIs<ComponentResult.Consistent>(component.assert(SearchDecision.IntAtLeast(0, 0L), context))
-            assertIs<ComponentResult.Consistent>(component.propagate(context))
-            assertTrue(!component.operationBudgetExhausted)
-            assertTrue(!context.cancelled())
-        }
-    }
+class SourceLiraComponentBranchingTest {
 
     @Test
     fun `a contradiction between unbounded integer rows should be refuted among many unrelated rows`() {
@@ -122,7 +48,7 @@ class QfLiraSolverBranchingTest {
         }
         repeat(unrelated) { factors += Linear(intArrayOf(1, 2), intArrayOf(related + it, 0), LinearOp.LE, it) }
         val model = Problem(0, openBounds(related + unrelated), factors.toTypedArray())
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0), maxChecks = 8)
             assertIs<ComponentResult.Consistent>(session.initialize())
 
@@ -136,7 +62,7 @@ class QfLiraSolverBranchingTest {
             IntBounds.fromModelBounds(LongArray(129), LongArray(129) { if (it == 0) 1L else 0L }, null, null),
             Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 1),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(0, component)
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
@@ -147,23 +73,9 @@ class QfLiraSolverBranchingTest {
     }
 
     @Test
-    fun `source split should leave an unchecked branch indeterminate`() {
-        val model = intProblem(
-            IntBounds.fromModelBounds(LongArray(35), LongArray(35) { if (it == 0) 1L else 0L }, null, null),
-            Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 1),
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0), maxChecks = 2)
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            assertIs<SearchResult.Indeterminate>(session.solve(0))
-        }
-    }
-
-    @Test
     fun `a source bound after a root LP witness should retain conflicts and retraction`() {
         val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0), intBounds = openBounds(0))
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(0, component)
             assertIs<ComponentResult.Consistent>(session.propagate())
             assertIs<ComponentCheck.Feasible>(component.check(session))
@@ -226,8 +138,9 @@ class QfLiraSolverBranchingTest {
             realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
         )
-        ExactLiraSearchComponent(model).use { component ->
-            val session = startedSession(0, component)
+        sourceComponent(model).use { component ->
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
+            session.initialize()
 
             assertIs<SearchResult.Exhausted>(session.solve(0))
         }
@@ -247,7 +160,7 @@ class QfLiraSolverBranchingTest {
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(0.0),
                 )
-                ExactLiraSearchComponent(model).use { component ->
+                sourceComponent(model).use { component ->
                     val session = sessionWithoutAtoms(component)
                     val bound = if (upper) {
                         SearchDecision.IntAtMost(0, published)
@@ -268,7 +181,7 @@ class QfLiraSolverBranchingTest {
             IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(1L, 0L), null, Bits(2).also { it.set(1) }),
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = startedSession(0, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtMost(0, 0L)))
             assertIs<SearchRunEvent.Exhausted>(session.openConditionedRun(0).next())
@@ -288,7 +201,7 @@ class QfLiraSolverBranchingTest {
             IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = sessionWithoutAtoms(component)
 
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.IntAtLeast(0, 2L)))
@@ -307,7 +220,7 @@ class QfLiraSolverBranchingTest {
             intBounds = openBounds(0),
             realUpper = doubleArrayOf(1.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component))
             session.initialize()
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -328,7 +241,7 @@ class QfLiraSolverBranchingTest {
             realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.5, strict = true),
             intBounds = openBounds(),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
             session.initialize()
 
@@ -337,26 +250,6 @@ class QfLiraSolverBranchingTest {
             val point = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertEquals(BIG_ONE, point.ints.single())
             assertEquals(BigFraction.ONE, point.reals.single())
-        }
-    }
-
-    @Test
-    fun `rejected strict LP evidence should not invoke a private strict fallback`() {
-        val model = realProblem(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
-            intBounds = openBounds(0),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val stats = SmtStatsSink()
-        ExactLiraSearchComponent(model).use { component ->
-            component.solveWith(LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }))
-            component.observeWith(stats)
-            val session = SearchSession(listOf(component))
-            session.initialize()
-
-            assertIs<SearchResult.Indeterminate>(session.solve(0))
-            assertEquals(0L, stats.snapshot().sourceLp.operations)
         }
     }
 
@@ -378,7 +271,7 @@ class QfLiraSolverBranchingTest {
             realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = sessionWithoutAtoms(component)
             session.publish(SearchDecision.Bool(Lit.make(0, true)))
             assertIs<ComponentResult.Consistent>(session.propagate())
@@ -400,7 +293,7 @@ class QfLiraSolverBranchingTest {
             realLower = doubleArrayOf(2.0),
             realUpper = doubleArrayOf(2.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component))
             session.initialize()
 
@@ -425,7 +318,7 @@ class QfLiraSolverBranchingTest {
                 realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
                 realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
             )
-            ExactLiraSearchComponent(model).use { component ->
+            sourceComponent(model).use { component ->
                 val session = SearchSession(listOf(component))
                 session.initialize()
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -445,7 +338,7 @@ class QfLiraSolverBranchingTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
+        sourceComponent(model).use { component ->
             val session = SearchSession(listOf(component))
             session.initialize()
 

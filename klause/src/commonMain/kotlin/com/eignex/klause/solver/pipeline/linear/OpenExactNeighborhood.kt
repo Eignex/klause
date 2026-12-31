@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -34,7 +33,7 @@ import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.EncodedTheoryFactor
-import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
+import com.eignex.klause.theory.qflra.SourceLiraComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -103,13 +102,8 @@ internal class OpenExactNeighborhood(
         if (!source.prepareSource(stop)) return null
         return source.open(maxChecks = params.maxLeaves, cancellation = stop,
             learnedDb = SearchLearnedDbParams(),
-            smtStats = state.smt, theorySolveStop = stop).also { planned ->
-            if (lpTuning != LpTuning.DEFAULT) {
-                (planned.theory as? ExactLiraSearchComponent)?.solveWith(
-                    LpSolveContext.Production.copy(tuning = lpTuning.engine),
-                    lpTuning,
-                )
-            }
+            theorySolveStop = stop).also { planned ->
+            (planned.theory as? SourceLiraComponent)?.solveWith(lpTuning)
         }
     }
 

@@ -2958,62 +2958,6 @@ public final class com/eignex/klause/stats/LpStats {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/stats/OpenHintUsageStats {
-	public fun <init> ()V
-	public fun <init> (JJJJJJJJJJJJJJJJJJJJJJ)V
-	public synthetic fun <init> (JJJJJJJJJJJJJJJJJJJJJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()J
-	public final fun component10 ()J
-	public final fun component11 ()J
-	public final fun component12 ()J
-	public final fun component13 ()J
-	public final fun component14 ()J
-	public final fun component15 ()J
-	public final fun component16 ()J
-	public final fun component17 ()J
-	public final fun component18 ()J
-	public final fun component19 ()J
-	public final fun component2 ()J
-	public final fun component20 ()J
-	public final fun component21 ()J
-	public final fun component22 ()J
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()J
-	public final fun component6 ()J
-	public final fun component7 ()J
-	public final fun component8 ()J
-	public final fun component9 ()J
-	public final fun copy (JJJJJJJJJJJJJJJJJJJJJJ)Lcom/eignex/klause/stats/OpenHintUsageStats;
-	public static synthetic fun copy$default (Lcom/eignex/klause/stats/OpenHintUsageStats;JJJJJJJJJJJJJJJJJJJJJJILjava/lang/Object;)Lcom/eignex/klause/stats/OpenHintUsageStats;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAbortedIndexes ()J
-	public final fun getCallerConsultations ()J
-	public final fun getCallerSelections ()J
-	public final fun getClauseConsultations ()J
-	public final fun getClauseDeclines ()J
-	public final fun getClauseIndexesAdmitted ()J
-	public final fun getClauseIndexesDeclined ()J
-	public final fun getClauseSelections ()J
-	public final fun getComponentConsultations ()J
-	public final fun getComponentSelections ()J
-	public final fun getEarlyPointUnavailable ()J
-	public final fun getForwardUncovered ()J
-	public final fun getGateSelections ()J
-	public final fun getIndexesAdmitted ()J
-	public final fun getInvalidPrimitiveDeclines ()J
-	public final fun getNoProvider ()J
-	public final fun getPrimitiveProviderNone ()J
-	public final fun getPrimitiveSelections ()J
-	public final fun getSourceLimitDeclines ()J
-	public final fun getStoppedIndexes ()J
-	public final fun getStorageDeclines ()J
-	public final fun getVisitDeclines ()J
-	public fun hashCode ()I
-	public final fun mergedWith (Lcom/eignex/klause/stats/OpenHintUsageStats;)Lcom/eignex/klause/stats/OpenHintUsageStats;
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/stats/OpenTheoryClauseStats {
 	public fun <init> ()V
 	public fun <init> (JJJJJJJJJJJLjava/util/Map;)V
@@ -3505,59 +3449,15 @@ public final class com/eignex/klause/stats/SharingStats {
 
 public final class com/eignex/klause/stats/SmtStats {
 	public fun <init> ()V
-	public fun <init> (JJJJJJJJJJJJJJJLcom/eignex/klause/stats/LpContinuationStats;Lcom/eignex/klause/stats/SourceLpWorkStats;JLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Ljava/util/Map;)V
-	public synthetic fun <init> (JJJJJJJJJJJJJJJLcom/eignex/klause/stats/LpContinuationStats;Lcom/eignex/klause/stats/SourceLpWorkStats;JLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()J
-	public final fun component10 ()J
-	public final fun component11 ()J
-	public final fun component12 ()J
-	public final fun component13 ()J
-	public final fun component14 ()J
-	public final fun component15 ()J
-	public final fun component16 ()Lcom/eignex/klause/stats/LpContinuationStats;
-	public final fun component17 ()Lcom/eignex/klause/stats/SourceLpWorkStats;
-	public final fun component18 ()J
-	public final fun component19 ()Ljava/lang/Integer;
-	public final fun component2 ()J
-	public final fun component20 ()Ljava/lang/Integer;
-	public final fun component21 ()Ljava/lang/Long;
-	public final fun component22 ()Ljava/lang/Long;
-	public final fun component23 ()Ljava/util/Map;
-	public final fun component24 ()Ljava/util/Map;
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()J
-	public final fun component6 ()J
-	public final fun component7 ()J
-	public final fun component8 ()J
-	public final fun component9 ()J
-	public final fun copy (JJJJJJJJJJJJJJJLcom/eignex/klause/stats/LpContinuationStats;Lcom/eignex/klause/stats/SourceLpWorkStats;JLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Ljava/util/Map;)Lcom/eignex/klause/stats/SmtStats;
-	public static synthetic fun copy$default (Lcom/eignex/klause/stats/SmtStats;JJJJJJJJJJJJJJJLcom/eignex/klause/stats/LpContinuationStats;Lcom/eignex/klause/stats/SourceLpWorkStats;JLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)Lcom/eignex/klause/stats/SmtStats;
+	public fun <init> (Lcom/eignex/klause/stats/SourceLpWorkStats;Ljava/util/Map;)V
+	public synthetic fun <init> (Lcom/eignex/klause/stats/SourceLpWorkStats;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/stats/SourceLpWorkStats;
+	public final fun component2 ()Ljava/util/Map;
+	public final fun copy (Lcom/eignex/klause/stats/SourceLpWorkStats;Ljava/util/Map;)Lcom/eignex/klause/stats/SmtStats;
+	public static synthetic fun copy$default (Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/SourceLpWorkStats;Ljava/util/Map;ILjava/lang/Object;)Lcom/eignex/klause/stats/SmtStats;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCompleteSearchBooleanVariables ()Ljava/lang/Integer;
-	public final fun getCompleteSearchLinearChecks ()Ljava/lang/Long;
-	public final fun getCompleteSearchLinearOutcomes ()Ljava/util/Map;
-	public final fun getCompleteSearchLinearPoints ()Ljava/lang/Long;
-	public final fun getCompleteSearchMinUnassignedBooleans ()Ljava/lang/Integer;
 	public final fun getCompleteSearchStages ()Ljava/util/Map;
-	public final fun getConflictLiterals ()J
-	public final fun getConflicts ()J
-	public final fun getContinuation ()Lcom/eignex/klause/stats/LpContinuationStats;
-	public final fun getExplainedConflicts ()J
-	public final fun getLpPointHintCaptures ()J
-	public final fun getReductionAccepted ()J
-	public final fun getReductionCacheHits ()J
-	public final fun getReductionDeclined ()J
-	public final fun getReductionNs ()J
-	public final fun getReductionRequests ()J
 	public final fun getSourceLp ()Lcom/eignex/klause/stats/SourceLpWorkStats;
-	public final fun getStrictWitnessAccepted ()J
-	public final fun getStrictWitnessCandidates ()J
-	public final fun getUnexplainedConflicts ()J
-	public final fun getWideWitnessAccepted ()J
-	public final fun getWideWitnessCandidates ()J
-	public final fun getWitnessAccepted ()J
-	public final fun getWitnessCandidates ()J
 	public fun hashCode ()I
 	public final fun mergedWith (Lcom/eignex/klause/stats/SmtStats;)Lcom/eignex/klause/stats/SmtStats;
 	public fun toString ()Ljava/lang/String;
@@ -3566,14 +3466,13 @@ public final class com/eignex/klause/stats/SmtStats {
 public final class com/eignex/klause/stats/SolveStats {
 	public static final field Companion Lcom/eignex/klause/stats/SolveStats$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/OpenHintUsageStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;)V
-	public synthetic fun <init> (Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/OpenHintUsageStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;)V
+	public synthetic fun <init> (Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/stats/RunStats;
-	public final fun component10 ()Lcom/eignex/klause/stats/OpenHintUsageStats;
-	public final fun component11 ()Lcom/eignex/klause/stats/PresolveStats;
-	public final fun component12 ()Lcom/eignex/klause/stats/PortfolioStats;
-	public final fun component13 ()Lcom/eignex/klause/stats/AlnsStats;
-	public final fun component14 ()Lcom/eignex/klause/stats/CoreGuidedStats;
+	public final fun component10 ()Lcom/eignex/klause/stats/PresolveStats;
+	public final fun component11 ()Lcom/eignex/klause/stats/PortfolioStats;
+	public final fun component12 ()Lcom/eignex/klause/stats/AlnsStats;
+	public final fun component13 ()Lcom/eignex/klause/stats/CoreGuidedStats;
 	public final fun component2 ()Lcom/eignex/klause/stats/SearchStats;
 	public final fun component3 ()Lcom/eignex/klause/stats/ConflictAnalysisStats;
 	public final fun component4 ()Lcom/eignex/klause/stats/LpStats;
@@ -3582,15 +3481,14 @@ public final class com/eignex/klause/stats/SolveStats {
 	public final fun component7 ()Lcom/eignex/klause/stats/OpenTheoryWorkStats;
 	public final fun component8 ()Lcom/eignex/klause/stats/SmtStats;
 	public final fun component9 ()Lcom/eignex/klause/stats/OpenTheoryClauseStats;
-	public final fun copy (Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/OpenHintUsageStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;)Lcom/eignex/klause/stats/SolveStats;
-	public static synthetic fun copy$default (Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/OpenHintUsageStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;ILjava/lang/Object;)Lcom/eignex/klause/stats/SolveStats;
+	public final fun copy (Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;)Lcom/eignex/klause/stats/SolveStats;
+	public static synthetic fun copy$default (Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/stats/RunStats;Lcom/eignex/klause/stats/SearchStats;Lcom/eignex/klause/stats/ConflictAnalysisStats;Lcom/eignex/klause/stats/LpStats;Lcom/eignex/klause/stats/SchedulingStats;Lcom/eignex/klause/stats/LocalSearchStats;Lcom/eignex/klause/stats/OpenTheoryWorkStats;Lcom/eignex/klause/stats/SmtStats;Lcom/eignex/klause/stats/OpenTheoryClauseStats;Lcom/eignex/klause/stats/PresolveStats;Lcom/eignex/klause/stats/PortfolioStats;Lcom/eignex/klause/stats/AlnsStats;Lcom/eignex/klause/stats/CoreGuidedStats;ILjava/lang/Object;)Lcom/eignex/klause/stats/SolveStats;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlns ()Lcom/eignex/klause/stats/AlnsStats;
 	public final fun getCa ()Lcom/eignex/klause/stats/ConflictAnalysisStats;
 	public final fun getCoreGuided ()Lcom/eignex/klause/stats/CoreGuidedStats;
 	public final fun getLp ()Lcom/eignex/klause/stats/LpStats;
 	public final fun getLs ()Lcom/eignex/klause/stats/LocalSearchStats;
-	public final fun getOpenHints ()Lcom/eignex/klause/stats/OpenHintUsageStats;
 	public final fun getOpenTheory ()Lcom/eignex/klause/stats/OpenTheoryWorkStats;
 	public final fun getOpenTheoryClauses ()Lcom/eignex/klause/stats/OpenTheoryClauseStats;
 	public final fun getPortfolio ()Lcom/eignex/klause/stats/PortfolioStats;

@@ -26,7 +26,6 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -152,9 +151,9 @@ class LinearSourceExecutionNumericalTest {
 
     private fun PreparedSourceInvocation.prepareNumerically(): FinitePipelinePreparation {
         val shape = finiteShape()
-        return FinitePipeline.prepare(FinitePipelineRequest(
+        return FinitePipeline.prepare(
             shape.problem, FiniteEngine.BACKTRACK, preparedPlan = shape.preparedPlan, numericalLp = true,
-        ))
+        )
     }
 
     @Test

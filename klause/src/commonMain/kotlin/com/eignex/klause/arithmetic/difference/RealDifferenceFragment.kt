@@ -2,22 +2,54 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.lcmOrNull
+import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.mulExactOrNull
 
-internal class RealDifferenceFragment(
-    edges: List<RealDifferenceEdge>,
-    disequalities: List<RealDifferenceDisequality> = emptyList(),
-    extraNodes: IntArray = IntArray(0),
-) : DifferenceSystem<RealDifferenceEdge>(edges, disequalities, extraNodes) {
-    override val integral: Boolean get() = false
+// Every bound as a multiple of `1 / denominator`.
+internal class DifferenceLongScale(
+    val denominator: Long,
+    val edgeWeights: LongArray,
+    val disequalityBounds: LongArray,
+)
 
-    override fun exactBound(edge: Int): BigFraction = edges[edge].bound
+// Difference constraints over the variables they mention, the extra nodes and one zero node.
+internal class RealDifferenceFragment(
+    val edges: List<RealDifferenceEdge>,
+    val disequalities: List<RealDifferenceDisequality> = emptyList(),
+    extraNodes: IntArray = IntArray(0),
+) {
+    val nodes: IntArray = run {
+        val seen = IntHashSet()
+        for (e in edges) {
+            if (e.source != ZERO) seen.add(e.source)
+            if (e.target != ZERO) seen.add(e.target)
+        }
+        for (d in disequalities) {
+            if (d.source != ZERO) seen.add(d.source)
+            if (d.target != ZERO) seen.add(d.target)
+        }
+        for (node in extraNodes) {
+            if (node != ZERO) seen.add(node)
+        }
+        seen.toIntArray().also { it.sort() }
+    }
+
+    val numNodes: Int get() = nodes.size + 1
+
+    val zeroNode: Int get() = nodes.size
+
+    // The largest weight of which a sum over every node stays far inside `Long`.
+    val weightRoom: Long get() = Long.MAX_VALUE / (8L * (numNodes + 1).toLong())
+
+    fun nodeOf(endpoint: Int): Int =
+        if (endpoint == ZERO) zeroNode else nodes.binarySearchInt(endpoint).coerceAtLeast(-1)
 
     // Scales every rational bound by a single positive integer denominator when the resulting
     // weights stay inside the safe potential margin, keeping the hot path in primitive Longs.
     @Suppress("ReturnCount")
-    override fun longScale(stop: ExecutionControl): DifferenceLongScale? {
+    fun longScale(stop: ExecutionControl = ExecutionControl.Never): DifferenceLongScale? {
         val room = weightRoom
         var commonDen = 1L
         for (e in edges) {
@@ -46,7 +78,7 @@ internal class RealDifferenceFragment(
     }
 
     internal companion object {
-        const val ZERO: Int = DifferenceFragment.ZERO
+        const val ZERO: Int = -1
     }
 }
 

@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch.factor.global
 
-import com.eignex.klause.factor.global.GLOBAL_MOVE_ATTEMPT_STRIDE
-import com.eignex.klause.factor.global.GLOBAL_STRUCTURED_MOVE_CAP
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.factor.RescoredInvariant
@@ -46,7 +44,7 @@ internal class SortInvariant(private val xs: IntArray, private val ys: IntArray)
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
-        proposeRandomSwaps(state, xs, sink, GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) { _, _ -> true }
+        proposeRandomSwaps(state, xs, sink)
 
     // The positions of `ys` that differ from sorted `xs`.
     override fun score(state: LocalSearchState, changed: Int, value: Long): Int {

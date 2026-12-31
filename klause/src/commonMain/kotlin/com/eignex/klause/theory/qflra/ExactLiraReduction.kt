@@ -1,19 +1,14 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactRowForm
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.exactColumnLower
 import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.ir.exactRow
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLp
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.closeSourceLpOwners
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.exactMixedEchelonHermite
 import com.eignex.klause.lp.exactMixedTriangularBounds
@@ -21,19 +16,13 @@ import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceDoubleBoundedSplit
 import com.eignex.klause.lp.sourceEqualityRows
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.solver.search.SourceBoundAtom
-import com.eignex.klause.stats.SmtStatsSink
-import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
-import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.toLongExact
 
 internal sealed interface ExactLiraReduction {
     data object Infeasible : ExactLiraReduction
@@ -103,142 +92,6 @@ private fun reduceRows(
     }
 } ?: ExactLiraReduction.Interrupted
 
-// Reduced-coordinate branches are not part of the key: they search the fixed artefact, while source bounds
-// and Boolean/disjunction choices select it.
-internal class ExactLiraReductionCache(
-    private val model: Problem,
-    private val exactForms: List<List<ExactRowForm>>,
-    private val disjunctionAtoms: Map<Int, List<DisjunctAtom>>,
-    private val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> = emptyMap(),
-    solveContext: () -> LpSolveContext,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
-    private val boolGuardedByFactor: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
-    onWork: (SourceLpWorkStats) -> Unit,
-) : AutoCloseable {
-    private val funding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
-
-    override fun close() {
-        val owners = results.values.filterIsInstance<ExactLiraReduction.Bounded>()
-        results.clear()
-        closeSourceLpOwners(owners)
-    }
-    private val results = HashMap<ExactLiraReductionKey, ExactLiraReduction>()
-
-    fun observeSearch(work: Long) = funding.observeSearch(work)
-
-    fun reduce(
-        bools: IntArray,
-        node: SearchNode,
-        cancellation: ExecutionControl,
-        observer: SmtStatsSink? = null,
-    ): ExactLiraReduction {
-        val mark = observer?.beginReduction()
-        val key = ExactLiraReductionKey(
-            bools.toList(),
-            node.branches.sortedBy { it.variable },
-            node.rowAssertions.entries.sortedBy { it.key }.map {
-                it.key to (it.value.payload as NamedDisjunctDecision).holds
-            },
-            node.disequalityDirections.entries.sortedBy { it.key }.map { it.key to it.value },
-            // The rows are a conjunction, so the same branches reached in another order select the same artefact.
-            node.sourceBranches.toSet(),
-        )
-        results[key]?.let { cached ->
-            mark?.let {
-                observer.endReduction(
-                    it,
-                    cacheHit = true,
-                    accepted = cached != ExactLiraReduction.Interrupted,
-                )
-            }
-            return cached
-        }
-        val rows = sourceRows(bools, node, cancellation) ?: return ExactLiraReduction.Interrupted.also {
-            mark?.let { observer.endReduction(it, cacheHit = false, accepted = false) }
-        }
-        val result = reduceToBounded(rows, model.numRealVars, model.numIntVars, funding, cancellation)
-        val stopped = result == ExactLiraReduction.Interrupted && (funding.exhausted || cancellation())
-        if (!stopped) results[key] = result
-        mark?.let { observer.endReduction(it, cacheHit = false, accepted = result != ExactLiraReduction.Interrupted) }
-        return result
-    }
-
-    fun sourceRows(
-        bools: IntArray,
-        node: SearchNode,
-        cancellation: ExecutionControl,
-        pointForDisequalities: List<BigFraction>? = null,
-    ): List<ExactRationalInequality>? {
-        val rows = ArrayList<ExactRationalInequality>()
-        val published = node.branches.associateBy { it.variable }
-        for (integer in 0 until model.numIntVars) {
-            if (cancellation()) return null
-            val column = model.numRealVars + integer
-            val branch = published[integer]
-            maxOfNullable(model.intBounds.lowerAsBigInteger(integer), branch?.lower)?.let {
-                rows += exactColumnLower(column, it.asFraction())
-            }
-            minOfNullable(model.intBounds.upperAsBigInteger(integer), branch?.upper)?.let {
-                rows += exactColumnUpper(column, it.asFraction())
-            }
-        }
-        for (real in 0 until model.numRealVars) {
-            if (cancellation()) return null
-            model.realLower[real].takeIf(Double::isFinite)?.let { rows += exactColumnLower(real, it.asFraction()) }
-            model.realUpper[real].takeIf(Double::isFinite)?.let { rows += exactColumnUpper(real, it.asFraction()) }
-        }
-        val complete = node.forEachSelectedRow(
-            model,
-            disjunctionAtoms,
-            indexGuardedByFactor,
-            intLowerBound = { integer ->
-                maxOfNullable(model.intBounds.lowerAsBigInteger(integer), published[integer]?.lower)
-                    ?.takeIf(BigInt::fitsLong)?.toLongExact()
-            },
-            intUpperBound = { integer ->
-                minOfNullable(model.intBounds.upperAsBigInteger(integer), published[integer]?.upper)
-                    ?.takeIf(BigInt::fitsLong)?.toLongExact()
-            },
-            boolGuarded = boolGuardedByFactor,
-            bools = bools,
-        ) { factor, index, row ->
-            if (cancellation()) return null
-            val truth = node.rowTruth(RowAddress(factor, index), row, bools) ?: return@forEachSelectedRow
-            val comparison = exactForms[factor][index].comparison(truth) { bools[it] == LIRA_TRUE }
-            val direction = if (comparison.op == LinearOp.NE) {
-                node.disequalityDirections[RowAddress(factor, index)] ?: pointForDisequalities?.let { pt ->
-                    var activity = BigFraction.ZERO
-                    comparison.ordered.forEach { column, coefficient ->
-                        if (cancellation()) return null
-                        activity += coefficient * pt[column]
-                    }
-                    when (activity.compareTo(comparison.bound)) {
-                        -1 -> LinearOp.LE
-                        1 -> LinearOp.GE
-                        else -> return null
-                    }
-                } ?: return null
-            } else {
-                null
-            }
-            comparison.integerTightened().rowsInto(rows, direction)
-        }
-        for (atom in node.sourceBranches) {
-            if (cancellation()) return null
-            rows += atom.sourceRows(model.numRealVars)
-        }
-        return rows.takeIf { complete }
-    }
-}
-
-private data class ExactLiraReductionKey(
-    val bools: List<Int>,
-    val branches: List<IntegerBranch>,
-    val comparisons: List<Pair<RowAddress, Boolean>>,
-    val directions: List<Pair<RowAddress, LinearOp>>,
-    val sourceBranches: Set<SourceBoundAtom>,
-)
-
 // The bounded phase of the Double-Bounded Reduction in mixed-echelon/Hermite coordinates; M. Bromberger,
 // "A Reduction from Unbounded Linear Mixed Arithmetic Problems into Bounded Problems", IJCAR 2018,
 // https://doi.org/10.1007/978-3-319-94205-6_22. Only nonzero integer columns are branched (Lemma 8 makes
@@ -248,7 +101,7 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
     private val integerColumns = reduction.system.integerColumns
     private val columns = realColumns + integerColumns
 
-    fun isBounded(): Boolean = (0 until integerColumns).all { integer ->
+    private fun isBounded(): Boolean = (0 until integerColumns).all { integer ->
         if (!reduction.system.boundedColumn(realColumns + integer)) {
             true
         } else {
@@ -256,79 +109,49 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
         }
     }
 
-    fun root(node: SearchNode): SearchNode {
-        var result = node
-        for (integer in 0 until integerColumns) {
-            if (!reduction.system.boundedColumn(realColumns + integer)) continue
-            result = result.withReducedBranch(
-                IntegerBranch(
-                    integer,
-                    reduction.bounds.integerLower[integer],
-                    reduction.bounds.integerUpper[integer],
-                ),
-            )
-        }
-        return result
-    }
-
-    fun model(node: SearchNode): List<ExactRationalInequality> {
-        val rows = ArrayList<ExactRationalInequality>(reduction.system.rows.size * 2 + node.reducedBranches.size * 2)
+    private fun boundedRows(): List<ExactRationalInequality> {
+        val rows = ArrayList<ExactRationalInequality>(reduction.system.rows.size * 2 + integerColumns * 2)
         for (row in reduction.system.rows) {
             val columns = sortedRowColumns(row.coefficients)
             val coefficients = List(columns.size) { row.coefficients.getValue(columns[it]) }
             rows.add(ExactRationalInequality(columns, coefficients, row.upper, row.upperStrict))
-            val lowerCoefficients = coefficients.map { it.negated() }
-            rows.add(ExactRationalInequality(columns, lowerCoefficients, row.lower.negated()))
+            rows.add(ExactRationalInequality(columns, coefficients.map { it.negated() }, row.lower.negated()))
         }
-        for (branch in node.reducedBranches) {
-            val column = realColumns + branch.variable
-            branch.lower?.let { rows += exactColumnLower(column, it.asFraction()) }
-            branch.upper?.let { rows += exactColumnUpper(column, it.asFraction()) }
-        }
-        for (atom in node.sourceBranches) {
-            rows += atom.sourceRows(realColumns).map(reduction.system::transform)
+        for (integer in 0 until integerColumns) {
+            val column = realColumns + integer
+            if (!reduction.system.boundedColumn(column)) continue
+            reduction.bounds.integerLower[integer]?.let { rows += exactColumnLower(column, it.asFraction()) }
+            reduction.bounds.integerUpper[integer]?.let { rows += exactColumnUpper(column, it.asFraction()) }
         }
         return rows
     }
 
-    private val owner = SourceLp(model(root(SearchNode())), columns, reduction.budget)
+    private val owner = SourceLp(boundedRows(), columns, reduction.budget)
 
     override fun close() = owner.close()
 
-    fun fractionalInteger(values: List<BigFraction>): Int? = (0 until integerColumns).firstOrNull { integer ->
+    private fun fractionalInteger(values: List<BigFraction>): Int? = (0 until integerColumns).firstOrNull { integer ->
         reduction.system.boundedColumn(realColumns + integer) && !values[realColumns + integer].isInteger
     }
 
-    fun solve(node: SearchNode, cancellation: ExecutionControl): ExactReducedSearchResult {
-        return reduction.budget.run(reduction.sourceRows, columns, cancellation) { token ->
+    fun solve(cancellation: ExecutionControl): ExactReducedSearchResult =
+        reduction.budget.run(reduction.sourceRows, columns, cancellation) { token ->
             if (!isBounded()) return@run ExactReducedSearchResult.Interrupted
-            val rooted = root(node)
-            val outcome = owner.solve(
-                token,
-                branches = node.sourceBranches.flatMap { it.sourceRows(realColumns).map(reduction.system::transform) },
-            ) ?: return@run ExactReducedSearchResult.Interrupted
+            val outcome = owner.solve(token) ?: return@run ExactReducedSearchResult.Interrupted
             if (outcome.verdict == LpVerdict.INFEASIBLE) return@run ExactReducedSearchResult.Infeasible
             val values = outcome.exactPrimal?.take(columns) ?: return@run ExactReducedSearchResult.Interrupted
             val integer = fractionalInteger(values)
             if (integer != null) {
-                val value = values[realColumns + integer]
-                return@run ExactReducedSearchResult.Split(
-                    rooted,
-                    integer,
-                    value.floorInteger(),
-                )
+                return@run ExactReducedSearchResult.Split(integer, values[realColumns + integer].floorInteger())
             }
-            reduction.extend(values, token)?.takeIf { source ->
-                source.satisfiesSourceRows(node.sourceBranches.flatMap { it.sourceRows(realColumns) }, token)
-            }?.let(ExactReducedSearchResult::Found)
+            reduction.extend(values, token)?.let(ExactReducedSearchResult::Found)
                 ?: ExactReducedSearchResult.Interrupted
         } ?: ExactReducedSearchResult.Interrupted
-    }
 }
 
 internal sealed interface ExactReducedSearchResult {
     data class Found(val sourceValues: List<BigFraction>) : ExactReducedSearchResult
-    data class Split(val node: SearchNode, val integer: Int, val floor: BigInt) : ExactReducedSearchResult
+    data class Split(val integer: Int, val floor: BigInt) : ExactReducedSearchResult
     data object Infeasible : ExactReducedSearchResult
     data object Interrupted : ExactReducedSearchResult
 }

@@ -118,10 +118,7 @@ class PreparedSourceInvocation internal constructor(
     internal val canonicalPolynomial: Boolean
         get() = (route as? SourceProblemRoute.Polynomial)?.form?.isCanonical == true
 
-    private val finite: FiniteSolveShape? = originalShape()
-        ?.also { it.bindSourceInvocation(this) }
-
-    private fun originalShape(): FiniteSolveShape? = (route as? SourceProblemRoute.Finite)?.let { selected ->
+    private val finite: FiniteSolveShape? = (route as? SourceProblemRoute.Finite)?.let { selected ->
         FiniteSolveShape(
             problem = selected.problem,
             optimize = operation == ExecutionOperation.OPTIMIZE,
@@ -131,6 +128,7 @@ class PreparedSourceInvocation internal constructor(
             callerObjective = request.callerObjective,
             componentPlan = selected.componentPlan,
             preparedPlan = selected.preparedPlan,
+            sourceInvocation = this,
         )
     }
 

@@ -92,12 +92,6 @@ internal class DecisionHeap(
         return if (slot < 0) null else variableAt(slot)
     }
 
-    fun pickBool(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean = true): Int {
-        check(intCount == 0) { "Boolean-only pick requires a tier without integers" }
-        val slot = pickSlot(state, keepBooleans, allowRefill)
-        return if (slot < 0) -1 else firstBool + slot
-    }
-
     private fun pickSlot(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean): Int {
         val pending = lastPickedBool
         if (pending >= 0) {

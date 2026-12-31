@@ -83,7 +83,7 @@ class IncrementalLiraCoreCompleteCheckTest {
                 }
             },
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
+        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
             val z = core.addRealVariable()
@@ -116,7 +116,7 @@ class IncrementalLiraCoreCompleteCheckTest {
 
             // Calibrate one rejected bound escalation, then cap the logical allowance well below unbacked-off work.
             assertIs<RelaxationSolveOutcome.Indeterminate>(
-                core.solveRelaxation(session, partialConflictOnly = true, requirePositiveMargin = true, stop = stop),
+                core.solveRelaxation(session, partialConflictOnly = true, stop = stop),
             )
             val oneRejectionWork = spentWork
             assertTrue(oneRejectionWork > 0L)
@@ -144,7 +144,6 @@ class IncrementalLiraCoreCompleteCheckTest {
                     core.solveRelaxation(
                         session,
                         partialConflictOnly = true,
-                        requirePositiveMargin = true,
                         stop = stop,
                     ),
                 )
@@ -172,7 +171,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
-                core.solveRelaxation(session, partialConflictOnly = false, requirePositiveMargin = true, stop = stop),
+                core.solveRelaxation(session, partialConflictOnly = false, stop = stop),
             )
             assertEquals(
                 setOf(Lit.make(checks + 1, false), Lit.make(checks + 2, false)),
@@ -208,7 +207,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             },
             solveContext = context,
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
+        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
             val z = core.addRealVariable()
@@ -255,7 +254,7 @@ class IncrementalLiraCoreCompleteCheckTest {
                 )
                 assertIs<ComponentResult.Consistent>(core.flushPending(session))
                 assertIs<RelaxationSolveOutcome.Indeterminate>(
-                    core.solveRelaxation(session, partialConflictOnly = true, requirePositiveMargin = true),
+                    core.solveRelaxation(session, partialConflictOnly = true),
                 )
             }
 
@@ -277,7 +276,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, partialConflictOnly = false, requirePositiveMargin = true),
+                core.solveRelaxation(session, partialConflictOnly = false),
             )
             val wVal = solved.primal[core.realColumn(w)]
             assertTrue(solved.marginSatisfied && wVal > BigFraction.ZERO && wVal < BigFraction.ONE)
@@ -332,7 +331,7 @@ class IncrementalLiraCoreCompleteCheckTest {
                 }
             },
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
+        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
             val z = core.addRealVariable()
@@ -364,7 +363,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertIs<RelaxationSolveOutcome.Indeterminate>(
-                core.solveRelaxation(session, partialConflictOnly = false, requirePositiveMargin = true, stop = stop),
+                core.solveRelaxation(session, partialConflictOnly = false, stop = stop),
             )
             val oneCompleteWork = spentWork
             assertTrue(oneCompleteWork > 0L)
@@ -392,7 +391,6 @@ class IncrementalLiraCoreCompleteCheckTest {
                     core.solveRelaxation(
                         session,
                         partialConflictOnly = false,
-                        requirePositiveMargin = true,
                         stop = stop,
                     ),
                 )
@@ -420,7 +418,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
-                core.solveRelaxation(session, partialConflictOnly = false, requirePositiveMargin = true, stop = stop),
+                core.solveRelaxation(session, partialConflictOnly = false, stop = stop),
             )
             assertEquals(
                 setOf(Lit.make(checks + 1, false), Lit.make(checks + 2, false)),
@@ -439,10 +437,11 @@ class IncrementalLiraCoreCompleteCheckTest {
                 override fun solve(warm: Basis?): FloatLpResult? = null
                 override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
                 override fun continuationBasis(model: LpModel): Basis? =
-                    if (model.m == 3 && model.n == 3) {
+                    if (model.m == 3 && model.n == 4) {
                         Basis(
-                            intArrayOf(3, 4, 5),
+                            intArrayOf(4, 5, 6),
                             arrayOf(
+                                VarStatus.AT_LOWER,
                                 VarStatus.FREE,
                                 VarStatus.FREE,
                                 VarStatus.FREE,
@@ -463,7 +462,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             },
             solveContext = context,
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.None, solveContext = { context }).use { core ->
+        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
             val z = core.addRealVariable()
@@ -519,11 +518,11 @@ class IncrementalLiraCoreCompleteCheckTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertIs<RelaxationSolveOutcome.Indeterminate>(
-                core.solveRelaxation(session, partialConflictOnly = true, requirePositiveMargin = false),
+                core.solveRelaxation(session, partialConflictOnly = true),
             )
 
             val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
-                core.solveRelaxation(session, partialConflictOnly = false, requirePositiveMargin = false),
+                core.solveRelaxation(session, partialConflictOnly = false),
             )
             assertEquals(
                 setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),

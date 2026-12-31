@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpPropagator
@@ -32,7 +31,7 @@ class IncrementalLiraCoreColumnsTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
@@ -63,7 +62,7 @@ class IncrementalLiraCoreColumnsTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = false),
+                core.solveRelaxation(session),
             )
             assertTrue(core.verifyPointAgainstAllActive(solved.primal))
             val xv = solved.primal[core.realColumn(x)]
@@ -84,7 +83,7 @@ class IncrementalLiraCoreColumnsTest {
             },
             solveContext = context,
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
+        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
@@ -101,7 +100,7 @@ class IncrementalLiraCoreColumnsTest {
                 ),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
-            assertIs<RelaxationSolveOutcome.Feasible>(core.solveRelaxation(session, requirePositiveMargin = false))
+            assertIs<RelaxationSolveOutcome.Feasible>(core.solveRelaxation(session))
             val createdBeforeBatch = factory.created
             assertTrue(createdBeforeBatch >= 1)
             assertFalse(core.hasPendingColumns)
@@ -120,7 +119,7 @@ class IncrementalLiraCoreColumnsTest {
             assertEquals(createdBeforeBatch + 1, factory.created)
 
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = false),
+                core.solveRelaxation(session),
             )
             assertEquals(createdBeforeBatch + 1, factory.created)
             assertTrue(core.verifyPointAgainstAllActive(solved.primal))
@@ -140,7 +139,7 @@ class IncrementalLiraCoreColumnsTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable(lower = BigFraction.ZERO)
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
@@ -208,7 +207,7 @@ class IncrementalLiraCoreColumnsTest {
             assertFalse(core.hasPendingColumns)
 
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = false),
+                core.solveRelaxation(session),
             )
             assertTrue(core.verifyPointAgainstAllActive(solved.primal))
             assertTrue(solved.primal[core.realColumn(x)] >= BigFraction.ofLong(10))
@@ -223,7 +222,7 @@ class IncrementalLiraCoreColumnsTest {
         val lp = LpPropagator(object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
         })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
@@ -247,35 +246,30 @@ class IncrementalLiraCoreColumnsTest {
             core.addIntVariable(lower = bigIntOf(0))
             assertTrue(core.hasPendingColumns)
 
-            val derived = assertNotNull(
-                core.disequalitySide(
-                    ExactComparison(
-                        sumRel.ordered,
-                        BigFraction.ofLong(3),
-                        LinearOp.NE,
-                        strict = false,
-                        hasReals = true,
-                    ),
-                ),
-            )
+            assertTrue(core.flushPendingColumns())
             assertFalse(core.hasPendingColumns)
-            assertEquals(LinearOp.GE, derived.direction)
+            val sum = ExactRationalInequality(
+                intArrayOf(core.realColumn(x), core.realColumn(y)),
+                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
+                BigFraction.ofLong(-3),
+            )
             assertEquals(
                 setOf(Lit.make(0, false)),
-                assertNotNull(session.explainAtoms(derived.premise)).literals.toSet(),
+                assertNotNull(session.explainAtoms(assertNotNull(core.entailingPremise(sum)))).literals.toSet(),
             )
 
             val u = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val uCol = core.realColumn(u)
-            val uPremise = SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true)))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertTrue(core.atLevel(2))
-            assertTrue(
-                core.assertRow(
-                    ExactRationalInequality(intArrayOf(uCol), listOf(BigFraction.ONE), BigFraction.ofLong(4)),
-                    uPremise,
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(listOf(realTerm(u, 1)), LinearOp.LE, BigFraction.ofLong(4), false),
                 ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
+                2,
             )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
             val entailed = assertNotNull(
                 core.entailingPremise(
                     ExactRationalInequality(intArrayOf(uCol), listOf(BigFraction.ONE), BigFraction.ofLong(5)),
@@ -299,7 +293,7 @@ class IncrementalLiraCoreColumnsTest {
             },
             cancellation = stop,
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ONE)
             val session = SearchSession(listOf(core.lp), cancellation = stop, atoms = SearchAtomRegistry(0))
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -310,7 +304,7 @@ class IncrementalLiraCoreColumnsTest {
             cancelled = true
             assertIs<ComponentResult.Indeterminate>(core.flushPending(session))
             assertIs<RelaxationSolveOutcome.Indeterminate>(
-                core.solveRelaxation(session, requirePositiveMargin = false, stop = stop),
+                core.solveRelaxation(session, stop = stop),
             )
             assertFalse(core.declined)
             assertTrue(core.hasPendingColumns)
@@ -320,7 +314,7 @@ class IncrementalLiraCoreColumnsTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
             assertFalse(core.hasPendingColumns)
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = false, stop = stop),
+                core.solveRelaxation(session, stop = stop),
             )
             assertTrue(core.verifyPointAgainstAllActive(solved.primal))
             val yv = solved.primal[core.realColumn(y)]
@@ -342,7 +336,7 @@ class IncrementalLiraCoreColumnsTest {
             },
             solveContext = context,
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
+        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = List(6) { core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10)) }
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -359,7 +353,7 @@ class IncrementalLiraCoreColumnsTest {
 
             assertTrue(factory.created <= createdBeforeRows + 1)
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = true),
+                core.solveRelaxation(session),
             )
             assertTrue(core.verifyPointAgainstAllActive(solved.primal))
         }
@@ -375,7 +369,7 @@ class IncrementalLiraCoreColumnsTest {
             },
             cancellation = stop,
         )
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+        IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val session = SearchSession(listOf(core.lp), cancellation = stop, atoms = SearchAtomRegistry(0))
@@ -392,7 +386,7 @@ class IncrementalLiraCoreColumnsTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = false, stop = stop),
+                core.solveRelaxation(session, stop = stop),
             )
             assertTrue(solved.primal[core.realColumn(x)] + solved.primal[core.realColumn(y)] >= BigFraction.ofLong(15))
         }

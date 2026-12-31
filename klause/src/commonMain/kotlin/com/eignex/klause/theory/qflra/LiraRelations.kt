@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.engine.CertifiedLpResult
@@ -9,16 +8,8 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.util.numbers.BigFraction
 
-internal enum class MarginPosition {
-    // Structural column 0 is reserved for the strict-feasibility margin `e in [0, 1]`.
-    Leading,
-
-    // Margin column `e in [0, 1]` follows all pre-registered static columns.
-    Trailing,
-
-    // No auxiliary margin column; strict bounds use exact LP sides directly.
-    None,
-}
+// Structural column 0 is the strict-feasibility margin `e in [0, 1]`.
+internal const val LIRA_MARGIN_COLUMN: Int = 0
 
 internal data class DeclaredColumnBounds(
     val lower: BigFraction?,
@@ -54,10 +45,6 @@ internal data class ActiveDisequality(
     val level: Int,
 )
 
-internal data class PremisedSmtComparison(val comparison: ExactComparison, val premise: SearchAtomPremise)
-
-internal data class DerivedDisequalitySide(val direction: LinearOp, val premise: SearchAtomPremise)
-
 internal data class EqualityKey(val ordered: ExactOrderedTerms, val rhs: BigFraction)
 
 internal sealed interface RelaxationSolveOutcome {
@@ -84,7 +71,7 @@ internal sealed interface LatticeReductionOutcome {
 
 internal sealed interface MixedRecoveryOutcome {
     data class FoundPoint(val point: List<BigFraction>) : MixedRecoveryOutcome
-    data class Conflict(val explanation: SearchExplanation?, val stage: String) : MixedRecoveryOutcome
+    data class Conflict(val explanation: SearchExplanation?) : MixedRecoveryOutcome
     data class Split(val alternatives: List<SearchDecision>) : MixedRecoveryOutcome
     data object Unavailable : MixedRecoveryOutcome
 }

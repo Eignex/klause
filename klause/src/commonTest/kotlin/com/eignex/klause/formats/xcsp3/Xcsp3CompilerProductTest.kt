@@ -13,7 +13,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import kotlin.random.Random
 import kotlin.test.Test
@@ -107,12 +106,10 @@ class Xcsp3CompilerProductTest {
                 fun active(room: Long) = if (predicate.startsWith("not")) room != 0L else room == 0L
                 val expected = (0L..2L).map { room -> listOf(room, if (active(room)) 3L else 0L, 3L) }.toSet()
                 val prepared = FinitePipeline.prepare(
-                    FinitePipelineRequest(
-                        source,
-                        FiniteEngine.LOCAL_SEARCH,
-                        presolveConfig = PresolveConfig.parse("structural"),
-                        explicitPresolveConfig = true,
-                    ),
+                    source,
+                    FiniteEngine.LOCAL_SEARCH,
+                    presolveConfig = PresolveConfig.parse("structural"),
+                    explicitPresolveConfig = true,
                 )
 
                 assertEquals(1, source.factors.filterIsInstance<Product>().single().result)

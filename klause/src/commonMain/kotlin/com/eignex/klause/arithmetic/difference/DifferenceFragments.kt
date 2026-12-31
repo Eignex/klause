@@ -1,95 +1,28 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.util.ExecutionControl
 
-internal fun differenceFragmentOf(
-    factors: Array<Factor>,
-    numIntVars: Int,
-    intBounds: IntBounds,
-    complete: Boolean = false,
-    stop: ExecutionControl = ExecutionControl.Never,
-): DifferenceFragment? {
-    if (numIntVars == 0) return null
-    val zero = DifferenceFragment.ZERO
-    val edges = ArrayList<DifferenceEdge>()
-    for (factor in factors) {
-        if (stop.stoppedAfter()) return null
-        if (complete && factor.intVars.isEmpty()) continue
-        val before = edges.size
-        val covered = appendFactorDifferenceEdges(factor, edges, stop)
-        if (complete && (!covered || edges.size == before)) return null
-    }
-    if (edges.isEmpty()) return null
-    val mentioned = HashSet<Int>()
-    for (edge in edges) {
-        if (stop.stoppedAfter()) return null
-        if (edge.source != zero) mentioned.add(edge.source)
-        if (edge.target != zero) mentioned.add(edge.target)
-    }
-    for (variable in mentioned.toIntArray().sortedArray()) {
-        if (stop.stoppedAfter()) return null
-        if (variable >= numIntVars) continue
-        if (intBounds.hasUpper(variable)) {
-            edges.add(DifferenceEdge(zero, variable, intBounds.upper(variable), domainBound = true))
-        }
-        if (intBounds.hasLower(variable) && intBounds.lower(variable) != Long.MIN_VALUE) {
-            edges.add(DifferenceEdge(variable, zero, -intBounds.lower(variable), domainBound = true))
-        }
-    }
-    return if (stop.stoppedAfter(edges.size.toLong() * 4L)) null else DifferenceFragment(edges)
+// Whether integer difference constraints express the whole of [factor].
+internal fun isDifferenceFactor(factor: Factor): Boolean {
+    if (factor.intVars.isEmpty()) return true
+    val rows = factor.impliedLinearRows
+    return factor.linearForm is LinearForm.Conjunction && rows.isNotEmpty() && rows.all { it.isDifference() }
 }
 
-internal fun hasCompleteDifferenceCoverage(factors: Array<Factor>): Boolean {
-    val scratch = ArrayList<DifferenceEdge>(2)
-    for (factor in factors) {
-        if (factor.intVars.isEmpty()) continue
-        scratch.clear()
-        if (!appendFactorDifferenceEdges(factor, scratch) || scratch.isEmpty()) return false
+private fun LinearRow.isDifference(): Boolean {
+    if (!isIntegerOnly || constants !is IntegerConstants || strict || size !in 1..2) return false
+    val scale = coeff(0)
+    if (scale == 0L || scale == Long.MIN_VALUE || (size == 2 && coeff(1) != -scale)) return false
+    val always = activator == LinearRow.ALWAYS
+    return when (relation) {
+        LinearOp.LE -> always || bound != Long.MAX_VALUE
+        LinearOp.GE -> bound != Long.MIN_VALUE
+        LinearOp.EQ -> always && bound != Long.MIN_VALUE && bound % scale == 0L
+        LinearOp.NE -> false
     }
-    return true
-}
-
-private fun appendFactorDifferenceEdges(
-    factor: Factor,
-    edges: MutableList<DifferenceEdge>,
-    stop: ExecutionControl = ExecutionControl.Never,
-): Boolean {
-    var complete = factor.linearForm is LinearForm.Conjunction
-    for (row in factor.impliedLinearRows) {
-        if (stop.stoppedAfter(row.size + 1L)) return false
-        if (!row.isIntegerOnly || row.constants !is IntegerConstants || row.strict) {
-            complete = false
-            continue
-        }
-        val vars = IntArray(row.size) { Term.intVar(row.ref(it)) }
-        val guard = if (row.activator == LinearRow.ALWAYS) DifferenceEdge.ALWAYS else Lit.make(row.activator, true)
-        val forward = appendDifferenceEdges(
-            vars,
-            row::coeff,
-            row.relation,
-            row.bound,
-            DifferenceFragment.ZERO,
-            guard,
-            edges,
-        )
-        val reverse = row.activator == LinearRow.ALWAYS || appendNegatedDifferenceEdges(
-            vars,
-            row::coeff,
-            row.relation,
-            row.bound,
-            DifferenceFragment.ZERO,
-            Lit.make(row.activator, false),
-            edges,
-        )
-        complete = complete && forward && reverse
-    }
-    return complete
 }

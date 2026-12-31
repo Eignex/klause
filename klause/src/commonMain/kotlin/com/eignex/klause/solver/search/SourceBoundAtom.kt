@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.integerLowerBound
+import com.eignex.klause.ir.integerUpperBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -99,6 +101,26 @@ class SourceBoundAtom private constructor(
                 SourceBoundAtom(normalized, upper, upper = true, strict = false),
                 SourceBoundAtom(normalized, lower, upper = false, strict = false),
             )
+        }
+
+        /**
+         * Register the bound of [threshold] on one side of the activity with its complement. The upper side is the
+         * positive decision. An integral activity takes the sides of [integerSplit], so that a bound shares its name
+         * with integer branching; the registry refuses one decision under two complements.
+         */
+        internal fun boundSplit(
+            context: SearchContext,
+            terms: List<SourceBoundTerm>,
+            threshold: BigFraction,
+            upper: Boolean,
+            strict: Boolean,
+        ): SearchTheoryAtom? {
+            if (terms.any { it.source !is SearchIntValue || !it.coefficient.isInteger }) {
+                return rationalSplit(context, terms, threshold, strict = if (upper) strict else !strict)
+            }
+            val last = if (upper) threshold.integerUpperBound(strict)
+            else threshold.integerLowerBound(strict) - BigFraction.ONE
+            return integerSplit(context, terms, last)
         }
 
         /** Register an exact rational upper bound and its lower complement with opposite strictness. */

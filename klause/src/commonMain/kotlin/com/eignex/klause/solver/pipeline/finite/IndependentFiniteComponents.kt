@@ -119,7 +119,7 @@ internal fun FinitePipeline.executeIndependent(
     }
 
     fun interruptedReason(): TerminationReason = when {
-        request.deadlineExceeded() -> TerminationReason.Timeout
+        request.settings.deadlineExceeded() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
         request.nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
         else -> TerminationReason.BudgetExhausted
@@ -357,7 +357,7 @@ internal fun FinitePipeline.executeIndependent(
         retainedValue = candidateValue
         publishedCount++
         val elapsed = started.elapsedNow().inWholeMilliseconds
-        if (request.optimize && request.engine != FiniteEngine.FIXED) {
+        if (request.optimize && request.settings.engine != FiniteEngine.FIXED) {
             callbacks.onImprovement(FiniteSolveImprovement(candidate, workerLabel, elapsed,
                 requireNotNull(candidateValue).toDouble()))
         } else {
@@ -1141,7 +1141,7 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     // Leaf recovery and scoped controls use the parent's original coordinates.
     val source = toleranceCheck as? FiniteSourceAcceptance
     if (source?.leafInteriorModel != null) return false
-    if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
+    if (!optimize && enumerating) return false
     val weighted = preparedPlan.weightedClauses
     val invalidObjective = if (weighted != null) {
         !optimize || objective != null || scorer != null
@@ -1151,7 +1151,7 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     if (sourceControls != null || invalidObjective ||
         numericalRepairCheck != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
-    val options = executionOptions.bound
+    val options = settings.executionOptions.bound
     return options[ExecutionOption.dryRunSolver] != true && options[ExecutionOption.maxDecisions] == null &&
         options[ExecutionOption.maxInstructions] == null && options[ExecutionOption.maxFlips] == null &&
         options[ExecutionOption.portfolioWork] == null
@@ -1186,10 +1186,8 @@ private fun FiniteExecutionRequest.child(
         basePlan
     }
     return FiniteExecutionRequest(
-        baked, plan, engine, optimize, cost, state.searchHints, cores,
-        executionOptions, randomSeed, defaultArms, lpConfig, cancellation,
-        childBudget, solveBudgetMillis, false, null, deadlineExceeded,
-        onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
+        baked, plan, settings, optimize, cost, state.searchHints, cancellation, childBudget,
+        allSolutions = false, solutionCap = null, lpSolveContext = lpSolveContext,
         toleranceCheck = blockToleranceCheck ?: if (toleranceCheck != null) {
             capturedRealAcceptance(baked, cancellation)
         } else null,

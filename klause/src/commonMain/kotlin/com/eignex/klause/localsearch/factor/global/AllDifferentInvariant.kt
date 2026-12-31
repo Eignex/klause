@@ -2,14 +2,13 @@ package com.eignex.klause.localsearch.factor.global
 
 import com.eignex.klause.factor.global.ALL_DIFFERENT_MAX_REPAIR_SWAPS
 import com.eignex.klause.factor.global.ALL_DIFFERENT_REPAIR_TARGETS
-import com.eignex.klause.factor.global.GLOBAL_MOVE_ATTEMPT_STRIDE
-import com.eignex.klause.factor.global.GLOBAL_STRUCTURED_MOVE_CAP
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.OptionalPresence.isPresentInAssignment
 import com.eignex.klause.localsearch.ValueSample
 import com.eignex.klause.localsearch.factor.CountedInvariant
 import com.eignex.klause.localsearch.factor.global.internals.countPresentOccurrences
+import com.eignex.klause.localsearch.factor.global.internals.forEachPresenceChange
 import com.eignex.klause.localsearch.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.localsearch.factor.violationChange
 import com.eignex.klause.localsearch.forEachCandidate
@@ -25,7 +24,6 @@ internal class AllDifferentInvariant(
     private val presents: IntArray,
     private val exceptValues: LongHashSet,
     private val occurrencesByVar: IntIntMap,
-    private val presentInvFn: (LocalSearchState, Int) -> Boolean,
 ) : CountedInvariant() {
     // The swap limit makes the first occurrence order significant.
     private val swapHolders = if (occurrencesByVar.size == vars.size) vars else vars.distinct().toIntArray()
@@ -42,7 +40,7 @@ internal class AllDifferentInvariant(
         val counts = MutableLongIntMap()
         var excess = 0
         for (i in vars.indices) {
-            if (!presentInvFn(state, i)) continue
+            if (!isPresentInAssignment(presents, i, state)) continue
             val value = state.assignment.intValue(vars[i])
             if (value in exceptValues) continue
             if (counts.addTo(value, 1) >= 2) excess++
@@ -100,14 +98,11 @@ internal class AllDifferentInvariant(
         val counts = countsOf(state, factorId)
         val touchedVal = LongArrayList()
         val touchedDelta = IntArrayList()
-        for (i in presents.indices) {
-            if (Lit.variable(presents[i]) != boolVar) continue
-            val value = state.assignment.intValue(vars[i])
-            if (value in exceptValues) continue
-            val wasP = presentInvFn(state, i)
-            val delta = if (wasP) -1 else +1
-            touchedVal.add(value)
-            touchedDelta.add(delta)
+        state.forEachPresenceChange(vars, presents, boolVar, applying = false) { value, delta ->
+            if (value !in exceptValues) {
+                touchedVal.add(value)
+                touchedDelta.add(delta)
+            }
         }
         var excessDelta = 0
         for (k in 0 until touchedVal.size) excessDelta += adjustExcess(counts, touchedVal[k], touchedDelta[k])
@@ -119,11 +114,8 @@ internal class AllDifferentInvariant(
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         if (presents.isEmpty()) return
         val counts = countsOf(state, factorId)
-        for (i in presents.indices) {
-            if (Lit.variable(presents[i]) != boolVar) continue
-            val value = state.assignment.intValue(vars[i])
-            if (value in exceptValues) continue
-            state.intPayload[factorId] += adjustExcess(counts, value, if (presentInvFn(state, i)) +1 else -1)
+        state.forEachPresenceChange(vars, presents, boolVar, applying = true) { value, delta ->
+            if (value !in exceptValues) state.intPayload[factorId] += adjustExcess(counts, value, delta)
         }
     }
 
@@ -154,7 +146,7 @@ internal class AllDifferentInvariant(
         for (i in vars.indices) {
             val v = vars[i]
             if (state.assignment.intValue(v) != value) continue
-            if (!presentInvFn(state, i)) continue
+            if (!isPresentInAssignment(presents, i, state)) continue
             seenOccupants++
             if (state.rng.nextInt(seenOccupants) == 0) occupant = v
         }
@@ -180,16 +172,14 @@ internal class AllDifferentInvariant(
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        proposeRandomSwaps(state, vars, sink, GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) { s, idx ->
-            presentInvFn(s, idx)
-        }
+        proposeRandomSwaps(state, vars, sink, presents)
     }
 
     private fun excessOf(count: Int): Int = if (count > 1) count - 1 else 0
 
     private fun presentOccurrences(state: LocalSearchState, intVar: Int): Int {
         if (presents.isEmpty()) return occurrencesByVar[intVar]
-        return countPresentOccurrences(vars, intVar, state) { s, i -> presentInvFn(s, i) }
+        return state.countPresentOccurrences(vars, presents, intVar)
     }
 
     private fun adjustExcess(counts: MutableLongIntMap, value: Long, delta: Int): Int {

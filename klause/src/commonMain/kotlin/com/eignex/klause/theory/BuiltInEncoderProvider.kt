@@ -1,6 +1,6 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.arithmetic.difference.hasCompleteDifferenceCoverage
+import com.eignex.klause.arithmetic.difference.isDifferenceFactor
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.DivMod
@@ -13,7 +13,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -71,7 +70,7 @@ object BuiltInEncoderProvider : EncoderProvider {
         factor is Product -> productEncoder(factor, target)
         factor is RealFiniteDomain -> realFiniteDomainEncoder(target)
         factor.exactTheoryOwnable && (target != EncodingTarget.DIFFERENCE ||
-            (factor.variables.reals.isEmpty() && differenceSupported(factor))) -> when {
+            (factor.variables.reals.isEmpty() && isDifferenceFactor(factor))) -> when {
             target == EncodingTarget.POLYNOMIAL -> polynomialRows
             factor is LinearRow && (factor !is Linear || factor.isSingleComparison) -> nativeLinear
             else -> equivalentLinear
@@ -83,15 +82,5 @@ object BuiltInEncoderProvider : EncoderProvider {
     private fun installLinear(view: Factor, encoding: TheoryEncoding): EncoderDecline? {
         encoding.linear(checkNotNull(view.linearForm))
         return null
-    }
-
-    private fun differenceSupported(factor: Factor): Boolean {
-        if (factor.intVars.isEmpty()) return true
-        val form = factor.linearForm as? LinearForm.Conjunction ?: return false
-        if (form.rows.any { row ->
-                row.size > 2 || (row.isIntegerOnly && row.constants is IntegerConstants && row.size == 2 &&
-                    row.coeff(0) != Long.MIN_VALUE && row.coeff(0) != -row.coeff(1))
-            }) return false
-        return hasCompleteDifferenceCoverage(arrayOf(factor))
     }
 }

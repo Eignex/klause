@@ -18,13 +18,13 @@ import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.execution.FiniteRunEvidence
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
-import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.reconstructing
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -51,17 +51,10 @@ import kotlin.time.Duration
 import kotlin.time.TimeSource
 
 /** Prepare the canonical finite model and optional heuristic view, then execute the selected engine route. */
-internal fun FinitePipeline.solve(request: FiniteSolveRequest, callbacks: FiniteSolveCallbacks): FiniteSolveResult =
-    solve(request, callbacks, request.lpSolveContext)
-
-internal fun FinitePipeline.solve(request: FiniteSolveRequest, callbacks: FiniteSolveCallbacks,
-    numericalCompanions: TheoryParams): FiniteSolveResult =
-    solve(request, callbacks, request.lpSolveContext, numericalCompanions)
-
 internal fun FinitePipeline.solve(
     request: FiniteSolveRequest,
     callbacks: FiniteSolveCallbacks,
-    lpSolveContext: LpSolveContext,
+    lpSolveContext: LpSolveContext = request.lpSolveContext,
     numericalCompanions: TheoryParams? = null,
     // Limits of the arms the source brings itself, or null to leave them out.
     sourceArmParams: TheoryParams? = null,
@@ -81,18 +74,19 @@ private fun FinitePipeline.solveScoped(
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
     }
-    val containingStop = request.shape.sourceInvocation?.let {
+    val invocation = request.shape.sourceInvocation
+    val containingStop = invocation?.let {
         val owner = if (request.cancellation.accounting != null) request.cancellation else it.cancellation
         request.cancellation.withAccounting(owner).includingStop(it.cancellation).encodingPreparationScope()
     } ?: request.cancellation
-    val validation = request.shape.sourceInvocation?.source?.takeIf { it.witnessValidators.isNotEmpty() }?.let {
+    val validation = invocation?.source?.takeIf { it.witnessValidators.isNotEmpty() }?.let {
         SourceWitnessPublication(it, containingStop)
     }
     val stop = validation?.let { containingStop or it.stop } ?: containingStop
     val numbering = request.numberedExecution(stop)
     val checked = validation?.callbacks(callbacks) ?: callbacks
     val publicationCallbacks = numbering?.publish(checked) ?: checked
-    val nominalOperands = request.engine.isWitnessOnly && request.shape.finiteProblem.hasNominalFloatOperands()
+    val nominalOperands = request.engine.isWitnessOnly && request.shape.problem.hasNominalFloatOperands()
     fun result(
         preparation: FinitePipelinePreparation,
         elapsed: Duration,
@@ -103,27 +97,23 @@ private fun FinitePipeline.solveScoped(
             .let { if (nominalOperands) it.withoutExhaustiveClaims() else it }
             .let { numbering?.lift(it) ?: it }
             .let { validation?.qualify(it) ?: it }
-    if (request.shape.sourceInvocation != null && stop()) {
-        return result(
-            FinitePipelinePreparation(request.shape.problem, request.shape.linearObjective, { it }, null),
-            Duration.ZERO,
-            undecided(request.interruptedReason()),
-        )
-    }
     val sourcePlan = request.shape.preparedPlan
-    if (request.shape.sourceInvocation != null && !request.prepareOnly &&
-        sourcePlan.decline != PreparedPlanDecline.RESOURCE &&
-        !sourcePlan.capabilities.admission(request.engine, request.operation).runnable
-    ) {
-        return result(
+    if (invocation != null) {
+        val reason = when {
+            stop() -> request.interruptedReason()
+            request.prepareOnly || sourcePlan.decline == PreparedPlanDecline.RESOURCE -> null
+            sourcePlan.capabilities.admission(request.engine, request.operation).runnable -> null
+            else -> TerminationReason.Unsupported
+        }
+        if (reason != null) return result(
             FinitePipelinePreparation(request.shape.problem, request.shape.linearObjective, { it }, null),
             Duration.ZERO,
-            undecided(TerminationReason.Unsupported),
+            undecided(reason),
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
-    var preparation = prepare(request.preparationRequest(stop, scope))
-    var preparationElapsed = preparationStart.elapsedNow()
+    val preparation = request.prepare(stop, scope)
+    val preparationElapsed = preparationStart.elapsedNow()
     if (request.prepareOnly) return result(preparation, preparationElapsed, FiniteSolveOutcome.PreparedOnly)
     if (preparation.presolve?.infeasible == true) {
         return result(
@@ -134,31 +124,18 @@ private fun FinitePipeline.solveScoped(
             ),
         )
     }
-    val executionPlan = preparation.executionPlan ?: request.shape.preparedPlan
-    val searchHints = if (request.shape.sourceInvocation == null) {
-        request.shape.searchHints
-    } else {
-        request.shape.searchHints?.let { hints ->
-            preparation.sourceMapping?.let { hints.remapped(it, stop) }
-        }
+    val executionPlan = preparation.executionPlan ?: sourcePlan
+    val searchHints = request.shape.searchHints?.let { hints ->
+        if (invocation == null) hints else preparation.sourceMapping?.let { hints.remapped(it, stop) }
     }
-    if ((request.shape.sourceInvocation != null && stop()) || executionPlan.decline == PreparedPlanDecline.RESOURCE) {
-        return result(
-            preparation,
-            preparationElapsed,
-            undecided(request.interruptedReason()),
-        )
+    if ((invocation != null && stop()) || executionPlan.decline == PreparedPlanDecline.RESOURCE) {
+        return result(preparation, preparationElapsed, undecided(request.interruptedReason()))
     }
-    if ((request.shape.sourceInvocation != null || preparation.problem !is BakedProblem) &&
+    if ((invocation != null || preparation.problem !is BakedProblem) &&
         !executionPlan.capabilities.admission(request.engine, request.operation).runnable
     ) {
-        return result(
-            preparation,
-            preparationElapsed,
-            undecided(TerminationReason.Unsupported),
-        )
+        return result(preparation, preparationElapsed, undecided(TerminationReason.Unsupported))
     }
-    val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
     val permitsToleranceOptimum = invocation == null || invocation.arithmetic == SourceArithmetic.NUMERICAL
     val checkLinearSource: ((Sample, ExecutionControl) -> Boolean)? = linearSource?.let {
@@ -232,27 +209,17 @@ private fun FinitePipeline.solveScoped(
         FiniteExecutionRequest(
             problem = preparation.executableProblem().compactRoot,
             preparedPlan = executionPlan,
-            engine = request.engine,
+            settings = request,
             optimize = request.shape.optimize,
             objective = preparation.objective,
             scorer = scorer,
             searchHints = searchHints,
-            cores = request.cores,
             scope = scope,
-            executionOptions = request.executionOptions,
-            randomSeed = request.randomSeed,
-            defaultArms = request.defaultArms,
-            lpConfig = request.lpConfig,
             cancellation = stop,
             nodeBudget = request.nodeBudget,
-            solveBudgetMillis = request.solveBudgetMillis,
             allSolutions = request.allSolutions ||
-                (request.shape.sourceInvocation != null && request.operation == ExecutionOperation.ENUMERATE),
+                (invocation != null && request.operation == ExecutionOperation.ENUMERATE),
             solutionCap = numbering?.solutionCap ?: request.solutionCap,
-            deadlineExceeded = request.deadlineExceeded,
-            onEvent = request.onEvent,
-            onPortfolioEvent = request.onPortfolioEvent,
-            onPortfolioFault = request.onPortfolioFault,
             lpSolveContext = lpSolveContext,
             toleranceCheck = sourceCheck?.let { check ->
                 val numerical = lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()
@@ -269,7 +236,7 @@ private fun FinitePipeline.solveScoped(
                     },
                 )
             },
-            sourceInvocation = request.shape.sourceInvocation,
+            sourceInvocation = invocation,
             sourceMapping = preparation.sourceMapping,
             sourceControls = numbering?.controls ?: request.sourceControls,
             numericalCompanionParams = numericalCompanions,
@@ -279,19 +246,7 @@ private fun FinitePipeline.solveScoped(
                 invocation?.let { sourceOptimalityGap(it, preparation) }
             } else null,
         ),
-        FiniteSolveCallbacks(
-            onSample = { sample -> publicationCallbacks.onSample(preparation.reconstruct(sample)) },
-            onImprovement = { improvement ->
-                publicationCallbacks.onImprovement(
-                    FiniteSolveImprovement(
-                        preparation.reconstruct(improvement.sample),
-                        improvement.workerLabel,
-                        improvement.elapsedMs,
-                        improvement.objective,
-                    ),
-                )
-            },
-        ),
+        publicationCallbacks.reconstructing(preparation.reconstruct),
     )
     val qualified = result(
         preparation, preparationElapsed, execution.outcome.sourceOutcome(request.shape, preparation),
@@ -349,18 +304,18 @@ private fun sourceOptimalityGap(
         integral = objective.realCoefficientValues.all { it == 0.0 })
 }
 
-private fun FiniteSolveRequest.preparationRequest(
+private fun FiniteSolveRequest.prepare(
     stop: ExecutionControl,
     scope: ExecutionScope?,
-): FinitePipelineRequest {
+): FinitePipelinePreparation {
     val preparationStop =
         if (shape.sourceInvocation == null) presolveCancellation else presolveCancellation.includingStop(stop)
     val sourcePreparation = (sourceControls as? SourceFiniteControls.Backtrack)?.params?.let {
         it.lpConfig?.sourcePreparation ?: it.lpPlan.sourcePreparation
     } ?: lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED
     val weighted = shape.preparedPlan.weightedClauses != null
-    return FinitePipelineRequest(
-        problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
+    return FinitePipeline.prepare(
+        problem = shape.problem, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
         presolveConfig = (if (weighted) presolveConfig.forWeightedClauses() else presolveConfig)
             .withPassLanes(cores, scope),
@@ -386,7 +341,7 @@ private fun FiniteSolveOutcome.sourceOutcome(
     preparation: FinitePipelinePreparation,
 ): FiniteSolveOutcome {
     if (this !is FiniteSolveOutcome.Completed) return this
-    val problem = shape.preparedPlan.finiteSourceMapping?.source ?: shape.finiteProblem
+    val problem = shape.preparedPlan.finiteSourceMapping?.source ?: shape.problem
     val objective = shape.linearObjective
     val mapping = preparation.sourceMapping
     val point = bestSample?.let(preparation.reconstruct)

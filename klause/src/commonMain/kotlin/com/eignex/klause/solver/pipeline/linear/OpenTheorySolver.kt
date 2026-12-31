@@ -4,7 +4,6 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.lp
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
@@ -48,7 +47,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.theory.EncoderDecline
-import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
+import com.eignex.klause.theory.qflra.SourceLiraComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withFinalizer
 import kotlin.time.TimeSource
@@ -147,12 +146,7 @@ internal class OpenTheoryEngine(
     }
 
     private fun solvePrepared(params: TheoryParams, state: OpenTheorySolveState): OpenTheoryResult =
-        when (val begun = begin(
-            params,
-            state,
-            SearchNodePolicy.ExpandAll,
-            automaticRealLinearScheduling = true,
-        )) {
+        when (val begun = begin(params, state, SearchNodePolicy.ExpandAll)) {
             is OpenTheoryStart.Decided -> begun.result
 
             is OpenTheoryStart.Running -> begun.run.use {
@@ -170,7 +164,6 @@ internal class OpenTheoryEngine(
         params: TheoryParams,
         state: OpenTheorySolveState,
         nodePolicy: SearchNodePolicy,
-        automaticRealLinearScheduling: Boolean = false,
         clauseExchange: SearchClauseExchange? = null,
     ): OpenTheoryStart {
         val work = state.work
@@ -240,26 +233,12 @@ internal class OpenTheoryEngine(
             cpDomains,
             maxChecks = params.maxLeaves,
             cancellation = cancellation,
-            smtStats = state.smt,
             theorySolveStop = cancellation,
         )
         var handedOff = false
         withFinalizer({ failure -> if (!handedOff) planned.closeAfter(failure) }) {
-            val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
-            (planned.theory as? ExactLiraSearchComponent)?.let {
-                if (lpTuning != LpTuning.DEFAULT) {
-                    it.solveWith(LpSolveContext.Production.copy(tuning = lpTuning.engine), lpTuning)
-                }
-                it.observePrimaryLpWith(stats.lp.certificationObserver(LpRoute.STANDALONE))
-                it.observeCompleteTraversal()
-                it.useMixedPointCompletion()
-                it.useIncrementalLinearPropagation()
-                it.useTableauGmi()
-                if (automaticRealLinear) {
-                    it.deferAlternatePartialNumericalChecks()
-                    it.useSourcePolarityForOpeningPoint()
-                    it.useViolatedLogicalCrashAtOpening()
-                }
+            (planned.theory as? SourceLiraComponent)?.let {
+                it.solveWith(lpTuning, stats.lp.certificationObserver(LpRoute.STANDALONE))
             }
             planned.session.bindOpenTheoryWork(work)
             if (clauseExchange != null && prepared.preservesSourceBooleans(cancellation)) {
@@ -296,20 +275,11 @@ internal class OpenTheoryEngine(
                 model.numBoolVars,
                 solveParams,
                 decisionBudget = state.decisionBudget,
+                candidateHints = (planned.theory as? SourceLiraComponent)?.pointHints ?: SearchCandidateHints.None,
                 booleanBranching = branching,
                 observer = branching as? SearchRunObserver ?: SearchRunObserver.None,
                 nodePolicy = nodePolicy,
-                candidateHints = observedCandidateHints(
-                    SearchCandidateHints.None,
-                    planned.candidateHints,
-                    state.smt.hintUsage,
-                ),
-                branchSelection = if ((planned.theory as? ExactLiraSearchComponent)
-                        ?.prefersRelativeIntegerBranches == true
-                ) {
-                    SearchBranchSelection.Priority(listOf(SearchBranchKind.Arithmetic, SearchBranchKind.Boolean,
-                        SearchBranchKind.Finite))
-                } else if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
+                branchSelection = if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
                     plan.cpIntVars.isNotEmpty()
                 ) SearchBranchSelection.Priority(listOf(SearchBranchKind.Boolean, SearchBranchKind.Arithmetic,
                     SearchBranchKind.Finite)) else SearchBranchSelection.Default,
@@ -422,7 +392,6 @@ internal class OpenTheoryEngine(
         openTheory = state.work.snapshot()
         smt = state.smt.snapshot()
         openTheoryClauses = state.clauses
-        openHints = state.hints
         stop()
         return snapshot().let { it.copy(search = it.search.mergedWith(state.progress(null))) }
     }

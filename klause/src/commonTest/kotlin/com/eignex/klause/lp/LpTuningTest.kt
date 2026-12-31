@@ -27,7 +27,6 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.model.PbOp
@@ -35,14 +34,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.theory.qflra.ExactLiraReduction
-import com.eignex.klause.theory.qflra.ExactLiraReductionCache
-import com.eignex.klause.theory.qflra.SearchNode
-import com.eignex.klause.theory.qflra.exactLiraSource
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class LpTuningTest {
@@ -107,34 +100,6 @@ class LpTuningTest {
         assertEquals(1, cuts.size)
         assertEquals(1L, cuts.single().rhs)
         assertEquals(2, cuts.single().terms.size)
-    }
-
-    @Test
-    fun `exact lira reduction cache should honor overridden source lp work quantum`() {
-        val model = intProblem(
-            arrayOf(IntDomain(0, 5)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
-        )
-        val prepared = exactLiraSource(model)
-
-        val defaultResult = ExactLiraReductionCache(
-            model,
-            prepared.exactForms,
-            emptyMap(),
-            solveContext = { LpSolveContext.Production },
-            lpTuning = LpTuning.DEFAULT,
-        ) {}.use { it.reduce(IntArray(0), SearchNode(), ExecutionControl.Never) }
-        val cappedResult = ExactLiraReductionCache(
-            model,
-            prepared.exactForms,
-            emptyMap(),
-            solveContext = { LpSolveContext.Production },
-            lpTuning = LpTuning.DEFAULT.copy(sourceLpWorkQuantum = 1L),
-        ) {}.use { it.reduce(IntArray(0), SearchNode(), ExecutionControl.Never) }
-
-        assertIs<ExactLiraReduction.Bounded>(defaultResult)
-        assertEquals(ExactLiraReduction.Interrupted, cappedResult)
     }
 
     @Test

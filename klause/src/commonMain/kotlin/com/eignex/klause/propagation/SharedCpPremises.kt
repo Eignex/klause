@@ -59,7 +59,7 @@ internal class CpPublicationPremises(
         val shared = context as? SearchSession ?: return SearchAtomPremise.Unavailable
         val origin = session.premiseOrigin(rootLevel) ?: return SearchAtomPremise.Unavailable
         val prefix = shared.premisePrefix()
-        return SearchAtomPremise.All.deferred(prefix) { active, budget ->
+        return SearchAtomPremise.All(prefix) { active, budget ->
             replayPublicationBound(active, owner, origin, variable, upper, value, level, budget)
         }
     }

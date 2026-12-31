@@ -27,45 +27,34 @@ internal fun FlatZincCompiler.collectDefinitionHints(): List<DefinitionHint> {
 
 @Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun FlatZincCompiler.integerDefinition(c: FznConstraint, output: Int): DefinitionHint.Integer? {
-    val position = when (c.name) {
-        "int_abs", "bool2int" -> 1
-        "int_min", "int_max", "int_times", "int_plus", "int_pow", "int_pow_fixed", "klause_int_pow",
-        "array_int_element", "array_var_int_element",
-        -> 2
-        "array_int_minimum", "array_int_maximum" -> 0
-        else -> null
-    }
-    if (position != null && definitionIntId(c.args[position]) != output) return null
+    fun targets(position: Int) = definitionIntId(c.args[position]) == output
     return when (c.name) {
-        "int_abs" -> definitionOperand(c.args[0])?.let { DefinitionHint.Abs(output, it) }
-
-        "int_max", "int_min" -> {
+        "int_abs" -> {
+            if (!targets(1)) return null
+            DefinitionHint.Abs(output, definitionOperand(c.args[0]) ?: return null)
+        }
+        "int_max", "int_min", "int_times", "int_plus" -> {
+            if (!targets(2)) return null
             val a = definitionOperand(c.args[0])
             val b = definitionOperand(c.args[1])
-            if (a == null || b == null) null else DefinitionHint.Extreme(output, arrayOf(a, b), c.name == "int_max")
-        }
-
-        "array_int_maximum", "array_int_minimum" -> definitionOperands(c.args[1])?.let {
-            DefinitionHint.Extreme(output, it, c.name.endsWith("maximum"))
-        }
-
-        "int_pow", "int_pow_fixed", "klause_int_pow" -> {
-            val exponent = evalIntConstOrNull(c.args[1])
-            val base = definitionOperand(c.args[0])
-            if (base == null || exponent == null || exponent !in 0L..Int.MAX_VALUE.toLong()) null
-            else DefinitionHint.Power(output, base, exponent.toInt())
-        }
-
-        "int_times", "int_plus" -> {
-            val a = definitionOperand(c.args[0])
-            val b = definitionOperand(c.args[1])
-            when {
-                a == null || b == null -> null
-                c.name == "int_times" -> DefinitionHint.Product(output, a, b)
-                else -> DefinitionHint.Plus(output, a, b)
+            if (a == null || b == null) return null
+            when (c.name) {
+                "int_times" -> DefinitionHint.Product(output, a, b)
+                "int_plus" -> DefinitionHint.Plus(output, a, b)
+                else -> DefinitionHint.Extreme(output, arrayOf(a, b), c.name == "int_max")
             }
         }
-
+        "array_int_maximum", "array_int_minimum" -> {
+            if (!targets(0)) return null
+            DefinitionHint.Extreme(output, definitionOperands(c.args[1]) ?: return null, c.name.endsWith("maximum"))
+        }
+        "int_pow", "int_pow_fixed", "klause_int_pow" -> {
+            if (!targets(2)) return null
+            val exponent = evalIntConstOrNull(c.args[1])
+            val base = definitionOperand(c.args[0]) ?: return null
+            if (exponent == null || exponent !in 0L..Int.MAX_VALUE.toLong()) null
+            else DefinitionHint.Power(output, base, exponent.toInt())
+        }
         "int_lin_eq" -> {
             val coefficients = runCatching { evalIntConstArrayLong(c.args[0]) }.getOrNull()
             val inputs = definitionOperands(c.args[1])
@@ -76,13 +65,15 @@ private fun FlatZincCompiler.integerDefinition(c: FznConstraint, output: Int): D
             )
         }
 
-        "bool2int" -> runCatching { resolveBoolLit(c.args[0]) }.getOrNull()?.let {
-            DefinitionHint.BooleanValue(output, it)
+        "bool2int" -> {
+            if (!targets(1)) return null
+            runCatching { resolveBoolLit(c.args[0]) }.getOrNull()?.let { DefinitionHint.BooleanValue(output, it) }
         }
 
         "array_int_element", "array_var_int_element" -> {
-            val index = definitionIntId(c.args[0])
-            if (index == null) null else if (c.name == "array_int_element") {
+            if (!targets(2)) return null
+            val index = definitionIntId(c.args[0]) ?: return null
+            if (c.name == "array_int_element") {
                 runCatching { evalIntConstArrayLong(c.args[1]) }.getOrNull()?.let {
                     DefinitionHint.Element(output, index, null, it, 1)
                 }
@@ -166,12 +157,7 @@ private fun FlatZincCompiler.definitionOperand(e: FznExpr): Operand? =
         ?: runCatching { Operand.Variable(resolveIntVar(e)) }.getOrNull()
 
 private fun FlatZincCompiler.definitionOperands(e: FznExpr): Array<Operand>? = when (e) {
-    is FznExpr.ArrayLit -> {
-        val operands = ArrayList<Operand>(e.elements.size)
-        for (element in e.elements) operands.add(definitionOperand(element) ?: return null)
-        operands.toTypedArray()
-    }
-
+    is FznExpr.ArrayLit -> Array(e.elements.size) { definitionOperand(e.elements[it]) ?: return null }
     else -> runCatching {
         val variables = evalIntVarArray(e)
         Array<Operand>(variables.size) { Operand.Variable(variables[it]) }

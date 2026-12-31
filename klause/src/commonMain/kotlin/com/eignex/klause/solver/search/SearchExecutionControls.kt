@@ -34,9 +34,6 @@ interface SearchExecutionAccounting {
     /** Charge one committed decision, without converting its native currency in search. */
     fun recordDecision(decision: SearchDecision): Boolean = true
 
-    /** Charge one committed Boolean literal decision without boxing into [SearchDecision.Bool]. */
-    fun recordBooleanDecision(literal: Int): Boolean = recordDecision(SearchDecision.Bool(literal))
-
     /** Charge one admitted complete check. */
     fun consumeCheck(): Boolean = true
 
@@ -47,9 +44,7 @@ interface SearchExecutionAccounting {
     val stopCause: SearchStopCause? get() = if (exhausted) SearchStopCause.WorkAllowance else null
 
     /** Unmetered accounting. */
-    data object Unlimited : SearchExecutionAccounting {
-        override fun recordBooleanDecision(literal: Int): Boolean = true
-    }
+    data object Unlimited : SearchExecutionAccounting
 }
 
 /** Execution services available to components and alternate coordinators through [SearchContext]. */
@@ -102,10 +97,6 @@ class SearchExecutionControlAdapter(
         if (!it) reportStop(accounting.stopCause ?: SearchStopCause.DecisionAllowance)
     }
 
-    override fun recordBooleanDecision(literal: Int): Boolean = accounting.recordBooleanDecision(literal).also {
-        if (!it) reportStop(accounting.stopCause ?: SearchStopCause.DecisionAllowance)
-    }
-
     override fun consumeCheck(): Boolean = accounting.consumeCheck().also {
         if (!it) reportStop(accounting.stopCause ?: SearchStopCause.CheckAllowance)
     }
@@ -140,10 +131,6 @@ class SearchExecutionControlAdapter(
         cause = null
     }
 }
-
-// The default allowance only shortens its parent's deadline. Other implementations may stop on anything.
-internal val SearchExecutionControls.allowanceSharesDeadline: Boolean
-    get() = this is SearchExecutionControlAdapter && usesDefaultAllowance
 
 // A session binds its controls before search. Custom contexts may change them between checkpoints.
 internal val SearchContext.hasUnlimitedNativeAccounting: Boolean

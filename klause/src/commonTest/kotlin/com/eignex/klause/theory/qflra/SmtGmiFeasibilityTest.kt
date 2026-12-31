@@ -70,7 +70,7 @@ class SmtGmiFeasibilityTest {
 
             val guardedTrial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
-            ) { _, _ -> })
+            ))
             val conflict = assertIs<SmtGmiFeasibility.Conflict>(guardedTrial.solve())
             assertContentEquals(intArrayOf(1), conflict.explanation.literals)
             assertSame(guarded, lp.state)
@@ -81,7 +81,7 @@ class SmtGmiFeasibilityTest {
             assertNull(guardedTrial.solve())
             val siblingTrial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
-            ) { _, _ -> })
+            ))
             val witness = assertIs<SmtGmiFeasibility.Point>(siblingTrial.solve())
             assertEquals(listOf(BigFraction.ZERO, BigFraction.of(BIG_ONE, bigIntOf(3))), witness.values)
             assertSame(sibling, lp.state)
@@ -147,7 +147,7 @@ class SmtGmiFeasibilityTest {
 
             val trial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
                 lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
-            ) { _, _ -> })
+            ))
             val conflict = assertIs<SmtGmiFeasibility.Conflict>(trial.solve())
 
             assertContentEquals(intArrayOf(1), conflict.explanation.literals)

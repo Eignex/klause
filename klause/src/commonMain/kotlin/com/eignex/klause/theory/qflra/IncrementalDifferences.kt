@@ -19,6 +19,8 @@ import com.eignex.util.numbers.BigFraction
 // witnesses directly from its potentials; mixed queries still use the graph to refute guards early.
 @Suppress("TooManyFunctions")
 internal class IncrementalDifferences {
+    // Whether a graph of differences alone sweeps its open guards below the root too.
+    var sweepsEveryLevel = false
     private val edges = ArrayList<RealDifferenceEdge>()
     private val disequalities = ArrayList<RealDifferenceDisequality>()
     var mixed: Boolean = false
@@ -54,14 +56,14 @@ internal class IncrementalDifferences {
         if (upper != null) {
             edges.add(
                 RealDifferenceEdge(
-                    RealDifferenceFragment.ZERO, column, upper, strict = false, domainBound = true,
+                    RealDifferenceFragment.ZERO, column, upper, strict = false,
                 ),
             )
         }
         if (lower != null) {
             edges.add(
                 RealDifferenceEdge(
-                    column, RealDifferenceFragment.ZERO, lower.negated(), strict = false, domainBound = true,
+                    column, RealDifferenceFragment.ZERO, lower.negated(), strict = false,
                 ),
             )
         }
@@ -97,7 +99,7 @@ internal class IncrementalDifferences {
         } else {
             appendRealDifferenceEdges(
                 row.ordered.columns, row.ordered::coefficientAt, row.op, row.rhs, row.strict,
-                RealDifferenceFragment.ZERO, guard, edges, disequalities,
+                guard, edges, disequalities,
             )
         }
         if (!added) {
@@ -128,7 +130,6 @@ internal class IncrementalDifferences {
         stop: ExecutionControl,
         enabled: Boolean,
         structuralCount: Int = 0,
-        marginColumn: Int = -1,
     ): Boolean {
         graph = null
         trail.clear()
@@ -142,7 +143,7 @@ internal class IncrementalDifferences {
             levels = IntArray(0)
             return true
         }
-        val extraNodes = extraNodesFor(structuralCount, marginColumn)
+        val extraNodes = extraNodesFor(structuralCount)
         if (stop.stoppedAfter(edges.size.toLong() + disequalities.size + variables + extraNodes.size)) return false
         val fragment = RealDifferenceFragment(edges.toList(), disequalities.toList(), extraNodes)
         val prepared = DifferencePropagation.prepare(fragment, variables, stop) ?: return !stop()
@@ -186,21 +187,19 @@ internal class IncrementalDifferences {
         context: SearchContext,
         stop: ExecutionControl,
         structuralCount: Int = 0,
-        marginColumn: Int = -1,
     ): ComponentResult {
-        val current = sync(stop, structuralCount, marginColumn) ?: return if (stop()) {
+        val current = sync(stop, structuralCount) ?: return if (stop()) {
             ComponentResult.Indeterminate
         } else {
             ComponentResult.Consistent
         }
-        // Root-level sweeps refute contradicted difference guards once for the query. Below the
-        // root, edge activation and active-disequality checks catch conflicts along the trail
-        // without repeating open-guard shortest-path sweeps on every propagation.
-        val sweep = context.decisionLevel == 0
+        // A sweep fixes every open guard the shortest paths decide. Where it runs at the root alone,
+        // edge activation and active-disequality checks still catch conflicts along the trail.
+        val sweep = context.decisionLevel == 0 || (sweepsEveryLevel && !mixed)
         if (!sweep && !hasPendingWork) {
             return if (stop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
-        return current.propagateWithLate(
+        return current.propagate(
             trail,
             values,
             levels,
@@ -226,7 +225,6 @@ internal class IncrementalDifferences {
             lower = core::declaredLower,
             upper = core::declaredUpper,
             stop = stop,
-            marginColumn = core.marginColumnIndex,
             integralOnly = integralOnly,
         )
     }
@@ -235,7 +233,6 @@ internal class IncrementalDifferences {
     private fun sync(
         stop: ExecutionControl,
         structuralCount: Int,
-        marginColumn: Int,
     ): DifferencePropagation? {
         val current = graph ?: return null
         if (syncedEdges == edges.size && syncedDisequalities == disequalities.size) return current
@@ -243,7 +240,7 @@ internal class IncrementalDifferences {
             if (stop.stoppedAfter()) return null
             val edge = edges[syncedEdges]
             val appended = current.appendEdge(edge)
-            if (appended < 0) return rebuild(stop, structuralCount, marginColumn)
+            if (appended < 0) return rebuild(stop, structuralCount)
             if (edge.guard != RealDifferenceEdge.ALWAYS) {
                 ensureBoolCapacity(Lit.variable(edge.guard) + 1)
             }
@@ -253,7 +250,7 @@ internal class IncrementalDifferences {
             if (stop.stoppedAfter()) return null
             val diseq = disequalities[syncedDisequalities]
             val appended = current.appendDisequality(diseq)
-            if (appended < 0) return rebuild(stop, structuralCount, marginColumn)
+            if (appended < 0) return rebuild(stop, structuralCount)
             if (diseq.guard != RealDifferenceEdge.ALWAYS) {
                 ensureBoolCapacity(Lit.variable(diseq.guard) + 1)
             }
@@ -266,9 +263,8 @@ internal class IncrementalDifferences {
     private fun rebuild(
         stop: ExecutionControl,
         structuralCount: Int,
-        marginColumn: Int,
     ): DifferencePropagation? {
-        val extraNodes = extraNodesFor(structuralCount, marginColumn)
+        val extraNodes = extraNodesFor(structuralCount)
         if (stop.stoppedAfter(edges.size.toLong() + disequalities.size + variables + extraNodes.size)) return null
         val fragment = RealDifferenceFragment(edges.toList(), disequalities.toList(), extraNodes)
         val prepared = DifferencePropagation.prepare(fragment, variables, stop)
@@ -338,15 +334,10 @@ internal class IncrementalDifferences {
         pendingLate.add(item)
     }
 
-    private fun extraNodesFor(structuralCount: Int, marginColumn: Int): IntArray {
+    // Every column but the margin, which comes first.
+    private fun extraNodesFor(structuralCount: Int): IntArray {
         if (mixed || structuralCount <= 0) return IntArray(0)
-        val count = if (marginColumn in 0 until structuralCount) structuralCount - 1 else structuralCount
-        val extra = IntArray(count)
-        var write = 0
-        for (col in 0 until structuralCount) {
-            if (col != marginColumn) extra[write++] = col
-        }
-        return extra
+        return IntArray(structuralCount - 1) { it + LIRA_MARGIN_COLUMN + 1 }
     }
 
     private fun ensureBoolCapacity(needed: Int) {

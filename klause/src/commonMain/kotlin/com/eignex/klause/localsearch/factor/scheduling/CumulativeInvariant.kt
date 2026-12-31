@@ -17,6 +17,7 @@ import com.eignex.klause.factor.scheduling.internals.applyCumulativeFootprintMov
 import com.eignex.klause.factor.scheduling.internals.applyCumulativeResDelta
 import com.eignex.klause.factor.scheduling.internals.applyCumulativeStartDelta
 import com.eignex.klause.factor.scheduling.internals.cumulativeCapacityDelta
+import com.eignex.klause.factor.scheduling.internals.cumulativeOverage
 import com.eignex.klause.factor.scheduling.internals.simulateCumulativeDurDelta
 import com.eignex.klause.factor.scheduling.internals.simulateCumulativeResDelta
 import com.eignex.klause.factor.scheduling.internals.simulateCumulativeStartDelta
@@ -41,56 +42,27 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Move.IntSet
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntIntMap
 import kotlin.math.max
 import kotlin.math.min
 
-internal class CumulativeInvariant(
-    private val starts: IntArray,
-    private val durations: LongArray,
-    private val resources: LongArray,
-    private val capacity: Long,
-    private val presents: IntArray,
-    private val durationVars: IntArray,
-    private val resourceVars: IntArray,
-    private val capacityVar: Int,
-    private val n: Int,
-    private val startPosOf: (Int) -> Int,
-    private val durPosOf: (Int) -> Int,
-    private val resPosOf: (Int) -> Int,
-) : CountedInvariant(), RefinedViolationInvariant {
+internal fun Cumulative.duration(state: LocalSearchState, task: Int): Long =
+    if (durationVars.isEmpty()) durations[task] else state.assignment.intValue(durationVars[task])
 
-    private val aliasPositionsByVariable = run {
-        val positions = mutableMapOf<Int, MutableList<Int>>()
-        for (role in arrayOf(starts, durationVars, resourceVars)) {
-            for ((task, variable) in role.withIndex()) positions.getOrPut(variable) { ArrayList() }.add(task)
-        }
-        if (capacityVar >= 0) positions.getOrPut(capacityVar) { ArrayList() }.add(-1)
-        positions.filterValues { it.size > 1 }.mapValues { (_, tasks) ->
-            tasks.filter { it >= 0 }.distinct().toIntArray()
-        }
-    }
-    private val aliasVariables = aliasPositionsByVariable.keys.toIntArray()
-    private val aliasIndex = IntIntMap.build(aliasVariables, IntArray(aliasVariables.size) { it }, absent = -1)
-    private val aliasPositions = Array(aliasVariables.size) { aliasPositionsByVariable.getValue(aliasVariables[it]) }
-    private val repeatedPresence = presents.map { Lit.variable(it) }.groupingBy { it }.eachCount()
-        .filterValues { it > 1 }.keys.toIntArray().let { variables ->
-            IntIntMap.build(variables, IntArray(variables.size) { 1 })
-        }
+internal fun Cumulative.demand(state: LocalSearchState, task: Int): Long =
+    if (resourceVars.isEmpty()) resources[task] else state.assignment.intValue(resourceVars[task])
 
-    private fun curDur(state: LocalSearchState, i: Int): Long =
-        if (durationVars.isEmpty()) durations[i] else state.assignment.intValue(durationVars[i])
+internal fun Cumulative.present(state: LocalSearchState, task: Int): Boolean =
+    OptionalPresence.isPresentInAssignment(presents, task, state)
 
-    private fun curRes(state: LocalSearchState, i: Int): Long =
-        if (resourceVars.isEmpty()) resources[i] else state.assignment.intValue(resourceVars[i])
-
-    private fun curCap(state: LocalSearchState): Long = if (capacityVar < 0) {
-        capacity
-    } else {
-        state.assignment.intValue(
-            capacityVar,
-        )
-    }
+internal class CumulativeInvariant(private val factor: Cumulative) : CountedInvariant(), RefinedViolationInvariant {
+    private val starts = factor.starts
+    private val durationVars = factor.durationVars
+    private val resourceVars = factor.resourceVars
+    private val capacityVar = factor.capacityVar
+    private val presents = factor.presents
+    private val n = factor.n
+    private val aliases = factor.aliasedTasks
+    private val repeatedPresence = factor.repeatedPresenceVars
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val horizon = denseHorizon(state)
@@ -103,21 +75,17 @@ internal class CumulativeInvariant(
         }
         val usage = LongArray(horizon.slots)
         for (i in 0 until n) {
-            if (!OptionalPresence.isPresentInAssignment(presents, i, state)) continue
+            if (!factor.present(state, i)) continue
             val s = state.assignment.intValue(starts[i])
-            val d = curDur(state, i)
-            val r = curRes(state, i)
+            val d = factor.duration(state, i)
+            val r = factor.demand(state, i)
             if (d <= 0 || r <= 0) continue
             val from = (s - horizon.start).toInt()
             val to = from + d.toInt()
             for (t in from until to) usage[t] += r
         }
-        val cap = curCap(state)
-        var ov = 0L
-        for (t in usage.indices) {
-            val u = usage[t]
-            if (u > cap) ov += u - cap
-        }
+        val cap = if (capacityVar < 0) factor.capacity else state.assignment.intValue(capacityVar)
+        val ov = cumulativeOverage(usage, cap)
         val ls = CumulativeLsState(horizon.start, usage, ov, cap)
         state.refPayload[factorId] = ls
         state.intPayload[factorId] = clampOverage(ov)
@@ -134,14 +102,14 @@ internal class CumulativeInvariant(
         profile.clear()
         for (i in 0 until n) {
             checkWork?.invoke()
-            val present = OptionalPresence.isPresentInAssignment(presents, i, state)
+            val present = factor.present(state, i)
             val flipsPresence = presents.isNotEmpty() && Lit.variable(presents[i]) == flippedBool
             if (present == flipsPresence) continue
-            val duration = if (durationVars.isEmpty()) durations[i] else intValue(durationVars[i])
-            val demand = if (resourceVars.isEmpty()) resources[i] else intValue(resourceVars[i])
+            val duration = if (durationVars.isEmpty()) factor.durations[i] else intValue(durationVars[i])
+            val demand = if (resourceVars.isEmpty()) factor.resources[i] else intValue(resourceVars[i])
             profile.addTask(intValue(starts[i]), duration, demand)
         }
-        return profile.overage(if (capacityVar < 0) capacity else intValue(capacityVar), commitPeak, checkWork)
+        return profile.overage(if (capacityVar < 0) factor.capacity else intValue(capacityVar), commitPeak, checkWork)
     }
 
     private fun refreshEventOverage(state: LocalSearchState, factorId: Int, profile: CumulativeEventProfile) {
@@ -184,18 +152,14 @@ internal class CumulativeInvariant(
             }).toLong()
         }
         val ls = profile as CumulativeLsState
-        val alias = aliasIndex[intVar]
+        val alias = aliases[intVar]
         var delta = 0L
         when {
-            alias >= 0 -> {
-                val before = ls.overage
-                applyAliasedIntSet(state, ls, intVar, oldVal, newValue, aliasPositions[alias])
-                delta = try {
-                    ls.overage - before
-                } finally {
-                    applyAliasedIntSet(state, ls, intVar, newValue, oldVal, aliasPositions[alias])
-                }
+            alias != null -> return ls.overageAfter { reverse ->
+                if (reverse) applyAliasedIntSet(state, ls, intVar, newValue, oldVal, alias)
+                else applyAliasedIntSet(state, ls, intVar, oldVal, newValue, alias)
             }
+
             intVar == capacityVar -> delta = cumulativeCapacityDelta(ls, newValue)
 
             else -> onLoadedRole(
@@ -215,9 +179,9 @@ internal class CumulativeInvariant(
         val profile = state.refPayload[factorId]
         if (profile is CumulativeEventProfile) return refreshEventOverage(state, factorId, profile)
         val ls = profile as CumulativeLsState
-        val alias = aliasIndex[intVar]
+        val alias = aliases[intVar]
         when {
-            alias >= 0 -> applyAliasedIntSet(state, ls, intVar, oldValue, newValue, aliasPositions[alias])
+            alias != null -> applyAliasedIntSet(state, ls, intVar, oldValue, newValue, alias)
             intVar == capacityVar -> applyCumulativeCapacityDelta(ls, newValue)
 
             else -> onLoadedRole(
@@ -239,24 +203,24 @@ internal class CumulativeInvariant(
         onDuration: (start: Long, resource: Long) -> Unit,
         onResource: (start: Long, duration: Long) -> Unit,
     ) {
-        val sp = startPosOf(intVar)
+        val sp = factor.startPosOf(intVar)
         if (sp >= 0) {
-            if (!OptionalPresence.isPresentInAssignment(presents, sp, state)) return
-            val d = curDur(state, sp)
-            val r = curRes(state, sp)
+            if (!factor.present(state, sp)) return
+            val d = factor.duration(state, sp)
+            val r = factor.demand(state, sp)
             if (d > 0 && r > 0) onStart(d, r)
             return
         }
-        val dp = durPosOf(intVar)
+        val dp = factor.durPosOf(intVar)
         if (dp >= 0) {
-            if (!OptionalPresence.isPresentInAssignment(presents, dp, state)) return
-            val r = curRes(state, dp)
+            if (!factor.present(state, dp)) return
+            val r = factor.demand(state, dp)
             if (r > 0) onDuration(state.assignment.intValue(starts[dp]), r)
             return
         }
-        val rp = resPosOf(intVar)
-        if (rp < 0 || !OptionalPresence.isPresentInAssignment(presents, rp, state)) return
-        val d = curDur(state, rp)
+        val rp = factor.resPosOf(intVar)
+        if (rp < 0 || !factor.present(state, rp)) return
+        val d = factor.duration(state, rp)
         if (d > 0) onResource(state.assignment.intValue(starts[rp]), d)
     }
 
@@ -287,13 +251,13 @@ internal class CumulativeInvariant(
         before: (Int) -> Long,
         after: (Int) -> Long,
     ) {
-        if (!OptionalPresence.isPresentInAssignment(presents, task, state)) return
+        if (!factor.present(state, task)) return
         applyCumulativeFootprintMove(
             ls, before(starts[task]), after(starts[task]),
-            oldDuration = if (durationVars.isEmpty()) durations[task] else before(durationVars[task]),
-            newDuration = if (durationVars.isEmpty()) durations[task] else after(durationVars[task]),
-            oldResource = if (resourceVars.isEmpty()) resources[task] else before(resourceVars[task]),
-            newResource = if (resourceVars.isEmpty()) resources[task] else after(resourceVars[task]),
+            oldDuration = if (durationVars.isEmpty()) factor.durations[task] else before(durationVars[task]),
+            newDuration = if (durationVars.isEmpty()) factor.durations[task] else after(durationVars[task]),
+            oldResource = if (resourceVars.isEmpty()) factor.resources[task] else before(resourceVars[task]),
+            newResource = if (resourceVars.isEmpty()) factor.resources[task] else after(resourceVars[task]),
         )
     }
 
@@ -313,45 +277,37 @@ internal class CumulativeInvariant(
             return eventOverage(state, profile, flippedBool = boolVar).toLong()
         }
         val ls = profile as CumulativeLsState
-        if (repeatedPresence[boolVar] != 0) {
-            val before = ls.overage
-            togglePresenceFootprints(state, ls, boolVar, reverse = false)
-            return try {
-                ls.overage
-            } finally {
-                togglePresenceFootprints(state, ls, boolVar, reverse = true)
-            }
+        if (boolVar in repeatedPresence) {
+            return ls.overageAfter { reverse -> togglePresenceFootprints(state, ls, boolVar, reverse) }
         }
-        var deltaOv = 0L
-        for (i in presents.indices) {
-            if (Lit.variable(presents[i]) != boolVar) continue
-            val r = curRes(state, i)
-            if (r <= 0) continue
-            val old = if (OptionalPresence.isPresentInAssignment(presents, i, state)) r else 0L
-            val s = state.assignment.intValue(starts[i])
-            deltaOv += simulateCumulativeResDelta(ls, s, curDur(state, i), old, r - old)
+        var delta = 0L
+        forEachPresenceChange(state, boolVar, reverse = false) { start, duration, old, new ->
+            delta += simulateCumulativeResDelta(ls, start, duration, old, new)
         }
-        return ls.overage + deltaOv
+        return ls.overage + delta
     }
 
-    private fun togglePresenceFootprints(
+    private inline fun forEachPresenceChange(
         state: LocalSearchState,
-        ls: CumulativeLsState,
         boolVar: Int,
         reverse: Boolean,
+        change: (start: Long, duration: Long, old: Long, new: Long) -> Unit,
     ) {
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
-            val d = curDur(state, i)
-            val r = curRes(state, i)
+            val d = factor.duration(state, i)
+            val r = factor.demand(state, i)
             if (d <= 0 || r <= 0) continue
-            val s = state.assignment.intValue(starts[i])
-            val removing = OptionalPresence.isPresentInAssignment(presents, i, state) != reverse
-            if (removing) {
-                applyCumulativeResDelta(ls, s, d, r, 0L)
-            } else {
-                applyCumulativeResDelta(ls, s, d, 0L, r)
-            }
+            val old = if (factor.present(state, i) != reverse) r else 0L
+            change(state.assignment.intValue(starts[i]), d, old, r - old)
+        }
+    }
+
+    private fun togglePresenceFootprints(
+        state: LocalSearchState, ls: CumulativeLsState, boolVar: Int, reverse: Boolean,
+    ) {
+        forEachPresenceChange(state, boolVar, reverse) { start, duration, old, new ->
+            applyCumulativeResDelta(ls, start, duration, old, new)
         }
     }
 
@@ -399,7 +355,7 @@ internal class CumulativeInvariant(
                 Int.MAX_VALUE,
                 isOverloaded = { s, d -> denseOverlapsOverload(ls, s, d) },
             ) { i, j ->
-                simulateStartSwap(state, ls, i, j) < 0L
+                ls.overageAfter { reverse -> applyStartSwap(state, ls, i, j, reverse) } < ls.overage
             }
         }
     }
@@ -456,7 +412,7 @@ internal class CumulativeInvariant(
             if (emittedTasks >= CUMULATIVE_MAX_START_REPAIR_TASKS) break
             val v = starts[i]
             val cur = state.assignment.intValue(v)
-            val d = curDur(state, i)
+            val d = factor.duration(state, i)
             emitStartRepairTargets(state, v, cur, d, state.rootDomains[v], peak, sink)
             emittedTasks++
         }
@@ -467,9 +423,9 @@ internal class CumulativeInvariant(
                 val i = cursor
                 cursor = if (cursor + 1 == n) 0 else cursor + 1
                 scanned++
-                if (!OptionalPresence.isPresentInAssignment(presents, i, state)) continue
-                val d = curDur(state, i)
-                val r = curRes(state, i)
+                if (!factor.present(state, i)) continue
+                val d = factor.duration(state, i)
+                val r = factor.demand(state, i)
                 if (d <= 0 || r <= 0) continue
                 val v = starts[i]
                 val cur = state.assignment.intValue(v)
@@ -539,10 +495,10 @@ internal class CumulativeInvariant(
     private fun collectPeakTasks(state: LocalSearchState, absT: Long): IntArray {
         val out = IntArrayList()
         for (i in 0 until n) {
-            val r = curRes(state, i)
-            val d = curDur(state, i)
+            val r = factor.demand(state, i)
+            val d = factor.duration(state, i)
             if (r <= 0 || d <= 0) continue
-            if (!OptionalPresence.isPresentInAssignment(presents, i, state)) continue
+            if (!factor.present(state, i)) continue
             val cur = state.assignment.intValue(starts[i])
             if (runsAt(cur, d, absT)) out.add(i)
         }
@@ -568,10 +524,10 @@ internal class CumulativeInvariant(
                 if (maxTrials != Int.MAX_VALUE) state.checkScoringWork()
                 if (swapsAdded >= CUMULATIVE_MAX_SWAPS) break
                 if (j == i) continue
-                val dj0 = curDur(state, j)
-                val rj0 = curRes(state, j)
+                val dj0 = factor.duration(state, j)
+                val rj0 = factor.demand(state, j)
                 if (dj0 <= 0 || rj0 <= 0) continue
-                if (!OptionalPresence.isPresentInAssignment(presents, j, state)) continue
+                if (!factor.present(state, j)) continue
                 val jV = starts[j]
                 if (!sink.allowsInt(jV)) continue
                 val jCur = state.assignment.intValue(jV)
@@ -592,13 +548,12 @@ internal class CumulativeInvariant(
         }
     }
 
-    private fun simulateStartSwap(state: LocalSearchState, ls: CumulativeLsState, i: Int, j: Int): Long {
-        val before = ls.overage
-        applyStartSwap(state, ls, i, j, reverse = false)
+    private inline fun CumulativeLsState.overageAfter(change: (reverse: Boolean) -> Unit): Long {
+        change(false)
         return try {
-            ls.overage - before
+            overage
         } finally {
-            applyStartSwap(state, ls, i, j, reverse = true)
+            change(true)
         }
     }
 
@@ -616,18 +571,14 @@ internal class CumulativeInvariant(
         fun applyTask(task: Int) =
             moveFootprint(state, ls, task, before = { valueOf(it, reverse) }, after = { valueOf(it, !reverse) })
         // Grade every affected footprint against the combined load without copying the timeline.
-        val iAlias = aliasIndex[iV]
-        if (iAlias < 0) applyTask(i) else for (task in aliasPositions[iAlias]) applyTask(task)
+        val iAlias = aliases[iV]
+        if (iAlias == null) applyTask(i) else for (task in iAlias) applyTask(task)
         fun applyPartner(task: Int) {
             if (starts[task] == iV || durationVars.getOrNull(task) == iV || resourceVars.getOrNull(task) == iV) return
             applyTask(task)
         }
-        val jAlias = aliasIndex[jV]
-        if (jAlias < 0) {
-            applyPartner(j)
-        } else {
-            for (task in aliasPositions[jAlias]) applyPartner(task)
-        }
+        val jAlias = aliases[jV]
+        if (jAlias == null) applyPartner(j) else for (task in jAlias) applyPartner(task)
         if (capacityVar == iV || capacityVar == jV) applyCumulativeCapacityDelta(ls, valueOf(capacityVar, !reverse))
     }
 
@@ -646,8 +597,8 @@ internal class CumulativeInvariant(
             val j = repairs.choicePartner
             repairs.choicePartner = if (j + 1 == n) 0 else j + 1
             if (repairs.choicePartner == 0) repairs.choice = if (i + 1 == n) 0 else i + 1
-            if (i == j || curDur(state, j) != 0L || curRes(state, j) <= 0L ||
-                !OptionalPresence.isPresentInAssignment(presents, j, state)
+            if (i == j || factor.duration(state, j) != 0L || factor.demand(state, j) <= 0L ||
+                !factor.present(state, j)
             ) return@repeat
             val iChannel = conditionalDurationChannel(state, i, sink) ?: return@repeat
             val jChannel = conditionalDurationChannel(state, j, sink) ?: return@repeat
@@ -722,15 +673,9 @@ internal class CumulativeInvariant(
             val i = state.rng.nextInt(n)
             val j = state.rng.nextInt(n)
             if (i == j || starts[i] == starts[j]) return@attemptMoves false
-            if (!OptionalPresence.isPresentInAssignment(
-                    presents,
-                    i,
-                    state,
-                ) || !OptionalPresence.isPresentInAssignment(presents, j, state)
-            ) {
-                return@attemptMoves false
-            }
-            if (curDur(state, i) != curDur(state, j) || curRes(state, i) != curRes(state, j)) return@attemptMoves false
+            if (!factor.present(state, i) || !factor.present(state, j)) return@attemptMoves false
+            if (factor.duration(state, i) != factor.duration(state, j)) return@attemptMoves false
+            if (factor.demand(state, i) != factor.demand(state, j)) return@attemptMoves false
             val si = state.assignment.intValue(starts[i])
             val sj = state.assignment.intValue(starts[j])
             if (si == sj) return@attemptMoves false
@@ -753,14 +698,14 @@ internal class CumulativeInvariant(
             lo = min(lo, min(domain.min, current))
             val latest = max(domain.max, current)
             val duration = if (durationVars.isEmpty()) {
-                durations[i]
+                factor.durations[i]
             } else {
-                maxOf(durations[i], state.rootDomains[durationVars[i]].max, curDur(state, i))
+                maxOf(factor.durations[i], state.rootDomains[durationVars[i]].max, factor.duration(state, i))
             }
             val resource = if (resourceVars.isEmpty()) {
-                resources[i]
+                factor.resources[i]
             } else {
-                maxOf(resources[i], state.rootDomains[resourceVars[i]].max, curRes(state, i))
+                maxOf(factor.resources[i], state.rootDomains[resourceVars[i]].max, factor.demand(state, i))
             }
             if (duration > 0L && resource > 0L) {
                 if (resource > Long.MAX_VALUE / duration) return null

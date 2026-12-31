@@ -27,10 +27,9 @@ internal sealed interface DifferenceActivation {
 // Incremental potential engine using Cotton and Maler's reduced-weight Dijkstra
 // (SAT 2006, https://doi.org/10.1007/11814948_19). Operates in scaled 64-bit integer space when a
 // common denominator fits safely, promoting seamlessly to arbitrary-precision BigFraction on overflow.
-// Integer constraints have no strict edges, so their potentials and witnesses stay integral.
 @Suppress("TooManyFunctions", "LongParameterList")
 internal class DifferenceEngine private constructor(
-    private val system: DifferenceSystem<*>,
+    private val system: RealDifferenceFragment,
     source: IntArray,
     target: IntArray,
     strict: BooleanArray,
@@ -643,11 +642,7 @@ internal class DifferenceEngine private constructor(
     fun isExactComplement(edge: Int, other: Int): Boolean {
         if (source[other] != target[edge] || target[other] != source[edge]) return false
         val negated = exactEdgeBound(edge).negated()
-        return if (system.integral) {
-            exactEdgeBound(other) == negated - BigFraction.ONE
-        } else {
-            strict[other] != strict[edge] && exactEdgeBound(other) == negated
-        }
+        return strict[other] != strict[edge] && exactEdgeBound(other) == negated
     }
 
     @Suppress("ReturnCount")
@@ -816,15 +811,13 @@ internal class DifferenceEngine private constructor(
         private val EMPTY_ENDPOINTS = IntArrayList()
         private val EMPTY_INT_ARRAY = IntArray(0)
 
-        // Without an active edge any potentials are feasible. Those of `prior`, an engine over the same nodes, already
-        // satisfy the edges active in it.
+        // Without an active edge any potentials are feasible.
         @Suppress("LongParameterList")
         fun create(
-            system: DifferenceSystem<*>,
+            system: RealDifferenceFragment,
             scale: DifferenceLongScale?,
             stop: ExecutionControl,
-            prior: DifferenceEngine? = null,
-            exactEdgeBound: (Int) -> BigFraction = system::exactBound,
+            exactEdgeBound: (Int) -> BigFraction = { system.edges[it].bound },
             exactDiseqBound: (Int) -> BigFraction = { system.disequalities[it].bound },
         ): DifferenceEngine? {
             val edgeCount = system.edges.size
@@ -846,13 +839,7 @@ internal class DifferenceEngine private constructor(
             val numNodes = system.numNodes
             if (stop.stoppedAfter(edgeCount * 6L + numNodes * 10L)) return null
             val lane = if (scale != null) {
-                val start = (prior?.lane as? LongDifferenceLane)?.takeIf { it.potential.size == numNodes }
-                if (start != null && prior.hasStrictEdge) hasStrict = true
-                LongDifferenceLane(
-                    scale, strict,
-                    start?.potentialEps?.copyOf() ?: LongArray(numNodes),
-                    start?.potential?.copyOf() ?: LongArray(numNodes),
-                )
+                LongDifferenceLane(scale, strict, LongArray(numNodes), LongArray(numNodes))
             } else {
                 ExactDifferenceLane(
                     edgeCount, exactEdgeBound, exactDiseqBound, strict,

@@ -13,10 +13,10 @@ import kotlin.test.assertNotNull
 // without one no presolve pass runs.
 internal fun PreparedSourceInvocation.prepareFinite(presolveConfig: PresolveConfig? = null): FinitePipelinePreparation {
     val shape = finiteShape()
-    return FinitePipeline.prepare(FinitePipelineRequest(
+    return FinitePipeline.prepare(
         shape.problem, request.engine, shape.linearObjective, presolveConfig ?: PresolveConfig.NONE,
         explicitPresolveConfig = presolveConfig != null, preparedPlan = shape.preparedPlan,
-    ))
+    )
 }
 
 internal fun PreparedSourceInvocation.heuristicHints(

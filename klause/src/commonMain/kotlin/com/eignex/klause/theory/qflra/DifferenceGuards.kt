@@ -1,10 +1,10 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceEngine
 import com.eignex.klause.arithmetic.difference.DifferencePathCompletion
 import com.eignex.klause.arithmetic.difference.DifferencePathScratch
-import com.eignex.klause.arithmetic.difference.DifferenceSystem
+import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
+import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
@@ -17,7 +17,7 @@ import com.eignex.util.collections.IntArrayList
 // Difference Constraint Propagation for DPLL(T)", SAT 2006, https://doi.org/10.1007/11814948_19.
 @Suppress("ReturnCount", "LongParameterList", "TooManyFunctions")
 internal class DifferenceGuards private constructor(
-    private val base: DifferenceSystem<*>,
+    private val base: RealDifferenceFragment,
     private val engine: DifferenceEngine,
     private val diseqSource: IntArray,
     private val diseqTarget: IntArray,
@@ -304,7 +304,7 @@ internal class DifferenceGuards private constructor(
     internal companion object {
         @Suppress("LongParameterList")
         fun create(
-            base: DifferenceSystem<*>,
+            base: RealDifferenceFragment,
             engine: DifferenceEngine,
             diseqSource: IntArray,
             diseqTarget: IntArray,
@@ -316,7 +316,7 @@ internal class DifferenceGuards private constructor(
             for (edgeIndex in base.edges.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = base.edges[edgeIndex].guard
-                if (guard == DifferenceEdge.ALWAYS) continue
+                if (guard == RealDifferenceEdge.ALWAYS) continue
                 if (Lit.variable(guard) !in 0 until numBools) return null
                 bucketStart[engine.target[edgeIndex] + 1]++
                 guardedEdges++
@@ -325,7 +325,7 @@ internal class DifferenceGuards private constructor(
             for (index in base.disequalities.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = base.disequalities[index].guard
-                if (guard == DifferenceEdge.ALWAYS) continue
+                if (guard == RealDifferenceEdge.ALWAYS) continue
                 if (Lit.variable(guard) !in 0 until numBools) return null
                 guardedDiseqList.add(index)
             }
@@ -340,7 +340,7 @@ internal class DifferenceGuards private constructor(
             for (edgeIndex in base.edges.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = base.edges[edgeIndex].guard
-                if (guard != DifferenceEdge.ALWAYS) {
+                if (guard != RealDifferenceEdge.ALWAYS) {
                     val slot = incoming[engine.target[edgeIndex]]++
                     bucketEdge[slot] = edgeIndex
                     bucketGuard[slot] = guard

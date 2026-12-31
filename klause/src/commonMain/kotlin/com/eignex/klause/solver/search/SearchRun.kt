@@ -233,18 +233,9 @@ class SearchRun internal constructor(
                             branchObserver?.onAttempt(decision, context)
                         }
 
-                        override fun onAttemptBoolean(literal: Int, context: SearchContext) {
-                            branchObserver?.onAttemptBoolean(literal, context)
-                        }
-
                         override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                             decisions++
                             observer.onCommit(decision, decisionLevel)
-                        }
-
-                        override fun onCommitBoolean(literal: Int, decisionLevel: Int) {
-                            decisions++
-                            observer.onCommitBoolean(literal, decisionLevel)
                         }
                     },
                     SearchModelContinuation.Chronological, retryModelPolicy(), nodePolicy,
@@ -331,7 +322,6 @@ class SearchRun internal constructor(
 
     private inner class TrailedSearch : SearchEngine<SearchRunEvent>() {
         private var branches: List<SearchDecision> = emptyList()
-        private var branchLiteral: Int = -1
 
         override fun admit(): SearchStep {
             val pollDue = cancellationPoller.due()
@@ -364,42 +354,10 @@ class SearchRun internal constructor(
                 )
                 SearchNodeDisposition.Pause -> return SearchStep.Pause
             }
-            return selectBranch()
-        }
-
-        private fun selectBranch(): SearchStep {
-            val sources = branchSources
-            if (sources != null) {
-                val choices = branchSelection.alternatives(sources) ?: return checkLeaf()
-                return prepareListSplit(choices)
-            }
-            val heuristicLiteral = booleanBranching.nextBooleanLiteralOrFallback(session)
-            if (heuristicLiteral >= 0) return prepareBoolSplit(heuristicLiteral)
-            if (heuristicLiteral == FALLBACK_BOOLEAN_SPLIT) {
-                booleanBranching.alternatives(session)?.let { return prepareListSplit(it) }
-            }
-            val lemmaLiteral = session.unassignedLemmaLiteral()
-            if (lemmaLiteral >= 0) {
-                session.theoryAlternativesForLiteral(lemmaLiteral)?.let { return prepareListSplit(it) }
-                return prepareBoolSplit(lemmaLiteral)
-            }
-            val choices = session.branchAlternatives() ?: return checkLeaf()
-            return prepareListSplit(choices)
-        }
-
-        private fun prepareBoolSplit(literal: Int): SearchStep {
-            if (session.consumeCancellationPollRequest() && session.cancelled()) return cancelled()
-            if (restartDue()) return SearchStep.Restart
-            branchLiteral = literal
-            return SearchStep.Split
-        }
-
-        private fun prepareListSplit(choices: List<SearchDecision>): SearchStep {
-            if (choices is BooleanAlternatives) return prepareBoolSplit(choices.preferred)
+            val choices = alternatives() ?: return checkLeaf()
             if (session.consumeCancellationPollRequest() && session.cancelled()) return cancelled()
             if (choices.isEmpty()) return SearchStep.Refuted
             if (restartDue()) return SearchStep.Restart
-            branchLiteral = -1
             branches = choices
             return SearchStep.Split
         }
@@ -461,14 +419,8 @@ class SearchRun internal constructor(
         }
 
         override fun split(): SearchStep {
-            val literal = branchLiteral
-            if (literal >= 0) {
-                branchLiteral = -1
-                frontier.splitBool(literal)
-            } else {
-                frontier.split(branches)
-                branches = emptyList()
-            }
+            frontier.split(branches)
+            branches = emptyList()
             return when (advanceFrontier(fresh = true)) {
                 TrailAdvance.Expanded -> SearchStep.Next
                 TrailAdvance.Paused -> SearchStep.Pause
@@ -590,8 +542,15 @@ class SearchRun internal constructor(
         return cancelledEvent(disposition)
     }
 
+    private fun alternatives(): List<SearchDecision>? =
+        if (branchSources == null) {
+            booleanBranching.alternatives(session) ?: session.unassignedLemmaBranch() ?: session.branchAlternatives()
+        } else {
+            branchSelection.alternatives(branchSources)
+        }
+
     private fun advanceFrontier(fresh: Boolean = false): TrailAdvance =
-        frontier.advance(fresh, ::beforeDecision, ::enterBooleanDecision, ::enterDecision)
+        frontier.advance(fresh, ::beforeDecision, ::enterDecision)
 
     private fun beforeDecision(): TrailAdvance? {
         if (pauseBeforeDecision()) {
@@ -608,28 +567,6 @@ class SearchRun internal constructor(
             return TrailAdvance.Budget
         }
         return null
-    }
-
-    private fun enterBooleanDecision(
-        frame: TrailedFrontier.Frame,
-        index: Int,
-        literal: Int,
-        level: Int,
-    ): TrailAdvance? {
-        // Owed work can decide the alternative and then be interrupted, so the push settles it before any is skipped.
-        // Complementary literals cannot both be true, so an earlier completed alternative cannot cover this one.
-        if (!session.owesPropagation && session.isFalseLiteral(literal)) return null
-        if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
-        branchObserver?.onAttemptBoolean(literal, session)
-        return finishDecision(
-            frame, index, level, session.pushBooleanAlternative(literal),
-            record = { session.executionControls.recordBooleanDecision(literal) },
-            commit = {
-                observer.onCommitBoolean(literal, session.decisionLevel)
-                consumeBooleanDecision(literal)
-            },
-            onConflict = { observer.onConflictBoolean(literal) },
-        )
     }
 
     private fun enterDecision(
@@ -1034,12 +971,6 @@ class SearchRun internal constructor(
         onChargedDecision?.invoke(decision)
         return true
     }
-
-    private fun consumeBooleanDecision(literal: Int): Boolean {
-        if (!decisionBudget.consume()) return false
-        onChargedDecision?.invoke(SearchDecision.Bool(literal))
-        return true
-    }
 }
 
 /** Charges successful shared decisions to an optional solve-wide allowance. */
@@ -1058,14 +989,8 @@ interface SearchRunObserver {
     /** A shared decision was accepted at [decisionLevel]. */
     fun onCommit(decision: SearchDecision, decisionLevel: Int) {}
 
-    /** A Boolean literal decision was accepted at [decisionLevel] without boxing into [SearchDecision.Bool]. */
-    fun onCommitBoolean(literal: Int, decisionLevel: Int) = onCommit(SearchDecision.Bool(literal), decisionLevel)
-
     /** A branch assertion or candidate leaf was refuted. */
     fun onConflict(decision: SearchDecision?) {}
-
-    /** A Boolean literal branch assertion was refuted without boxing into [SearchDecision.Bool]. */
-    fun onConflictBoolean(literal: Int) = onConflict(SearchDecision.Bool(literal))
 
     /** A node policy supplied an asserting learned consequence. */
     fun onLearnedNodeBackjump() {}
@@ -1080,40 +1005,23 @@ interface SearchRunObserver {
     fun onModel(model: AssembledSearchModel) {}
 
     /** No-op lifecycle observer. */
-    data object None : SearchRunObserver {
-        override fun onCommitBoolean(literal: Int, decisionLevel: Int) = Unit
-        override fun onConflictBoolean(literal: Int) = Unit
-    }
+    data object None : SearchRunObserver
 }
 
 /** Opt-in observation of branch attempts. */
 interface SearchBranchAttemptObserver : SearchRunObserver {
     /** A tightening alternative is entering its assertion, including alternatives that conflict immediately. */
     fun onAttempt(decision: SearchDecision, context: SearchContext)
-
-    /** A Boolean literal alternative is entering its assertion without boxing into [SearchDecision.Bool]. */
-    fun onAttemptBoolean(literal: Int, context: SearchContext) = onAttempt(SearchDecision.Bool(literal), context)
 }
 
 // A backjump can discard the sibling without visiting it. Only the preferred literal needs to survive.
-internal class BooleanAlternatives(internal val preferred: Int) : AbstractList<SearchDecision.Bool>(), RandomAccess {
+internal class BooleanAlternatives(private val preferred: Int) : AbstractList<SearchDecision.Bool>(), RandomAccess {
     override val size: Int get() = 2
 
     override fun get(index: Int): SearchDecision.Bool {
         if (index !in indices) throw IndexOutOfBoundsException("Boolean alternative $index")
         return SearchDecision.Bool(preferred xor index)
     }
-}
-
-internal const val NO_BOOLEAN_LITERAL = -1
-internal const val FALLBACK_BOOLEAN_SPLIT = -2
-
-internal fun BooleanBranching.nextBooleanLiteralOrFallback(context: SearchContext): Int = when (this) {
-    is HeuristicBooleanBranching -> nextBooleanLiteral(context)
-    is BooleanBranching.SourceOrder -> nextBooleanLiteral(context)
-    is HintedBooleanBranching -> nextBooleanLiteral(context)
-    BooleanBranching.None -> NO_BOOLEAN_LITERAL
-    else -> FALLBACK_BOOLEAN_SPLIT
 }
 
 /** Supplies Boolean alternatives before component-owned residual splits. */
@@ -1123,23 +1031,10 @@ fun interface BooleanBranching {
 
     /** Source-order Boolean variables with false before true. */
     class SourceOrder(private val numBoolVars: Int) : BooleanBranching {
-        internal fun nextBooleanLiteral(context: SearchContext): Int {
-            val trail = (context as? SearchSession)?.trail
-            for (variable in 0 until numBoolVars) {
-                val unassigned = if (trail != null) {
-                    trail.rawBoolValue(variable) < 0
-                } else {
-                    context.boolValue(variable) == null
-                }
-                if (unassigned) return (variable shl 1) or 1
+        override fun alternatives(context: SearchContext): List<SearchDecision>? =
+            (0 until numBoolVars).firstOrNull { context.boolValue(it) == null }?.let { variable ->
+                BooleanAlternatives((variable shl 1) or 1)
             }
-            return NO_BOOLEAN_LITERAL
-        }
-
-        override fun alternatives(context: SearchContext): List<SearchDecision>? {
-            val literal = nextBooleanLiteral(context)
-            return if (literal >= 0) BooleanAlternatives(literal) else null
-        }
     }
 
     /** Leave Boolean selection to a component-owned [SearchBrancher]. */

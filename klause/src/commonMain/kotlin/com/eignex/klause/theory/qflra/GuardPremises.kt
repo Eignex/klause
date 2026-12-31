@@ -1,6 +1,6 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.arithmetic.difference.DifferenceEdge
+import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
@@ -21,14 +21,14 @@ internal class GuardPremises {
     }
 
     fun add(guard: Int) {
-        if (guard == DifferenceEdge.ALWAYS) return
+        if (guard == RealDifferenceEdge.ALWAYS) return
         val negated = Lit.negate(guard)
         if (seen.add(negated)) literals.add(negated)
     }
 
     // False when `context` does not hold `guard`, which then cannot be a premise.
     fun addHeld(guard: Int, context: SearchContext): Boolean {
-        if (guard == DifferenceEdge.ALWAYS) return true
+        if (guard == RealDifferenceEdge.ALWAYS) return true
         if (context.litTruth(guard) != true) return false
         add(guard)
         return true

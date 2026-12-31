@@ -59,6 +59,20 @@ private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation): SearchGroup? 
 }
 
 private fun FlatZincCompiler.collectSearchVars(e: FznExpr, bools: IntArrayList, ints: IntArrayList) {
+    fun collectArray(name: String, index: Int? = null) {
+        val array = arrays[name] as? FlatZincArray.Vars ?: return
+        val target = when (array.elementKind) {
+            FlatZincArray.Vars.ElementKind.Bool -> bools
+            FlatZincArray.Vars.ElementKind.Int -> ints
+            FlatZincArray.Vars.ElementKind.Float -> return
+        }
+        if (index == null) {
+            for (id in array.varIds) target.add(id)
+        } else if (index in array.varIds.indices) {
+            target.add(array.varIds[index])
+        }
+    }
+
     when (e) {
         is FznExpr.Ident -> {
             val name = e.name
@@ -70,42 +84,13 @@ private fun FlatZincCompiler.collectSearchVars(e: FznExpr, bools: IntArrayList, 
                 ints.add(it)
                 return
             }
-            floatVars[name]?.let {
-                return
-            }
-            setVarsByName[name]?.let { layout ->
-                for (b in layout.indicatorBoolIds) bools.add(b)
-                return
-            }
-            when (val arr = arrays[name]) {
-                is FlatZincArray.Vars -> {
-                    when (arr.elementKind) {
-                        FlatZincArray.Vars.ElementKind.Bool -> for (v in arr.varIds) bools.add(v)
-
-                        FlatZincArray.Vars.ElementKind.Int -> for (v in arr.varIds) ints.add(v)
-                        FlatZincArray.Vars.ElementKind.Float -> Unit
-                    }
-                }
-
-                else -> {}
-            }
+            if (name in floatVars) return
+            val set = setVarsByName[name]
+            if (set == null) collectArray(name) else for (id in set.indicatorBoolIds) bools.add(id)
         }
-
         is FznExpr.ArrayLit -> for (el in e.elements) collectSearchVars(el, bools, ints)
-
-        is FznExpr.ArrayAccess -> {
-            val arr = arrays[e.name] as? FlatZincArray.Vars ?: return
-            val idx = e.index - 1
-            if (idx !in arr.varIds.indices) return
-            when (arr.elementKind) {
-                FlatZincArray.Vars.ElementKind.Bool -> bools.add(arr.varIds[idx])
-
-                FlatZincArray.Vars.ElementKind.Int -> ints.add(arr.varIds[idx])
-                FlatZincArray.Vars.ElementKind.Float -> Unit
-            }
-        }
-
-        else -> {}
+        is FznExpr.ArrayAccess -> collectArray(e.name, e.index - 1)
+        else -> Unit
     }
 }
 

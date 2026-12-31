@@ -16,7 +16,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
@@ -227,14 +226,12 @@ class ComponentRootBakeTest {
                 },
             )
             val prepared = FinitePipeline.prepare(
-                FinitePipelineRequest(
-                    problem,
-                    FiniteEngine.BACKTRACK,
-                    presolveConfig = config,
-                    cancellation = presolveStop,
-                    solveCancellation = ExecutionControl.Never,
-                    presolveBudget = budget,
-                ),
+                problem,
+                FiniteEngine.BACKTRACK,
+                presolveConfig = config,
+                cancellation = presolveStop,
+                solveCancellation = ExecutionControl.Never,
+                presolveBudget = budget,
             )
             if (expireAfterFirstPass) assertTrue(expired)
             assertTrue(prepared.executableProblem().rootBakeComplete)
