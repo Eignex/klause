@@ -2,7 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet

@@ -15,7 +15,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
@@ -23,7 +22,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.authoredSize
-import com.eignex.klause.ir.exactComparison
+import com.eignex.klause.ir.linear.ExactWitness
+import com.eignex.klause.ir.linear.exactComparison
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -142,12 +142,15 @@ internal fun checkExactRealRelation(
         return if (img.isPoint && img.lower == target) null
         else Verification.Indeterminate("exact real function verification requires symbolic equality")
     }
-    if (factor is Power && factor.base is Power.Coordinate.Real) {
-        val matches = rationalPowerEquals(reals[factor.base.id.index], factor.exponent,
-            reals[(factor.result as Power.Coordinate.Real).id.index], cancellation)
-            ?: return Verification.Indeterminate("source power check unavailable or cancelled")
-        if (cancellation()) return Verification.Indeterminate("source power check cancelled")
-        return if (matches) null else Verification.Rejected("real factor $id refutes the assignment")
+    if (factor is Power) {
+        val base = factor.base
+        if (base is Power.Coordinate.Real) {
+            val matches = rationalPowerEquals(reals[base.id.index], factor.exponent,
+                reals[(factor.result as Power.Coordinate.Real).id.index], cancellation)
+                ?: return Verification.Indeterminate("source power check unavailable or cancelled")
+            if (cancellation()) return Verification.Indeterminate("source power check cancelled")
+            return if (matches) null else Verification.Rejected("real factor $id refutes the assignment")
+        }
     }
     if (factor is Product && !factor.isInteger) {
         if (point.termValue(factor.aRef) * point.termValue(factor.bRef) != reals[factor.result]) {

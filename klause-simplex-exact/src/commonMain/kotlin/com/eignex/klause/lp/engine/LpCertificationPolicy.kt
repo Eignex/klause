@@ -2,7 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
-import com.eignex.klause.util.lowerBoundDouble
+import com.eignex.klause.util.numeric.lowerBoundDouble
 
 @InternalKlauseApi
 interface LpCertificationObserver : LpSolveObserver {

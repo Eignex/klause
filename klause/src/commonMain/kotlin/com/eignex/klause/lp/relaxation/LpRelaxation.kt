@@ -35,8 +35,8 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList

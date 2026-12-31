@@ -67,9 +67,10 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.qfnra.QfNraWork
 import com.eignex.klause.theory.qfnra.followedBy
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.numeric.guideDouble
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex

@@ -51,13 +51,13 @@ import com.eignex.klause.theory.qfnra.tryConvexCompactOptimum
 import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.theory.qfnra.verifyExactAssignment
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.awaitNext
-import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.resumeOwned
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.awaitNext
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.resumeOwned
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BigFraction
 

@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.euf
 
-import com.eignex.klause.solver.search.BooleanWatchHandle
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
@@ -11,6 +10,7 @@ import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -108,7 +108,7 @@ class DatatypeTheoryComponent(
     private val termTesters = MutableIntObjectMap<IntArray>()
     private val allocatedTesterCount = MutableIntIntMap()
     private val termsWithTesters = IntArrayList()
-    internal var watchedBooleans: BooleanWatchHandle? = null
+    internal var watchedBooleans: DynamicBits? = null
     private val testerWatchesByBoolVar = MutableIntObjectMap<ArrayList<TesterWatch>>()
     private val exhaustivenessEmitted = IntHashSet()
 
@@ -451,16 +451,10 @@ class DatatypeTheoryComponent(
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         this.context = context
-        if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        return assertBoolean(decision.literal, context)
-    }
-
-    override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
-        this.context = context
-        if (testerWatchesByBoolVar.size == 0) return ComponentResult.Consistent
-        val bucket = testerWatchesByBoolVar[literal ushr 1] ?: return ComponentResult.Consistent
+        if (decision !is SearchDecision.Bool || testerWatchesByBoolVar.size == 0) return ComponentResult.Consistent
+        val bucket = testerWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
         if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
-        val conflict = onTesterLiteralBucket(bucket, literal, context.decisionLevel)
+        val conflict = onTesterLiteralBucket(bucket, decision.literal, context.decisionLevel)
         if (conflict != null) return ComponentResult.Conflict(conflict)
         return ComponentResult.Consistent
     }
@@ -1270,7 +1264,7 @@ class DatatypeTheoryComponent(
         val bucket = testerWatchesByBoolVar[boolVar]
             ?: ArrayList<TesterWatch>(1).also {
                 testerWatchesByBoolVar.put(boolVar, it)
-                watchedBooleans?.watch(boolVar)
+                watchedBooleans?.set(boolVar)
             }
         bucket.add(TesterWatch(term, ctorIndex, lit))
         val level = context?.decisionLevel ?: 0

@@ -1,12 +1,12 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.linear.ExactRowForm
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -229,9 +229,6 @@ class SourceLiraComponent internal constructor(
         val fails = if (upper) split.negative else split.positive
         return Alternative(holds.literal, SearchDecision.Theory(holds), SearchDecision.Theory(fails))
     }
-
-    override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult =
-        linear.assertBoolean(literal, context)
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
         linear.assert(decision, context)

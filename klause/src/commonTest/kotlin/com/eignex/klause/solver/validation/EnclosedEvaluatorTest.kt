@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

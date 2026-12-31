@@ -8,7 +8,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.numbers.addExactOrNull
 
 // Dual fixing on PresolveMatrix: pins dominated integer and Boolean columns directly into matrix.columns

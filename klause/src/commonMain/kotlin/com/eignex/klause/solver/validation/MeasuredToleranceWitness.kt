@@ -17,14 +17,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.numeric.MeasuredReal
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.fitsLong

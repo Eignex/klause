@@ -29,13 +29,14 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.learnedClause
 import com.eignex.klause.solver.search.PremiseList
 import com.eignex.klause.solver.search.PremiseSink
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.klause.util.toLongOrNull
+import com.eignex.klause.util.numeric.toLongOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList

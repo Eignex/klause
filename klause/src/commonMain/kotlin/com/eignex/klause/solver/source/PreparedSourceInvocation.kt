@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -17,73 +16,24 @@ import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal class SourceRouteSelection(
-    val request: SourceSetupRequest,
-    val route: SourceProblemRoute,
-    val cancellation: ExecutionControl,
-    val linearSource: PreparedLinearSource? = null,
-    val workingDefinitionReferences: SourceDefinitionReferences? = null,
-    val deferredMetadata: Any? = null,
-    val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
-    val factorQuadratic: PreparedFactorQuadratic? = null,
-) {
-    fun withDeferred(
-        metadata: Any?,
-        exactObjective: ((Sample) -> BigFraction)?,
-    ): SourceRouteSelection = if (metadata == null && exactObjective == null) {
-        this
-    } else {
-        SourceRouteSelection(
-            request, route, cancellation, linearSource, workingDefinitionReferences,
-            metadata ?: deferredMetadata, exactObjective ?: exactObjectiveValue, factorQuadratic,
-        )
-    }
-    val source: SourceAttachment get() = request.source
-    val operation: ExecutionOperation get() = request.operation
-
-    val preparedPlan: PreparedSourcePlan? = route.preparedPlan
-
-    val admission: StrategyAdmission? = preparedPlan?.capabilities?.admission(request.engine, operation)
-
-    val arithmetic: SourceArithmetic = sourceArithmetic(request, route, linearSource, factorQuadratic)
-
-    private val finite = route as? SourceProblemRoute.Finite
-
-    init {
-        require(finite == null || finite.preparedPlan.belongsTo(source.originalSource)) {
-            "setup selected an unrelated source"
-        }
-    }
-
-    val finiteObjective: LinearObjective? = finite?.let { selected ->
-        val unitObjective = selected.preparedPlan.workingLinearObjective.takeIf { source.weightedClauses != null }
-        request.finiteObjective(linearSource?.objective ?: request.objective ?: unitObjective)
-    }
-
-    val finiteSearchHints: SearchHints? = finite?.let { selected ->
-        source.searchHints?.let { hints ->
-            selected.preparedPlan.sourceCoordinates(cancellation)?.let { hints.remapped(it, cancellation) }
-        }
-    }
-}
-
 /** Source, operation and selected plan, fixed before setup returns. */
 class PreparedSourceInvocation internal constructor(
-    internal val selection: SourceRouteSelection,
+    internal val request: SourceSetupRequest,
+    internal val route: SourceProblemRoute,
+    internal val cancellation: ExecutionControl,
+    internal val linearSource: PreparedLinearSource? = null,
+    internal val workingDefinitionReferences: SourceDefinitionReferences? = null,
+    /** Format-specific immutable metadata produced when preparing a [DeferredSource], if any. */
+    val deferredMetadata: Any? = null,
+    /** Exact original-coordinate objective evaluator supplied by deferred preparation, if any. */
+    val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
+    internal val factorQuadratic: PreparedFactorQuadratic? = null,
 ) {
-    internal constructor(
-        request: SourceSetupRequest,
-        route: SourceProblemRoute,
-        cancellation: ExecutionControl,
-        linearSource: PreparedLinearSource? = null,
-    ) : this(SourceRouteSelection(request, route, cancellation, linearSource))
-
-    internal val request: SourceSetupRequest get() = selection.request
-    internal val cancellation: ExecutionControl get() = selection.cancellation
-    internal val linearSource: PreparedLinearSource? get() = selection.linearSource
-    internal val factorQuadratic: PreparedFactorQuadratic? get() = selection.factorQuadratic
-
-    internal val route: SourceProblemRoute get() = selection.route
+    internal fun withDeferred(ready: DeferredSourceOutcome.Ready): PreparedSourceInvocation =
+        if (ready.metadata == null && ready.exactObjectiveValue == null) this else PreparedSourceInvocation(
+            request, route, cancellation, linearSource, workingDefinitionReferences,
+            ready.metadata ?: deferredMetadata, ready.exactObjectiveValue ?: exactObjectiveValue, factorQuadratic,
+        )
 
     /** Name of the selected route, for reports and not for selecting anything; [executionKind] serves that. */
     val routeName: String get() = route.reportedName
@@ -94,40 +44,38 @@ class PreparedSourceInvocation internal constructor(
     /** Theory of an open linear source, or null on every other route. For reports, not for selection. */
     val theoryPipeline: ProblemPipeline? get() = (route as? SourceProblemRoute.OpenTheory)?.request?.route
 
-    /** Arithmetic that decides this source, chosen once with its route. */
-    val arithmetic: SourceArithmetic get() = selection.arithmetic
-
     /** Canonical source attachment whose identity and interpretation bound this invocation. */
-    val source: SourceAttachment get() = selection.source
+    val source: SourceAttachment get() = request.source
 
     /** Operation captured before any worker can be constructed. */
-    val operation: ExecutionOperation get() = selection.operation
+    val operation: ExecutionOperation get() = request.operation
 
-    // Absent when source deductions refuted the source.
-    internal val preparedPlan: PreparedSourcePlan? get() = selection.preparedPlan
+    internal val preparedPlan: PreparedSourcePlan? = route.preparedPlan
 
     /** Captured strategy admission; transformed models retain their own execution admission. */
-    val admission: StrategyAdmission? get() = selection.admission
+    val admission: StrategyAdmission? = preparedPlan?.capabilities?.admission(request.engine, operation)
 
-    /** Format-specific immutable metadata produced when preparing a [DeferredSource], if any. */
-    val deferredMetadata: Any? get() = selection.deferredMetadata
-
-    /** Exact original-coordinate objective evaluator supplied by deferred preparation, if any. */
-    val exactObjectiveValue: ((Sample) -> BigFraction)? get() = selection.exactObjectiveValue
+    /** Arithmetic that decides this source, chosen once with its route. */
+    val arithmetic: SourceArithmetic = sourceArithmetic(request, route, linearSource, factorQuadratic)
 
     internal val canonicalPolynomial: Boolean
         get() = (route as? SourceProblemRoute.Polynomial)?.form?.isCanonical == true
 
     private val finite: FiniteSolveShape? = (route as? SourceProblemRoute.Finite)?.let { selected ->
+        val plan = selected.preparedPlan
+        require(plan.belongsTo(source.originalSource)) { "setup selected an unrelated source" }
+        val unitObjective = plan.workingLinearObjective.takeIf { source.weightedClauses != null }
         FiniteSolveShape(
             problem = selected.problem,
             optimize = operation == ExecutionOperation.OPTIMIZE,
             maximize = request.maximize,
-            linearObjective = selection.finiteObjective,
-            searchHints = selection.finiteSearchHints,
+            linearObjective = request.finiteObjective(linearSource?.objective ?: request.objective ?: unitObjective),
+            searchHints = source.searchHints?.let { hints ->
+                plan.sourceCoordinates(cancellation)?.let { hints.remapped(it, cancellation) }
+            },
             callerObjective = request.callerObjective,
             componentPlan = selected.componentPlan,
-            preparedPlan = selected.preparedPlan,
+            preparedPlan = plan,
             sourceInvocation = this,
         )
     }
@@ -158,6 +106,13 @@ class PreparedSourceInvocation internal constructor(
         }
     }
 }
+
+internal fun SourceSetupRequest.declinedInvocation(
+    stop: ExecutionControl,
+    reason: TerminationReason = TerminationReason.Cancelled,
+    detail: String? = null,
+    linearSource: PreparedLinearSource? = null,
+): PreparedSourceInvocation = PreparedSourceInvocation(this, declined(reason, detail), stop, linearSource)
 
 internal fun PreparedSourceInvocation.containingDeadline(timeout: ExecutionControl): ExecutionControl {
     val end = cancellation.deadline() ?: return ExecutionControl.Never

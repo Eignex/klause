@@ -2,7 +2,7 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.numeric.MeasuredReal
 import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

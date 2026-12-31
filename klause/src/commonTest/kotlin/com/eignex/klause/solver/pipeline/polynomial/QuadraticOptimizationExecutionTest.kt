@@ -35,7 +35,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test

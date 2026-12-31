@@ -2,8 +2,8 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.util.ceilDivOrNull
-import com.eignex.klause.util.floorDivOrNull
+import com.eignex.klause.util.numeric.ceilDivOrNull
+import com.eignex.klause.util.numeric.floorDivOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException

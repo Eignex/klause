@@ -9,8 +9,8 @@ import com.eignex.klause.factor.arithmetic.realResidualTolerance
 import com.eignex.klause.factor.arithmetic.realResidualUnit
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.linear.LinearRowSet
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink

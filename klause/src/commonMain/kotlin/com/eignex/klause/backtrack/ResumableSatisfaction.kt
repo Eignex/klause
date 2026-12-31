@@ -10,7 +10,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.resources.SliceControl
-import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -39,7 +38,7 @@ internal class ResumableSatisfaction(
 
     // Its LP reading waits for the traversal below; nothing arms the slice before the first runSlice.
     private val slice: SliceBudget = SliceBudget(
-        { sink.search.searchWork },
+        { sink.search.nodeCount },
         { traversal.lpWork() },
         { traversal.propagationWork() },
         ownsWorkDebt = ownsWorkDebt,

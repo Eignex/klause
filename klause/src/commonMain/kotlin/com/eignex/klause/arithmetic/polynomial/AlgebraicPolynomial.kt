@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.real.SparseCoefficients
 
 internal class AlgebraicPolynomial private constructor(
     private val captured: List<AlgebraicReal>?,

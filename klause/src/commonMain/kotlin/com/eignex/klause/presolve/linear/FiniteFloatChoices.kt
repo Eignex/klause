@@ -13,7 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction

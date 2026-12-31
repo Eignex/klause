@@ -22,7 +22,7 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.work.RetainedArithmeticCursor
 import com.eignex.util.numbers.bigIntOf
 
 internal sealed interface QuadraticBranchResult {

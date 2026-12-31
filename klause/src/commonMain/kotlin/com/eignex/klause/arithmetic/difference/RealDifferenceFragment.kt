@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.lcmOrNull
+import com.eignex.klause.util.numeric.lcmOrNull
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction

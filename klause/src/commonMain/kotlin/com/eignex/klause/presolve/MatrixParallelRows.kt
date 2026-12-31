@@ -11,10 +11,10 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ceilDivLong
-import com.eignex.klause.util.equalityIsIndivisible
-import com.eignex.klause.util.exactProductEquals
-import com.eignex.klause.util.isExactDouble
+import com.eignex.klause.util.numeric.ceilDivLong
+import com.eignex.klause.util.numeric.exactProductEquals
+import com.eignex.klause.util.numeric.isExactDouble
+import com.eignex.klause.util.rows.equalityIsIndivisible
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.MutableLongObjectMap

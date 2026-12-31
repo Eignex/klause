@@ -38,10 +38,10 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 
 internal fun openLpCompletion(
     request: BacktrackCompletionRequest,

@@ -2,9 +2,9 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.stats.LpRoute

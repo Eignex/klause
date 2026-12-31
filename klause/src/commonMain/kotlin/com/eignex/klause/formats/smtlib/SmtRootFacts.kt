@@ -4,7 +4,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.add
+import com.eignex.klause.ir.linear.add
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.theory.smt.SmtArrayNode

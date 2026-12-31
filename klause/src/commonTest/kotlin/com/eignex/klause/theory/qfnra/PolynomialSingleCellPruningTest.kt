@@ -12,7 +12,7 @@ import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.util.complete
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times

@@ -23,7 +23,7 @@ internal fun PropagationSession.projectSeedCore(
         conflict.booleanConflictClause()
     } ?: return conflict
     val levels = projection.project(seed, failed) ?: return conflict
-    return conflict.copy(conflictLevels = levels)
+    return conflict.withConflictLevels(levels)
 }
 
 internal fun PropagationSession.projectTreeCore(

@@ -14,7 +14,7 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.LocalCoordinates
-import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IndexedMaxHeap

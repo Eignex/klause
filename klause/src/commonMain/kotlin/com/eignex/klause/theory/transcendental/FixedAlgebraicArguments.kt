@@ -13,10 +13,10 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ArithmeticBudget
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.mapStored
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.mapStored
+import com.eignex.klause.util.work.ArithmeticBudget
+import com.eignex.klause.util.work.ArithmeticInterrupted
 import com.eignex.util.numbers.BigFraction
 
 internal class FixedAlgebraicArguments(

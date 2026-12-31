@@ -26,7 +26,7 @@ import com.eignex.klause.propagation.rootBakeOutcome
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.theory.hasEncoderRequirements
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -57,9 +57,7 @@ internal object ComponentRootBake {
     fun supportsDefault(selection: PreparedFactorProjections?, problem: Problem): Boolean {
         val defaultSelection = selection == null ||
             (selection.providers.isBuiltInDefault && !selection.hasEncoderRequirements)
-        val defaultBaked = problem !is BakedProblem ||
-            problem.projectionProviders == null ||
-            problem.projectionProviders.isBuiltInDefault
+        val defaultBaked = problem !is BakedProblem || problem.projectionProviders?.isBuiltInDefault != false
         return defaultSelection && defaultBaked
     }
 

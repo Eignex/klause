@@ -6,10 +6,10 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.add
+import com.eignex.klause.ir.linear.add
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.commonRowDenominator
+import com.eignex.klause.util.rows.commonRowDenominator
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

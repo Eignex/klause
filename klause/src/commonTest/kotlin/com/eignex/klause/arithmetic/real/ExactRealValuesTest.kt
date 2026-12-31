@@ -2,11 +2,11 @@ package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

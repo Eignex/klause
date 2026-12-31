@@ -5,13 +5,13 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.evaluate
 import com.eignex.klause.util.inverseCircularZeroArgument
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO

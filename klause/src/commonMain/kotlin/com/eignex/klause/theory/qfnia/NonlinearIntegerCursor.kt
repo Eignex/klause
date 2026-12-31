@@ -19,10 +19,10 @@ import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.work.ArithmeticBudget
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

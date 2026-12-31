@@ -10,13 +10,12 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.resources.SliceControl
-import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.saturatedAdd
 
 internal class QuadraticTraversalCursor(
@@ -34,7 +33,7 @@ internal class QuadraticTraversalCursor(
     private var completionWork = 0L
     private var branchCallback: (QuadraticBranchResult) -> Boolean = { true }
     private val slice: SliceBudget = SliceBudget(
-        { saturatedAdd(sink.search.searchWork, completionWork) },
+        { saturatedAdd(sink.search.nodeCount, completionWork) },
         { traversal.lpWork() },
         { traversal.propagationWork() },
         ownsWorkDebt = !repair,

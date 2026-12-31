@@ -4,11 +4,11 @@ import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.certifiedOr
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
-import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
+import com.eignex.klause.util.work.ArithmeticInterrupted
 import com.eignex.util.graph.foldTree
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -221,15 +221,12 @@ internal class SmtFixedModel(
 
     override fun evaluate(term: SExpr): String = interruptible {
         val scope = queryScope
-        val mark = scope.mark()
-        val closed = try {
+        val closed = scope.scoped {
             scope.withActiveModelValues {
                 val query = prepareSmtSessionQueries(scope, listOf(term), control)
                 sorted(smtWithDefinitions(query.terms.single(), query.definitions), scope)
                     ?: unavailable("query is not a closed well-sorted term")
             }
-        } finally {
-            scope.rollback(mark)
         }
         val value = coerce(evaluateValue(closed), closed.sort)
         recordAbstractValues(value)

@@ -4,7 +4,7 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MpsMode
-import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.SmtSessionOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
@@ -71,7 +71,7 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
         )
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val collected = mutableMapOf<String, String>()
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : OutputProtocol by SmtSessionOutput() {
             override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
                 collected.putAll(pairs)
             }
@@ -120,7 +120,7 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val collected = mutableMapOf<String, String>()
         var captured: SourceExecutionResult? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : OutputProtocol by SmtSessionOutput() {
             override fun onLinearSourceResult(result: SourceExecutionResult) {
                 captured = result
             }

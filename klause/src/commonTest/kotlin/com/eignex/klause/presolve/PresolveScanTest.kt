@@ -1,7 +1,7 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticExecution
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse

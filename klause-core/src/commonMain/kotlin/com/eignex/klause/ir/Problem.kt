@@ -2,6 +2,7 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.Bits
 

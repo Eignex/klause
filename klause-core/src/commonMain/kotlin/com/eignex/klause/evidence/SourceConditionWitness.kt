@@ -4,10 +4,10 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.AlgebraicArithmeticSession
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ArithmeticExecution
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticExecution
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 
 internal const val ALGEBRAIC_UNAVAILABLE = "algebraic real arithmetic unavailable"

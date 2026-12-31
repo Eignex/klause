@@ -1,6 +1,6 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory

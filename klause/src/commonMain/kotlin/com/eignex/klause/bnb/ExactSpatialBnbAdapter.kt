@@ -6,8 +6,8 @@ import com.eignex.klause.arithmetic.nonlinear.ExactLinearCut
 import com.eignex.klause.arithmetic.nonlinear.ExactNonlinearTable
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.ir.NonlinearOperator
-import com.eignex.klause.ir.isTranscendental
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.isTranscendental
 import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.solveExactNodeLp
@@ -31,11 +31,11 @@ import com.eignex.klause.lp.lp
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.addTerm
-import com.eignex.klause.util.toOutwardLowerDouble
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.toOutwardLowerDouble
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
+import com.eignex.klause.util.rows.addTerm
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
@@ -394,9 +394,11 @@ internal class ExactSpatialBnbAdapter(
     override fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
         val lpValue = primal.getOrElse(col) { 0.0 }
         val exBox = nodeExactBoxes[col]
+        val exLo = exBox.lower
+        val exHi = exBox.upper
         val candidate = chooseOpenSplitPoint(nodeBoxes[col], lpValue)
             ?.let { BigFraction.ofDouble(it) }
-            ?.takeIf { (exBox.lower == null || it > exBox.lower) && (exBox.upper == null || it < exBox.upper) }
+            ?.takeIf { (exLo == null || it > exLo) && (exHi == null || it < exHi) }
             ?: chooseExactOpenSplitPoint(exBox)
         return candidate?.let { buildExactRealSplitBranch(node, col, it, preferLeft = lpValue <= it.toDouble()) }
     }
@@ -556,9 +558,11 @@ internal class ExactSpatialBnbAdapter(
         val scale = BigFraction.ofLong(1L shl exactRoundingBits)
         val scaled = exactArithmetic.multiply(value.negated(), scale)
         val rounded = exactArithmetic.divide(scaled.ceil().negated(), scale)
+        val lo = box.lower
+        val hi = box.upper
         return when {
-            box.lower != null && rounded < box.lower -> box.lower
-            box.upper != null && rounded > box.upper -> box.upper
+            lo != null && rounded < lo -> lo
+            hi != null && rounded > hi -> hi
             else -> rounded
         }
     }

@@ -34,7 +34,7 @@ import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

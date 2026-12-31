@@ -20,9 +20,9 @@ import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
-import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.linearRowActivity
+import com.eignex.klause.util.rows.SparseLongRow
+import com.eignex.klause.util.rows.linearRowActivity
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap

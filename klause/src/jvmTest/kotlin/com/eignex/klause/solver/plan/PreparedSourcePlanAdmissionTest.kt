@@ -29,7 +29,7 @@ import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import org.junit.runner.RunWith

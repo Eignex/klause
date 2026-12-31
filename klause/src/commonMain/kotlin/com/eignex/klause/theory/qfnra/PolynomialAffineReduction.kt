@@ -6,7 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.awaitResult
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.siftHeapDown
 import com.eignex.util.collections.siftHeapUp

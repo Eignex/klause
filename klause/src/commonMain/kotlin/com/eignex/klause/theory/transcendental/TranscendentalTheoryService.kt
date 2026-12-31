@@ -24,11 +24,11 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.util.ArithmeticBudget
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 

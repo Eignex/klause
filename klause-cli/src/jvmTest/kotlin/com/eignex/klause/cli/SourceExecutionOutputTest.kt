@@ -6,7 +6,6 @@ import com.eignex.klause.cli.driver.ResultStatement
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.reportResult
-import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
@@ -47,7 +46,7 @@ class SourceExecutionOutputTest {
     ) = ResultStatement(SourceAnswer.Undecided(), stats, reason, completePool = false, finite = finite)
 
     private fun reported(statement: ResultStatement): RecordingOutput {
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
         reportResult(statement, output, ArithmeticPublication(output), clock)
         return output
     }
@@ -75,7 +74,7 @@ class SourceExecutionOutputTest {
     fun `the reported times should come from the clock of the run and not from the engine clock`() {
         val clock = scriptedClock(0L, 30L, 40L).apply { sourceRead() }
         val reported = mutableListOf<RunTimes>()
-        val output = object : RecordingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput() {
             override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
                 reported += times
             }
@@ -91,7 +90,7 @@ class SourceExecutionOutputTest {
 
     @Test
     fun `an undecided open optimization should report best found after a printed solution`() {
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
         val publication = ArithmeticPublication(output)
         publication.publish("point", value)
 
@@ -124,7 +123,7 @@ class SourceExecutionOutputTest {
         )
         val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()
-        val output = object : RecordingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("satisfaction has no source objective")
 

@@ -2,7 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.engine.LpFloatAllowance
@@ -11,8 +11,8 @@ import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.klause.util.toInwardLowerDouble
-import com.eignex.klause.util.toInwardUpperDouble
+import com.eignex.klause.util.numeric.toInwardLowerDouble
+import com.eignex.klause.util.numeric.toInwardUpperDouble
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction

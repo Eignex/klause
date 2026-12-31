@@ -5,10 +5,10 @@ import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.outwardInterval
-import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.outwardSum
+import com.eignex.klause.util.real.RationalInterval
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

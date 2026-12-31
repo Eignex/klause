@@ -5,8 +5,8 @@ import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.outwardInterval
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.real.RationalInterval
 import com.eignex.util.numbers.BigFraction
 
 internal fun SourceExponentialFunction.valueBounds(

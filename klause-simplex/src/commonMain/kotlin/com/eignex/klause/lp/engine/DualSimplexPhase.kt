@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.util.productTail
-import com.eignex.klause.util.sumTail
+import com.eignex.klause.util.numeric.productTail
+import com.eignex.klause.util.numeric.sumTail
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList

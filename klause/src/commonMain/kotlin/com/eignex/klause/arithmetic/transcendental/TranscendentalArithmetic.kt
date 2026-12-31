@@ -3,10 +3,10 @@ package com.eignex.klause.arithmetic.transcendental
 import com.eignex.klause.arithmetic.nonlinear.ExactBoxArithmetic
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.machinPi
+import com.eignex.klause.util.real.machinPi
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
@@ -276,7 +276,8 @@ internal class TranscendentalArithmetic(
 
     private fun dyadicPi(precisionBits: Long): RationalEnclosure {
         val guardBitsLong = precisionBits + 64L
-        if (guardBitsLong >= Int.MAX_VALUE || (maximumBits != null && guardBitsLong > maximumBits / 2)) {
+        val maxBits = maximumBits
+        if (guardBitsLong >= Int.MAX_VALUE || (maxBits != null && guardBitsLong > maxBits / 2)) {
             throw TranscendentalResourceLimit()
         }
         val guardBits = guardBitsLong.toInt()

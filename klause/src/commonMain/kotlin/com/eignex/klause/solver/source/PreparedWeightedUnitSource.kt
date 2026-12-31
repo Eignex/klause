@@ -31,7 +31,7 @@ internal class PreparedWeightedUnitSource(
         source: WeightedClauseSource,
         projections: PreparedFactorProjections,
         cancellation: ExecutionControl,
-    ): SourceRouteSelection? {
+    ): PreparedSourceInvocation? {
         val plan = problem.prepareExecutionPlan(
             original = source.problem,
             objective = null,
@@ -47,7 +47,7 @@ internal class PreparedWeightedUnitSource(
             SourceRebuilds(emptyList(), sourceBoolVars = source.problem.numBoolVars),
         )
         val guarded = plan.withWeightedClauses(source, objective, sourceObjective).withFiniteSourceMapping(mapping)
-        return SourceRouteSelection(
+        return PreparedSourceInvocation(
             request, SourceProblemRoute.Finite(problem, ownership, guarded), cancellation,
             workingDefinitionReferences = checkNotNull(definitions),
         )

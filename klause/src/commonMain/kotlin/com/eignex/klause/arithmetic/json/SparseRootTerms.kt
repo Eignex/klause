@@ -3,8 +3,8 @@ package com.eignex.klause.arithmetic.json
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.SparseCoefficients
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 

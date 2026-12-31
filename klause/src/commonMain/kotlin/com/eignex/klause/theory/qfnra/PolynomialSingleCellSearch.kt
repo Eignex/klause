@@ -12,8 +12,8 @@ import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.SparseCoefficients
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.real.SparseCoefficients
+import com.eignex.klause.util.work.awaitResult
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

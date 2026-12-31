@@ -10,12 +10,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.CpCountingSupport
+import com.eignex.klause.propagation.CpRootBakeSupport
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -58,8 +59,9 @@ import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
-import com.eignex.klause.util.floorDouble
+import com.eignex.klause.util.numeric.floorDouble
+import com.eignex.klause.util.rows.ToleranceRowScale
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
@@ -1091,6 +1093,7 @@ private fun IndependentSourceProjection.bakeFrom(
         settings = model.settings, projectionProviders = selection.providers,
         projectionSelection = selection::forEngineView, semantics = model.semantics,
         rootDomainRefutation = false, trustedRootDeductions = pins,
+        rootBaker = CpRootBakeSupport, countingSupport = CpCountingSupport,
     )
 }
 

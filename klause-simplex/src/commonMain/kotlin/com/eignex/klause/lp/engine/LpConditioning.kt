@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.withinNoScalingWindow
+import com.eignex.klause.util.numeric.withinNoScalingWindow
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min

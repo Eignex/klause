@@ -11,7 +11,7 @@ import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
+import com.eignex.klause.util.numeric.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList

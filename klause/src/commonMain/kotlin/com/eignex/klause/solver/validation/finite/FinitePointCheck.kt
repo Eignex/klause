@@ -17,7 +17,7 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.validation.FINITE_POINT_POLL_STRIDE
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.fitsLong
 
 /*

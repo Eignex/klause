@@ -20,8 +20,8 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ceilingDouble
-import com.eignex.klause.util.floorDouble
+import com.eignex.klause.util.numeric.ceilingDouble
+import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown

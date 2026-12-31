@@ -19,7 +19,7 @@ import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.numbers.BigFraction
 
 internal class CutContext(

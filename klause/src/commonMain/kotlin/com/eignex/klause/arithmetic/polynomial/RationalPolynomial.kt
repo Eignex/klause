@@ -1,11 +1,11 @@
 package com.eignex.klause.arithmetic.polynomial
 
-import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.SparseCoefficients
-import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.complete
+import com.eignex.klause.util.real.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.SparseCoefficients
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.complete
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

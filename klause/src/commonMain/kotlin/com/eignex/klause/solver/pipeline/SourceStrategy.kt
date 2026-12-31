@@ -50,10 +50,9 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
 
 /**
  * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].
@@ -96,10 +95,7 @@ class SourceStrategy internal constructor(
             sourceAttachment(), ExecutionOperation.SATISFY, engine,
             providers = projectionProviders, cancellation = stop,
         ))
-        val execution = SourceSetup.execute(SourceExecutionRequest(
-            invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
-            nodeBudget = nodeBudget,
-        ))
+        val execution = invocation.execute(executionOptions, cores, timeout, cancellation, nodeBudget)
         return satisfaction(execution, stop, timeout).withSourceSemantics(source.semantics)
     }
 
@@ -113,14 +109,14 @@ class SourceStrategy internal constructor(
         timeout: ExecutionControl = ExecutionControl.Never,
         cancellation: ExecutionControl = ExecutionControl.Never,
         nodeBudget: NodeBudget? = null,
-    ): QuadraticOptimizationExecution {
-        val original = compiledSchema?.sourceBinding?.originalObjective(objective) ?: run {
-            require(objective.sourcePairing == null) {
-                "compiled helper objective requires its compiled source strategy"
-            }
-            objective.toQuadraticObjectiveSpec()
-        }
-        return optimize(original, engine, executionOptions, sense, cores, timeout, cancellation, nodeBudget)
+    ): QuadraticOptimizationExecution = optimize(
+        originalObjective(objective), engine, executionOptions, sense, cores, timeout, cancellation, nodeBudget,
+    )
+
+    private fun originalObjective(objective: LinearObjective): QuadraticObjectiveSpec {
+        compiledSchema?.let { return it.sourceBinding.originalObjective(objective) }
+        require(objective.sourcePairing == null) { "compiled helper objective requires its compiled source strategy" }
+        return objective.toQuadraticObjectiveSpec()
     }
 
     /**
@@ -143,10 +139,7 @@ class SourceStrategy internal constructor(
             sourceAttachment(), engine, objective, sense, projectionProviders, stop, stop,
             requiresQuadraticCompletion = true,
         ))
-        val execution = SourceSetup.execute(SourceExecutionRequest(
-            invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
-            nodeBudget = nodeBudget,
-        ))
+        val execution = invocation.execute(executionOptions, cores, timeout, cancellation, nodeBudget)
         return quadraticOptimization(execution, sense) { stopReason(stop, timeout) }
             .withSourceSemantics(source.semantics).withNearestReals()
     }
@@ -175,12 +168,19 @@ class SourceStrategy internal constructor(
             sourceAttachment(), engine, objective, projectionProviders, stop, stop,
             scoreFrame = compiledSchema?.sourceBinding?.originalProblem,
         ))
-        val execution = SourceSetup.execute(SourceExecutionRequest(
-            invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
-            nodeBudget = nodeBudget,
-        ))
+        val execution = invocation.execute(executionOptions, cores, timeout, cancellation, nodeBudget)
         return scoredMinimum(execution).withSourceSemantics(source.semantics)
     }
+
+    private fun PreparedSourceInvocation.execute(
+        options: ExecutionOptions,
+        cores: Int,
+        timeout: ExecutionControl,
+        cancellation: ExecutionControl,
+        nodeBudget: NodeBudget?,
+    ): SourceExecutionResult = SourceSetup.execute(SourceExecutionRequest(
+        this, options, cores = cores, timeout = timeout, cancellation = cancellation, nodeBudget = nodeBudget,
+    ))
 
     // The score is the caller's own function, so it is no source value of the answer and the finite result keeps it.
     private fun scoredMinimum(execution: SourceExecutionResult): MinimizeResult {
@@ -222,17 +222,7 @@ class SourceStrategy internal constructor(
         fun undecided(reason: TerminationReason) = OpenTheoryResult.Unknown(reason, SolveStats.EMPTY)
         if (scope.stop()) return undecided(scope.stopReason())
         if (!scope.supportsSource()) return undecided(TerminationReason.Unsupported)
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                sourceAttachment(),
-                ExecutionOperation.SATISFY,
-                engine,
-                providers = projectionProviders,
-                cancellation = scope.stop,
-                boundCancellation = scope.stop,
-            ),
-            polynomialCancellation = scope.polynomialPreparation(),
-        )
+        val invocation = prepare(scope)
         if (scope.stop()) return undecided(scope.stopReason())
         val request = executionRequest(invocation, scope) { reason -> return undecided(reason) }
         return satisfaction(SourceSetup.execute(request), scope.stop, scope.timeout)
@@ -260,25 +250,31 @@ class SourceStrategy internal constructor(
         }
     }
 
+    private fun PolynomialTheoryParams.withStrategy(params: BacktrackParams): PolynomialTheoryParams {
+        require(engine == FiniteEngine.BACKTRACK) { "BacktrackParams require a backtracking source strategy" }
+        return copy(strategy = strategy.copy(backtrack = params))
+    }
+
+    private fun PolynomialTheoryParams.withStrategy(params: LocalSearchParams): PolynomialTheoryParams {
+        require(engine == FiniteEngine.LOCAL_SEARCH) { "LocalSearchParams require a local-search source strategy" }
+        return copy(strategy = strategy.copy(localSearch = params))
+    }
+
     /** Solve with complete finite controls, retaining [polynomial]'s arithmetic limits and common assumptions. */
     fun solve(
         params: BacktrackParams,
         polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
         theory: TheoryParams = TheoryParams(),
-    ): OpenTheoryResult {
-        require(engine == FiniteEngine.BACKTRACK) { "BacktrackParams require a backtracking source strategy" }
-        return solve(polynomial.copy(strategy = polynomial.strategy.copy(backtrack = params)), theory)
-    }
+    ): OpenTheoryResult =
+        solve(polynomial.withStrategy(params), theory)
 
     /** Solve with finite heuristic controls, retaining [polynomial]'s arithmetic limits and common assumptions. */
     fun solve(
         params: LocalSearchParams,
         polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
         theory: TheoryParams = TheoryParams(),
-    ): OpenTheoryResult {
-        require(engine == FiniteEngine.LOCAL_SEARCH) { "LocalSearchParams require a local-search source strategy" }
-        return solve(polynomial.copy(strategy = polynomial.strategy.copy(localSearch = params)), theory)
-    }
+    ): OpenTheoryResult =
+        solve(polynomial.withStrategy(params), theory)
 
     /**
      * Optimize an affine objective over supported integer declarations and exact continuous constraints.
@@ -290,18 +286,7 @@ class SourceStrategy internal constructor(
         objective: LinearObjective,
         polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-    ): QuadraticOptimizationExecution = optimizeSource(objective, polynomial, sense)
-        .withSourceSemantics(source.semantics).withNearestReals()
-
-    private fun optimizeSource(
-        objective: LinearObjective,
-        polynomial: PolynomialTheoryParams,
-        sense: ObjectiveSense,
-    ): QuadraticOptimizationExecution {
-        compiledSchema?.let { return optimizeSource(it.sourceBinding.originalObjective(objective), polynomial, sense) }
-        require(objective.sourcePairing == null) { "compiled helper objective requires its compiled source strategy" }
-        return optimizeSource(objective.toQuadraticObjectiveSpec(), polynomial, sense)
-    }
+    ): QuadraticOptimizationExecution = optimize(originalObjective(objective), polynomial, sense)
 
     /** Optimize with complete finite controls and the shared exact affine-objective bridge. */
     fun optimize(
@@ -309,10 +294,8 @@ class SourceStrategy internal constructor(
         params: BacktrackParams,
         polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-    ): QuadraticOptimizationExecution {
-        require(engine == FiniteEngine.BACKTRACK) { "BacktrackParams require a backtracking source strategy" }
-        return optimize(objective, polynomial.copy(strategy = polynomial.strategy.copy(backtrack = params)), sense)
-    }
+    ): QuadraticOptimizationExecution =
+        optimize(objective, polynomial.withStrategy(params), sense)
 
     /** Optimize with finite heuristic controls and the shared exact affine-objective bridge. */
     fun optimize(
@@ -320,10 +303,8 @@ class SourceStrategy internal constructor(
         params: LocalSearchParams,
         polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-    ): QuadraticOptimizationExecution {
-        require(engine == FiniteEngine.LOCAL_SEARCH) { "LocalSearchParams require a local-search source strategy" }
-        return optimize(objective, polynomial.copy(strategy = polynomial.strategy.copy(localSearch = params)), sense)
-    }
+    ): QuadraticOptimizationExecution =
+        optimize(objective, polynomial.withStrategy(params), sense)
 
     /**
      * Optimize a captured exact quadratic objective over the source's integer and real constraints.
@@ -384,36 +365,32 @@ class SourceStrategy internal constructor(
         theory: TheoryParams,
         sense: ObjectiveSense,
     ): OpenTheoryExecution {
-        require(compiledSchema != null || objective.sourcePairing == null) {
-            "compiled helper objective requires its compiled source strategy"
-        }
-        val sourceObjective = compiledSchema?.sourceBinding?.openObjective(objective)
-            ?: if (compiledSchema == null)
-                objective else
-                return OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Bounded(null, null, TerminationReason.Unsupported, SolveStats.EMPTY),
-                )
-        val scope = scope(polynomial, theory)
         fun incomplete(reason: TerminationReason): OpenTheoryExecution = OpenTheoryExecution.Optimize(
             OpenTheoryOptimum.Bounded(null, null, reason, SolveStats.EMPTY),
         )
+        require(compiledSchema != null || objective.sourcePairing == null) {
+            "compiled helper objective requires its compiled source strategy"
+        }
+        val sourceObjective = if (compiledSchema == null) objective else {
+            compiledSchema.sourceBinding.openObjective(objective) ?: return incomplete(TerminationReason.Unsupported)
+        }
+        val scope = scope(polynomial, theory)
         if (scope.stop()) return incomplete(scope.stopReason())
         if (!scope.supportsSource()) return incomplete(TerminationReason.Unsupported)
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                sourceAttachment(),
-                ExecutionOperation.OPTIMIZE,
-                engine,
-                sourceObjective,
-                maximize = sense == ObjectiveSense.MAXIMIZE,
-                providers = projectionProviders,
-                cancellation = scope.stop,
-                boundCancellation = scope.stop,
-            ),
-            polynomialCancellation = scope.polynomialPreparation(),
-        )
+        val invocation = prepare(scope, sourceObjective, sense)
         val request = executionRequest(invocation, scope) { reason -> return incomplete(reason) }
         return SourceSetup.execute(request).openOptimization()
+    }
+
+    private fun prepare(
+        scope: SourceInvocation,
+        objective: LinearObjective? = null,
+        sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+    ): PreparedSourceInvocation {
+        val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
+        val request = SourceSetupRequest(sourceAttachment(), operation, engine, objective,
+            sense == ObjectiveSense.MAXIMIZE, projectionProviders, scope.stop)
+        return SourceSetup.prepare(request, polynomialCancellation = scope.polynomialPreparation())
     }
 
     // Every control this strategy holds, of which the selected route reads its own, or `declined` with the reason this
@@ -425,8 +402,7 @@ class SourceStrategy internal constructor(
     ): SourceExecutionRequest {
         val route = invocation.route
         // Execution declines such a source too, but it can first charge the caller for a layout of its components.
-        val preparationDecline = route.preparationDecline
-        if (preparationDecline != null) declined(preparationDecline)
+        invocation.declineReason?.let { declined(it) }
         val optimizing = invocation.operation == ExecutionOperation.OPTIMIZE
         // Whether the engine that runs the route honours every control attached to this strategy.
         val supported = when (route) {

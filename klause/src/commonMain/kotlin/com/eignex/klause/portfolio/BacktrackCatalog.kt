@@ -20,7 +20,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.stats.ProblemClass
-import com.eignex.klause.util.ArmCatalog
 
 private typealias BacktrackBuild = (Long, ((SearchEvent) -> Unit)?) -> BacktrackParams
 

@@ -1,12 +1,12 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
-import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.asFraction
+import com.eignex.klause.ir.linear.ExactOrderedTerms
+import com.eignex.klause.ir.linear.asFraction
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
@@ -22,7 +22,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
-import com.eignex.klause.solver.search.BooleanWatchHandle
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -45,6 +44,7 @@ import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -216,7 +216,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private val registeredTheoryGuards = IntHashSet()
     private val untrackedAssertionLevels = IntArrayList()
-    internal var watchedBooleans: BooleanWatchHandle? = null
+    internal var watchedBooleans: DynamicBits? = null
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
 
     // The atoms the leaf leaves open whose truth a peer took from the candidate since the last check.
@@ -331,7 +331,7 @@ class IncrementalLiraComponent : SearchComponent,
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also {
             guardedByBoolVar.put(variable, it)
-            watchedBooleans?.watch(variable)
+            watchedBooleans?.set(variable)
         }
         bucket.add(row)
         if (currentDepth > 0) lateGuardedRows.add(row)
@@ -436,33 +436,6 @@ class IncrementalLiraComponent : SearchComponent,
         return ComponentResult.Consistent
     }
 
-    override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
-        this.context = context
-        return assertGuardedBoolean(literal, decision = null, context)
-    }
-
-    private fun assertGuardedBoolean(
-        literal: Int,
-        decision: SearchDecision.Bool?,
-        context: SearchContext,
-    ): ComponentResult {
-        if (!hasLinearStructure || guardedByBoolVar.size == 0) return ComponentResult.Consistent
-        val bucket = guardedByBoolVar[literal ushr 1] ?: return ComponentResult.Consistent
-        val linear = core
-        if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
-        clearLeafConflict()
-        differences.assign(literal, context.decisionLevel)
-        var premise: SearchAtomPremise.Asserted? = null
-        for (i in bucket.indices) {
-            bucket[i].enforcedBy(literal)?.let {
-                val asserted = premise ?: SearchAtomPremise.Asserted(decision ?: SearchDecision.Bool(literal))
-                    .also { created -> premise = created }
-                linear.enqueueAssertion(it, asserted, context.decisionLevel)
-            }
-        }
-        return ComponentResult.Consistent
-    }
-
     private fun ensureLpInstalled(context: SearchContext): Boolean {
         if (!lpInitialized) {
             if (lp.initialize(context) !is ComponentResult.Consistent) return false
@@ -478,7 +451,18 @@ class IncrementalLiraComponent : SearchComponent,
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         this.context = context
         if (decision is SearchDecision.Bool) {
-            return assertGuardedBoolean(decision.literal, decision, context)
+            if (!hasLinearStructure || guardedByBoolVar.size == 0) return ComponentResult.Consistent
+            val bucket = guardedByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
+            val linear = core
+            if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
+            clearLeafConflict()
+            differences.assign(decision.literal, context.decisionLevel)
+            for (i in bucket.indices) {
+                bucket[i].enforcedBy(decision.literal)?.let {
+                    linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
+                }
+            }
+            return ComponentResult.Consistent
         }
         if (!hasLinearStructure) return ComponentResult.Consistent
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate

@@ -1,16 +1,16 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.ExactComparison
-import com.eignex.klause.ir.ExactOrderedTerms
-import com.eignex.klause.ir.ExactRowTermPool
-import com.eignex.klause.ir.IntegerRowRounding
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.asFraction
-import com.eignex.klause.ir.exactColumnLower
-import com.eignex.klause.ir.exactColumnUpper
-import com.eignex.klause.ir.exactRow
-import com.eignex.klause.ir.integerLowerBound
-import com.eignex.klause.ir.integerUpperBound
+import com.eignex.klause.ir.linear.ExactComparison
+import com.eignex.klause.ir.linear.ExactOrderedTerms
+import com.eignex.klause.ir.linear.ExactRowTermPool
+import com.eignex.klause.ir.linear.IntegerRowRounding
+import com.eignex.klause.ir.linear.asFraction
+import com.eignex.klause.ir.linear.exactColumnLower
+import com.eignex.klause.ir.linear.exactColumnUpper
+import com.eignex.klause.ir.linear.exactRow
+import com.eignex.klause.ir.linear.integerLowerBound
+import com.eignex.klause.ir.linear.integerUpperBound
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
@@ -53,8 +53,8 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.stats.SourceLpWorkStats
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

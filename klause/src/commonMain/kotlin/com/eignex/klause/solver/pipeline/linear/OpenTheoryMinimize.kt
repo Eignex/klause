@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.asFraction
+import com.eignex.klause.ir.linear.ExactWitness
+import com.eignex.klause.ir.linear.asFraction
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.objectiveUnboundedBelow

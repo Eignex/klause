@@ -15,8 +15,8 @@ import com.eignex.klause.solver.plan.polynomial
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.resumeOwned
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.resumeOwned
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 

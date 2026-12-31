@@ -10,7 +10,7 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ceilingDouble
+import com.eignex.klause.util.numeric.ceilingDouble
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
 

@@ -26,7 +26,7 @@ import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.linear.toSample
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

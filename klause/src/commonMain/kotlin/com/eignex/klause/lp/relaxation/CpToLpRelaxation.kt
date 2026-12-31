@@ -52,8 +52,8 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.DomainView
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

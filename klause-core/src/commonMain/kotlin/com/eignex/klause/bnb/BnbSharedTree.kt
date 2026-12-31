@@ -1,0 +1,675 @@
+package com.eignex.klause.bnb
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.result.TerminationReason
+import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.guarded
+import com.eignex.util.numbers.BigFraction
+
+@InternalKlauseApi
+data class BnbCutoffInfo(
+    val cutoff: Double,
+    val exactCutoff: BigFraction?,
+    val externalTighter: Boolean,
+)
+
+@InternalKlauseApi
+sealed interface BnbClaimResult {
+    @InternalKlauseApi
+    data class Node(val node: BnbNode, val stolen: Boolean, val fromPlunge: Boolean = false) : BnbClaimResult
+
+    @InternalKlauseApi
+    data object Wait : BnbClaimResult
+
+    @InternalKlauseApi
+    data object Exhausted : BnbClaimResult
+
+    @InternalKlauseApi
+    data class Terminated(val terminal: BnbTerminal) : BnbClaimResult
+}
+
+// Work-stealing branch-and-bound coordinator shared by one or more `BnbEngine` workers.
+//
+// In single-threaded mode (`concurrent = false`), `lock` is a zero-cost `NoopMutex`, preserving exact
+// single-threaded determinism. In multi-threaded mode (`concurrent = true`), all open-node frontier
+// operations, active-worker dual bounds, incumbent/cutoff updates, shared global root bounds/cuts,
+// and terminal transitions synchronize cleanly under `lock`, while each worker keeps its LP driver,
+// LU factorization, and CP trail private.
+@InternalKlauseApi
+class BnbSharedTree(
+    dfsTieBreak: Boolean = false,
+    reliabilityThreshold: Int = 8,
+    integralityTolerance: Double = 0.0,
+    private val boundPruningTolerance: Double = 0.0,
+    val concurrent: Boolean = false,
+    val pseudocosts: PseudocostStore = PseudocostStore(
+        reliabilityThreshold,
+        integralityTolerance,
+        Mutex(concurrent),
+    ),
+    private val onTerminal: (() -> Unit)? = null,
+) {
+    @InternalKlauseApi
+    class WorkerSlot(val id: Int) {
+        var registered: Boolean = true
+        var active: Boolean = false
+        var activeDualBound: Double = Double.POSITIVE_INFINITY
+        var activeExactDualBound: BigFraction? = null
+        var plungeNode: BnbNode? = null
+    }
+
+    // The least of the bounds seen, with an exact value only while every bound at that level has one.
+    private class LowestBound {
+        var bound: Double = Double.POSITIVE_INFINITY
+            private set
+        var exact: BigFraction? = null
+            private set
+
+        fun include(candidate: Double, candidateExact: BigFraction?) {
+            if (candidate < bound) {
+                bound = candidate
+                exact = candidateExact
+            } else if (candidate == bound) {
+                exact = weakerExactBound(exact, candidateExact)
+            }
+        }
+    }
+
+    private val lock: Mutex = Mutex(concurrent)
+    val tree = BnbTree(dfsTieBreak)
+
+    private var rootInitialized: Boolean = false
+    private var nextSlotId: Int = 0
+    private val slots = ArrayList<WorkerSlot>()
+    private var activeCount: Int = 0
+    private var pendingPlungeCount: Int = 0
+
+    private var appliedGapPrune: Boolean = false
+    private val gapFloor = LowestBound()
+    private val boundPruneFloor = LowestBound()
+    private var prunedByExternalCutoff: Boolean = false
+    private var minExternalCutoffApplied: Double = Double.POSITIVE_INFINITY
+    private var minExternalExactCutoffApplied: BigFraction? = null
+    private var externalPruneMissingExact: Boolean = false
+    private var lastPrunedCutoff: Double = Double.POSITIVE_INFINITY
+    private var lastPrunedExactCutoff: BigFraction? = null
+    private var unresolvedLeaves: Long = 0L
+    private val unresolved = LowestBound()
+    private var unresolvedReason: TerminationReason = TerminationReason.RepresentationDeclined
+
+    private var _incumbentObjective: Double = Double.POSITIVE_INFINITY
+    private var _exactIncumbentObjective: BigFraction? = null
+    private var _incumbentWitness: Any? = null
+    private var _terminal: BnbTerminal? = null
+
+    val incumbentObjective: Double get() = lock.guarded { _incumbentObjective }
+    val exactIncumbentObjective: BigFraction? get() = lock.guarded { _exactIncumbentObjective }
+    val incumbentWitness: Any? get() = lock.guarded { _incumbentWitness }
+    val terminal: BnbTerminal? get() = lock.guarded { _terminal }
+    val globalDualBound: Double get() = lock.guarded { tree.globalDualBound }
+    val globalExactDualBound: BigFraction? get() = lock.guarded { tree.globalExactDualBound }
+    val openCount: Int get() = lock.guarded { tree.openCount }
+    val pendingNodes: Long get() = lock.guarded { tree.openCount.toLong() + pendingPlungeCount }
+    val hasPendingPlunge: Boolean get() = lock.guarded { pendingPlungeCount != 0 }
+
+    fun registerWorker(): WorkerSlot = lock.guarded {
+        val slot = WorkerSlot(nextSlotId++)
+        slots.add(slot)
+        slot
+    }
+
+    fun unregisterWorker(slot: WorkerSlot) = lock.guarded {
+        if (!slot.registered) return@guarded
+        slot.registered = false
+        requeuePlunge(slot)
+        deactivateSlot(slot)
+        slots.remove(slot)
+    }
+
+    private fun deactivateSlot(slot: WorkerSlot) {
+        if (!slot.active) return
+        slot.active = false
+        activeCount--
+        slot.activeDualBound = Double.POSITIVE_INFINITY
+        slot.activeExactDualBound = null
+    }
+
+    private fun requeuePlunge(slot: WorkerSlot): Boolean {
+        val plunge = slot.plungeNode ?: return false
+        slot.plungeNode = null
+        pendingPlungeCount--
+        tree.push(plunge)
+        return true
+    }
+
+    private fun holdPlunge(slot: WorkerSlot, node: BnbNode) {
+        requeuePlunge(slot)
+        slot.plungeNode = node
+        pendingPlungeCount++
+    }
+
+    fun allocateId(): Long = lock.guarded { tree.allocateId() }
+
+    fun releasePlunge(slot: WorkerSlot): Boolean = lock.guarded { requeuePlunge(slot) }
+
+    // Claim the next node for `slot`: prefer its own local plunge child for warm-start LU reuse,
+    // initialize root once across all workers, else steal best-bound from the shared open heap or
+    // another worker's unstarted plunge child.
+    @Suppress("ReturnCount")
+    fun claimNext(slot: WorkerSlot): BnbClaimResult = lock.guarded {
+        _terminal?.let { return@guarded BnbClaimResult.Terminated(it) }
+        val localPlunge = slot.plungeNode
+        if (localPlunge != null) {
+            slot.plungeNode = null
+            pendingPlungeCount--
+            activateSlot(slot, localPlunge)
+            return@guarded BnbClaimResult.Node(localPlunge, stolen = false, fromPlunge = true)
+        }
+        if (!rootInitialized) {
+            rootInitialized = true
+            val root = BnbNode.root(id = tree.allocateId(), ownerSlotId = slot.id)
+            activateSlot(slot, root)
+            return@guarded BnbClaimResult.Node(root, stolen = false, fromPlunge = false)
+        }
+        val popped = tree.stealBestBound()
+        if (popped != null) {
+            activateSlot(slot, popped)
+            val stolen = popped.ownerSlotId >= 0 && popped.ownerSlotId != slot.id
+            return@guarded BnbClaimResult.Node(popped, stolen = stolen, fromPlunge = false)
+        }
+        if (pendingPlungeCount > 0) {
+            for (other in slots) {
+                val stolenPlunge = other.plungeNode ?: continue
+                other.plungeNode = null
+                pendingPlungeCount--
+                activateSlot(slot, stolenPlunge)
+                return@guarded BnbClaimResult.Node(stolenPlunge, stolen = other !== slot, fromPlunge = false)
+            }
+        }
+        if (activeCount > 0) {
+            return@guarded BnbClaimResult.Wait
+        }
+        BnbClaimResult.Exhausted
+    }
+
+    private fun activateSlot(slot: WorkerSlot, node: BnbNode) {
+        if (!slot.active) {
+            slot.active = true
+            activeCount++
+        }
+        slot.activeDualBound = node.dualBound
+        slot.activeExactDualBound = node.exactDualBound
+    }
+
+    fun updateActiveBound(slot: WorkerSlot, bound: Double, exactBound: BigFraction?) = lock.guarded {
+        if (slot.active) {
+            slot.activeDualBound = bound
+            slot.activeExactDualBound = exactBound
+        }
+    }
+
+    fun releaseActive(slot: WorkerSlot, requeueNode: BnbNode? = null) = lock.guarded {
+        if (requeueNode != null && _terminal == null) {
+            tree.push(requeueNode)
+        }
+        deactivateSlot(slot)
+    }
+
+    fun enqueueChildren(
+        slot: WorkerSlot,
+        nodes: List<BnbNode>,
+        plungeCandidate: BnbNode?,
+    ): Long = lock.guarded {
+        for (child in nodes) {
+            if (child === plungeCandidate) holdPlunge(slot, child) else tree.push(child)
+        }
+        tree.openCount.toLong() + pendingPlungeCount.toLong()
+    }
+
+    fun setPlungeNode(slot: WorkerSlot, node: BnbNode) = lock.guarded { holdPlunge(slot, node) }
+
+    fun hasStealableWork(): Boolean = lock.guarded {
+        !tree.isEmpty || pendingPlungeCount > 0 || !rootInitialized
+    }
+
+    fun isExhaustedIdle(): Boolean = lock.guarded {
+        rootInitialized && tree.isEmpty && pendingPlungeCount == 0 && activeCount == 0
+    }
+
+    fun acceptIncumbent(
+        objective: Double,
+        exactObjective: BigFraction?,
+        witness: Any,
+        adapter: BnbNodeAdapter,
+        onPruned: (BnbNode, Boolean, Double, BigFraction?) -> Unit,
+    ): Boolean {
+        val accepted = lock.guarded {
+            val better = when {
+                !_incumbentObjective.isFinite() -> true
+                exactObjective != null && _exactIncumbentObjective != null ->
+                    exactObjective < checkNotNull(_exactIncumbentObjective)
+                else -> objective < _incumbentObjective - boundPruningTolerance
+            }
+            if (!better) return@guarded false
+            _incumbentObjective = objective
+            _exactIncumbentObjective = exactObjective
+            _incumbentWitness = witness
+            true
+        }
+        if (!accepted) return false
+        adapter.onIncumbentFound(objective, exactObjective, witness)
+        val info = effectiveCutoffInfo(adapter)
+        val pruned = pruneOpenTree(info, adapter, onPruned)
+        if (pruned > 0) refreshDualBound(adapter)
+        return true
+    }
+
+    fun effectiveCutoffInfo(adapter: BnbNodeAdapter): BnbCutoffInfo {
+        val external = adapter.externalIncumbentCutoff()
+        val externalExact = adapter.externalIncumbentExactCutoff()
+        return lock.guarded {
+            val local = _incumbentObjective
+            val localExact = _exactIncumbentObjective
+            val externalTighter = isStrictlyTighter(external, externalExact, local, localExact)
+            if (externalTighter) {
+                BnbCutoffInfo(external, externalExact, externalTighter = true)
+            } else {
+                BnbCutoffInfo(local, localExact, externalTighter = false)
+            }
+        }
+    }
+
+    fun shouldPruneOpenTree(info: BnbCutoffInfo): Boolean = lock.guarded {
+        if (!info.cutoff.isFinite() && info.exactCutoff == null) return@guarded false
+        if (info.cutoff < lastPrunedCutoff) return@guarded true
+        val ex = info.exactCutoff
+        val lastEx = lastPrunedExactCutoff
+        ex != null && (lastEx == null || ex < lastEx)
+    }
+
+    fun pruneOpenTree(
+        info: BnbCutoffInfo,
+        adapter: BnbNodeAdapter,
+        onPruned: (node: BnbNode, viaGapOnly: Boolean, bound: Double, exactBound: BigFraction?) -> Unit,
+    ): Int {
+        if (!info.cutoff.isFinite() && info.exactCutoff == null) return 0
+        val prunedNodes = ArrayList<Pair<BnbNode, Boolean>>()
+        fun dominated(node: BnbNode): Boolean = isBoundPruned(
+            node.dualBound, node.exactDualBound, info.cutoff, info.exactCutoff, boundPruningTolerance,
+        )
+        lock.guarded {
+            lastPrunedCutoff = minOf(lastPrunedCutoff, info.cutoff)
+            info.exactCutoff?.let { ex ->
+                val prev = lastPrunedExactCutoff
+                if (prev == null || ex < prev) lastPrunedExactCutoff = ex
+            }
+            tree.pruneWhere(
+                predicate = { node ->
+                    dominated(node) ||
+                        adapter.closesGap(info.cutoff, info.exactCutoff, node.dualBound, node.exactDualBound)
+                },
+                onPruned = { node ->
+                    val viaGapOnly = !dominated(node)
+                    recordPruneLocked(info, node.dualBound, node.exactDualBound, viaGapOnly)
+                    prunedNodes.add(node to viaGapOnly)
+                },
+            )
+        }
+        for ((node, viaGapOnly) in prunedNodes) {
+            onPruned(node, viaGapOnly, node.dualBound, node.exactDualBound)
+        }
+        return prunedNodes.size
+    }
+
+    fun recordExternalPrune(info: BnbCutoffInfo) = lock.guarded {
+        recordExternalPruneLocked(info)
+    }
+
+    private fun recordExternalPruneLocked(info: BnbCutoffInfo) {
+        if (info.externalTighter) {
+            prunedByExternalCutoff = true
+            minExternalCutoffApplied = minOf(minExternalCutoffApplied, info.cutoff)
+            val ex = info.exactCutoff
+            if (ex != null) {
+                val prev = minExternalExactCutoffApplied
+                if (prev == null || ex < prev) minExternalExactCutoffApplied = ex
+            } else {
+                externalPruneMissingExact = true
+            }
+        }
+    }
+
+    fun recordPrune(
+        info: BnbCutoffInfo,
+        nodeBound: Double,
+        nodeExactBound: BigFraction?,
+        viaGapOnly: Boolean,
+    ) = lock.guarded {
+        recordPruneLocked(info, nodeBound, nodeExactBound, viaGapOnly)
+    }
+
+    private fun recordPruneLocked(
+        info: BnbCutoffInfo,
+        nodeBound: Double,
+        nodeExactBound: BigFraction?,
+        viaGapOnly: Boolean,
+    ) {
+        recordExternalPruneLocked(info)
+        if (viaGapOnly) {
+            appliedGapPrune = true
+            gapFloor.include(nodeBound, nodeExactBound)
+        } else {
+            val exactDominated = info.exactCutoff != null && nodeExactBound != null &&
+                nodeExactBound >= info.exactCutoff
+            if (!exactDominated && nodeBound.isFinite() && info.cutoff.isFinite() && nodeBound < info.cutoff) {
+                boundPruneFloor.include(nodeBound, nodeExactBound)
+            }
+        }
+    }
+
+    fun recordUnresolvedLeaf(bound: Double, exactBound: BigFraction?, reason: TerminationReason) = lock.guarded {
+        unresolvedLeaves++
+        unresolvedReason = reason
+        unresolved.include(bound, exactBound)
+    }
+
+    fun refreshDualBound(adapter: BnbNodeAdapter) {
+        var improved = false
+        var newBound = Double.NEGATIVE_INFINITY
+        var newExact: BigFraction? = null
+        lock.guarded {
+            if (_terminal != null) return@guarded
+            var combinedActive = Double.POSITIVE_INFINITY
+            var combinedExact: BigFraction? = null
+            var hasFiniteActive = false
+            fun foldBound(bound: Double, exact: BigFraction?) {
+                val safeExact = if (bound == Double.NEGATIVE_INFINITY || bound.isNaN()) null else exact
+                if (!hasFiniteActive) {
+                    combinedActive = bound
+                    combinedExact = safeExact
+                    hasFiniteActive = true
+                } else {
+                    if (bound < combinedActive) combinedActive = bound
+                    combinedExact = weakerExactBound(combinedExact, safeExact)
+                }
+            }
+            for (slot in slots) {
+                if (slot.active) foldBound(slot.activeDualBound, slot.activeExactDualBound)
+                slot.plungeNode?.let { foldBound(it.dualBound, it.exactDualBound) }
+            }
+            if (unresolvedLeaves > 0L) foldBound(unresolved.bound, unresolved.exact)
+            // Cap the published lower bound by the known feasible objective and every non-infeasible prune floor
+            // once search has started or open work exists.
+            if (!tree.isEmpty || hasFiniteActive || rootInitialized) {
+                foldKnownFloors(::foldBound)
+            }
+            if (!hasFiniteActive) {
+                combinedActive = Double.POSITIVE_INFINITY
+                combinedExact = null
+            }
+            if (tree.refreshDualBound(combinedActive, combinedExact)) {
+                improved = true
+                newBound = tree.globalDualBound
+                newExact = tree.globalExactDualBound
+            }
+        }
+        if (improved) {
+            adapter.onDualBoundImproved(newBound, newExact)
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    fun checkGapClosed(adapter: BnbNodeAdapter): BnbTerminal? {
+        val extCutoff = adapter.externalIncumbentCutoff()
+        val extExactCutoff = adapter.externalIncumbentExactCutoff()
+        return lock.guarded {
+            _terminal?.let { return@guarded it }
+            val witness = _incumbentWitness ?: return@guarded null
+            if (!_incumbentObjective.isFinite() && _exactIncumbentObjective == null) return@guarded null
+            if (isStrictlyTighter(extCutoff, extExactCutoff, _incumbentObjective, _exactIncumbentObjective)) {
+                return@guarded null
+            }
+            if (externalPruneDominatesLocal()) return@guarded null
+            val bound = tree.globalDualBound
+            val exactBound = tree.globalExactDualBound
+            if (!bound.isFinite() && exactBound == null) return@guarded null
+            val boundClosed = isClosedByIncumbent(bound, exactBound)
+            val gapClosedNow = !boundClosed &&
+                adapter.closesGap(_incumbentObjective, _exactIncumbentObjective, bound, exactBound)
+            if (!boundClosed && !gapClosedNow) return@guarded null
+            val effBound = minOf(bound, gapFloor.bound, boundPruneFloor.bound, _incumbentObjective)
+            val result = optimal(
+                witness,
+                effBound,
+                weakerExactAtFloor(
+                    effBound, treeBound = bound, treeExact = exactBound, includeTree = true, includeIncumbent = true,
+                ),
+                gapClosed = gapPruneBeatsIncumbent() || gapClosedNow,
+            )
+            _terminal = result
+            clearOpenFrontierLocked()
+            onTerminal?.invoke()
+            result
+        }
+    }
+
+    private fun isClosedByIncumbent(bound: Double, exactBound: BigFraction?): Boolean =
+        isBoundPruned(bound, exactBound, _incumbentObjective, _exactIncumbentObjective, boundPruningTolerance)
+
+    private fun gapPruneBeatsIncumbent(): Boolean = appliedGapPrune &&
+        isStrictlyTighter(gapFloor.bound, gapFloor.exact, _incumbentObjective, _exactIncumbentObjective)
+
+    private fun optimal(
+        witness: Any,
+        dualBound: Double,
+        exactDualBound: BigFraction?,
+        gapClosed: Boolean,
+    ) = BnbTerminal.Optimal(
+        objective = _incumbentObjective,
+        exactObjective = _exactIncumbentObjective,
+        witness = witness,
+        dualBound = dualBound,
+        exactDualBound = exactDualBound,
+        gapClosed = gapClosed,
+    )
+
+    private fun stoppedAt(reason: TerminationReason, dualBound: Double, exactDualBound: BigFraction?) =
+        BnbTerminal.Stopped(
+            reason = reason,
+            incumbentObjective = _incumbentObjective.takeIf { it.isFinite() },
+            exactIncumbentObjective = _exactIncumbentObjective,
+            incumbentWitness = _incumbentWitness,
+            dualBound = dualBound,
+            exactDualBound = exactDualBound,
+        )
+
+    fun finishDirect(result: BnbTerminal): BnbTerminal = lock.guarded {
+        _terminal?.let { return@guarded it }
+        _terminal = result
+        if (result !is BnbTerminal.Stopped) {
+            clearOpenFrontierLocked()
+        }
+        onTerminal?.invoke()
+        result
+    }
+
+    fun finishExhausted(adapter: BnbNodeAdapter): BnbTerminal {
+        val cutoffInfo = if (adapter.mayDependOnExternalCutoff()) effectiveCutoffInfo(adapter) else null
+        return lock.guarded {
+            _terminal?.let { return@guarded it }
+            finishExhaustedLocked(adapter, cutoffInfo)
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    private fun finishExhaustedLocked(adapter: BnbNodeAdapter, cutoffInfo: BnbCutoffInfo?): BnbTerminal {
+        if (adapter.mayDependOnExternalCutoff() && cutoffInfo != null && cutoffInfo.externalTighter) {
+            recordExternalPruneLocked(cutoffInfo)
+        }
+        val witness = _incumbentWitness
+        val externalDominates = externalPruneDominatesLocal()
+        val hasLocalIncumbent = _incumbentObjective.isFinite() || _exactIncumbentObjective != null
+        val unresolvedClosedByIncumbent = unresolvedLeaves > 0L && witness != null &&
+            hasLocalIncumbent && (unresolved.bound.isFinite() || unresolved.exact != null) && !externalDominates && (
+                isClosedByIncumbent(unresolved.bound, unresolved.exact) ||
+                    adapter.closesGap(
+                        _incumbentObjective, _exactIncumbentObjective, unresolved.bound, unresolved.exact,
+                    )
+                )
+        val result = when {
+            unresolvedLeaves > 0L && !unresolvedClosedByIncumbent -> stoppedAt(
+                unresolvedReason,
+                minOf(tree.globalDualBound, unresolved.bound),
+                when {
+                    unresolved.bound < tree.globalDualBound -> unresolved.exact
+                    tree.globalDualBound < unresolved.bound -> tree.globalExactDualBound
+                    else -> weakerExactBound(tree.globalExactDualBound, unresolved.exact)
+                },
+            )
+            unresolvedLeaves > 0L -> {
+                val effDual = minOf(unresolved.bound, gapFloor.bound, boundPruneFloor.bound, _incumbentObjective)
+                optimal(
+                    requireNotNull(witness),
+                    effDual,
+                    weakerExactAtFloor(effDual, includeIncumbent = true, includeUnresolved = true),
+                    gapClosed = gapPruneBeatsIncumbent() ||
+                        !isClosedByIncumbent(unresolved.bound, unresolved.exact),
+                )
+            }
+            externalDominates -> {
+                val effDual = minOf(gapFloor.bound, boundPruneFloor.bound, minExternalCutoffApplied)
+                val extExact = if (externalPruneMissingExact) null else minExternalExactCutoffApplied
+                BnbTerminal.ExhaustedByCutoff(
+                    cutoff = minExternalCutoffApplied,
+                    dualBound = effDual,
+                    exactDualBound = weakerExactAtFloor(effDual, includeExternal = true),
+                    gapClosed = appliedGapPrune &&
+                        isStrictlyTighter(gapFloor.bound, gapFloor.exact, minExternalCutoffApplied, extExact),
+                    incumbentObjective = _incumbentObjective.takeIf { it.isFinite() },
+                    exactIncumbentObjective = _exactIncumbentObjective,
+                    incumbentWitness = witness,
+                )
+            }
+            witness != null && hasLocalIncumbent -> {
+                val effDual = minOf(gapFloor.bound, boundPruneFloor.bound, _incumbentObjective)
+                optimal(
+                    witness,
+                    effDual,
+                    weakerExactAtFloor(effDual, includeIncumbent = true),
+                    gapClosed = gapPruneBeatsIncumbent(),
+                )
+            }
+            else -> BnbTerminal.Infeasible
+        }
+        _terminal = result
+        onTerminal?.invoke()
+        return result
+    }
+
+    fun finishStopped(reason: TerminationReason): BnbTerminal = lock.guarded {
+        _terminal?.let { return@guarded it }
+        val result = stoppedAt(reason, tree.globalDualBound, tree.globalExactDualBound)
+        _terminal = result
+        onTerminal?.invoke()
+        result
+    }
+
+    private fun clearOpenFrontierLocked() {
+        tree.clear()
+        for (slot in slots) {
+            if (slot.plungeNode != null) {
+                slot.plungeNode = null
+                pendingPlungeCount--
+            }
+        }
+    }
+
+    private fun <T> drain(published: List<Pair<Int, T>>, from: Int, excludeSlotId: Int): Pair<List<T>, Int> =
+        lock.guarded {
+            val out = ArrayList<T>()
+            for (i in from until published.size) {
+                val (origin, item) = published[i]
+                if (origin != excludeSlotId) out.add(item)
+            }
+            out to published.size
+        }
+
+    private fun isStrictlyTighter(
+        candidate: Double,
+        candidateExact: BigFraction?,
+        reference: Double,
+        referenceExact: BigFraction?,
+    ): Boolean = when {
+        !candidate.isFinite() && candidateExact == null -> false
+        !reference.isFinite() && referenceExact == null -> true
+        candidateExact != null && referenceExact != null -> candidateExact < referenceExact
+        else -> candidate < reference
+    }
+
+    private inline fun foldKnownFloors(fold: (Double, BigFraction?) -> Unit) {
+        if (_incumbentObjective.isFinite() || _exactIncumbentObjective != null) {
+            fold(_incumbentObjective, _exactIncumbentObjective)
+        }
+        if (appliedGapPrune) {
+            fold(gapFloor.bound, gapFloor.exact)
+        }
+        if (boundPruneFloor.bound.isFinite()) {
+            fold(boundPruneFloor.bound, boundPruneFloor.exact)
+        }
+        if (prunedByExternalCutoff) {
+            val extExact = if (externalPruneMissingExact) null else minExternalExactCutoffApplied
+            fold(minExternalCutoffApplied, extExact)
+        }
+    }
+
+    private fun externalPruneDominatesLocal(): Boolean {
+        val local = _incumbentObjective
+        val localExact = _exactIncumbentObjective
+        val exactExt = minExternalExactCutoffApplied
+        return when {
+            !prunedByExternalCutoff -> false
+            !local.isFinite() && localExact == null -> true
+            exactExt != null && localExact != null && exactExt < localExact -> true
+            !externalPruneMissingExact && exactExt != null && localExact != null -> false
+            else -> minExternalCutoffApplied < local
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun weakerExactAtFloor(
+        floor: Double,
+        treeBound: Double = Double.POSITIVE_INFINITY,
+        treeExact: BigFraction? = null,
+        includeTree: Boolean = false,
+        includeIncumbent: Boolean = false,
+        includeUnresolved: Boolean = false,
+        includeExternal: Boolean = false,
+    ): BigFraction? {
+        var found = false
+        var best: BigFraction? = null
+        fun consider(active: Boolean, bound: Double, exact: BigFraction?) {
+            if (!active || bound != floor) return
+            if (!found) {
+                best = exact
+                found = true
+            } else {
+                best = weakerExactBound(best, exact)
+            }
+        }
+        consider(includeTree, treeBound, treeExact)
+        consider(
+            includeIncumbent && (_incumbentObjective.isFinite() || _exactIncumbentObjective != null),
+            _incumbentObjective,
+            _exactIncumbentObjective,
+        )
+        consider(includeUnresolved && unresolvedLeaves > 0L, unresolved.bound, unresolved.exact)
+        consider(appliedGapPrune, gapFloor.bound, gapFloor.exact)
+        consider(boundPruneFloor.bound.isFinite(), boundPruneFloor.bound, boundPruneFloor.exact)
+        val extExact = if (externalPruneMissingExact) null else minExternalExactCutoffApplied
+        consider(includeExternal && prunedByExternalCutoff, minExternalCutoffApplied, extExact)
+        return best
+    }
+}
+
+private fun weakerExactBound(a: BigFraction?, b: BigFraction?): BigFraction? =
+    if (a == null || b == null) null else if (b < a) b else a

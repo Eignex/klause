@@ -4,7 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.isExactDouble
+import com.eignex.klause.util.numeric.isExactDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.times
 import kotlin.math.abs

@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ExactRationalInequality
 
 // One row per inequality, with a nonnegative slack that is positive when the inequality is strict.
 @InternalKlauseApi

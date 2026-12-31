@@ -87,13 +87,11 @@ internal fun prepareLinearSource(
     stop: ExecutionControl,
     onLpStats: ((LpStats) -> Unit)?,
     quadratic: QuadraticSourceProblem? = null,
-): SourceRouteSelection {
+): PreparedSourceInvocation {
     if (request.objective != null || request.quadraticObjective != null) {
         throw PipelineConfigException("a linear source binds its original affine objective in the source snapshot")
     }
-    fun interrupted(): SourceRouteSelection =
-        SourceRouteSelection(request, request.declined(), stop)
-    if (stop()) return interrupted()
+    if (stop()) return request.declinedInvocation(stop)
     val semantics = source.semantics.effective
     val tolerance = semantics.feasibilityTolerance
     val explicitWorking = if (request.linearToleranceEnvelope) {
@@ -103,7 +101,7 @@ internal fun prepareLinearSource(
         require(source.extensions.isEmpty()) {
             "linear tolerance envelopes require a source without ordered sets or semi-ranges"
         }
-        source.absoluteToleranceEnvelope(stop) ?: return interrupted()
+        source.absoluteToleranceEnvelope(stop) ?: return request.declinedInvocation(stop)
     } else null
     val numerical = tolerance?.isExact == false
     val envelope = numerical && explicitWorking != null
@@ -121,14 +119,14 @@ internal fun prepareLinearSource(
             }
             consumedSlack = rounded != null && rounded !== source && tolerance.relative == SemanticRational.ZERO &&
                 source.extensions.isEmpty() && source.variableValues.all { it.integer }
-            (if (consumedSlack) rounded?.withConsumedSlack() else rounded) ?: return interrupted()
+            (if (consumedSlack) rounded?.withConsumedSlack() else rounded) ?: return request.declinedInvocation(stop)
         }
         else -> source
     }
     val lowered = lowerLinearSource(
         working, request.source.settings, numerical && !envelope && !consumedSlack, stop,
         allowIntegralRealBounds = !binary64Text || envelope,
-    ) ?: return interrupted()
+    ) ?: return request.declinedInvocation(stop)
     val view = lowered.retainOriginalSource(source)
     val objective = view.objective?.toLinearObjective()
     val supported = view.model.finiteRowsSupported(exactIntegerRows = numerical)
@@ -141,15 +139,13 @@ internal fun prepareLinearSource(
     val components = if (!supported && mayRefute) {
         requireNotNull(projections).independentOpenComponents(stop) { model.factors[it].finiteRowSupported() }
     } else emptyList()
-    if (stop()) return interrupted()
+    if (stop()) return request.declinedInvocation(stop)
     val prepared = PreparedLinearSource(view, objective,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
         acceptedModelExact = envelope, quadratic = quadratic)
     if (!supported) {
-        return SourceRouteSelection(request,
-            request.declined(
-                if (components == null) TerminationReason.BudgetExhausted else TerminationReason.Unsupported),
-            stop, prepared)
+        val reason = if (components == null) TerminationReason.BudgetExhausted else TerminationReason.Unsupported
+        return request.declinedInvocation(stop, reason, linearSource = prepared)
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
     val openRealCounts = numerical && !finiteHeuristic && source.variableValues.any { !it.integer } &&
@@ -159,8 +155,8 @@ internal fun prepareLinearSource(
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation, stop, onLpStats = onLpStats,
         routePureRealToTheory = openRealCounts, numericalLp = numerical && !prepared.acceptedModelExact,
         routeLinearToTheory = openRealCounts)
-    if (stop()) return interrupted()
-    return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
+    if (stop()) return request.declinedInvocation(stop)
+    return PreparedSourceInvocation(request, prepared.bind(route), stop, prepared)
 }
 
 private val LinearSourceProblem.hasTypedIntegerRows: Boolean

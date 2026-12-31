@@ -1,9 +1,9 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.config.emphasisOf
+import com.eignex.klause.config.parseEmphasisSpec
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.emphasisOf
-import com.eignex.klause.util.parseEmphasisSpec
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
 

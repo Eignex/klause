@@ -5,8 +5,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

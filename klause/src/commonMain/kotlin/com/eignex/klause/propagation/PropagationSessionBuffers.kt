@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.util.paused
+import com.eignex.klause.util.work.paused
 
 internal class PropagationSessionBuffers(
     val boolPinned: IntArray,

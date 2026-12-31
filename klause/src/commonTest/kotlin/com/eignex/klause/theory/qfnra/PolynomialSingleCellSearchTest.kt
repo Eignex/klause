@@ -7,9 +7,9 @@ import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.complete
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

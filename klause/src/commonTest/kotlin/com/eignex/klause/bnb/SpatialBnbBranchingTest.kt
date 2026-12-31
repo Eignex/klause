@@ -3,14 +3,14 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toOutwardLowerDouble
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.toOutwardLowerDouble
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test

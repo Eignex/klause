@@ -20,7 +20,7 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.presolve.presolveStopped
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap

@@ -9,7 +9,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
-import com.eignex.klause.util.ceilingDouble
+import com.eignex.klause.util.numeric.ceilingDouble
 import com.eignex.util.numbers.BigFraction
 
 internal class SourceObjectiveScore(reported: Double, val exact: BigFraction? = null) {

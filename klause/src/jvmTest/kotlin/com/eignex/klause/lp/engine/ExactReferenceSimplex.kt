@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.ExactRationalInequality
+import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
 // A dense exact simplex, kept apart from the production engines so it can check them. Bland's rule makes it terminate.

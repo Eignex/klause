@@ -22,7 +22,7 @@ import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.encodingTargets
 import com.eignex.klause.theory.hasEncoderRequirements
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList

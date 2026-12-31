@@ -1,8 +1,8 @@
 package com.eignex.klause.evidence
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.ir.integerLowerBound
-import com.eignex.klause.ir.integerUpperBound
+import com.eignex.klause.ir.linear.integerLowerBound
+import com.eignex.klause.ir.linear.integerUpperBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

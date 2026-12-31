@@ -4,8 +4,8 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.floorDouble
-import com.eignex.klause.util.toLongOrNull
+import com.eignex.klause.util.numeric.floorDouble
+import com.eignex.klause.util.numeric.toLongOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

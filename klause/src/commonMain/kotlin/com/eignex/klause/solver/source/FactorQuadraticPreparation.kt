@@ -23,7 +23,7 @@ internal fun prepareFactorQuadratic(
     polynomialStop: ExecutionControl,
     stop: ExecutionControl,
     onLpStats: ((LpStats) -> Unit)?,
-): SourceRouteSelection {
+): PreparedSourceInvocation {
     val source = request.source.problem
     val boundsStop = request.boundCancellation.withPreparationStop(stop)
     val bounded = when (val result = source.probeSourceBounds(boundsStop, onLpStats)) {
@@ -31,12 +31,12 @@ internal fun prepareFactorQuadratic(
         OpenPresolveResult.Refuted -> if (request.requiresQuadraticCompletion) {
             source
         } else {
-            return SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
+            return PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
         }
 
         is OpenPresolveResult.Tightened -> result.spec
     }
-    if (stop()) return SourceRouteSelection(request, request.declined(), stop)
+    if (stop()) return request.declinedInvocation(stop)
     val quadratic = request.quadraticObjective
     if (quadratic != null && source.semantics.relaxesFeasibility) {
         return prepareNumericalFactorQuadratic(request, source, bounded, quadratic, polynomialStop, stop)
@@ -45,9 +45,9 @@ internal fun prepareFactorQuadratic(
         request.boundCancellation.presolveBudget(), projections.forEngineView(bounded), polynomialStop,
         original = source,
     ).bindObjective(request)
-    if (stop()) return SourceRouteSelection(request, request.declined(), stop)
+    if (stop()) return request.declinedInvocation(stop)
     val route = plan.sourceRoute(request, PolynomialRouteForm.EXACT_OBJECTIVE, request.objective)
-    return SourceRouteSelection(request, route, stop)
+    return PreparedSourceInvocation(request, route, stop)
 }
 
 private fun prepareNumericalFactorQuadratic(
@@ -57,21 +57,19 @@ private fun prepareNumericalFactorQuadratic(
     quadratic: QuadraticObjectiveSpec,
     polynomialStop: ExecutionControl,
     stop: ExecutionControl,
-): SourceRouteSelection {
+): PreparedSourceInvocation {
     val lowered = lowerFactorQuadratic(source, bounded, quadratic, request.maximize, stop)
-        ?: return SourceRouteSelection(
-            request,
-            request.declined(if (stop()) TerminationReason.Cancelled else TerminationReason.Unsupported),
-            stop,
+        ?: return request.declinedInvocation(
+            stop, if (stop()) TerminationReason.Cancelled else TerminationReason.Unsupported,
         )
     val sense = if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val plan = lowered.lowered.observedPolynomialPlan(
         request.boundCancellation.presolveBudget(), request.providers.prepare(lowered.lowered), polynomialStop,
         original = source,
     ).withObjective(quadratic, sense, lowered.linearObjective)
-    if (stop()) return SourceRouteSelection(request, request.declined(), stop)
+    if (stop()) return request.declinedInvocation(stop)
     val route = plan.sourceRoute(request, PolynomialRouteForm.FACTOR_MODEL, null)
-    return SourceRouteSelection(request, route, stop, factorQuadratic = lowered)
+    return PreparedSourceInvocation(request, route, stop, factorQuadratic = lowered)
 }
 
 private fun PreparedSourcePlan.sourceRoute(

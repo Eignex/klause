@@ -9,10 +9,10 @@ import com.eignex.klause.arithmetic.nonlinear.PolishedModel
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.differenceQuotient
 import com.eignex.klause.arithmetic.nonlinear.differenceWidth
-import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toInwardLowerDouble
-import com.eignex.klause.util.toInwardUpperDouble
+import com.eignex.klause.util.numeric.toInwardLowerDouble
+import com.eignex.klause.util.numeric.toInwardUpperDouble
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.round

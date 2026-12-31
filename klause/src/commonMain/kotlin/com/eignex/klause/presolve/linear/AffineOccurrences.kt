@@ -13,8 +13,8 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.presolve.linear.AffineSingletons.AffineCandidate
-import com.eignex.klause.util.isExactSum
-import com.eignex.klause.util.linearRowActivity
+import com.eignex.klause.util.numeric.isExactSum
+import com.eignex.klause.util.rows.linearRowActivity
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE

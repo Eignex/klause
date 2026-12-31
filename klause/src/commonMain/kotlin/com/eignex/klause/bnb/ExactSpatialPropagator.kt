@@ -5,10 +5,10 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.ExactNonlinearTable
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
-import com.eignex.klause.ir.NonlinearOperator
-import com.eignex.klause.ir.isTranscendental
-import com.eignex.klause.util.ArithmeticResourceLimit
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.isTranscendental
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
@@ -113,12 +113,16 @@ internal object ExactSpatialPropagator {
 
     private fun isExactTightening(old: ExactBox, next: ExactBox, minExactImprovement: Double): Boolean {
         if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
-        val loImproved = (old.lower == null && next.lower != null) ||
-            (old.lower != null && next.lower != null && next.lower > old.lower &&
-                significantExactMove(old.lower, next.lower, minExactImprovement))
-        val hiImproved = (old.upper == null && next.upper != null) ||
-            (old.upper != null && next.upper != null && next.upper < old.upper &&
-                significantExactMove(old.upper, next.upper, minExactImprovement))
+        val oldLo = old.lower
+        val nextLo = next.lower
+        val oldHi = old.upper
+        val nextHi = next.upper
+        val loImproved = (oldLo == null && nextLo != null) ||
+            (oldLo != null && nextLo != null && nextLo > oldLo &&
+                significantExactMove(oldLo, nextLo, minExactImprovement))
+        val hiImproved = (oldHi == null && nextHi != null) ||
+            (oldHi != null && nextHi != null && nextHi < oldHi &&
+                significantExactMove(oldHi, nextHi, minExactImprovement))
         return loImproved || hiImproved
     }
 
@@ -168,21 +172,27 @@ internal object ExactSpatialPropagator {
         args: List<ExactBox>,
         image: ExactBox,
     ): List<ExactBox>? = when (op) {
-        NonlinearOperator.Exp, is NonlinearOperator.ExpBase ->
-            if (image.upper != null && image.upper.signum() <= 0) null else args
+        NonlinearOperator.Exp, is NonlinearOperator.ExpBase -> {
+            val upper = image.upper
+            if (upper != null && upper.signum() <= 0) null else args
+        }
         NonlinearOperator.Log, is NonlinearOperator.LogBase -> {
             val tightened = args[0].intersect(ExactBox.NONNEGATIVE)
-            if (tightened.isEmpty || (tightened.upper != null && tightened.upper.signum() <= 0)) null
+            val upper = tightened.upper
+            if (tightened.isEmpty || (upper != null && upper.signum() <= 0)) null
             else listOf(tightened)
         }
         NonlinearOperator.Asin, NonlinearOperator.Acos -> {
             val tightened = args[0].intersect(ExactBox.UNIT)
             if (tightened.isEmpty) null else listOf(tightened)
         }
-        NonlinearOperator.Logistic ->
-            if ((image.upper != null && image.upper.signum() <= 0) ||
-                (image.lower != null && image.lower >= BigFraction.ONE)
+        NonlinearOperator.Logistic -> {
+            val lower = image.lower
+            val upper = image.upper
+            if ((upper != null && upper.signum() <= 0) ||
+                (lower != null && lower >= BigFraction.ONE)
             ) null else args
+        }
         else -> args
     }
 }

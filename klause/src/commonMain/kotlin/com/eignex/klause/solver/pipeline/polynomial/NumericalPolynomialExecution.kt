@@ -127,10 +127,10 @@ import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
-import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.klause.util.numeric.NO_SCALING_MAX_MAGNITUDE
+import com.eignex.klause.util.numeric.toOutwardUpperDouble
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.executionScope

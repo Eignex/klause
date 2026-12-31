@@ -9,8 +9,8 @@ import com.eignex.klause.factor.scheduling.prepareMakespanLinks
 import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray

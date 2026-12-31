@@ -19,7 +19,6 @@ import com.eignex.klause.localsearch.strategy.ProbSat
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
-import com.eignex.klause.util.ArmCatalog
 
 /**
  * Catalog of local-search arm recipes, keyed by label, with a credit-ranked order per [Kind]. Every accessor

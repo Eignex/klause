@@ -11,7 +11,7 @@ import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.ir.intdomain.runBounds
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
+import com.eignex.klause.util.numeric.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.LongArrayList

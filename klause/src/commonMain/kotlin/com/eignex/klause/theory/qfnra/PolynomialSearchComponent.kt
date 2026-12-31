@@ -18,7 +18,7 @@ import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.awaitResult
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialSearchComponent(

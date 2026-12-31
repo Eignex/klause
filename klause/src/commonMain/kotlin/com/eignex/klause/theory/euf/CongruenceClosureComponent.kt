@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.euf
 
-import com.eignex.klause.solver.search.BooleanWatchHandle
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
@@ -13,6 +12,7 @@ import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.euf.CongruenceClosure.MergeResult
 import com.eignex.klause.theory.retractLate
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -52,7 +52,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val diseqsByRep = ArrayList<IntArrayList>()
 
     private val eqWatches = ArrayList<EqualityWatch>()
-    internal var watchedBooleans: BooleanWatchHandle? = null
+    internal var watchedBooleans: DynamicBits? = null
     private val eqWatchesByBoolVar = MutableIntObjectMap<IntArrayList>()
     private val canonicalEqLiterals = MutableLongIntMap()
     private val lateEqWatches = ArrayList<LateEqWatch>()
@@ -200,7 +200,7 @@ class CongruenceClosureComponent : SearchComponent {
         val bucket = eqWatchesByBoolVar[boolVar]
             ?: IntArrayList().also {
                 eqWatchesByBoolVar.put(boolVar, it)
-                watchedBooleans?.watch(boolVar)
+                watchedBooleans?.set(boolVar)
             }
         bucket.add(index)
         val level = context?.decisionLevel ?: 0
@@ -364,11 +364,6 @@ class CongruenceClosureComponent : SearchComponent {
         this.context = context
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
         return applyBoolLiteral(decision.literal, context)
-    }
-
-    override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
-        this.context = context
-        return applyBoolLiteral(literal, context)
     }
 
     override fun retract(decisionLevel: Int) {

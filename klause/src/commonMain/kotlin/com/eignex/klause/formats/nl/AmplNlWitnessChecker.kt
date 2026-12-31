@@ -5,11 +5,10 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.PolynomialQuadraticLifting
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
@@ -37,6 +36,7 @@ import com.eignex.klause.solver.validation.isDeclaredInteger
 import com.eignex.klause.solver.validation.kleeneNot
 import com.eignex.klause.solver.validation.truthOfEnclosed
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.graph.foldTree
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.BigFraction

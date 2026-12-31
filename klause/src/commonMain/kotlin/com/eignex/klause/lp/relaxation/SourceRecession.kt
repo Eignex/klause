@@ -22,7 +22,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.engine.ExactDoubleArithmetic
 import com.eignex.klause.solution.Sample
@@ -33,6 +32,7 @@ import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExactOrNull

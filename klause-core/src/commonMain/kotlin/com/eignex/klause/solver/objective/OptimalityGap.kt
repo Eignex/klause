@@ -1,0 +1,103 @@
+package com.eignex.klause.solver.objective
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.util.numeric.ceilingDouble
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.ceil
+
+/**
+ * An optimality gap that ends a minimization over a working objective. A working value `w` reads
+ * `scale * w + offset` in the units and minimization direction of `tolerance`, and the search may report its
+ * incumbent `z` optimal once it has proved a bound `b` with `z - b <= max(absolute, relative * abs(z))` there.
+ *
+ * A complete search bounds its nodes against the least such `b` instead of the incumbent: a node whose proved bound
+ * reaches it holds no point outside the gap, and exhausting the search proves it a global bound. That cutoff never
+ * falls as the incumbent rises, so the cutoff of an earlier, worse incumbent proved at least as much.
+ */
+class OptimalityGap(
+    // Positive gap in the units `scale` and `offset` map onto.
+    private val tolerance: OptimalityTolerance,
+    // Positive source units per working unit.
+    private val scale: BigFraction = BigFraction.ONE,
+    private val offset: BigFraction = BigFraction.ZERO,
+    // Every feasible working value is an integer, so a proved bound rounds up to one.
+    private val integral: Boolean = false,
+) {
+    init {
+        require(!tolerance.isExact) { "an exact optimality tolerance needs a closed bound" }
+        require(scale.signum() > 0) { "the working objective must preserve the minimization order" }
+    }
+
+    // Least working bound within the gap of the working incumbent.
+    @InternalKlauseApi
+    fun floor(incumbent: BigFraction): BigFraction =
+        incumbent - tolerance.gapAllowance(scale * incumbent + offset) * scale.reciprocal()
+
+    @InternalKlauseApi
+    fun closes(incumbent: BigFraction, bound: BigFraction): Boolean =
+        bound <= incumbent && proved(bound) >= floor(incumbent)
+
+    @InternalKlauseApi
+    fun proved(bound: BigFraction): BigFraction = if (integral) bound.ceil() else bound
+
+    // What a proved working bound proves about every feasible working value.
+    @InternalKlauseApi
+    fun proved(bound: Double): Double = if (integral) ceil(bound) else bound
+
+    // Whether the proved working bound closes the gap of the incumbent; an infinite bound proves nothing.
+    @InternalKlauseApi
+    fun closes(incumbent: Double, bound: Double): Boolean {
+        if (!incumbent.isFinite() || !bound.isFinite()) return false
+        val proved = checkNotNull(BigFraction.ofDouble(proved(bound)))
+        return proved >= floor(checkNotNull(BigFraction.ofDouble(incumbent)))
+    }
+
+    // Smallest double at or above the floor of the incumbent, never above the incumbent: a node bound reaching it
+    // holds no point outside the gap. An integral objective whose gap admits no integer below the incumbent keeps the
+    // incumbent itself, so its search proves the optimum exactly.
+    @InternalKlauseApi
+    fun cutoff(incumbent: Double): Double {
+        if (!incumbent.isFinite()) return incumbent
+        val ceiling = floor(checkNotNull(BigFraction.ofDouble(incumbent))).ceilingDouble()
+        if (!ceiling.isFinite() || proved(ceiling) >= incumbent) return incumbent
+        return minOf(ceiling, incumbent)
+    }
+
+    // The global bound a search exhausted under the cutoff of the incumbent proves, raised by an independently proved
+    // known bound. Null when the bound reaches the incumbent: the optimum is then proved exactly.
+    @InternalKlauseApi
+    fun exhaustedBound(incumbent: Double, known: Double = Double.NEGATIVE_INFINITY): Double? {
+        if (!incumbent.isFinite() || known >= incumbent) return null
+        val cutoff = cutoff(incumbent)
+        val bound = proved(if (known > cutoff) known else cutoff)
+        return bound.takeIf { it < incumbent }
+    }
+}
+
+// Whether a proved bound closes the gap of the incumbent, both source values in minimization direction:
+// `incumbent - bound <= max(absolute, relative * abs(incumbent))`. A bound at or above the incumbent always closes,
+// so a missing or zero tolerance requires a closed bound.
+@InternalKlauseApi
+fun OptimalityTolerance?.closesGap(incumbent: BigFraction, bound: BigFraction): Boolean =
+    bound >= incumbent || (this != null && incumbent - bound <= gapAllowance(incumbent))
+
+// Early completion under a declared positive policy, with both values in original source units.
+@InternalKlauseApi
+fun OptimalityTolerance?.closesDeclaredGap(
+    incumbent: BigFraction, bound: BigFraction, sense: ObjectiveSense,
+): Boolean {
+    if (this == null || isExact) return false
+    val distance = if (sense == ObjectiveSense.MINIMIZE) incumbent - bound else bound - incumbent
+    return distance >= BigFraction.ZERO && distance <= gapAllowance(incumbent)
+}
+
+// The permitted distance `max(absolute, relative * abs(incumbent))` of a proved bound below the incumbent.
+@InternalKlauseApi
+fun OptimalityTolerance.gapAllowance(incumbent: BigFraction): BigFraction {
+    val floor = absolute.fraction()
+    val magnitude = incumbent.abs()
+    val scaled = relative.fraction() * magnitude
+    return if (scaled > floor) scaled else floor
+}

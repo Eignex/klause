@@ -8,11 +8,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ceilDivLong
-import com.eignex.klause.util.constructionIntArray
-import com.eignex.klause.util.constructionLongArray
+import com.eignex.klause.util.numeric.ceilDivLong
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.constructionIntArray
+import com.eignex.klause.util.work.constructionLongArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

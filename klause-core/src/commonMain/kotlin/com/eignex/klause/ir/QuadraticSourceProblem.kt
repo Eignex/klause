@@ -1,7 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 

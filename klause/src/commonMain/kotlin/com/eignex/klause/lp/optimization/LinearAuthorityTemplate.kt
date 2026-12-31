@@ -4,9 +4,9 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.lp.cut.SourceModelCuts
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.sortedRowColumns
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.sortedRowColumns
 
 internal class LinearAuthorityTemplate private constructor(
     private val source: SourceProofContext,

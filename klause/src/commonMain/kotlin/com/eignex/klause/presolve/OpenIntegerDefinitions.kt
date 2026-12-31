@@ -12,7 +12,7 @@ import com.eignex.klause.lp.IntervalBounds
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.propagateRow
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

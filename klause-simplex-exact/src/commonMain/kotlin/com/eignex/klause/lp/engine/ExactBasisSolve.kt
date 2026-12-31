@@ -5,7 +5,7 @@ import com.eignex.klause.simplex.basis.RationalBasisDecline
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import kotlin.time.TimeSource

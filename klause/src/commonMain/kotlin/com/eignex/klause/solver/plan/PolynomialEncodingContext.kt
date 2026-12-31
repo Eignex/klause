@@ -8,7 +8,6 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.strictRowMargin
@@ -20,6 +19,7 @@ import com.eignex.klause.theory.TheoryEncoding
 import com.eignex.klause.theory.TheoryRealId
 import com.eignex.klause.theory.polynomialRow
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 

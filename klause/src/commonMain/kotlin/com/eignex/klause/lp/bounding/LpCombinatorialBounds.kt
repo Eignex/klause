@@ -13,9 +13,9 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.SchedulingView
 import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.numeric.ceilDivLong
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import kotlin.math.abs
 
 internal class LpCombinatorialBounds(private val engine: LpEngine) {

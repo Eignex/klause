@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.intdomain.RunsDomain
-import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

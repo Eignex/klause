@@ -2,7 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
-import com.eignex.klause.util.paused
+import com.eignex.klause.util.work.paused
 
 /**
  * Tabu and activity bookkeeping that [LocalSearchState]'s apply path advances: the accepted-move [step] clock, the

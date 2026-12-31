@@ -21,9 +21,9 @@ import com.eignex.klause.theory.qfnra.algebraicFixing
 import com.eignex.klause.theory.qfnra.prepareSampleCheck
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.awaitNext
-import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.awaitNext
+import com.eignex.klause.util.work.awaitResult
 import com.eignex.util.numbers.BigFraction
 
 internal fun prepareProjectedPolynomialWitness(

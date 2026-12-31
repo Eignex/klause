@@ -11,8 +11,8 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBinary
 import com.eignex.klause.lp.statesLowerBoundAtLeast
 import com.eignex.klause.lp.statesUpperBound
-import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.exactLongOrNull
+import com.eignex.klause.util.numeric.exactLongOrNull
+import com.eignex.klause.util.rows.SparseLongRow
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException

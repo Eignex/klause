@@ -1,8 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.count.CountingRunner
+import com.eignex.klause.count.CountingSupport
+import com.eignex.klause.count.LeafCandidateCompleter
+import com.eignex.klause.count.countingWith
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -13,6 +16,22 @@ import com.eignex.klause.solver.resources.RootWorkMeter
 import com.eignex.klause.solver.resources.rootConstructionEntries
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
+
+internal object CpRootBakeSupport : RootBakeSupport {
+    override fun bakeRoot(
+        problem: Problem,
+        seedDeductions: PropagationResult,
+        cancellation: ExecutionControl,
+    ): RootBakeOutcome = rootBakeOutcome(problem, seedDeductions, cancellation)
+
+    override fun usesCustomPropagation(selection: PreparedFactorProjections): Boolean =
+        selection.providers.propagation !== BuiltInPropagationProjectionProvider
+}
+
+internal object CpCountingSupport : CountingSupport {
+    override fun open(problem: BakedProblem, completer: LeafCandidateCompleter?): CountingRunner =
+        problem.countingWith(completer)
+}
 
 /**
  * Result of the propagation engine's root bake. A [BakedProblem] retains the deductions that
@@ -104,6 +123,8 @@ private fun Problem.bakeSelected(
         projectionSelection = selection?.let { it::projectedOnSameFactors },
         skipFactorValidation = true,
         booleanLayout = sourceLayout,
+        rootBaker = CpRootBakeSupport,
+        countingSupport = CpCountingSupport,
     )
 }
 
@@ -138,6 +159,8 @@ internal fun Problem.bakedWithTrustedRoot(
     projectionSelection = selection?.let { it::projectedOnSameFactors },
     skipFactorValidation = true,
     booleanLayout = sourceLayout,
+    rootBaker = CpRootBakeSupport,
+    countingSupport = CpCountingSupport,
 )
 
 private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): PropagationResult? {
@@ -150,21 +173,6 @@ private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): Propaga
     }
     return PropagationResult.Implied.EMPTY
 }
-
-// Keep the folded domains and merge the existing deductions into the extended root.
-internal fun BakedProblem.withAppendedFactor(
-    extra: Factor,
-    cancellation: ExecutionControl = this.cancellation,
-): BakedProblem = BakedProblem.overSameColumns(
-    this, rootIntDomainsInPlace, factors + extra,
-    seedDeductions = rootDeductions,
-    alreadyFolded = true,
-    rootDomainRefutation = rootDomainsRefuted,
-    impliedFactorMask = impliedFactorMask?.let { it + false },
-    modelBounds = intBounds,
-    cancellation = cancellation,
-    projectionSelection = factorProjections?.let { captured -> { target -> captured.appended(target) } },
-)
 
 /** Run deductive propagation against [assumptions] through the propagation engine. */
 fun Problem.propagate(
@@ -198,7 +206,13 @@ fun Problem.propagate(
                 val mapped = IntArray(active)
                 var next = 0
                 for (col in bools) if (col in 0 until layout.active) mapped[next++] = layout.sourceId(col)
-                result.copy(conflictBools = mapped)
+                PropagationResult.Unsat(
+                    conflictBools = mapped,
+                    conflictInts = result.conflictInts,
+                    conflictLevels = result.conflictLevels,
+                    conflictFactors = result.conflictFactors,
+                    learnedClause = result.learnedClausePayload,
+                )
             }
         }
     }

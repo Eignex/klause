@@ -1,9 +1,9 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.asFraction
-import com.eignex.klause.ir.exactColumnLower
-import com.eignex.klause.ir.exactColumnUpper
-import com.eignex.klause.ir.exactRow
+import com.eignex.klause.ir.linear.asFraction
+import com.eignex.klause.ir.linear.exactColumnLower
+import com.eignex.klause.ir.linear.exactColumnUpper
+import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
 import com.eignex.klause.lp.SourceLp
@@ -16,9 +16,9 @@ import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceDoubleBoundedSplit
 import com.eignex.klause.lp.sourceEqualityRows
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.sortedRowColumns
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.sortedRowColumns
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo

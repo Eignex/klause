@@ -29,7 +29,8 @@ import com.eignex.klause.theory.AbsRealCompletion.Result
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.counting
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a fixed discrete point by an exact search over the linear encodings of the
@@ -153,7 +154,7 @@ internal class PreparedLeafRealSearch(
 // relaxation decides.
 internal fun Problem.requiresRealCompletionSearch(): Boolean = factors.any {
     (it is Abs && it.isReal) || it is RealFiniteDomain || (it is ArrayMinMax && it.isReal && it.leafEnforced) ||
-        (it is Product && it.isReal && it.finiteChoices != null && !it.finiteChoices.hasGuards)
+        (it is Product && it.isReal && it.finiteChoices?.hasGuards == false)
 }
 
 // Whether a fixed discrete point's reals can have an optimum off the leaf LP: a relation the completion search needs,

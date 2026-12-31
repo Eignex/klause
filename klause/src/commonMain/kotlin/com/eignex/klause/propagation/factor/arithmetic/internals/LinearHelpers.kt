@@ -25,8 +25,8 @@ import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.putLong
 import com.eignex.klause.propagation.withLinearBoundReasonScratch
-import com.eignex.klause.util.ceilDivLong
-import com.eignex.klause.util.linearRowExtrema
+import com.eignex.klause.util.numeric.ceilDivLong
+import com.eignex.klause.util.rows.linearRowExtrema
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
