@@ -5,7 +5,6 @@ import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.klause.ir.ObjectiveSense
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -78,7 +77,7 @@ internal enum class ProblemKind(val label: String) {
 
         private fun read(format: Format, file: File, includeDirs: List<File>): ProblemKind {
             val sense = if (format == Format.MINIZINC) {
-                FlatZincObjective.read(InstanceClassifier.readMinizincWithIncludes(file, includeDirs).reader())
+                FlatZincObjective.read(readMinizincWithIncludes(file, includeDirs).reader())
             } else {
                 objective(format, file)
             }

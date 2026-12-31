@@ -10,6 +10,7 @@ import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
+import com.eignex.klause.bench.source.includeNames
 import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.*
 import kotlinx.serialization.SerializationException
@@ -283,6 +284,6 @@ class LabAdapterTest {
             output ["include \"text.mzn\";"];
             include /* comment */ "../space and % sign/companion.mzn";
         """.trimIndent()
-        assertEquals(listOf("../space and % sign/companion.mzn"), LabInputs.includeNames(source))
+        assertEquals(listOf("../space and % sign/companion.mzn"), includeNames(source))
     }
 }

@@ -3,137 +3,79 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.ir.ObjectiveSense
 import java.io.File
 import java.io.InterruptedIOException
-import java.io.PushbackReader
 
-internal object SmtObjective {
-    fun read(file: File): ObjectiveSense? = CorpusFiles.open(file).bufferedReader().use { input ->
-        val reader = PushbackReader(input, 1)
-        val state = ScanState()
-        var depth = 0
-        var head = false
-        var next = reader.next()
-        while (next >= 0) {
-            when (val char = next.toChar()) {
-                ';' -> reader.skipLineComment()
-                '"', '|' -> {
-                    reader.skipQuoted(char)
-                    head = false
-                }
-                '(' -> {
-                    depth++
-                    head = depth == 1
-                }
-                ')' -> {
-                    if (depth > 0) depth--
-                    head = false
-                }
-                else -> if (head && !char.isWhitespace()) {
-                    val command = reader.token(char, limit = 20)
-                    head = false
-                    if (state.onCommand(command, reader)) return@use state.result()
-                }
+internal class SmtObjective private constructor() : SmtScanner() {
+    private val objectives = ArrayDeque<Pair<Long, ObjectiveSense>>()
+    private var scope = 0L
+    private var checked: ObjectiveSense? = null
+    private var seenCheck = false
+    private var exited = false
+    private var head = false
+    private var pendingScope: String? = null
+
+    override fun tokenLimit(first: Char): Int = when {
+        head -> commandLimit
+        pendingScope != null -> if (first in '0'..'9') Int.MAX_VALUE else 1
+        else -> 0
+    }
+
+    override fun openList() {
+        finishCommand()
+        head = depth == 0
+    }
+
+    override fun closeList() = finishCommand()
+
+    private fun finishCommand() {
+        head = false
+        if (pendingScope != null) adjustScope(1L)
+    }
+
+    override fun atom(text: String) {
+        if (pendingScope != null) {
+            val numeral = text.isNotEmpty() && text[0] in '0'..'9'
+            adjustScope(if (numeral) text.toLongOrNull() ?: Long.MAX_VALUE else 1L)
+        }
+        if (!head) return
+        head = false
+        when (text) {
+            "minimize" -> objectives.addLast(scope to ObjectiveSense.MINIMIZE)
+            "maximize" -> objectives.addLast(scope to ObjectiveSense.MAXIMIZE)
+            "push", "pop" -> pendingScope = text
+            "reset", "reset-assertions" -> {
+                scope = 0L
+                objectives.clear()
             }
-            next = reader.next()
-        }
-        state.result()
-    }
-
-    private class ScanState {
-        private val objectives = ArrayDeque<Pair<Long, ObjectiveSense>>()
-        private var scopeDepth = 0L
-        private var lastCheckedObjective: ObjectiveSense? = null
-        private var seenCheckSat = false
-
-        fun result(): ObjectiveSense? = if (seenCheckSat) lastCheckedObjective else objectives.lastOrNull()?.second
-
-        fun onCommand(command: String, reader: PushbackReader): Boolean {
-            when (command) {
-                "minimize" -> objectives.addLast(scopeDepth to ObjectiveSense.MINIMIZE)
-                "maximize" -> objectives.addLast(scopeDepth to ObjectiveSense.MAXIMIZE)
-                "push" -> {
-                    val count = reader.readOptionalCount()
-                    scopeDepth = if (Long.MAX_VALUE - scopeDepth < count) Long.MAX_VALUE else scopeDepth + count
-                }
-                "pop" -> {
-                    val count = reader.readOptionalCount()
-                    scopeDepth = (scopeDepth - count).coerceAtLeast(0L)
-                    while (objectives.isNotEmpty() && objectives.last().first > scopeDepth) {
-                        objectives.removeLast()
-                    }
-                }
-                "reset", "reset-assertions" -> {
-                    scopeDepth = 0L
-                    objectives.clear()
-                }
-                "check-sat", "check-sat-assuming" -> {
-                    seenCheckSat = true
-                    lastCheckedObjective = objectives.lastOrNull()?.second
-                }
-                "exit" -> return true
+            "check-sat", "check-sat-assuming" -> {
+                seenCheck = true
+                checked = objectives.lastOrNull()?.second
             }
-            return false
+            "exit" -> exited = true
         }
     }
 
-    // The token [first] starts, of which at most [limit] characters are kept.
-    private fun PushbackReader.token(first: Char, limit: Int = Int.MAX_VALUE): String {
-        val token = StringBuilder().append(first)
-        while (true) {
-            val next = next()
-            if (next < 0) break
-            val char = next.toChar()
-            if (char.isWhitespace() || char in "();\"|") {
-                unread(next)
-                break
+    private fun adjustScope(count: Long) {
+        if (pendingScope == "push") {
+            scope = if (Long.MAX_VALUE - scope < count) Long.MAX_VALUE else scope + count
+        } else {
+            scope = (scope - count).coerceAtLeast(0L)
+            while (objectives.isNotEmpty() && objectives.last().first > scope) objectives.removeLast()
+        }
+        pendingScope = null
+    }
+
+    companion object {
+        fun read(file: File): ObjectiveSense? = CorpusFiles.open(file).bufferedReader().use { input ->
+            val scanner = SmtObjective()
+            while (!scanner.exited) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedIOException("SMT objective scan interrupted")
+                val next = input.read()
+                if (next < 0) break
+                scanner.feed(next.toChar())
             }
-            if (token.length < limit) token.append(char)
+            scanner.finish()
+            scanner.finishCommand()
+            if (scanner.seenCheck) scanner.checked else scanner.objectives.lastOrNull()?.second
         }
-        return token.toString()
-    }
-
-    private fun PushbackReader.readOptionalCount(): Long {
-        while (true) {
-            val next = next()
-            if (next < 0) return 1L
-            val char = next.toChar()
-            when {
-                char == ';' -> skipLineComment()
-                char.isWhitespace() -> continue
-                char == ')' -> {
-                    unread(next)
-                    return 1L
-                }
-                char in '0'..'9' -> return token(char).toLongOrNull() ?: Long.MAX_VALUE
-                else -> {
-                    unread(next)
-                    return 1L
-                }
-            }
-        }
-    }
-
-    private fun PushbackReader.skipLineComment() {
-        while (true) {
-            val comment = next()
-            if (comment < 0 || comment == '\n'.code || comment == '\r'.code) break
-        }
-    }
-
-    private fun PushbackReader.skipQuoted(quote: Char) {
-        while (true) {
-            val next = next()
-            if (next < 0) return
-            if (next != quote.code) continue
-            if (quote == '|') return
-            val following = next()
-            if (following == '"'.code) continue
-            if (following >= 0) unread(following)
-            return
-        }
-    }
-
-    private fun PushbackReader.next(): Int {
-        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("SMT objective scan interrupted")
-        return read()
     }
 }
