@@ -1,8 +1,9 @@
-package com.eignex.klause.arithmetic.transcendental
+package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.machinPi
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BIG_ONE
@@ -159,45 +160,6 @@ private fun ceilShiftRight(value: BigInt, bits: Int): BigInt = -floorShiftRight(
 private const val PAYNE_INV_OUT_SCALE = 1.0 / (1L shl PAYNE_OUT_BITS).toDouble()
 private val PAYNE_HALF = BIG_ONE shl (PAYNE_SCALE_BITS - 1)
 private val BIG_FOUR = bigIntOf(4L)
-
-// An outward integer enclosure [lo, hi] of pi * 2^[scaleBits] via Machin's formula, with one [step] per series term.
-internal fun machinPi(scaleBits: Int, step: () -> Unit): Pair<BigInt, BigInt> {
-    fun atanRecipBounds(m: Long): Pair<BigInt, BigInt> {
-        val mBig = bigIntOf(m)
-        val mSq = bigIntOf(m * m)
-        val scale = BIG_ONE shl scaleBits
-        var term = scale / mBig
-        var sumLo = BIG_ZERO
-        var sumHi = BIG_ZERO
-        var k = 0L
-        while (term > BIG_ZERO) {
-            step()
-            val denom = bigIntOf(2L * k + 1L)
-            // True term_k lies in [term, term + k + 1] because each integer division drops at most 1.
-            val termHi = term + bigIntOf(k + 1L)
-            val qLo = term / denom
-            val qHi = (termHi + denom - BIG_ONE) / denom
-            if (k and 1L == 0L) {
-                sumLo += qLo
-                sumHi += qHi
-            } else {
-                sumLo -= qHi
-                sumHi -= qLo
-            }
-            term /= mSq
-            k++
-        }
-        // Remaining alternating tail has magnitude at most the next term <= (k + 1) / (2k + 1) <= 1.
-        sumLo -= BIG_ONE
-        sumHi += BIG_ONE
-        return sumLo to sumHi
-    }
-    val (a5Lo, a5Hi) = atanRecipBounds(5L)
-    val (a239Lo, a239Hi) = atanRecipBounds(239L)
-    val piLo = bigIntOf(16L) * a5Lo - bigIntOf(4L) * a239Hi
-    val piHi = bigIntOf(16L) * a5Hi - bigIntOf(4L) * a239Lo
-    return piLo to piHi
-}
 
 // Lazily computed outward integer enclosure [lo, hi] of (2 / pi) * 2^PAYNE_SCALE_BITS.
 private val invHalfPiScaled: Pair<BigInt, BigInt> by lazy {

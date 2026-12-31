@@ -1,6 +1,6 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
@@ -8,7 +8,7 @@ import com.eignex.klause.util.suppressing
 // A region owns both the frontier slot and the relaxation. One node per turn leaves
 // room for algebraic completion even when the relaxation cannot decide the region.
 internal class ExactSpatialSearch private constructor(
-    val adapter: SpatialBnbAdapter,
+    val adapter: ExactSpatialBnbAdapter,
     private val worker: BnbEngine,
     private val stop: ExecutionControl,
 ) : AutoCloseable {
@@ -20,13 +20,13 @@ internal class ExactSpatialSearch private constructor(
         @Suppress("TooGenericExceptionCaught") // Preserve the opening failure if releasing the relaxation also fails.
         fun open(
             graph: SpatialExpressionGraph,
-            config: SpatialBnbConfig,
+            config: ExactSpatialBnbConfig,
             witnessChecker: SpatialWitnessChecker,
-            arithmetic: TranscendentalArithmetic,
+            arithmetic: ExactRationalArithmetic,
             stop: ExecutionControl,
         ): ExactSpatialSearch? {
-            require(!config.numericalMode && config.satisfactionOnly)
-            val adapter = SpatialBnbAdapter.open(
+            require(config.satisfactionOnly)
+            val adapter = ExactSpatialBnbAdapter.open(
                 graph, config, witnessChecker, exactArithmetic = arithmetic, stop = stop,
             ) ?: return null
             return try {

@@ -49,7 +49,7 @@ internal class NumericalSpatialBnbSearch(
     private val readExternalIncumbent: () -> ExternalBnbIncumbent? = { null },
     private val scope: ExecutionScope? = null,
     private val preemptOnSliceWork: Boolean = false,
-) : BnbSearchHandle<SpatialBnbAdapter>(
+) : BnbSearchHandle<NumericalSpatialBnbAdapter>(
     sink = sink,
     lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
         ExecutionControl { scope.isCancelled },
@@ -107,7 +107,7 @@ internal class NumericalSpatialBnbSearch(
         }
         val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
         val opened = openAdapter(session, sink, stop) ?: return stopped(TerminationReason.Unsupported)
-        // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
+        // Exact BigFraction optimality-gap checks in NumericalSpatialBnbAdapter.closesGap govern all gap pruning.
         val boundPruningTolerance =
             if (config.optimalityTolerance != null) 0.0 else bnbBoundPruningTolerance(simplexTolerance)
         val bnbConfig = BnbConfig(
@@ -140,7 +140,7 @@ internal class NumericalSpatialBnbSearch(
         return null
     }
 
-    private fun openHelper(): SpatialBnbAdapter? {
+    private fun openHelper(): NumericalSpatialBnbAdapter? {
         val local = SolveStatsSink(sink.backend, LpRoute.STANDALONE)
         val session = bakedFinite?.let { PropagationSession(it, lifetimeStop) }
         if (session != null && (session.isUnsatAtRoot ||
@@ -166,9 +166,9 @@ internal class NumericalSpatialBnbSearch(
         session: PropagationSession?,
         local: SolveStatsSink,
         stop: ExecutionControl,
-    ): SpatialBnbAdapter? {
+    ): NumericalSpatialBnbAdapter? {
         val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
-        return SpatialBnbAdapter.open(
+        return NumericalSpatialBnbAdapter.open(
             graph = build.graph,
             config = adapterConfig(),
             witnessChecker = SpatialWitnessChecker { point, exact, token ->
@@ -231,8 +231,8 @@ internal class NumericalSpatialBnbSearch(
         }
     }
 
-    override fun lpWork(adapter: SpatialBnbAdapter): Long {
-        fun work(local: SolveStatsSink, owner: SpatialBnbAdapter) = saturatedAdd(
+    override fun lpWork(adapter: NumericalSpatialBnbAdapter): Long {
+        fun work(local: SolveStatsSink, owner: NumericalSpatialBnbAdapter) = saturatedAdd(
             saturatedAdd(local.lp.totalWork, owner.driver.probeLpWork), owner.driver.solver.pendingFloatWork,
         )
         val lanes = workers?.lanes ?: return work(sink, adapter)

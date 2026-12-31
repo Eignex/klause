@@ -1,12 +1,12 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.ExactSpatialBnbAdapter
+import com.eignex.klause.bnb.ExactSpatialBnbConfig
 import com.eignex.klause.bnb.ExactSpatialSearch
-import com.eignex.klause.bnb.SpatialBnbAdapter
-import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.lp.engine.LpEngineTuning
@@ -81,14 +81,13 @@ internal class PolynomialLpPruning(
                     }
                     spatial = ExactSpatialSearch.open(
                         graph = built.graph,
-                        config = SpatialBnbConfig(
-                            numericalMode = false,
+                        config = ExactSpatialBnbConfig(
                             satisfactionOnly = true,
                             tuning = bnbTuning,
                             lpEngineTuning = lpEngineTuning,
                         ),
                         witnessChecker = checker,
-                        arithmetic = TranscendentalArithmetic(work),
+                        arithmetic = ExactRationalArithmetic(work),
                         stop = work,
                     ) ?: run {
                         if (work()) arithmetic.checkpoint()
@@ -117,7 +116,7 @@ internal class PolynomialLpPruning(
         }
     }
 
-    private fun syncStats(current: SpatialBnbAdapter) {
+    private fun syncStats(current: ExactSpatialBnbAdapter) {
         val qDelta = current.lpQueries - lastQueries
         if (qDelta > 0L) {
             work.envelopeQueries += qDelta

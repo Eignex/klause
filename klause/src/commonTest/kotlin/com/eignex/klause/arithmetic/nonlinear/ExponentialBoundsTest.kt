@@ -1,5 +1,6 @@
-package com.eignex.klause.arithmetic.transcendental
+package com.eignex.klause.arithmetic.nonlinear
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

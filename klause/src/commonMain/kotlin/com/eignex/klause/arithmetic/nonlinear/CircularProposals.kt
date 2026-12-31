@@ -1,4 +1,4 @@
-package com.eignex.klause.arithmetic.transcendental
+package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.util.CircularFunction
 import kotlin.math.PI

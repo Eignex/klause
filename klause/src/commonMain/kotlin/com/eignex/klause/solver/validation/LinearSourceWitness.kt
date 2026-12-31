@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
+import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem

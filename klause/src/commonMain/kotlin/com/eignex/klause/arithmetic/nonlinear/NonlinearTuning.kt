@@ -15,3 +15,12 @@ internal const val EXACT_DYADIC_SCALE_DENOMINATOR: Long = 1L shl 32
 
 // Initial row capacity of a point polish system; doubles on growth.
 internal const val POLISH_INITIAL_ROWS: Int = 16
+
+// Scalar bit width above which exact rational operations flush a cancellation checkpoint and charge word work.
+internal const val EXACT_RATIONAL_CHECKPOINT_BITS: Int = 4096
+
+// Payne-Hanek circular range reduction precision and direct-reduction threshold in binary64 bounds.
+internal const val PAYNE_SCALE_BITS: Int = 1200
+internal const val PAYNE_GUARD_BITS: Int = 1260
+internal const val PAYNE_OUT_BITS: Int = 56
+internal const val FAST_REDUCE_LIMIT: Double = 1024.0

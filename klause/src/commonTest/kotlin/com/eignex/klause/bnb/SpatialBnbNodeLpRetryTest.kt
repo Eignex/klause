@@ -76,7 +76,7 @@ class SpatialBnbNodeLpRetryTest {
     @Test
     fun `live numerical failure retries saved warm basis before cold start`() {
         val factory = NodeRetryProbeEngineFactory()
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val context = LpSolveContext.Production.copy(
             engineFactory = factory,
             numericalDeductions = true,
@@ -84,7 +84,9 @@ class SpatialBnbNodeLpRetryTest {
         )
         val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
         val root = rootNode(id = 0L)
-        assertNotNull(SpatialBnbAdapter.open(squareGraph(), config, checker, solveContext = context)).use { adapter ->
+        assertNotNull(
+            NumericalSpatialBnbAdapter.open(squareGraph(), config, checker, solveContext = context),
+        ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
@@ -110,7 +112,7 @@ class SpatialBnbNodeLpRetryTest {
         val checker = accepting { (x, y) ->
             y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5)
+        val config = SpatialBnbConfig(feasibilityTolerance = 0.5)
         val context = LpSolveContext.Production.copy(
             engineFactory = factory,
             numericalDeductions = true,
@@ -118,7 +120,7 @@ class SpatialBnbNodeLpRetryTest {
         )
         val root = rootNode(id = 0L)
         assertNotNull(
-            SpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
+            NumericalSpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
@@ -158,7 +160,6 @@ class SpatialBnbNodeLpRetryTest {
             y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 0.5,
             tuning = BnbTuning.DEFAULT.copy(nodeLpUnwidenedInfeasibleStreakLimit = 1),
         )
@@ -169,7 +170,7 @@ class SpatialBnbNodeLpRetryTest {
         )
         val root = rootNode(id = 0L)
         assertNotNull(
-            SpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
+            NumericalSpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
@@ -203,7 +204,7 @@ class SpatialBnbNodeLpRetryTest {
     @Test
     fun `spurious unrefuted infeasible cold retry discards live basis and warm basis for child`() {
         val factory = NodeRetryProbeEngineFactory()
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val context = LpSolveContext.Production.copy(
             engineFactory = factory,
             numericalDeductions = true,
@@ -211,7 +212,9 @@ class SpatialBnbNodeLpRetryTest {
         )
         val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
         val root = rootNode(id = 0L)
-        assertNotNull(SpatialBnbAdapter.open(squareGraph(), config, checker, solveContext = context)).use { adapter ->
+        assertNotNull(
+            NumericalSpatialBnbAdapter.open(squareGraph(), config, checker, solveContext = context),
+        ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)
@@ -250,7 +253,6 @@ class SpatialBnbNodeLpRetryTest {
             y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 0.5,
             tuning = BnbTuning.DEFAULT.copy(nodeLpUnwidenedInfeasibleStreakLimit = 1),
         )
@@ -261,7 +263,7 @@ class SpatialBnbNodeLpRetryTest {
         )
         val root = rootNode(id = 0L)
         assertNotNull(
-            SpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
+            NumericalSpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
@@ -304,7 +306,6 @@ class SpatialBnbNodeLpRetryTest {
             y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 0.5,
             tuning = BnbTuning.DEFAULT.copy(
                 nodeLpLiveReuseMaxPopDepth = 0,
@@ -318,7 +319,7 @@ class SpatialBnbNodeLpRetryTest {
         )
         val root = rootNode(id = 0L)
         assertNotNull(
-            SpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
+            NumericalSpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
@@ -346,7 +347,7 @@ class SpatialBnbNodeLpRetryTest {
     @Test
     fun `persistent numerical failure discards poisoned warm basis for child`() {
         val factory = NodeRetryProbeEngineFactory()
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val context = LpSolveContext.Production.copy(
             engineFactory = factory,
             numericalDeductions = true,
@@ -354,7 +355,9 @@ class SpatialBnbNodeLpRetryTest {
         )
         val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
         val root = rootNode(id = 0L)
-        assertNotNull(SpatialBnbAdapter.open(squareGraph(), config, checker, solveContext = context)).use { adapter ->
+        assertNotNull(
+            NumericalSpatialBnbAdapter.open(squareGraph(), config, checker, solveContext = context),
+        ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             val rootBasis = assertNotNull(rootRes.basis)

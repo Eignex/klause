@@ -4,8 +4,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.ExactSpatialBnbConfig
 import com.eignex.klause.bnb.ExactSpatialSearch
-import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialExpressionGraph
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
@@ -208,8 +208,7 @@ internal class TranscendentalLpSearch(
         }
         spatial = ExactSpatialSearch.open(
             graph = graph,
-            config = SpatialBnbConfig(
-                numericalMode = false,
+            config = ExactSpatialBnbConfig(
                 satisfactionOnly = true,
                 maxTangentRoundsPerNode = 1,
                 pointOnlyTranscendentalFbbt = true,

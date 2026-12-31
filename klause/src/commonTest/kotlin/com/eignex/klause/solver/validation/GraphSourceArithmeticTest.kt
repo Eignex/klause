@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.arithmetic.real.certifiedOr
-import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl

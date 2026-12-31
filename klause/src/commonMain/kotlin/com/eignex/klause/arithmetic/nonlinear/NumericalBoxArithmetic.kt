@@ -1,8 +1,5 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.atan2Image
-import com.eignex.klause.arithmetic.transcendental.circularImage
-import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
