@@ -322,6 +322,7 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
     // A session reads every declaration with the meaning of the format.
     val reinterpreted = opts.semanticOverrides != SemanticOverrides() || opts.sourceOptions != SourceOptions()
     val disallowed = reinterpreted ||
+        opts.numerical ||
         opts.presolve != null ||
         opts.tuningOverrides.isNotEmpty() ||
         (parallel && (context.resolvedEngine() == FiniteEngine.FIXED || context.reproducible))

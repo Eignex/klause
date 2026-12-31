@@ -11,6 +11,7 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.source.DeferredSource
@@ -82,19 +83,25 @@ data class SmtLibProblem(
     fun reconstructModel(
         assignment: OpenTheoryAssignment,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SmtSourceModel = if (assignment is NativeSessionAssignment) {
-        (assignment.payload as SmtSessionWitness).model
-    } else {
-        reconstructSmtModel(this, assignment::boolValue, assignment::intValue,
+    ): SmtSourceModel = when (assignment) {
+        is NativeSessionAssignment -> (assignment.payload as SmtSessionWitness).model
+        is OpenTheoryAssignment.Sampled -> reconstructModel(assignment.sample, cancellation)
+        else -> reconstructSmtModel(this, assignment::boolValue, assignment::intValue,
             { assignment.smtRealValue(it, cancellation) }, cancellation,
             { assignment.smtExactRealValue(it, cancellation) })
     }
 
     /** Reconstruct a checked sample, retaining arbitrary integers and exact real authority. */
-    fun reconstructModel(sample: Sample, cancellation: ExecutionControl = ExecutionControl.Never): SmtSourceModel =
-        reconstructSmtModel(this, sample::boolValue, { sample.exactIntValue(it).toString() },
-            { sample.smtRealValue(it, cancellation) }, cancellation,
-            { sample.smtExactRealValue(it, cancellation) })
+    fun reconstructModel(sample: Sample, cancellation: ExecutionControl = ExecutionControl.Never): SmtSourceModel {
+        val point = modelPoint(sample)
+        return reconstructSmtModel(this, point::boolValue, { point.exactIntValue(it).toString() },
+            { point.smtRealValue(it, cancellation) }, cancellation,
+            { point.smtExactRealValue(it, cancellation) })
+    }
+
+    // A tolerance accepts the binary64 point itself, so that point is the model. Exact semantics never lack one.
+    internal fun modelPoint(sample: Sample): Sample =
+        if (semantics.relaxesFeasibility && sample.exactReals == null) sample.exactly() ?: sample else sample
 
     internal val model: Problem get() = source.problem
 

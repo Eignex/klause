@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -35,7 +34,7 @@ internal fun sourceArithmetic(
             if (tolerant) SourceArithmetic.NUMERICAL else SourceArithmetic.EXACT
 
         is SourceProblemRoute.OpenTheory -> when {
-            tolerant && request.source.semantics.effective.format.hasNumericalOpenSearch -> SourceArithmetic.NUMERICAL
+            tolerant -> SourceArithmetic.NUMERICAL
 
             (linearSource?.view?.model ?: request.source.factorProblem)?.readsToleranceSlack() == true ->
                 SourceArithmetic.UNSUPPORTED
@@ -70,9 +69,6 @@ internal fun sourceArithmetic(
 
 private fun exactOnly(tolerant: Boolean): SourceArithmetic =
     if (tolerant) SourceArithmetic.UNSUPPORTED else SourceArithmetic.EXACT
-
-private val SourceFormat.hasNumericalOpenSearch: Boolean
-    get() = hasLinearTextTolerance || this == SourceFormat.FLATZINC
 
 // A satisfaction search answers from inside its engine when it cannot take a numerical shape.
 internal val NonlinearIntegerTheoryRequest.satisfactionArithmetic: SourceArithmetic

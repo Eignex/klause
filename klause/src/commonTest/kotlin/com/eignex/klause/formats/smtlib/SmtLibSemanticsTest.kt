@@ -4,7 +4,6 @@ import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -109,22 +108,17 @@ class SmtLibSemanticsTest {
     }
 
     @Test
-    fun `SMT entries should reject inapplicable or approximate semantic replacements before reading input`() {
-        val replacements = listOf(
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-            SemanticOverrides(pinAbsentOptionalValues = false),
-        )
+    fun `SMT entries should reject an inapplicable semantic replacement before reading input`() {
+        val replacement = SemanticOverrides(pinAbsentOptionalValues = false)
 
-        for (replacement in replacements) {
-            assertFailsWith<IllegalArgumentException> { admitSmt("", semanticOverrides = replacement) }
-            var opened = false
-            assertFailsWith<IllegalArgumentException> {
-                admitSmt({
-                    opened = true
-                    StringCharSource("")
-                }, semanticOverrides = replacement)
-            }
-            assertFalse(opened)
+        assertFailsWith<IllegalArgumentException> { admitSmt("", semanticOverrides = replacement) }
+        var opened = false
+        assertFailsWith<IllegalArgumentException> {
+            admitSmt({
+                opened = true
+                StringCharSource("")
+            }, semanticOverrides = replacement)
         }
+        assertFalse(opened)
     }
 }

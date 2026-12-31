@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -37,6 +38,10 @@ internal fun resolveSourceOverrides(
     var resolved = options.semanticOverrides
     val fields = options.sourceOptions
     val exact = options.exact
+    require(!exact || !options.numerical) { "--numerical conflicts with --exact" }
+    if (options.numerical && declared.feasibilityTolerance?.isExact == true && resolved.feasibilityTolerance == null) {
+        resolved = resolved.copy(feasibilityTolerance = numericalSourceTolerance)
+    }
     require(!fields.linearToleranceEnvelope || declared.format == SourceFormat.MPS) {
         "linear tolerance envelopes require an MPS source"
     }

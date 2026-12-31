@@ -12,17 +12,20 @@ import kotlin.coroutines.cancellation.CancellationException
 /** Capture an owned interpretation for all later model queries on this checked sample. */
 fun SmtLibProblem.reconstructSessionModel(
     sample: Sample, cancellation: ExecutionControl = ExecutionControl.Never,
-): SmtSessionModel = retainSmtSessionModel(this, sample::boolValue,
-    { sample.exactIntValue(it).toString() }, { sample.smtRealValue(it, cancellation) },
-    { sample.smtExactRealValue(it, cancellation) }, cancellation)
+): SmtSessionModel {
+    val point = modelPoint(sample)
+    return retainSmtSessionModel(this, point::boolValue,
+        { point.exactIntValue(it).toString() }, { point.smtRealValue(it, cancellation) },
+        { point.smtExactRealValue(it, cancellation) }, cancellation)
+}
 
 /** Capture an owned interpretation while the native exact witness remains available. */
 fun SmtLibProblem.reconstructSessionModel(
     assignment: OpenTheoryAssignment, cancellation: ExecutionControl = ExecutionControl.Never,
-): SmtSessionModel = if (assignment is NativeSessionAssignment) {
-    (assignment.payload as SmtSessionWitness).sessionModel(cancellation)
-} else {
-    retainSmtSessionModel(this, assignment::boolValue, assignment::intValue,
+): SmtSessionModel = when (assignment) {
+    is NativeSessionAssignment -> (assignment.payload as SmtSessionWitness).sessionModel(cancellation)
+    is OpenTheoryAssignment.Sampled -> reconstructSessionModel(assignment.sample, cancellation)
+    else -> retainSmtSessionModel(this, assignment::boolValue, assignment::intValue,
         { assignment.smtRealValue(it, cancellation) }, { assignment.smtExactRealValue(it, cancellation) }, cancellation)
 }
 

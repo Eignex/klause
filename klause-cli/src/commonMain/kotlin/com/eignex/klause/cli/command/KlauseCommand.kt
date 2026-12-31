@@ -130,6 +130,11 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
         help = "Certify LP deductions exactly; zero source tolerance where applicable (default: off)",
     ).flag(default = false)
 
+    val numerical by option(
+        "--numerical",
+        help = "Solve a source with real values under the default feasibility tolerance (default: off)",
+    ).flag(default = false)
+
     val reproducible by option(
         "--reproducible",
         help = "Schedule presolve, portfolio slices, coverage and companions from charged work " +
@@ -517,6 +522,7 @@ private fun buildCliOptions(
         allSolutions = general.allSolutions,
         solutionCap = general.solutionCap,
         exact = general.exact,
+        numerical = general.numerical,
         reproducible = general.reproducible,
         verbose = general.verbose,
         statistics = general.statistics,
