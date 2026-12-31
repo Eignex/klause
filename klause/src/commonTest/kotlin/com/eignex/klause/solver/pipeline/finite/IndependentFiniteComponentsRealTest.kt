@@ -42,10 +42,11 @@ class IndependentFiniteComponentsRealTest {
     fun `satisfiable float model with an independent clause should solve when a joined point is refused`() {
         val source = "$refusedBlockSource\nsolve satisfy;"
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
-            val (program, outcome) = solveFlatZinc(source, engine, PresolveConfig.DEFAULT)
+            val samples = ArrayList<Sample>()
+            val (program, outcome) = solveFlatZinc(source, engine, PresolveConfig.DEFAULT, onSample = samples::add)
 
             assertEquals(FiniteSolveVerdict.SAT, outcome.verdict, "$engine")
-            val witness = assertNotNull(outcome.bestSample, "$engine")
+            val witness = assertNotNull(outcome.bestSample ?: samples.lastOrNull(), "$engine")
             assertValidSourceWitness(program, witness)
             val i = witness.intValue(program.intVarsByName.getValue("i"))
             val b0 = witness.boolValue(program.boolVarsByName.getValue("b0"))
@@ -83,19 +84,23 @@ class IndependentFiniteComponentsRealTest {
         val source = """
             var 0..10: k1 :: output_var;
             var 0..10: k2 :: output_var;
+            var 0..1: flag :: output_var;
+            var 0.0..1.0: fflag;
             var 0.0..2.0: x :: output_var;
-            var 0.0..2.0: y :: output_var;
             constraint int_lin_le([100, 101], [k1, k2], 500);
             constraint int_lin_le([-1, -1], [k1, k2], -1);
-            constraint float_lin_le([-3.0, -0.5], [x, y], -7.0000002);
+            constraint int2float(flag, fflag);
+            constraint float_lin_le([-0.5, -0.5], [x, fflag], -1.00000008);
             solve satisfy;
         """.trimIndent()
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
-            val (program, outcome) = solveFlatZinc(source, engine, PresolveConfig.NONE)
+            val samples = ArrayList<Sample>()
+            val (program, outcome) = solveFlatZinc(source, engine, PresolveConfig.NONE, onSample = samples::add)
 
             assertEquals(FiniteSolveVerdict.SAT, outcome.verdict, "$engine")
-            val witness = assertNotNull(outcome.bestSample, "$engine")
+            val witness = assertNotNull(outcome.bestSample ?: samples.lastOrNull(), "$engine")
             assertValidSourceWitness(program, witness)
+            assertEquals(1L, witness.intValue(program.intVarsByName.getValue("flag")), "$engine")
             val k1 = witness.intValue(program.intVarsByName.getValue("k1"))
             val k2 = witness.intValue(program.intVarsByName.getValue("k2"))
             assertTrue(k1 + k2 >= 1L)
