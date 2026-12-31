@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -234,6 +235,81 @@ class ProblemRecorderTest {
 
         assertTrue(bounds.isOpenLower(a))
         assertTrue(bounds.isOpenUpper(a))
+    }
+
+    @Test
+    fun `two distinct integer columns should emit one AllDifferent without auxiliary booleans`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val a = recorder.integer()
+        val b = recorder.integer()
+
+        recorder.distinct(intArrayOf(Term.ofIntVar(a), Term.ofIntVar(b)))
+
+        val factors = recorder.factors()
+        assertEquals(0, recorder.variableCount)
+        assertContentEquals(intArrayOf(a, b), assertIs<AllDifferent>(factors.single()).vars)
+    }
+
+    @Test
+    fun `unguarded integer difference disequality should stay one Linear factor without auxiliary booleans`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val a = recorder.integer()
+        val b = recorder.integer()
+
+        recorder.row(
+            Lit.NONE,
+            intArrayOf(Term.ofIntVar(a), Term.ofIntVar(b)),
+            numbers(1, -1),
+            LinearOp.NE,
+            BigFraction.ZERO,
+        )
+
+        val factors = recorder.factors()
+        assertEquals(0, recorder.variableCount)
+        val linear = assertIs<Linear>(factors.single())
+        assertEquals(LinearOp.NE, linear.op)
+        assertEquals(Linear.Reification.NONE, linear.reification)
+    }
+
+    @Test
+    fun `recorded integer absolute value should deduplicate operands and tighten bounded results`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val x = recorder.integer()
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(x)), numbers(1), LinearOp.GE, BigFraction.of(-5, 1))
+        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(x)), numbers(1), LinearOp.LE, BigFraction.of(3, 1))
+
+        val first = recorder.abs(x, real = false)
+        val second = recorder.abs(x, real = false)
+        val bounds = recorder.integerBounds()
+        val absFactor = assertIs<Abs>(recorder.factors().last())
+
+        assertEquals(first, second)
+        assertEquals(0, recorder.variableCount)
+        assertEquals(x, absFactor.operand)
+        assertEquals(first, absFactor.result)
+        assertEquals(0L, bounds.lower(first))
+        assertEquals(5L, bounds.upper(first))
+    }
+
+    @Test
+    fun `stripLeadingTrue should shift reified affine distinct activators`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val one = recorder.allocate()
+        recorder.add(intArrayOf(one))
+        val a = recorder.integer()
+        val b = recorder.integer()
+        val c = recorder.integer()
+        val operands = listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(a)), numbers(1)),
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(b)), numbers(1)),
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(c)), numbers(1)),
+        )
+        val activator = recorder.reifiedAffineDistinct(operands)
+        assertEquals(1, Lit.variable(activator))
+
+        assertTrue(recorder.stripLeadingTrue())
+        val factor = assertIs<AllDifferent>(recorder.factors().single())
+        assertEquals(0, factor.activator)
     }
 
     private fun numbers(vararg values: Long): List<BigFraction> = values.map { BigFraction.of(it, 1) }
