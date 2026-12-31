@@ -2,7 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldTree
+import com.eignex.util.graph.foldTree
 
 internal fun substituteSmtSort(root: SmtSort, substitution: Map<String, SmtSort>,
     cancellation: ExecutionControl): SmtSort =

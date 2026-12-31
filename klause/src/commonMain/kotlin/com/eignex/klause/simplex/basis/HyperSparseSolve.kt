@@ -1,9 +1,9 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
+import com.eignex.util.linalg.SparseSlices
 
 internal data class TriangularSolveWork(
     val sparse: Boolean,

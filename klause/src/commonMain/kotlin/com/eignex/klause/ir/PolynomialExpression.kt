@@ -1,7 +1,7 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.util.foldGraph
-import com.eignex.klause.util.graphsEqual
+import com.eignex.util.graph.foldGraph
+import com.eignex.util.graph.graphsEqual
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

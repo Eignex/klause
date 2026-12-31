@@ -8,8 +8,8 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.reasonOf
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 

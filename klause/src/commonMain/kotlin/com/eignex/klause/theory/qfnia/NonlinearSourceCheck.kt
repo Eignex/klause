@@ -10,8 +10,8 @@ import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.foldGraph
-import com.eignex.klause.util.postOrder
+import com.eignex.util.graph.foldGraph
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 
 internal fun checkNonlinearSource(

@@ -1,8 +1,8 @@
 package com.eignex.klause.localsearch.factor.scheduling
 
-import com.eignex.klause.util.partitionPoint
-import com.eignex.klause.util.stableMergeSort
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.arrays.partitionPoint
+import com.eignex.util.arrays.stableMergeSort
 
 // Sweep-line pair count over positive-size rectangles; exact in Long, including ends overflowing Long.MAX_VALUE.
 internal fun countPositiveRectOverlaps(

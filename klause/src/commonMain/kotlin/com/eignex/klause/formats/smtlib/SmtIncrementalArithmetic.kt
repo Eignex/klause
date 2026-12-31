@@ -7,7 +7,6 @@ import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -21,6 +20,7 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact

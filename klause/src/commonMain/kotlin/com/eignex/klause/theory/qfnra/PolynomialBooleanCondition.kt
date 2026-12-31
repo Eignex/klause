@@ -7,7 +7,7 @@ import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.PolynomialRealLowering
-import com.eignex.klause.util.foldGraph
+import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 internal object PolynomialBooleanCondition {

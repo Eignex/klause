@@ -2,7 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.util.SparseSlices
+import com.eignex.util.linalg.SparseSlices
 import kotlin.math.abs
 
 internal class PrimalSimplexPhases(

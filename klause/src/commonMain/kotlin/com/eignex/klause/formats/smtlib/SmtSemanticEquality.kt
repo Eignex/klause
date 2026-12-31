@@ -10,9 +10,9 @@ import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.postOrder
 import com.eignex.klause.util.treeHash
 import com.eignex.klause.util.treesEqual
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt

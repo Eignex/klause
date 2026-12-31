@@ -14,7 +14,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.children
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.TWO_POW_63
-import com.eignex.klause.util.postOrder
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CompensatedDoubleSum
 import kotlin.math.abs

@@ -1,6 +1,6 @@
 package com.eignex.klause.stats
 
-import com.eignex.klause.util.Sha256
+import com.eignex.util.hash.Sha256
 
 internal fun presolveComponentSignatures(stats: PresolveStats): Map<String, String> {
     val effort = stats.effort

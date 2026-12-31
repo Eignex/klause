@@ -1,10 +1,10 @@
 package com.eignex.klause.solution
 
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap

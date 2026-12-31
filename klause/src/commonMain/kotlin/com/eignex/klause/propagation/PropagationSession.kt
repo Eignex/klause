@@ -21,11 +21,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.prepared
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet

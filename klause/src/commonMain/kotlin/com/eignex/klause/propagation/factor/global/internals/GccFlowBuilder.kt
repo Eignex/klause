@@ -4,10 +4,10 @@ import com.eignex.klause.factor.global.internals.GCC_REPAIR_POLL_INTERVAL
 import com.eignex.klause.propagation.FinitePropagationWork
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevIntArray
-import com.eignex.klause.util.StrongComponentScratch
-import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.graph.StrongComponentScratch
+import com.eignex.util.graph.labelStrongComponents
 
 // Edges come in forward/reverse pairs: even indices are forward edges, odd ones their residual reverses.
 // Their residual capacities sum to the current capacity, and the reverse capacity is the forward flow.

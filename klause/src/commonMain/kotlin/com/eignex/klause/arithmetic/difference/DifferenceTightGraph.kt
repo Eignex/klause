@@ -1,9 +1,9 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.StrongComponentScratch
-import com.eignex.klause.util.walkStrongComponents
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.graph.StrongComponentScratch
+import com.eignex.util.graph.walkStrongComponents
 
 // Maintained zero-reduced-weight active subgraph `G_0` (excluding self-loops) for the scaled `Long` lane.
 // Tracks both outgoing and incoming tight-edge lists and the dense core of nodes having at least one edge
