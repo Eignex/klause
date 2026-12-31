@@ -221,15 +221,24 @@ class AmplNlNumericalSolveTest {
     }
 
     @Test
-    fun `numerical solving should respect the exponent domain for zero bases`() {
-        for ((exponent, value, expected) in listOf(
-            Triple("2", "0", LinearSourceConclusion.SATISFIABLE),
-            Triple("0", "1", LinearSourceConclusion.SATISFIABLE),
-            Triple("-1", "0", LinearSourceConclusion.UNSATISFIABLE),
-        )) {
-            val source = singleRowModel("o5 n0 v0", "4 $value", "4 $exponent")
-            assertEquals(expected, solveNumericalSource(source), exponent)
-        }
+    fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
+        val source = singleRowModel("o5 n0 v0", "4 0", "4 2")
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
+        val source = singleRowModel("o5 n0 v0", "4 1", "4 0")
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should reject zero raised to a negative variable exponent`() {
+        val source = singleRowModel("o5 n0 v0", "4 0", "4 -1")
+
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
     }
 
     @Test

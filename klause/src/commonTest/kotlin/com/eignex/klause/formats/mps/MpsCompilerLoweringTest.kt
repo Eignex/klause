@@ -66,41 +66,35 @@ class MpsCompilerLoweringTest {
     }
 
     @Test
-    fun `exact MPS rows should retain coefficients beyond binary64 and Long precision`() {
-        val cases = listOf(
-            Triple("1", "0.12345678901234567", listOf("100000000000000000", "12345678901234567")),
-            Triple("1e18", "0.001", listOf("1000000000000000000000", "1")),
-        )
-        for ((x, y, expected) in cases) {
-            val compiled = Mps.parse(
-                """
-                ROWS
-                 N COST
-                 L R
-                COLUMNS
-                 M1 'MARKER' 'INTORG'
-                 X R $x
-                 Y R $y
-                 M2 'MARKER' 'INTEND'
-                RHS
-                 RHS R $x
-                BOUNDS
-                 UP BND X 1
-                 UP BND Y 1
-                ENDATA
-                """.trimIndent(),
-                SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-            ).toProblem()
+    fun `an integer row with more decimals than a double carries should lower onto its exact decimals`() {
+        val compiled = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1\n Y R 0.12345678901234567\n" +
+                " M2 'MARKER' 'INTEND'\nRHS\n RHS R 1\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).toProblem()
 
-            assertExactRow(compiled, expected, bound = expected.first())
-        }
+        assertExactRow(compiled, listOf("100000000000000000", "12345678901234567"), bound = "100000000000000000")
     }
 
     @Test
-    fun `fractional bounds on an integer column should round inward`() {
-        val variable = MpsVar("x", integer = true, lower = 2.3, upper = 7.7)
+    fun `an integer row too wide for long coefficients should lower onto exact wide ones`() {
+        val compiled = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1e18\n Y R 0.001\n M2 'MARKER' 'INTEND'\n" +
+                "RHS\n RHS R 1e18\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).toProblem()
 
-        assertEquals(3L to 7L, boundsOf(variable))
+        assertExactRow(compiled, listOf("1000000000000000000000", "1"), bound = "1000000000000000000000")
+    }
+
+    @Test
+    fun `a fractional upper bound on an integer column should tighten to the last value it admits`() {
+        assertEquals(2L, boundsOf(MpsVar("x", integer = true, lower = 0.0, upper = 2.7)).second)
+    }
+
+    @Test
+    fun `a fractional lower bound on an integer column should tighten to the first value it admits`() {
+        assertEquals(3L, boundsOf(MpsVar("x", integer = true, lower = 2.3, upper = 9.0)).first)
     }
 
     @Test

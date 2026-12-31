@@ -268,14 +268,9 @@ class SmtDatatypesTest {
     }
 
     @Test
-    fun `datatype declarations should reject invalid field sorts and recursive definitions`() {
-        val declarations = listOf(
-            "(declare-sort-parameter A) (declare-datatype D ((ctor (field A))))",
-            "(declare-datatype Empty ((loop (next Empty))))",
-            "(declare-datatype Invalid ((empty) (node (field (Array Bool Invalid)))))",
-        )
-        for (declaration in declarations) {
-            assertFailsWith<UnsupportedSmtException>(declaration) { admitSmt(declaration) }
+    fun `datatype fields reject unbound global type parameters`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(declare-sort-parameter A) (declare-datatype D ((ctor (field A))))")
         }
     }
 
@@ -390,6 +385,20 @@ class SmtDatatypesTest {
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("(box (/ 1.0 2.0))", model.values.single().second.toSmtLib())
+    }
+
+    @Test
+    fun `non well founded datatype declarations are rejected`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(declare-datatype Empty ((loop (next Empty))))")
+        }
+    }
+
+    @Test
+    fun `nested occurrences of a mutually declared datatype are rejected`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(declare-datatype Invalid ((empty) (node (field (Array Bool Invalid)))))")
+        }
     }
 
     @Test

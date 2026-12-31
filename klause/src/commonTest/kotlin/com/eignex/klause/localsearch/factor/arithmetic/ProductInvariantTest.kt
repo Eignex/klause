@@ -29,25 +29,37 @@ import kotlin.test.assertTrue
 
 class ProductInvariantTest {
     @Test
-    fun `predicted and committed alias costs should agree with recomputation`() {
+    fun `predicted alias moves should agree with whole factor grading`() {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             val state = aliasState(roles, Array(2) { IntDomain(-10, 10) })
-            for ((other, old, target) in listOf(
-                Triple(4L, 2L, 3L),
-                Triple(-1L, -2L, -3L),
-                Triple(0L, 0L, 1L),
-                Triple(1L, 1L, 0L),
-            )) {
-                state.assignAndRecompute(old, other)
-                val move = Move.IntSet(0, target)
-                val predicted = state.cost + state.netDelta(move)
-                state.apply(move)
-                val committed = state.cost
-                state.recompute()
+            for (other in listOf(0L, 1L, -1L, 4L)) {
+                for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
+                    state.assignAndRecompute(old, other)
+                    val before = state.cost
+                    val predicted = state.netDelta(Move.IntSet(0, target))
+                    state.assignment.setInt(0, target)
+                    state.recompute()
 
-                assertEquals(target, state.assignment.intValue(0))
-                assertEquals(state.cost, predicted, "$roles $other $old -> $target")
-                assertEquals(state.cost, committed, "$roles $other $old -> $target")
+                    assertEquals(state.cost - before, predicted, "$roles $other $old -> $target")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `committed alias moves should agree with whole factor grading`() {
+        for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
+            val state = aliasState(roles, Array(2) { IntDomain(-10, 10) })
+            for (other in listOf(0L, 1L, -1L, 4L)) {
+                for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
+                    state.assignAndRecompute(old, other)
+
+                    state.apply(Move.IntSet(0, target))
+                    val committed = state.cost
+                    state.recompute()
+
+                    assertEquals(state.cost, committed, "$roles $other $old -> $target")
+                }
             }
         }
     }

@@ -124,11 +124,17 @@ class SmtWordsTest {
     }
 
     @Test
-    fun `repeated Boolean expressions should reuse one auxiliary variable`() {
-        for (condition in listOf("(and p q)", "(or p q)", "(xor p q)", "(ite p q r)")) {
-            assertRepetitionAddsNoVariable(condition)
-        }
-    }
+    fun `a repeated conjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(and p q)")
+
+    @Test
+    fun `a repeated disjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(or p q)")
+
+    @Test
+    fun `a repeated exclusive disjunction should reuse one auxiliary variable`() =
+        assertRepetitionAddsNoVariable("(xor p q)")
+
+    @Test
+    fun `a repeated conditional should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(ite p q r)")
 
     private fun assertRepetitionAddsNoVariable(condition: String) {
         val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const r Bool) " +

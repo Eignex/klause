@@ -56,13 +56,27 @@ class SmtArrayExportTest {
     }
 
     @Test
-    fun `division should carry offsets across equal array reads for either divisor sign`() {
-        for ((divisor, shift) in listOf("16" to "+", "(- 16)" to "-")) {
-            assertUnsat(
-                "$INTEGERS (assert (= i j)) " +
-                    "(assert (distinct (div (+ (select a i) 32) $divisor) ($shift (div (select a j) $divisor) 2)))",
-            )
-        }
+    fun `quotient over shifted equal array reads should reflect the divisor multiple`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (div (+ (select a i) 32) 16) (+ (div (select a j) 16) 2)))",
+        )
+    }
+
+    @Test
+    fun `negative divisor modulo should agree for equal array reads`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (mod (select a i) (- 16)) (mod (select a j) (- 16))))",
+        )
+    }
+
+    @Test
+    fun `negative divisor quotient should shift oppositely for equal array reads`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (div (+ (select a i) 32) (- 16)) (- (div (select a j) (- 16)) 2)))",
+        )
     }
 
     @Test
@@ -433,13 +447,21 @@ class SmtArrayExportTest {
     }
 
     @Test
-    fun `a read should return the most recent matching store`() {
-        for ((relation, value) in listOf("=" to 9, "distinct" to 7)) {
-            assertUnsat(
-                "(declare-const a (Array Int Int)) (declare-const k Int) (assert ($relation k 0)) " +
-                    "(assert (distinct (select (store (store (store a 0 7) 1 8) k 9) 0) $value))",
-            )
-        }
+    fun `possible alias above disjoint store chain should take the latest write when indexes match`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) (declare-const k Int) " +
+                "(assert (= k 0)) " +
+                "(assert (distinct (select (store (store (store a 0 7) 1 8) k 9) 0) 9))",
+        )
+    }
+
+    @Test
+    fun `possible alias above disjoint store chain should fall through to earlier writes when indexes differ`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) (declare-const k Int) " +
+                "(assert (distinct k 0)) " +
+                "(assert (distinct (select (store (store (store a 0 7) 1 8) k 9) 0) 7))",
+        )
     }
 
     @Test

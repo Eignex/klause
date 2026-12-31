@@ -288,21 +288,23 @@ class SmtFixedModelTest {
     }
 
     @Test
-    fun `match catch all variables should shadow names in the enclosing scope`() {
-        val cases = listOf(
-            Triple(
-                "(declare-datatype A ((a))) (declare-datatype B ((b)))",
-                "(match a ((b (= b a))))",
-                "true",
-            ),
-            Triple("(declare-datatype A ((a1) (a2)))", "(let ((|_| a2)) (match a1 ((|_| |_|))))", "a1"),
-        )
-        for ((declarations, expression, expected) in cases) {
-            val source = SExprReader(declarations).readAll()
-            val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
-            val matched = model.evaluate(SExprReader(expression).readAll().single())
-            assertEquals(expected, matched, expression)
-        }
+    fun `match catch all variable may share a constructor name from another datatype`() {
+        val source = SExprReader("(declare-datatype A ((a))) (declare-datatype B ((b)))").readAll()
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val matched = model.evaluate(SExprReader("(match a ((b (= b a))))").readAll().single())
+
+        assertEquals("true", matched)
+    }
+
+    @Test
+    fun `match catch all variable binds quoted underscore symbol`() {
+        val source = SExprReader("(declare-datatype A ((a1) (a2)))").readAll()
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val matched = model.evaluate(SExprReader("(let ((|_| a2)) (match a1 ((|_| |_|))))").readAll().single())
+
+        assertEquals("a1", matched)
     }
 
     @Test

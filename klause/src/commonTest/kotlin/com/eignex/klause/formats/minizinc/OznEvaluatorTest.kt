@@ -19,29 +19,21 @@ class OznEvaluatorTest {
     }
 
     @Test
-    fun `output expressions should respect arithmetic and logical operator precedence`() {
-        val cases = listOf(
-            "[i | i in 1..1+2]" to "[1, 2, 3]",
-            "true \\/ false /\\ false" to "true",
-            "false -> false <-> false" to "false",
-            "true xor false /\\ false" to "true",
-            "1..3 diff {2}" to "{1, 3}",
-            "1..2 union 3..4" to "{1, 2, 3, 4}",
-            "{1, 2} union {2, 4}" to "{1, 2, 4}",
-            "1..3 intersect 2..4" to "{2, 3}",
-            "{1, 2} symdiff {2, 3}" to "{1, 3}",
-            "{1} union 1..3 intersect 2..4" to "{1, 2, 3}",
-            "1..3 superset {1, 4}" to "false",
-            "true = {1} subset {1, 2}" to "true",
-            "true = 2 in 1..3" to "true",
-            "1..3 diff {2} = {1, 3}" to "true",
-            "1..3 diff {2} != {1, 2}" to "true",
-            "true xor true" to "false",
-            "true <-> true" to "true",
-        )
-        for ((expression, expected) in cases) {
-            assertEquals("$expected\n", render("output [show($expression)];"), expression)
-        }
+    fun `slash should render float division not integer division`() {
+        val out = render("output [show(3 / 2)];")
+        assertTrue("1.5" in out, out)
+    }
+
+    @Test
+    fun `range should bind looser than arithmetic in a generator source`() {
+        val out = render("output [show([i | i in 1..1+2])];")
+        assertTrue("[1, 2, 3]" in out, out)
+    }
+
+    @Test
+    fun `conjunction should bind tighter than disjunction`() {
+        val out = render("output [show(true \\/ false /\\ false)];")
+        assertTrue("true" in out, out)
     }
 
     @Test
@@ -355,6 +347,51 @@ class OznEvaluatorTest {
             assertFailsWith<CancellationException>(expression) {
                 render("output [show($expression)];", meteredControl(10_000L))
             }
+        }
+    }
+
+    @Test
+    fun `boolean equivalence and xor should evaluate with MiniZinc precedence`() {
+        val cases = listOf(
+            "true xor false" to "true",
+            "true xor true" to "false",
+            "true <-> true" to "true",
+            "true <-> false" to "false",
+            "false -> false <-> false" to "false",
+            "true xor false /\\ false" to "true",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
+        }
+    }
+
+    @Test
+    fun `set binary operators should evaluate with intersection tighter than union and diff`() {
+        val cases = listOf(
+            "1..3 diff {2}" to "{1, 3}",
+            "1..2 union 3..4" to "{1, 2, 3, 4}",
+            "{1, 2} union {2, 4}" to "{1, 2, 4}",
+            "1..3 intersect 2..4" to "{2, 3}",
+            "{1, 2} symdiff {2, 3}" to "{1, 3}",
+            "{1} union 1..3 intersect 2..4" to "{1, 2, 3}",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
+        }
+    }
+
+    @Test
+    fun `set relations and equality should bind with relations tighter than equality`() {
+        val cases = listOf(
+            "{1, 2} subset 1..3" to "true",
+            "1..3 superset {1, 4}" to "false",
+            "true = {1} subset {1, 2}" to "true",
+            "true = 2 in 1..3" to "true",
+            "1..3 diff {2} = {1, 3}" to "true",
+            "1..3 diff {2} != {1, 2}" to "true",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
         }
     }
 

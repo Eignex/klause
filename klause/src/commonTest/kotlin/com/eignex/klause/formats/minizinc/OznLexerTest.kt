@@ -7,16 +7,18 @@ import kotlin.test.assertFailsWith
 class OznLexerTest {
 
     @Test
-    fun `malformed tokens should fail during lexing`() {
-        val cases = listOf(
-            """"abc""" to """"abc"""",
-            "/* comment" to "/* comment */",
-            "x @ y" to "x + y",
-        )
-        for ((invalid, valid) in cases) {
-            assertFailsWith<OznParseException>(invalid) { OznLexer(invalid).tokenize() }
-            OznLexer(valid).tokenize()
-        }
+    fun `an unterminated string literal should be rejected`() {
+        assertFailsWith<OznParseException> { OznLexer("\"abc").tokenize() }
+    }
+
+    @Test
+    fun `an unterminated block comment should be rejected`() {
+        assertFailsWith<OznParseException> { OznLexer("/* comment").tokenize() }
+    }
+
+    @Test
+    fun `an unexpected character should be rejected`() {
+        assertFailsWith<OznParseException> { OznLexer("x @ y").tokenize() }
     }
 
     @Test

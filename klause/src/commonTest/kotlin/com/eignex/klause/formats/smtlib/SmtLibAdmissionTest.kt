@@ -383,13 +383,23 @@ class SmtLibAdmissionTest {
     }
 
     @Test
-    fun `simplifying a true expression should preserve the required logarithm domain`() {
-        for (term in listOf("(or true (= (log 0) 1))", "(= (^ (log 0) 0) 1)")) {
-            val input = admitSmt("(assert $term) (check-sat)")
-            val source = assertIs<TranscendentalProblem>(input.source.originalSource)
-            val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
-            assertIs<OpenTheoryResult.Unsat>(result, term)
-        }
+    fun `Boolean simplification should not erase a required function domain`() {
+        val input = admitSmt("(assert (or true (= (log 0) 1))) (check-sat)")
+        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `zero powers should retain their original function domain`() {
+        val input = admitSmt("(assert (= (^ (log 0) 0) 1)) (check-sat)")
+        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test

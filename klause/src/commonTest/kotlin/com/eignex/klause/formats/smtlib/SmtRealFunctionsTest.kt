@@ -17,17 +17,23 @@ import kotlin.test.assertTrue
 // Scripts whose real functions stand beside words, functions, arrays, datatypes or free sorts.
 class SmtRealFunctionsTest {
     @Test
-    fun `an unselected branch should leave logarithm arguments unrestricted`() {
-        for (script in listOf(ARRAY_READ, ARRAY_STORE, BOX_FIELD)) {
-            assertSolves<OpenTheoryResult.Sat>("$script (assert (not p))")
-        }
+    fun `an unselected array read should not evaluate the logarithm in its index`() {
+        assertSolves<OpenTheoryResult.Sat>("$ARRAY_READ (assert (not p))")
     }
 
     @Test
-    fun `a selected branch should enforce the domain of a logarithm`() {
-        for (script in listOf(ARRAY_READ, ARRAY_STORE, BOX_FIELD)) {
-            assertSolves<OpenTheoryResult.Unsat>("$script (assert p)")
-        }
+    fun `a selected array read should evaluate the logarithm in its index`() {
+        assertSolves<OpenTheoryResult.Unsat>("$ARRAY_READ (assert p)")
+    }
+
+    @Test
+    fun `an unselected array store should not evaluate the logarithm of its element`() {
+        assertSolves<OpenTheoryResult.Sat>("$ARRAY_STORE (assert (not p))")
+    }
+
+    @Test
+    fun `a selected array store should evaluate the logarithm of its element`() {
+        assertSolves<OpenTheoryResult.Unsat>("$ARRAY_STORE (assert p)")
     }
 
     @Test
@@ -35,6 +41,16 @@ class SmtRealFunctionsTest {
         assertSolves<OpenTheoryResult.Unsat>(
             "(declare-fun f (Real) Int) (declare-const x Real) (assert (= (f (log x)) 0)) (assert (= x (- 1.0)))",
         )
+    }
+
+    @Test
+    fun `an unselected datatype field should not evaluate its logarithm`() {
+        assertSolves<OpenTheoryResult.Sat>("$BOX_FIELD (assert (not p))")
+    }
+
+    @Test
+    fun `a selected datatype field should evaluate its logarithm`() {
+        assertSolves<OpenTheoryResult.Unsat>("$BOX_FIELD (assert p)")
     }
 
     @Test

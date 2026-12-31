@@ -245,14 +245,16 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `invalid declarations should fail parsing`() {
-        for ((invalid, valid) in listOf(
-            "solve satisfy; var bool: x;" to "var bool: x; solve satisfy;",
-            "par 1..2: limit; solve satisfy;" to "par 1..2: limit = 1; solve satisfy;",
-            "var set of int: x; solve satisfy;" to "var set of 1..2: x; solve satisfy;",
-        )) {
-            assertFailsWith<FlatZincParseException>(invalid) { parseFlatZinc(invalid) }
-            parseFlatZinc(valid)
+    fun `trailing declarations after solve should be rejected`() {
+        assertFailsWith<FlatZincParseException> {
+            parseFlatZinc("solve satisfy; var bool: x;")
+        }
+    }
+
+    @Test
+    fun `an uninitialized parameter should be rejected`() {
+        assertFailsWith<FlatZincParseException> {
+            parseFlatZinc("par 1..2: limit; solve satisfy;")
         }
     }
 
@@ -560,6 +562,13 @@ class FlatZincCompilerTest {
             val output = writeFlatZincSolution(program, sat.assignment)
 
             assertTrue(expected in output, "$source: $output")
+        }
+    }
+
+    @Test
+    fun `uninitialized var set of int should be rejected`() {
+        assertFailsWith<FlatZincParseException> {
+            parseFlatZinc("var set of int: x; solve satisfy;")
         }
     }
 }

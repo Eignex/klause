@@ -112,8 +112,13 @@ class DualReducedCostPricingTest {
     }
 
     @Test
-    fun `sparse carried pricing should update touched columns in either walk`() {
-        for (splitWalk in listOf(false, true)) assertSparseCarriedPricing(splitWalk)
+    fun `sparse carried pricing updates touched cached columns in single walk`() {
+        assertSparseCarriedPricing(splitWalk = false)
+    }
+
+    @Test
+    fun `sparse carried pricing updates touched cached columns in split walk`() {
+        assertSparseCarriedPricing(splitWalk = true)
     }
 
     private fun assertSparseCarriedPricing(splitWalk: Boolean) {
@@ -163,8 +168,13 @@ class DualReducedCostPricingTest {
     }
 
     @Test
-    fun `drift fallback should update prices within the work share`() {
-        for (dense in listOf(true, false)) assertExactDriftFallback(dense)
+    fun `dense exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
+        assertExactDriftFallback(dense = true)
+    }
+
+    @Test
+    fun `sparse exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
+        assertExactDriftFallback(dense = false)
     }
 
     private fun assertExactDriftFallback(dense: Boolean) {
@@ -206,8 +216,13 @@ class DualReducedCostPricingTest {
     }
 
     @Test
-    fun `basic column leakage should clear pricing state before mutating duals`() {
-        for (dense in listOf(true, false)) assertBasicLeakageClearsState(dense)
+    fun `dense basic column leakage above drift allowance clears carried state without mutating duals`() {
+        assertBasicLeakageClearsState(dense = true)
+    }
+
+    @Test
+    fun `sparse basic column leakage above drift allowance clears carried state without mutating duals`() {
+        assertBasicLeakageClearsState(dense = false)
     }
 
     private fun assertBasicLeakageClearsState(dense: Boolean) {

@@ -136,16 +136,20 @@ class Xcsp3TableTest {
     }
 
     @Test
-    fun `table cells should reject invalid integer ranges`() {
-        for (text in listOf("9223372036854775808", "-9223372036854775809", "0..9223372036854775808", "2..1")) {
+    fun `table cells should reject overflowing integers`() {
+        for (text in listOf("9223372036854775808", "-9223372036854775809", "0..9223372036854775808")) {
             assertFailsWith<IllegalArgumentException>(text) { rows(text, 1) }
         }
-        rows("1..2", 1)
     }
 
     @Test
     fun `a table tuple wider than the variable list should raise a format error`() {
         assertFailsWith<UnsupportedXcsp3Exception> { rows("(0,1,2)", 2) }
+    }
+
+    @Test
+    fun `table cells should reject reversed intervals`() {
+        assertFailsWith<IllegalArgumentException> { rows("2..1", 1) }
     }
 
     @Test

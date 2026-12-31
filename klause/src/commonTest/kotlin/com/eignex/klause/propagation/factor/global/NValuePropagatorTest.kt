@@ -383,17 +383,26 @@ class NValuePropagatorTest {
     }
 
     @Test
-    fun `lower pass kernel squeeze deduction should cite the next window representative`() {
-        for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) assertLowerFrontierDeductionReason(mode)
-    }
+    fun `lower pass kernel squeeze deduction should cite the next window representative for eq`() =
+        assertLowerFrontierDeductionReason(NValue.Mode.Eq)
 
     @Test
-    fun `upper pass kernel squeeze deduction should cite the next window representative`() {
-        for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) assertUpperFrontierDeductionReason(mode)
-    }
+    fun `lower pass kernel squeeze deduction should cite the next window representative for at most`() =
+        assertLowerFrontierDeductionReason(NValue.Mode.AtMost)
 
     @Test
-    fun `lower pass kernel squeeze conflict should cite the next window representative`() {
-        for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) assertLowerFrontierConflictReason(mode)
-    }
+    fun `upper pass kernel squeeze deduction should cite the next window representative for eq`() =
+        assertUpperFrontierDeductionReason(NValue.Mode.Eq)
+
+    @Test
+    fun `upper pass kernel squeeze deduction should cite the next window representative for at most`() =
+        assertUpperFrontierDeductionReason(NValue.Mode.AtMost)
+
+    @Test
+    fun `lower pass kernel squeeze conflict should cite the next window representative for eq`() =
+        assertLowerFrontierConflictReason(NValue.Mode.Eq)
+
+    @Test
+    fun `lower pass kernel squeeze conflict should cite the next window representative for at most`() =
+        assertLowerFrontierConflictReason(NValue.Mode.AtMost)
 }

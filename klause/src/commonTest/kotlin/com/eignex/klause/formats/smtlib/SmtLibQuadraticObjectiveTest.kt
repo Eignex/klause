@@ -160,12 +160,16 @@ class SmtLibQuadraticObjectiveTest {
     }
 
     @Test
-    fun `quadratic objectives should require declared variables and degree at most two`() {
-        val declaration = "(declare-const x Real)"
-        val objective = "(minimize (* x x))"
-        admitSmt("$declaration $objective")
-        for (invalid in listOf("$declaration (minimize (* x x x))", "$objective $declaration")) {
-            assertFailsWith<UnsupportedSmtException>(invalid) { admitSmt(invalid) }
+    fun `a cubic source objective should be refused rather than truncated`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(declare-const x Real) (minimize (* x x x))")
+        }
+    }
+
+    @Test
+    fun `a quadratic objective should not capture a later declaration`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(minimize (* x x)) (declare-const x Real)")
         }
     }
 

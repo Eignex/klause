@@ -8,16 +8,8 @@ import kotlin.test.assertIs
 // Integer powers whose exponent has no single value, in scripts that hold a word or a free sort.
 class SmtUnknownPowersTest {
     @Test
-    fun `a power with a unique exponent should recover its bitvector value`() {
-        for ((equation, expected) in listOf(
-            "(= (** 2 (ubv_to_int w)) 8)" to "11",
-            "(= (** (- 3) (+ (ubv_to_int w) 2)) (- 27))" to "01",
-            "(= (** (- 3) (ubv_to_int w)) 9)" to "10",
-            "(= (** 0 (ubv_to_int w)) 1)" to "00",
-            "(= (** 2 (- (ubv_to_int w) 1)) 0)" to "00",
-        )) {
-            assertEquals(expected, exponentOf(equation), equation)
-        }
+    fun `a power should give its exponent back`() {
+        assertEquals("11", exponentOf("(= (** 2 (ubv_to_int w)) 8)"))
     }
 
     @Test
@@ -26,10 +18,30 @@ class SmtUnknownPowersTest {
     }
 
     @Test
+    fun `an odd power of a negative number should be negative`() {
+        assertEquals("01", exponentOf("(= (** (- 3) (+ (ubv_to_int w) 2)) (- 27))"))
+    }
+
+    @Test
+    fun `an even power of a negative number should be positive`() {
+        assertEquals("10", exponentOf("(= (** (- 3) (ubv_to_int w)) 9)"))
+    }
+
+    @Test
     fun `a power of minus one should alternate`() {
         assertSolves<OpenTheoryResult.Unsat>(
             "$WORD (assert (= (** (- 1) (ubv_to_int w)) (- 1))) (assert (= ((_ extract 0 0) w) #b0))",
         )
+    }
+
+    @Test
+    fun `a power of zero should be one only at exponent zero`() {
+        assertEquals("00", exponentOf("(= (** 0 (ubv_to_int w)) 1)"))
+    }
+
+    @Test
+    fun `a negative exponent should give zero`() {
+        assertEquals("00", exponentOf("(= (** 2 (- (ubv_to_int w) 1)) 0)"))
     }
 
     @Test

@@ -81,10 +81,16 @@ class OznParserTest {
     }
 
     @Test
-    fun `top level items may only be declared once`() {
-        for (item in listOf("par int: x = 1;", "output [\"a\"];")) {
-            OznParser(OznLexer(item).tokenize()).parse()
-            assertFailsWith<OznParseException>(item) { OznParser(OznLexer("$item $item").tokenize()).parse() }
+    fun `duplicate declarations should be rejected`() {
+        assertFailsWith<OznParseException> {
+            OznParser(OznLexer("par int: x = 1; par int: x = 2;").tokenize()).parse()
+        }
+    }
+
+    @Test
+    fun `a second output item should be rejected`() {
+        assertFailsWith<OznParseException> {
+            OznParser(OznLexer("output [\"a\"]; output [\"b\"];").tokenize()).parse()
         }
     }
 

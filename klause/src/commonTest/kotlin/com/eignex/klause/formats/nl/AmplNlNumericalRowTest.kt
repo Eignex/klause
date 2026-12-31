@@ -107,16 +107,10 @@ class AmplNlNumericalRowTest {
     }
 
     @Test
-    fun `numerical rows should accept the evaluated expression at a fixed point`() {
-        val cases = listOf(
-            Triple("o3\nn6\no3\nn2\nv0", "-9", "-3"),
-            Triple("o52\nv0", "0.6931471805599453", "1.25"),
-            Triple("o6\no12\n2\nn-5\no15\nv0\no11\n2\nv0\nn3", "4", "-2"),
-        )
-        for ((body, expected, input) in cases) {
-            val source = prepareExpression(body, row = "4 $expected", bound = "4 $input")
-            assertIs<LinearSourceCheck.Accepted>(source.checkAt(input.toDouble()), body)
-        }
+    fun `a numerical quotient should resolve its nested divisor`() {
+        val source = prepareExpression("o3\nn6\no3\nn2\nv0", row = "4 -9", bound = "4 -3")
+
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-3.0))
     }
 
     @Test
@@ -136,12 +130,26 @@ class AmplNlNumericalRowTest {
     }
 
     @Test
+    fun `a numerical inverse hyperbolic cosine should evaluate a variable`() {
+        val source = prepareExpression("o52\nv0", row = "4 0.6931471805599453", bound = "4 1.25")
+
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.25))
+    }
+
+    @Test
     fun `an inactive inverse hyperbolic operation should allow an invalid argument`() {
         for (undefined in listOf("o47\nn1", "o52\nn0.99999999")) {
             val source = prepareExpression("o35\no29\nv0\nn1\n$undefined\nn7", row = "4 7", bound = "4 0")
 
             assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.0))
         }
+    }
+
+    @Test
+    fun `a numerical root row should validate nested irrational values`() {
+        val source = prepareExpression("o39\no39\nv0", row = "4 1.189207115002721", bound = "4 2")
+
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(2.0))
     }
 
     @Test
@@ -217,10 +225,24 @@ class AmplNlNumericalRowTest {
     }
 
     @Test
+    fun `a numerical expression should use the values of its nested extrema`() {
+        val source = prepareExpression("o6\no12\n2\nn-5\no15\nv0\no11\n2\nv0\nn3", row = "4 4", bound = "4 -2")
+
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-2.0))
+    }
+
+    @Test
     fun `a numerical extremum should require an operand quotient to be defined`() {
         val source = prepareExpression("o11\n2\nn0\no3\nn6\nv0", row = "4 0", bound = "4 0")
 
         assertEquals(LinearSourceCheck.Rejected, source.checkAt(0.0))
+    }
+
+    @Test
+    fun `a numerical piecewise term should preserve the zero anchor across a negative breakpoint`() {
+        val source = prepareExpression("o64\n2\ns1\nn-1\ns3\nv0", row = "4 -4", bound = "4 -2")
+
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-2.0))
     }
 
     private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource =

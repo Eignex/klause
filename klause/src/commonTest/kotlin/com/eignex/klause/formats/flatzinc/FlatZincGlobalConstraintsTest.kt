@@ -144,29 +144,55 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `empty cardinalities should be feasible exactly when the bounds include zero`() {
-        val cases = listOf(
-            "global_cardinality([],[7],[0])" to 1,
-            "global_cardinality_low_up([],[7],[-1],[2])" to 1,
-            "fzn_global_cardinality_low_up_closed([],[],[],[])" to 1,
-            "global_cardinality_closed([],[7],[1])" to 0,
-            "global_cardinality_low_up([],[7],[1],[2])" to 0,
-            "fzn_global_cardinality_low_up_closed([],[7],[-2],[-1])" to 0,
-        )
-        for ((constraint, expected) in cases) {
+    fun `an empty cardinality base should accept fixed intervals containing zero`() {
+        for (constraint in listOf(
+            "global_cardinality([],[7],[0])",
+            "global_cardinality_low_up([],[7],[-1],[2])",
+            "fzn_global_cardinality_low_up_closed([],[],[],[])",
+        )) {
             val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+
             val samples = BacktrackSolver(program.sourceProgram.problem.bake())
-                .enumerate(BacktrackParams(randomSeed = 0L))
-            assertEquals(expected, samples.count(), constraint)
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+
+            assertEquals(1, samples.size)
         }
     }
 
     @Test
-    fun `disjunctive should permit a zero duration inside an ordinary task or at a strict boundary`() {
-        for (constraint in listOf("disjunctive([0,1],[2,0])", "disjunctive_strict([0,2],[2,0])")) {
-            val result = solveFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
-            assertIs<SolveResult.Sat>(result, constraint)
+    fun `an empty cardinality base should reject fixed intervals excluding zero`() {
+        for (constraint in listOf(
+            "global_cardinality_closed([],[7],[1])",
+            "global_cardinality_low_up([],[7],[1],[2])",
+            "fzn_global_cardinality_low_up_closed([],[7],[-2],[-1])",
+        )) {
+            val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake())
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+
+            assertEquals(0, samples.size)
         }
+    }
+
+    @Test
+    fun `ordinary disjunctive should allow a zero duration task inside another task`() {
+        val program = parseFlatZinc("constraint disjunctive([0,1],[2,0]); solve satisfy;", exactFloats = true)
+
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
+
+        assertEquals(1, samples.size)
+    }
+
+    @Test
+    fun `strict disjunctive should allow a zero duration task at a task boundary`() {
+        val program = parseFlatZinc("constraint disjunctive_strict([0,2],[2,0]); solve satisfy;", exactFloats = true)
+
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
+
+        assertEquals(1, samples.size)
     }
 
     @Test
@@ -284,13 +310,22 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `an empty regular sequence should require an accepting initial state`() {
-        for (finalSet in listOf("{1}", "{2}", "{}")) {
-            val result = solveFlatZinc(
-                "constraint klause_regular([], 2, 1, [1, 2], 1, $finalSet); solve satisfy;",
-                exactFloats = true,
+    fun `regular on the empty word should accept when the start state is accepting`() {
+        assertIs<SolveResult.Sat>(
+            solveFlatZinc("constraint klause_regular([], 1, 1, [1], 1, {1}); solve satisfy;", exactFloats = true),
+        )
+    }
+
+    @Test
+    fun `regular on the empty word should reject when the start state is not accepting`() {
+        for (finalSet in listOf("{2}", "{}")) {
+            assertIs<SolveResult.Unsat>(
+                solveFlatZinc(
+                    "constraint klause_regular([], 2, 1, [1, 2], 1, $finalSet); solve satisfy;",
+                    exactFloats = true,
+                ),
+                finalSet,
             )
-            if (finalSet == "{1}") assertIs<SolveResult.Sat>(result) else assertIs<SolveResult.Unsat>(result, finalSet)
         }
     }
 

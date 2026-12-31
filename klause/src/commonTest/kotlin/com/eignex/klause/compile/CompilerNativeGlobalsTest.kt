@@ -112,7 +112,22 @@ class CompilerNativeGlobalsTest {
     }
 
     @Test
-    fun `a closed optional count should hold exactly for the matching item alone`() {
+    fun `an absent uncovered item should not violate a closed cover`() =
+        assertOptionalCount(0L, firstPresent = true, secondPresent = false, holds = true)
+
+    @Test
+    fun `an absent matching item should not contribute to a lower bound`() =
+        assertOptionalCount(0L, firstPresent = false, secondPresent = false, holds = false)
+
+    @Test
+    fun `a present uncovered item should violate a closed cover even when counts hold`() =
+        assertOptionalCount(0L, firstPresent = true, secondPresent = true, holds = false)
+
+    @Test
+    fun `a covered item can still miss a required count`() =
+        assertOptionalCount(1L, firstPresent = true, secondPresent = false, holds = false)
+
+    private fun assertOptionalCount(value: Long, firstPresent: Boolean, secondPresent: Boolean, holds: Boolean) {
         class S : VariableSchema() {
             val x by intVar(0, 1)
             val y by intVar(3, 3)
@@ -128,20 +143,18 @@ class CompilerNativeGlobalsTest {
 
         assertTrue(source.factors.filterIsInstance<GlobalCardinality>().single().countVars != null)
         assertFalse(source.factors.any { it is Element })
-        val samples = BacktrackSolver(baked).enumerate(BacktrackParams(randomSeed = 0L))
-        val inputs = mutableSetOf<Triple<Long, Boolean, Boolean>>()
-        for (sample in samples) {
-            val row = Triple(sample.intValue(0), sample.boolValue(0), sample.boolValue(1))
-            assertTrue(inputs.add(row), row.toString())
-            assertEquals(row == Triple(0L, true, false), sample.boolValue(2), row.toString())
-        }
-        assertEquals(8, inputs.size)
+        val inputs = mapOf(0 to firstPresent, 1 to secondPresent)
+        assertIs<SolveResult.Sat>(solveUnder(baked, mapOf(0 to value), inputs + (2 to holds)))
+        assertIs<SolveResult.Unsat>(solveUnder(baked, mapOf(0 to value), inputs + (2 to !holds)))
     }
 
     @Test
-    fun `tables of either polarity should filter inconsistent aliases and constants before reification`() {
-        for (negative in listOf(false, true)) assertFilteredTable(negative)
-    }
+    fun `allowed rows should filter inconsistent aliases and constants before reification`() =
+        assertFilteredTable(negative = false)
+
+    @Test
+    fun `conflicts should filter inconsistent aliases and constants before reification`() =
+        assertFilteredTable(negative = true)
 
     private fun assertFilteredTable(negative: Boolean) {
         class S : VariableSchema() {

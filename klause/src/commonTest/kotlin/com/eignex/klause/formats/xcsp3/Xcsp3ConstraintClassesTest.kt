@@ -176,13 +176,13 @@ class Xcsp3ConstraintClassesTest {
     }
 
     @Test
-    fun `automatic symmetry should defer to classified breaking unless explicitly enabled`() {
-        for ((classification, override, expected) in listOf(
-            Triple("channeling", null, true),
-            Triple("symmetry-breaking", null, false),
-            Triple("symmetry-breaking", true, true),
-        )) {
-            assertEquals(expected, symmetryFires(classification, override), "$classification override=$override")
-        }
+    fun `automatic symmetry breaking should defer to a classified source`() {
+        assertTrue(symmetryFires("channeling", override = null))
+        assertFalse(symmetryFires("symmetry-breaking", override = null))
+    }
+
+    @Test
+    fun `an explicit symmetry override should still run over a classified source`() {
+        assertTrue(symmetryFires("symmetry-breaking", override = true))
     }
 }

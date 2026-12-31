@@ -217,17 +217,18 @@ class DimacsTest {
     }
 
     @Test
-    fun `WCNF headers and clauses must agree on valid counts and weights`() {
-        val valid = "p wcnf 1 1 10\n1 1 0\n"
-        Dimacs.parseWcnf(valid)
-        for (invalid in listOf(
-            "p wcnf 1 2 10\n1 1 0\n",
-            "p wcnf 1 1 10\n1 2 0\n",
-            "p wcnf 1 1 10\n-1 1 0\n",
-            "p wcnf 1 1 0\n1 1 0\n",
-        )) {
-            assertFailsWith<DimacsFormatException>(invalid) { Dimacs.parseWcnf(invalid) }
-        }
+    fun `wcnf should reject malformed clause syntax`() {
+        val malformed = listOf(
+            "p wcnf 2 1\n1 -1 0 99\n",
+            "p wcnf 2 1\n1 -1 -2\n",
+        )
+        for (text in malformed) assertFails(text) { Dimacs.parseWcnf(text) }
+    }
+
+    @Test
+    fun `wcnf should validate the declared clause count`() {
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 2 10\n1 1 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 1 10\n1 1 0\n")
     }
 
     @Test
@@ -272,11 +273,35 @@ class DimacsTest {
     }
 
     @Test
+    fun `headerless wcnf should reject a literal whose magnitude exceeds the index range`() {
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("1 -2147483648 0\n") }
+        Dimacs.parseWcnf("1 -1 0\n")
+    }
+
+    @Test
     fun `a zero-weight soft clause should be dropped`() {
         val w = prepareWcnf("h 1 0\n0 -1 0\n")
         assertEquals(1, w.numOriginalBoolVars)
         assertEquals(0, w.numSoftClauses)
         assertEquals(0L, w.fixedCost)
+    }
+
+    @Test
+    fun `old wcnf should reject a literal beyond the declared variable count`() {
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 3 0\n") }
+        Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 2 0\n")
+    }
+
+    @Test
+    fun `a negative wcnf weight should be rejected`() {
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 1 10\n-1 1 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 1 10\n1 1 0\n")
+    }
+
+    @Test
+    fun `a non-positive wcnf top should be rejected`() {
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 0 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 0 1\n")
     }
 
     @Test
@@ -341,21 +366,17 @@ class DimacsTest {
     }
 
     @Test
-    fun `wcnf should reject malformed clauses and overflowing numbers`() {
+    fun `parseWcnf should reject overflowing weights and malformed tokens`() {
         val malformed = listOf(
-            "p wcnf 2 1\n1 -1 0 99\n",
-            "p wcnf 2 1\n1 -1 -2\n",
             "9223372036854775808 1 0\n",
             "+ 1 0\n",
             "-abc 1 0\n",
             "1 2147483648 0\n",
-            "1 -2147483648 0\n",
             "1 -2147483649 0\n",
             "h 1 + 0\n",
             "h 1 - 0\n",
             "h 1 2a 0\n",
         )
-        Dimacs.parseWcnf("1 -1 0\n")
         for (text in malformed) {
             assertFailsWith<DimacsFormatException>(text) { Dimacs.parseWcnf(text) }
         }

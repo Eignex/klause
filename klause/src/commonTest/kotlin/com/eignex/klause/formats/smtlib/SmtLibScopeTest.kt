@@ -122,13 +122,23 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `quoted numeric names should keep their identity beside bare tokens`() {
-        for ((name, bare) in listOf("|-1|" to "(= -1 2)", "|0|" to "(= 0 0)")) {
-            val source = admitSmt("(declare-const $name Int) (assert (= $name 2)) (assert $bare)")
-            val result = source.solveSource()
-            assertEquals(mapOf(name to 0), source.intVarNames)
-            assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
-        }
+    fun `quoted and bare signed symbol references should share their declared identity`() {
+        val source = admitSmt("(declare-const |-1| Int) (assert (= -1 2)) (assert (= |-1| 2))")
+
+        val result = source.solveSource()
+
+        assertEquals(mapOf("|-1|" to 0), source.intVarNames)
+        assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
+    }
+
+    @Test
+    fun `quoted numeral symbols should remain separate from numeral literals`() {
+        val source = admitSmt("(declare-const |0| Int) (assert (= |0| 2)) (assert (= 0 0))")
+
+        val result = source.solveSource()
+
+        assertEquals(mapOf("|0|" to 0), source.intVarNames)
+        assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }
 
     @Test
@@ -245,13 +255,16 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `qualified identifiers should reject incompatible let bindings`() {
-        val scripts = listOf(
-            "(set-logic QF_LIA) (declare-const c Int) (assert (let ((c true)) (= (as c Int) 5)))",
-            "(set-logic QF_LIA) (assert (let ((|1| 5)) (= (as 1 Int) 5)))",
-        )
-        for (script in scripts) {
-            assertFailsWith<UnsupportedSmtException>(script) { admitSmt(script) }
+    fun `qualified identifier rejects mismatched local let sort`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (declare-const c Int) (assert (let ((c true)) (= (as c Int) 5)))")
+        }
+    }
+
+    @Test
+    fun `qualified identifier rejects unquoted numeral even when quoted symbol is let bound`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (assert (let ((|1| 5)) (= (as 1 Int) 5)))")
         }
     }
 }

@@ -112,11 +112,17 @@ class PortfolioFastStartTest {
     }
 
     @Test
-    fun `seat zero should wake cold arms only when progress stalls during the grace period`() {
-        for (progressing in listOf(true, false)) {
-            val coldVisits = runSeatZeroGraceScenario(progressing)
-            assertEquals(!progressing, coldVisits > 0, "progressing=$progressing")
-        }
+    fun `rapid progress on seat zero should complete within extended grace without waking cold arms`() {
+        val coldVisits = runSeatZeroGraceScenario(progressing = true)
+
+        assertEquals(0, coldVisits)
+    }
+
+    @Test
+    fun `silent seat zero exceeding base fast start window should wake cold arms`() {
+        val coldVisits = runSeatZeroGraceScenario(progressing = false)
+
+        assertTrue(coldVisits > 0)
     }
 
     private fun runSeatZeroGraceScenario(progressing: Boolean): Int {
@@ -264,11 +270,17 @@ class PortfolioFastStartTest {
     }
 
     @Test
-    fun `observable seat zero should wake peers only when violations stop dropping`() {
-        for (rapidDrop in listOf(true, false)) {
-            val coldRuns = runObservableViolationScenario(rapidDrop)
-            assertEquals(!rapidDrop, coldRuns > 0, "rapidDrop=$rapidDrop")
-        }
+    fun `observable seat zero making rapid violation drops should solve without waking peers`() {
+        val coldRuns = runObservableViolationScenario(rapidDrop = true)
+
+        assertEquals(0, coldRuns)
+    }
+
+    @Test
+    fun `stalling observable seat zero should wake complete peers promptly`() {
+        val coldRuns = runObservableViolationScenario(rapidDrop = false)
+
+        assertTrue(coldRuns > 0)
     }
 
     private fun runObservableViolationScenario(rapidDrop: Boolean): Int {

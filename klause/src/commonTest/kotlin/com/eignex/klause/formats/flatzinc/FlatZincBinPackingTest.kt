@@ -14,11 +14,15 @@ class FlatZincBinPackingTest {
     }
 
     @Test
-    fun `bin packing should allow loads equal to capacity including zero`() {
-        for (args in listOf("3000000000,[-4,-4],[3000000000,0]", "0,[],[]")) {
-            val source = "constraint fzn_bin_packing($args); solve satisfy;"
-            assertIs<SolveResult.Sat>(solveFlatZinc(source), args)
-        }
+    fun `a full bin can take a zero weight item with a wide capacity`() {
+        val source = "constraint fzn_bin_packing(3000000000,[-4,-4],[3000000000,0]); solve satisfy;"
+
+        assertIs<SolveResult.Sat>(solveFlatZinc(source))
+    }
+
+    @Test
+    fun `an empty packing fits zero capacity`() {
+        assertIs<SolveResult.Sat>(solveFlatZinc("constraint fzn_bin_packing(0,[],[]); solve satisfy;"))
     }
 
     @Test

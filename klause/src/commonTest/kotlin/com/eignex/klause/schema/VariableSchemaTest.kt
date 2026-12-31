@@ -10,6 +10,7 @@ import com.eignex.skema.SchemaDef
 import com.eignex.skema.SchemaJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CampaignSchema : VariableSchema() {
@@ -46,13 +47,25 @@ class VariableSchemaTest {
     }
 
     @Test
-    fun `an optional integer should decode only when present`() {
-        val schema = OptSchema()
-        val compiled = schema.compile()
-        for (present in listOf(false, true)) {
-            val sample = Sample(bools = booleanArrayOf(present), ints = longArrayOf(3))
-            assertEquals(if (present) 3L else null, compiled.decode(schema.x, sample))
-        }
+    fun `decode should return null when absent`() {
+        val s = OptSchema()
+        val compiled = s.compile()
+        val sample = Sample(
+            bools = booleanArrayOf(false),
+            ints = longArrayOf(3),
+        )
+        assertNull(compiled.decode(s.x, sample))
+    }
+
+    @Test
+    fun `decode should return the value when present`() {
+        val s = OptSchema()
+        val compiled = s.compile()
+        val sample = Sample(
+            bools = booleanArrayOf(true),
+            ints = longArrayOf(3),
+        )
+        assertEquals(3, compiled.decode(s.x, sample))
     }
 
     private class MembershipSchema : VariableSchema() {
