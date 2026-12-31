@@ -37,11 +37,16 @@ import kotlin.test.assertTrue
 
 class IndependentWeightedComponentsTest {
     @Test
-    fun `independent weighted blocks should decompose to the exact optimum across engines`() {
-        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
-            assertTwoIndependentWeightedBlocks(engine)
-        }
-    }
+    fun `two independent weighted blocks decompose to exact optimum with fixed engine`() =
+        assertTwoIndependentWeightedBlocks(FiniteEngine.FIXED)
+
+    @Test
+    fun `two independent weighted blocks decompose to exact optimum with backtrack engine`() =
+        assertTwoIndependentWeightedBlocks(FiniteEngine.BACKTRACK)
+
+    @Test
+    fun `two independent weighted blocks decompose to exact optimum with mixed engine`() =
+        assertTwoIndependentWeightedBlocks(FiniteEngine.MIXED)
 
     private fun assertTwoIndependentWeightedBlocks(engine: FiniteEngine) {
         val wcnf = """
@@ -94,9 +99,12 @@ class IndependentWeightedComponentsTest {
     }
 
     @Test
-    fun `soft only variables and blocks should decompose to the exact optimum`() {
-        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) assertSoftOnlyVariablesAndBlocks(engine)
-    }
+    fun `soft only variables and soft only blocks decompose to exact optimum with fixed engine`() =
+        assertSoftOnlyVariablesAndBlocks(FiniteEngine.FIXED)
+
+    @Test
+    fun `soft only variables and soft only blocks decompose to exact optimum with mixed engine`() =
+        assertSoftOnlyVariablesAndBlocks(FiniteEngine.MIXED)
 
     private fun assertSoftOnlyVariablesAndBlocks(engine: FiniteEngine) {
         // Block 0: hard -1 -2, soft-only var 5 coupled by (1 2 5) -> optimum 2 (1=F, 2=T, 5=F).

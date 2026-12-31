@@ -44,25 +44,14 @@ class InstanceClassifierTest {
         assertEquals(expected.split(' ').toSet(), features.themes)
     }
 
-    @Test
-    fun `a minizinc model with a global constraint should classify as global`() {
-        val f = InstanceClassifier.fromSource(Format.MINIZINC, "var 1..9: x;\nconstraint all_different([x]);")
-        assertEquals("global", f.structure)
-    }
-
-    @Test
-    fun `a bool-dominated minizinc model should classify as pseudo-boolean`() {
-        val f = InstanceClassifier.fromSource(Format.MINIZINC, "var bool: a;\nvar bool: b;\nconstraint a \\/ b;")
-        assertEquals("pseudo-boolean", f.structure)
-    }
-
-    @Test
-    fun `an xcsp3 instance with allDifferent should classify as global`() {
-        val f = InstanceClassifier.fromSource(
-            Format.XCSP3,
-            "<instance><constraints><allDifferent>x1 x2 x3</allDifferent></constraints></instance>",
-        )
-        assertEquals("global", f.structure)
+    @ParameterizedTest
+    @CsvSource(
+        "MINIZINC, global, var 1..9: x; constraint all_different([x]);",
+        "MINIZINC, pseudo-boolean, var bool: a; var bool: b; constraint a \\/ b;",
+        "XCSP3, global, <instance><constraints><allDifferent>x1 x2 x3</allDifferent></constraints></instance>",
+    )
+    fun `model constraints should determine the instance structure`(format: Format, structure: String, source: String) {
+        assertEquals(structure, InstanceClassifier.fromSource(format, source).structure)
     }
 
     @Test
@@ -150,8 +139,9 @@ class InstanceClassifierTest {
         assertEquals(setOf("cp"), features.themes)
     }
 
-    @Test
-    fun `MPS integer bounds and unquoted markers should identify integer columns`() {
+    @ParameterizedTest
+    @CsvSource("bounds,true", "bounds,false", "markers,true", "markers,false")
+    fun `MPS integer columns should identify a MIP`(declaration: String, mixed: Boolean) {
         val bounded = """
             NAME bnd
             ROWS
@@ -174,10 +164,9 @@ class InstanceClassifierTest {
                 y obj 2
             ENDATA
         """.trimIndent()
-        for (mps in listOf(bounded, marked)) {
-            assertLogicAndTheme("MIP", Format.MPS, mps)
-            assertLogicAndTheme("MIP", Format.MPS, mps.replace("    y obj 2\n", ""))
-        }
+        val mps = if (declaration == "bounds") bounded else marked
+
+        assertLogicAndTheme("MIP", Format.MPS, if (mixed) mps else mps.replace("    y obj 2\n", ""))
     }
 
     @Test

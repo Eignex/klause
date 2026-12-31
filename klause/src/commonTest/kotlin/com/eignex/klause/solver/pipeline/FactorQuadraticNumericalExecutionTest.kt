@@ -445,17 +445,36 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `heuristic engines should return a checked quadratic incumbent without claiming optimality`() {
+    fun `local search on numerical quadratic objective should return checked incumbent without claiming optimal`() {
         val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)))
+        val objective = QuadraticObjectiveSpec(
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
+        )
 
-        for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val result = runQuadratic(problem, objective, engine = engine, nodeBudget = NodeBudget(50))
+        val result = runQuadratic(
+            problem,
+            objective,
+            engine = FiniteEngine.LOCAL_SEARCH,
+            nodeBudget = NodeBudget(50),
+        )
 
-            val answer = assertIs<SourceAnswer.Incumbent>(result.answer, engine.name)
-            assertTrue(rationalValue(answer.value) <= BigFraction.ONE, engine.name)
-        }
+        val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertTrue(rationalValue(answer.value) <= BigFraction.ONE)
+    }
+
+    @Test
+    fun `alns on numerical quadratic objective should find a source-checked incumbent`() {
+        val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
+        val x = QuadraticVariable.Real(SourceRealId(0))
+        val objective = QuadraticObjectiveSpec(
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
+        )
+
+        val result = runQuadratic(problem, objective, engine = FiniteEngine.ALNS, nodeBudget = NodeBudget(50))
+
+        val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertTrue(rationalValue(answer.value) <= BigFraction.ONE)
     }
 
     @Test

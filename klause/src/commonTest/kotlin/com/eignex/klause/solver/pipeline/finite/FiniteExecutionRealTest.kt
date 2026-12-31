@@ -357,12 +357,17 @@ class FiniteExecutionRealTest {
 
     // The grid over the operand's [-2.0, 3.0] holds no zero, so only the original source reaches `y = 0`.
     @Test
-    fun `heuristic engines should reach the minimum of an absolute value without an optimum claim`() {
-        for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val reached = outcome(numerical, absObjective("minimize y"), engine = engine)
+    fun `local search should reach the minimum of an absolute value without an optimum claim`() {
+        val reached = outcome(numerical, absObjective("minimize y"), engine = FiniteEngine.LOCAL_SEARCH)
 
-            assertEquals(FiniteSolveVerdict.BEST_FOUND to 0.0, reached, engine.name)
-        }
+        assertEquals(FiniteSolveVerdict.BEST_FOUND to 0.0, reached)
+    }
+
+    @Test
+    fun `alns should reach the minimum of an absolute value without an optimum claim`() {
+        val reached = outcome(numerical, absObjective("minimize y"), engine = FiniteEngine.ALNS)
+
+        assertEquals(FiniteSolveVerdict.BEST_FOUND to 0.0, reached)
     }
 
     @Test

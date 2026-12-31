@@ -3,6 +3,8 @@ package com.eignex.klause.bench.metric
 import com.eignex.klause.bench.catalog.Format
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import kotlin.test.Test
@@ -12,6 +14,39 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SolveEvidenceTest {
+    companion object {
+        @JvmStatic
+        fun incompleteResponses(): List<Arguments> = listOf(
+            Arguments.of(Format.MINIZINC, "=====UNKNOWN=====\n"),
+            Arguments.of(Format.OPB, "=====UNKNOWN=====\n"),
+            Arguments.of(Format.XCSP3, "=====UNKNOWN=====\n"),
+            Arguments.of(Format.XCSP3, "v <instantiation>\nv <list>x</list>\n"),
+            Arguments.of(Format.SMTLIB, ""),
+            Arguments.of(Format.SMTLIB, "unsat\n"),
+            Arguments.of(Format.SMTLIB, "unknown\n"),
+            Arguments.of(Format.SMTLIB, "sat\n"),
+            Arguments.of(Format.SMTLIB, "; objective=7\n; optimizationStatus=optimal\n"),
+            Arguments.of(Format.SMTLIB, "sat\n(error \"model production is disabled\")\n"),
+            Arguments.of(Format.SMTLIB, "sat\n(\n  discarded\n(\n  (define-fun x () Int 2)\n)\n"),
+        )
+
+        @JvmStatic
+        fun renderedWitnesses(): List<Arguments> = listOf(
+            Arguments.of(Format.OPB, "s SATISFIABLE\nv\nc solutions=1\n", "v"),
+            Arguments.of(Format.SMTLIB, "sat\n(\n)\n; solveTime=0.01\n", "(\n)"),
+            Arguments.of(
+                Format.MINIZINC,
+                "% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;\n----------\n",
+                "\n% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;",
+            ),
+            Arguments.of(
+                Format.MINIZINC,
+                "noise line\nx = [\n  1, 2\n];\n=====UNSAT=====\n----------\n",
+                "x = [\n  1, 2\n];",
+            ),
+        )
+    }
+
     @Test
     fun `compiled content ignores only generated path header comments`(@TempDir root: File) {
         fun source(name: String, path: String, body: String = "var 1..2: x;\n") = root.resolve(name).apply {
@@ -54,18 +89,20 @@ class SolveEvidenceTest {
         }
     }
 
-    @Test
-    fun `an empty OPB assignment should be retained`() {
-        val witness = SolveEvidence.finalWitness(Format.OPB, "s SATISFIABLE\nv\nc solutions=1\n")
-
-        assertEquals("v", witness)
+    @ParameterizedTest
+    @MethodSource("renderedWitnesses")
+    fun `a complete witness should retain its rendering without surrounding output`(
+        format: Format,
+        raw: String,
+        expected: String,
+    ) {
+        assertEquals(expected, SolveEvidence.finalWitness(format, raw))
     }
 
-    @Test
-    fun `a stream without a complete candidate should carry no witness`() {
-        for (format in listOf(Format.MINIZINC, Format.OPB, Format.XCSP3)) {
-            assertNull(SolveEvidence.finalWitness(format, "=====UNKNOWN=====\n"))
-        }
+    @ParameterizedTest
+    @MethodSource("incompleteResponses")
+    fun `a stream without a complete candidate should carry no witness`(format: Format, raw: String) {
+        assertNull(SolveEvidence.finalWitness(format, raw))
     }
 
     @Test
@@ -87,21 +124,6 @@ class SolveEvidenceTest {
 
             assertEquals(model, witness, status)
         }
-    }
-
-    @Test
-    fun `model free SMT results should carry no witness`() {
-        for (raw in listOf("", "unsat\n", "unknown\n", "sat\n", "; objective=7\n; optimizationStatus=optimal\n",
-            "sat\n(error \"model production is disabled\")\n")) {
-            assertNull(SolveEvidence.finalWitness(Format.SMTLIB, raw), raw)
-        }
-    }
-
-    @Test
-    fun `an empty SMT model should be retained`() {
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, "sat\n(\n)\n; solveTime=0.01\n")
-
-        assertEquals("(\n)", witness)
     }
 
     @ParameterizedTest
@@ -145,15 +167,6 @@ class SolveEvidenceTest {
 
         assertEquals(listOf("(", "", "", "  (define-fun |wide é𝄞| () Int 2)", "", ")")
             .joinToString(separator), witness)
-    }
-
-    @Test
-    fun `an unterminated SMT response cannot expose its nested list as a model`() {
-        val raw = "sat\n(\n  discarded\n(\n  (define-fun x () Int 2)\n)\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertNull(witness)
     }
 
     @Test
@@ -212,24 +225,6 @@ class SolveEvidenceTest {
     }
 
     @Test
-    fun `a MiniZinc solution of exact coordinates alone should keep only those lines`() {
-        val raw = "% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;\n----------\n"
-
-        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw)
-
-        assertEquals("\n% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;", witness)
-    }
-
-    @Test
-    fun `a MiniZinc solution should start at its first assignment line`() {
-        val raw = "noise line\nx = [\n  1, 2\n];\n=====UNSAT=====\n----------\n"
-
-        val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw)
-
-        assertEquals("x = [\n  1, 2\n];", witness)
-    }
-
-    @Test
     fun `a model output mapping should replace the final MiniZinc solution and keep its klause comment lines`() {
         val raw = "x = 1;\n----------\nX_INTRODUCED_3_ = [1, 2];\n% klause-float-component: none\n----------\n"
         val seen = mutableListOf<String>()
@@ -283,13 +278,6 @@ class SolveEvidenceTest {
         val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw) { error("no solution to map") }
 
         assertEquals("\n% klause-exact: x = 1/3;", witness)
-    }
-
-    @Test
-    fun `an unterminated XCSP3 instantiation should carry no witness`() {
-        val raw = "v <instantiation>\nv <list>x</list>\n"
-
-        assertNull(SolveEvidence.finalWitness(Format.XCSP3, raw))
     }
 
     @Test
