@@ -169,6 +169,18 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
+    fun `a numerical run should accept a real gap within the default tolerance`() {
+        val script = "(declare-const x Real) (declare-const y Real) (assert (>= (+ x y) 1.0)) " +
+            "(assert (<= (+ x y) 0.99999995)) (check-sat)"
+
+        for ((args, verdict) in listOf(emptyArray<String>() to "unsat", arrayOf("--numerical") to "sat")) {
+            val replies = solveSource(".smt2", script, *args).trim().lines().filterNot { it.startsWith(";") }
+
+            assertEquals(listOf(verdict), replies)
+        }
+    }
+
+    @Test
     fun `the portfolio should decide a single query that its session cannot`() {
         // The root is irrational and a session has rational models only, so it proves nothing.
         val output = solveSource(

@@ -379,8 +379,7 @@ class SourceSetupTest {
                 SourceSetupRequest(SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY,
                     FiniteEngine.MIXED, linearToleranceEnvelope = true)
             },
-            "open row with a numerical search" to request(openRow, SourceFormat.FLATZINC),
-            "open row without a numerical search" to request(openRow, SourceFormat.IR),
+            "open row" to request(openRow, SourceFormat.IR),
             "unplaceable open column" to
                 request(intProblem(boundsUpTo(5, null), NValue(0, intArrayOf(1))), SourceFormat.IR),
             "real product" to request(
@@ -429,8 +428,7 @@ class SourceSetupTest {
             mapOf(
                 "bounded integers" to Triple("Finite", null, SourceArithmetic.NUMERICAL),
                 "tolerance envelope" to Triple("Finite", null, SourceArithmetic.EXACT),
-                "open row with a numerical search" to Triple("OpenTheory", null, SourceArithmetic.NUMERICAL),
-                "open row without a numerical search" to Triple("OpenTheory", null, SourceArithmetic.UNSUPPORTED),
+                "open row" to Triple("OpenTheory", null, SourceArithmetic.NUMERICAL),
                 "unplaceable open column" to Triple("UnsupportedOpen", null, SourceArithmetic.UNSUPPORTED),
                 "real product" to
                     Triple("Polynomial", PolynomialRouteForm.FACTOR_MODEL, SourceArithmetic.NUMERICAL),

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 
@@ -18,6 +19,7 @@ val smtLibSemantics: SourceSemantics = SourceSemantics(
     floats = FloatSemantics.Continuous,
     undeclaredIntegers = UndeclaredIntegerBounds(),
     undeclaredReals = UndeclaredRealBounds(),
+    feasibilityTolerance = SourceTolerance(),
 )
 
 internal fun resolveSmtLibSemantics(

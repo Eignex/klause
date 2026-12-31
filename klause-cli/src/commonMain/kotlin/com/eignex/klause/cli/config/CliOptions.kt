@@ -29,6 +29,7 @@ internal data class CliOptions(
     val allSolutions: Boolean = false,
     val solutionCap: Long? = null,
     val exact: Boolean = false,
+    val numerical: Boolean = false,
     val reproducible: Boolean = false,
     val verbose: Boolean = false,
     val statistics: Boolean = false,

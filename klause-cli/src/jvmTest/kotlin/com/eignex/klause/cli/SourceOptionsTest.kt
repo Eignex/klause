@@ -146,6 +146,7 @@ class SourceOptionsTest {
     fun `conflicting approximate and exact source controls should be rejected`() {
         for ((declared, args) in listOf(
             mpsSemantics to arrayOf("--exact", "--source-relative-tolerance", "1/10"),
+            smtLibSemantics to arrayOf("--exact", "--numerical"),
             mpsSemantics to arrayOf("--exact", "--source-relative-optimality-tolerance", "1/10"),
         )) {
             val context = RunContext(parseOptions(*args))
@@ -161,7 +162,6 @@ class SourceOptionsTest {
             WcnfMode to arrayOf("--unbounded-int-lo", "1"),
             OpbMode to arrayOf("--unbounded-int-lo", "1"),
             Xcsp3Mode to arrayOf("--unbounded-int-lo", "1"),
-            SmtLibMode to arrayOf("--source-relative-tolerance", "0"),
             SmtLibMode to arrayOf("--source-relative-optimality-tolerance", "0"),
             MiniZincMode to arrayOf("--source-relative-optimality-tolerance", "0"),
         )
