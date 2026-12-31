@@ -316,28 +316,10 @@ internal class OznTypeInferrer(
     private val decls: Map<String, OznItem.VarDecl>,
     private val functions: Map<String, List<OznItem.FunDecl>>,
 ) {
-    private class TypeScope(
-        val localTypes: Map<String, OznType>,
-        val locals: Map<String, OznValue>,
-        val resolveBinding: (String) -> OznValue?,
-        val resolving: MutableSet<String> = HashSet(),
-    )
+    fun declarationType(decl: OznItem.VarDecl, scope: OznScope): OznType? =
+        if (decl.type != OznType.Any) resolveType(decl.type, scope) else decl.initializer?.let { infer(it, scope) }
 
-    fun resolveType(
-        type: OznType,
-        localTypes: Map<String, OznType>,
-        locals: Map<String, OznValue>,
-        resolveBinding: (String) -> OznValue?,
-    ): OznType = resolveType(type, TypeScope(localTypes, locals, resolveBinding))
-
-    fun infer(
-        expr: OznExpr,
-        localTypes: Map<String, OznType>,
-        locals: Map<String, OznValue>,
-        resolveBinding: (String) -> OznValue?,
-    ): OznType = infer(expr, TypeScope(localTypes, locals, resolveBinding))
-
-    private fun resolveType(type: OznType, scope: TypeScope): OznType = when (type) {
+    fun resolveType(type: OznType, scope: OznScope): OznType = when (type) {
         is OznType.Domain -> resolveDomainType(type.expr, scope)
         is OznType.Opt -> liftOptType(resolveType(type.inner, scope))
         is OznType.Array -> OznType.Array(resolveType(type.element, scope), type.rank, type.rankVar)
@@ -345,7 +327,7 @@ internal class OznTypeInferrer(
         else -> type
     }
 
-    private fun infer(expr: OznExpr, scope: TypeScope): OznType = when (expr) {
+    fun infer(expr: OznExpr, scope: OznScope): OznType = when (expr) {
         is OznExpr.IntLit -> OznType.Int
         is OznExpr.FloatLit -> OznType.Float
         is OznExpr.BoolLit -> OznType.Bool
@@ -368,7 +350,7 @@ internal class OznTypeInferrer(
         is OznExpr.Let -> inferLet(expr, scope)
     }
 
-    private fun resolveDomainType(expr: OznExpr, scope: TypeScope): OznType {
+    private fun resolveDomainType(expr: OznExpr, scope: OznScope): OznType {
         val domainType = when (expr) {
             is OznExpr.Range -> unwrapOptType(joinOznType(infer(expr.lo, scope), infer(expr.hi, scope)))
             is OznExpr.SetLit -> unwrapOptType(joinOznTypes(expr.elements.map { infer(it, scope) }))
@@ -382,17 +364,17 @@ internal class OznTypeInferrer(
         }
     }
 
-    private fun inferRangeType(expr: OznExpr.Range, scope: TypeScope): OznType {
+    private fun inferRangeType(expr: OznExpr.Range, scope: OznScope): OznType {
         val elem = unwrapOptType(joinOznType(infer(expr.lo, scope), infer(expr.hi, scope)))
         return OznType.Set(if (elem == OznType.Float) OznType.Float else OznType.Int)
     }
 
-    private fun inferSetLitType(expr: OznExpr.SetLit, scope: TypeScope): OznType {
+    private fun inferSetLitType(expr: OznExpr.SetLit, scope: OznScope): OznType {
         val elem = unwrapOptType(joinOznTypes(expr.elements.map { infer(it, scope) }))
         return OznType.Set(if (elem == OznType.Float) OznType.Float else OznType.Int)
     }
 
-    private fun inferIdentType(name: String, scope: TypeScope): OznType {
+    private fun inferIdentType(name: String, scope: OznScope): OznType {
         val local = scope.localTypes[name]?.takeIf { it != OznType.Any } ?: scope.locals[name]?.let(::runtimeOznType)
         val decl = if (local == null) decls[name] else null
         return when {
@@ -400,57 +382,48 @@ internal class OznTypeInferrer(
             decl != null && decl.type != OznType.Any -> {
                 if (!scope.resolving.add(name)) throw OznParseException("cyclic type declaration `$name`")
                 try {
-                    val topScope = TypeScope(emptyMap(), emptyMap(), scope.resolveBinding, scope.resolving)
-                    resolveType(decl.type, topScope)
+                    resolveType(decl.type, scope.top)
                 } finally {
                     scope.resolving.remove(name)
                 }
             }
-            else -> scope.resolveBinding(name)?.let(::runtimeOznType) ?: OznType.Any
+            else -> scope.bindings(name)?.let(::runtimeOznType) ?: OznType.Any
         }
     }
 
-    private fun inferComprehension(expr: OznExpr.Comprehension, scope: TypeScope): OznType {
+    private fun inferComprehension(expr: OznExpr.Comprehension, scope: OznScope): OznType {
         if (expr.isSet) return OznType.Set(OznType.Int)
-        val inner = HashMap(scope.localTypes)
-        val innerLocals = HashMap(scope.locals)
-        val innerScope = TypeScope(inner, innerLocals, scope.resolveBinding, scope.resolving)
+        val inner = scope.nested()
         for (gen in expr.generators) {
-            val elemType = iterableElementType(infer(gen.source, innerScope))
+            val elemType = iterableElementType(infer(gen.source, inner))
             for (name in gen.names) {
-                inner[name] = elemType
-                innerLocals.remove(name)
+                inner.localTypes[name] = elemType
+                inner.locals.remove(name)
             }
         }
         return OznType.Array(
-            infer(expr.body, innerScope),
+            infer(expr.body, inner),
             rank = if (expr.indices.isNotEmpty()) expr.indices.size else 1,
         )
     }
 
-    private fun inferLet(expr: OznExpr.Let, scope: TypeScope): OznType {
-        val inner = HashMap(scope.localTypes)
-        val innerLocals = HashMap(scope.locals)
-        val innerScope = TypeScope(inner, innerLocals, scope.resolveBinding, scope.resolving)
+    private fun inferLet(expr: OznExpr.Let, scope: OznScope): OznType {
+        val inner = scope.nested()
         for (d in expr.decls) {
-            inner[d.name] = if (d.type != OznType.Any) {
-                resolveType(d.type, innerScope)
-            } else {
-                d.initializer?.let { infer(it, innerScope) } ?: OznType.Any
-            }
-            innerLocals.remove(d.name)
+            inner.localTypes[d.name] = declarationType(d, inner) ?: OznType.Any
+            inner.locals.remove(d.name)
         }
-        return infer(expr.body, innerScope)
+        return infer(expr.body, inner)
     }
 
-    private fun inferSubscript(expr: OznExpr.Subscript, scope: TypeScope): OznType {
+    private fun inferSubscript(expr: OznExpr.Subscript, scope: OznScope): OznType {
         val target = infer(expr.target, scope)
         val raw = unwrapOptType(target)
         val elem = if (raw is OznType.Array) raw.element else OznType.Any
         return if (target is OznType.Opt) liftOptType(elem) else elem
     }
 
-    private fun inferUnary(expr: OznExpr.Unary, scope: TypeScope): OznType {
+    private fun inferUnary(expr: OznExpr.Unary, scope: OznScope): OznType {
         val operand = infer(expr.operand, scope)
         return when (expr.op) {
             "not" -> if (operand is OznType.Opt) OznType.Opt(OznType.Bool) else OznType.Bool
@@ -458,7 +431,7 @@ internal class OznTypeInferrer(
         }
     }
 
-    private fun inferBinary(expr: OznExpr.Binary, scope: TypeScope): OznType {
+    private fun inferBinary(expr: OznExpr.Binary, scope: OznScope): OznType {
         val lt = infer(expr.left, scope)
         val rt = infer(expr.right, scope)
         val opt = lt is OznType.Opt || rt is OznType.Opt
@@ -477,7 +450,7 @@ internal class OznTypeInferrer(
     }
 
     @Suppress("CyclomaticComplexMethod")
-    private fun inferCall(expr: OznExpr.Call, scope: TypeScope): OznType {
+    private fun inferCall(expr: OznExpr.Call, scope: OznScope): OznType {
         val argTypes = expr.args.map { infer(it, scope) }
         return when (expr.name) {
             in STRING_BUILTINS -> OznType.String
@@ -510,7 +483,7 @@ internal class OznTypeInferrer(
         return unwrapOptType(joinOznTypes(argTypes))
     }
 
-    private fun inferFallbackCall(name: String, argTypes: List<OznType>, scope: TypeScope): OznType {
+    private fun inferFallbackCall(name: String, argTypes: List<OznType>, scope: OznScope): OznType {
         val overloads = functions[name]
         return when {
             name.startsWith("index_set_") -> OznType.Set(OznType.Int)
@@ -522,9 +495,9 @@ internal class OznTypeInferrer(
     private fun resolveUniqueReturnType(
         overloads: List<OznItem.FunDecl>,
         argTypes: List<OznType>,
-        scope: TypeScope,
+        scope: OznScope,
     ): OznType {
-        val topScope = TypeScope(emptyMap(), emptyMap(), scope.resolveBinding, scope.resolving)
+        val topScope = scope.top
         bestOverload(overloads, argTypes) { resolveType(it, topScope) }?.let { return it.returnType }
         val arityMatched = overloads.filter { it.params.size == argTypes.size }
         return when {
