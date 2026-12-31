@@ -292,16 +292,24 @@ internal class CongruenceClosure {
         clearPending()
         if (targetLevel == currentLevel) return
         var top = undoLevel.size - 1
+        var retained = trailInsertedSigKeys.size
         while (top >= 0 && undoLevel[top] > targetLevel) {
+            val start = undoInsertedStart[top]
             if (undoProofLink[top] == NO_PROOF_EDGE) {
                 undoAppIndex(top)
             } else {
-                undoMerge(top)
+                undoMerge(top, retained - start)
             }
+            retained = start
             top--
         }
         val newSize = top + 1
         if (newSize < undoLevel.size) {
+            // Only late application indexing consults the table, after all merges have unwound.
+            for (i in trailInsertedSigKeys.size - 1 downTo retained) {
+                signatureTable.remove(trailInsertedSigKeys[i])
+            }
+            trailInsertedSigKeys.truncateTo(retained)
             for (column in undoColumns) column.truncateTo(newSize)
         }
         currentLevel = targetLevel
@@ -370,11 +378,6 @@ internal class CongruenceClosure {
     }
 
     private fun undoAppIndex(index: Int) {
-        val insertedStart = undoInsertedStart[index]
-        if (trailInsertedSigKeys.size > insertedStart) {
-            signatureTable.remove(trailInsertedSigKeys[insertedStart])
-            trailInsertedSigKeys.truncateTo(insertedStart)
-        }
         val repR = undoRepB[index]
         if (repR >= 0) {
             val listR = useList[repR]
@@ -384,15 +387,9 @@ internal class CongruenceClosure {
         listL.truncateTo(listL.size - 1)
     }
 
-    private fun undoMerge(index: Int) {
-        val insertedStart = undoInsertedStart[index]
+    private fun undoMerge(index: Int, inserted: Int) {
         // Later app indexes and merges have already unwound. Each inserted signature appended one
         // use, and the absorbed class still holds exactly the members appended to the survivor.
-        val inserted = trailInsertedSigKeys.size - insertedStart
-        for (i in trailInsertedSigKeys.size - 1 downTo insertedStart) {
-            signatureTable.remove(trailInsertedSigKeys[i])
-        }
-        trailInsertedSigKeys.truncateTo(insertedStart)
         val repA = undoRepA[index]
         val repB = undoRepB[index]
         val usesB = useList[repB]
