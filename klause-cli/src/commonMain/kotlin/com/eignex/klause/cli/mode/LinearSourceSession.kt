@@ -232,7 +232,6 @@ internal class LinearSourceOutput(
         if (numerical || !witness.exact) "$format source tolerance witness"
         else "exact $sourceScope $format source witness"
 
-    private var bestObjective: Long? = null
     private var linearSource: LinearSourceOutcome? = null
     private var quadratic: QuadraticOptimizationResult? = null
 
@@ -244,14 +243,7 @@ internal class LinearSourceOutput(
         quadratic = result
     }
 
-    override fun onSolutionObjective(objective: Long?) {
-        if (objective != null) bestObjective = objective
-    }
-
-    override val commentPrefix: String = "c"
     override val streamObjective: Boolean = true
-
-    override fun formatObjective(objective: Long): String = objective.toString()
 
     override fun formatContinuousObjective(objective: Double): String = wholeOrDecimal(objective)
 
@@ -308,8 +300,6 @@ internal class LinearSourceOutput(
             scoped + ("${key}Scale" to (qualified?.objectiveScale?.toString() ?: "1"))
         } else pairs
     }
-
-    override fun keepStat(key: String): Boolean = true
 
     override fun completionMetadata(verdict: Verdict): List<String> {
         val result = quadratic

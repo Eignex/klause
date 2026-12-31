@@ -7,7 +7,6 @@ internal class CompetitionOutput(
     override val streamFiniteWitness: Boolean = true,
     enumerate: Boolean = false,
 ) : BufferedBestOutput(streamEnumeratedWitness = enumerate) {
-    override val commentPrefix: String = "c"
     override val streamObjective: Boolean = true
 
     override fun statusLine(verdict: Verdict): String = when (verdict) {
