@@ -22,6 +22,7 @@ internal class ContinuousPresolve(
     private val fired = linkedSetOf<PresolvePass>()
     private val pending = linkedSetOf<PresolvePass>()
     private val active = mutableSetOf<PresolvePass>()
+    private val beforeProbing = mutableSetOf<PresolvePass>()
     private val states = mutableMapOf<PresolvePass, MatrixPassState>()
     private val visits = mutableMapOf<PresolvePass, Int>()
     private val retries = mutableSetOf<PresolvePass>()
@@ -48,6 +49,7 @@ internal class ContinuousPresolve(
         maxVisits = maxRounds
         grant = free() / maxOf(ready.size, tuning.maxPassSliceDivisor)
         pending.addAll(ready)
+        ready.filterTo(beforeProbing) { it.timing == PresolveTiming.FAST || it == PresolvePass.DUAL_FIX }
         PassQueue<Trial>(scope, stop).run(
             stopped = { refuted || stop.presolveStoppedImmediately() },
             next = ::next,
@@ -66,8 +68,15 @@ internal class ContinuousPresolve(
         return PresolveRoundEngine.Result(fired.toList(), refuted)
     }
 
+    // Only the first cheap visits hold back expensive probing. Other passes can still fill the pool.
+    private fun mayStart(pass: PresolvePass): Boolean {
+        if (key(pass) in active || !host.isEligible(pass)) return false
+        if (pass != PresolvePass.PROBE && pass != PresolvePass.PROBE_OPEN_RANGES) return true
+        return beforeProbing.none { it in active || (it in pending && host.isEligible(it)) }
+    }
+
     private fun next(): Trial? {
-        val pass = pending.firstOrNull { key(it) !in active && host.isEligible(it) } ?: return null
+        val pass = pending.firstOrNull(::mayStart) ?: return null
         val share = minOf(grant, free())
         if (share <= current.snapshotWork()) return null
         pending.remove(pass)
@@ -132,6 +141,7 @@ internal class ContinuousPresolve(
     private fun settle(task: Trial, publish: Boolean) {
         reserved -= task.share
         active.remove(key(task.pass))
+        beforeProbing.remove(task.pass)
         tasksNs += task.elapsed
         val pass = task.pass
         val result = task.result

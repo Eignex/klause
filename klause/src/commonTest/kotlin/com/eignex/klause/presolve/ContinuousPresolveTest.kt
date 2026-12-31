@@ -228,6 +228,20 @@ class ContinuousPresolveTest {
     }
 
     @Test
+    fun `a delayed probe should still run after dual fixing and keep the forced literal`() {
+        val model = Problem(3, 0, emptyArray(), listOf(
+            clause(pos(0), pos(1)), clause(pos(0), neg(1)), clause(neg(0), pos(1), pos(2)),
+        ))
+        val config = PresolveConfig.parse("off,+dual-fix,+probe").withEffort(maxRounds = 1).withPassLanes(2)
+        val budget = PresolveBudget(10_000_000L)
+        val result = PresolvePipeline.prepareSource(model, config, presolveBudget = budget)
+        assertFalse(result.infeasible)
+        val trials = budget.invocations.filter { it.matrixAnalysis.isNotEmpty() }
+        assertEquals(listOf(PresolvePass.DUAL_FIX.id, PresolvePass.PROBE.id), trials.map { it.pass })
+        assertTrue(trials.last().fixedColumns > 0)
+    }
+
+    @Test
     fun `a stronger published bound should satisfy an older deduction without another publication`() {
         val base = assertNotNull(PresolveMatrixCodec.load(intProblem(arrayOf(IntDomain(0, 9)))))
         base.freeze()
