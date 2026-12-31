@@ -75,9 +75,7 @@ class CongruenceClosureComponent : SearchComponent {
     private var eqWatchTrailedLevel = emptyIntArray()
     private var eqWatchUndoData = emptyIntArray()
     private var eqWatchUndoCount = 0
-    private var eqWatchUndoFrames = emptyIntArray()
-    private var eqWatchUndoFrameCount = 0
-    private var eqWatchUndoTopLevel = 0
+    private val eqWatchUndoFrames = UndoFrames("equality watch")
     private val diseqUndo = DiseqUndo()
     private val watchUndoLevel = IntArrayList()
     private val watchUndoKind = IntArrayList()
@@ -380,9 +378,7 @@ class CongruenceClosureComponent : SearchComponent {
         pendingConflict = null
         clearPendingPropagations()
         retractPendingBoolDeliveries(decisionLevel)
-        if (eqWatchUndoTopLevel > decisionLevel) {
-            retractEqWatchUndo(decisionLevel)
-        }
+        eqWatchUndoFrames.retract(decisionLevel) { retractEqWatchUndo(it) }
         diseqUndo.retract(decisionLevel, diseqsByRep)
         var activeTop = activeDiseqLevels.size
         while (activeTop > 0 && activeDiseqLevels[activeTop - 1] > decisionLevel) {
@@ -835,7 +831,7 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun trailEqWatchList(rep: Int, oldSize: Int, level: Int) {
-        if (level != eqWatchUndoTopLevel) openEqWatchUndoFrame(level)
+        eqWatchUndoFrames.open(level, eqWatchUndoCount)
         eqWatchTrailedLevel[rep] = level
         val pos = eqWatchUndoCount
         val data = if (pos + 2 <= eqWatchUndoData.size) eqWatchUndoData else growEqWatchUndoData(pos + 2)
@@ -850,30 +846,7 @@ class CongruenceClosureComponent : SearchComponent {
         return grown
     }
 
-    private fun openEqWatchUndoFrame(level: Int) {
-        check(level > eqWatchUndoTopLevel) {
-            "equality watch undo level $level regressed below $eqWatchUndoTopLevel"
-        }
-        val pos = eqWatchUndoFrameCount
-        var frames = eqWatchUndoFrames
-        if (pos + 2 > frames.size) {
-            frames = frames.copyOf(maxOf(pos + 2, frames.size shl 1))
-            eqWatchUndoFrames = frames
-        }
-        frames[pos] = level
-        frames[pos + 1] = eqWatchUndoCount
-        eqWatchUndoFrameCount = pos + 2
-        eqWatchUndoTopLevel = level
-    }
-
-    private fun retractEqWatchUndo(decisionLevel: Int) {
-        val frames = eqWatchUndoFrames
-        var framePos = eqWatchUndoFrameCount
-        var targetCount = eqWatchUndoCount
-        while (framePos > 0 && frames[framePos - 2] > decisionLevel) {
-            framePos -= 2
-            targetCount = frames[framePos + 1]
-        }
+    private fun retractEqWatchUndo(targetCount: Int) {
         val data = eqWatchUndoData
         val trailed = eqWatchTrailedLevel
         val watches = eqWatchesByRep
@@ -885,8 +858,6 @@ class CongruenceClosureComponent : SearchComponent {
             trailed[rep] = 0
         }
         eqWatchUndoCount = targetCount
-        eqWatchUndoFrameCount = framePos
-        eqWatchUndoTopLevel = if (framePos > 0) frames[framePos - 2] else 0
     }
 
     private fun pushWatchUndo(level: Int, kind: Int, a: Int, b: Int) {
@@ -1126,23 +1097,42 @@ class CongruenceClosureComponent : SearchComponent {
         var trailedLevel: Int = 0
     }
 
+    // Each level records the length of its undo log before the first change at that level.
+    private class UndoFrames(private val kind: String) {
+        private val frames = IntArrayList()
+        private var topLevel = 0
+
+        fun open(level: Int, count: Int) {
+            if (level == topLevel) return
+            check(level > topLevel) { "$kind undo level $level regressed below $topLevel" }
+            frames.add(level)
+            frames.add(count)
+            topLevel = level
+        }
+
+        inline fun retract(decisionLevel: Int, restore: (Int) -> Unit) {
+            if (topLevel <= decisionLevel || frames.size == 0) return
+            var pos = frames.size - 2
+            while (pos > 0 && frames[pos - 2] > decisionLevel) pos -= 2
+            restore(frames[pos + 1])
+            frames.truncateTo(pos)
+            topLevel = if (pos > 0) frames[pos - 2] else 0
+        }
+    }
+
     private class DiseqUndo {
         private var sizeLists = emptyArray<DiseqList?>()
         private var sizeValues = emptyIntArray()
         private var sizeCount = 0
-        private var sizeFrames = emptyIntArray()
-        private var sizeFrameCount = 0
-        private var sizeTopLevel = 0
+        private val sizeFrames = UndoFrames("disequality size")
 
         private var aliasReps = emptyIntArray()
         private var aliasOldLists = emptyArray<DiseqList?>()
         private var aliasCount = 0
-        private var aliasFrames = emptyIntArray()
-        private var aliasFrameCount = 0
-        private var aliasTopLevel = 0
+        private val aliasFrames = UndoFrames("disequality alias")
 
         fun trailSize(list: DiseqList, oldSize: Int, level: Int) {
-            if (level != sizeTopLevel) openSizeFrame(level)
+            sizeFrames.open(level, sizeCount)
             list.trailedLevel = level
             val pos = sizeCount
             if (pos == sizeLists.size) {
@@ -1156,7 +1146,7 @@ class CongruenceClosureComponent : SearchComponent {
         }
 
         fun trailAlias(rep: Int, oldList: DiseqList?, level: Int) {
-            if (level != aliasTopLevel) openAliasFrame(level)
+            aliasFrames.open(level, aliasCount)
             val pos = aliasCount
             if (pos == aliasReps.size) {
                 val capacity = maxOf(pos + 1, aliasReps.size shl 1)
@@ -1169,50 +1159,11 @@ class CongruenceClosureComponent : SearchComponent {
         }
 
         fun retract(decisionLevel: Int, diseqsByRep: Array<DiseqList?>) {
-            if (sizeTopLevel > decisionLevel) retractSizes(decisionLevel)
-            if (aliasTopLevel > decisionLevel) retractAliases(decisionLevel, diseqsByRep)
+            sizeFrames.retract(decisionLevel) { retractSizes(it) }
+            aliasFrames.retract(decisionLevel) { retractAliases(it, diseqsByRep) }
         }
 
-        private fun openSizeFrame(level: Int) {
-            check(level > sizeTopLevel) {
-                "disequality size undo level $level regressed below $sizeTopLevel"
-            }
-            val pos = sizeFrameCount
-            var frames = sizeFrames
-            if (pos + 2 > frames.size) {
-                frames = frames.copyOf(maxOf(pos + 2, frames.size shl 1))
-                sizeFrames = frames
-            }
-            frames[pos] = level
-            frames[pos + 1] = sizeCount
-            sizeFrameCount = pos + 2
-            sizeTopLevel = level
-        }
-
-        private fun openAliasFrame(level: Int) {
-            check(level > aliasTopLevel) {
-                "disequality alias undo level $level regressed below $aliasTopLevel"
-            }
-            val pos = aliasFrameCount
-            var frames = aliasFrames
-            if (pos + 2 > frames.size) {
-                frames = frames.copyOf(maxOf(pos + 2, frames.size shl 1))
-                aliasFrames = frames
-            }
-            frames[pos] = level
-            frames[pos + 1] = aliasCount
-            aliasFrameCount = pos + 2
-            aliasTopLevel = level
-        }
-
-        private fun retractSizes(decisionLevel: Int) {
-            val frames = sizeFrames
-            var framePos = sizeFrameCount
-            var targetCount = sizeCount
-            while (framePos > 0 && frames[framePos - 2] > decisionLevel) {
-                framePos -= 2
-                targetCount = frames[framePos + 1]
-            }
+        private fun retractSizes(targetCount: Int) {
             val lists = sizeLists
             val values = sizeValues
             var pos = sizeCount
@@ -1224,18 +1175,9 @@ class CongruenceClosureComponent : SearchComponent {
                 list.trailedLevel = 0
             }
             sizeCount = targetCount
-            sizeFrameCount = framePos
-            sizeTopLevel = if (framePos > 0) frames[framePos - 2] else 0
         }
 
-        private fun retractAliases(decisionLevel: Int, diseqsByRep: Array<DiseqList?>) {
-            val frames = aliasFrames
-            var framePos = aliasFrameCount
-            var targetCount = aliasCount
-            while (framePos > 0 && frames[framePos - 2] > decisionLevel) {
-                framePos -= 2
-                targetCount = frames[framePos + 1]
-            }
+        private fun retractAliases(targetCount: Int, diseqsByRep: Array<DiseqList?>) {
             val reps = aliasReps
             val oldLists = aliasOldLists
             var pos = aliasCount
@@ -1245,8 +1187,6 @@ class CongruenceClosureComponent : SearchComponent {
                 oldLists[pos] = null
             }
             aliasCount = targetCount
-            aliasFrameCount = framePos
-            aliasTopLevel = if (framePos > 0) frames[framePos - 2] else 0
         }
     }
 
