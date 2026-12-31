@@ -148,18 +148,22 @@ internal data class LocalSearchTuning(
     // Real columns explored per continuous-manifold descent pick (8, matching `defaultArgminVars` and
     // `defaultPairSwapCap` to keep per-pick candidate scoring balanced); exceeding rotates the cursor.
     val continuousManifoldVarsPerPick: Int = 8,
-    // Refuted infeasible-state completion probe backoff: every `infeasibleCompletionViolatedStep` violated factors
-    // adds one extra repair-move multiple per probe work unit up to `infeasibleCompletionMaxMultiplier`, keeping
-    // small-violation starts at 1x while preventing high-violation states from starving feasibility repair moves.
-    // Exceeding the max multiplier caps the base multiple while consecutive plateau probes still double
-    // exponentially until violation halves or feasibility is reached.
+    // Refuted infeasible-state completion probe backoff:
+    // - `infeasibleCompletionViolatedStep` (16, matching `defaultStallSwapCap` and `continuousPolishCadence`) keeps
+    //   near-feasible starts (< 16 violated factors) at 1x while scaling larger residual states by one repair-move
+    //   multiple per 16 violated factors (measured on MIPLIB mixed-integer starts where unscaled probes thrashed
+    //   between restarts).
+    // - `infeasibleCompletionMaxMultiplier` (8, matching `defaultArgminVars` and `continuousManifoldVarsPerPick`,
+    //   i.e. three doublings) caps the initial violation multiple before consecutive plateau refutations double
+    //   exponentially until violation halves or feasibility is reached; exceeding caps only the base multiple.
     val infeasibleCompletionViolatedStep: Int = 16,
     val infeasibleCompletionMaxMultiplier: Long = 8L,
-    // Per-pick candidate-evaluation work budget (factor refreshes, occurrence scans, and saved/restored probe
-    // coordinates). Normal picks finish well below this cap; on very large CP models where a single probe touches
-    // thousands of factors or definitions, exceeding it stops scoring additional candidates for that pick (after at
-    // least one candidate is scored) and skips tabu aspiration probes, selecting from the candidates already
-    // evaluated so move throughput stays responsive without affecting soundness.
+    // Per-pick candidate-evaluation work budget (16_384, four `PROPAGATION_WORK_PER_NODE` equivalents rounded to a
+    // power of two, covering factor refreshes, occurrence scans, and saved/restored probe coordinates). Normal picks
+    // stay well below this cap; on large CP models (such as cable-tree wiring) where a single probe touches thousands
+    // of factors or definitions, exceeding it stops scoring additional candidates for that pick (after at least one
+    // candidate is scored) and skips tabu aspiration probes, selecting from the candidates already evaluated so move
+    // throughput stays responsive without affecting soundness.
     val maxPickProbeWork: Long = 16_384L,
 ) {
     init {
