@@ -374,7 +374,7 @@ internal class BasePbRows(
     private var conflictLevelScratch: IntHashSet? = null
     private var lastConflictRow: Int = -1
     private var lastConflictExcess: Long = 0L
-    private var stepBudget: Int = Int.MAX_VALUE
+    private var stepLimit: Int = Int.MAX_VALUE
     private var pollVisits: Int = 0
     private var pollFloor: Int = PROPAGATION_CANCEL_FLOOR
     private var cancelIsPauseMode: Boolean = false
@@ -392,7 +392,7 @@ internal class BasePbRows(
         cancelIsPause: Boolean = false,
         maxSteps: Int = Int.MAX_VALUE,
     ): IntArray? {
-        stepBudget = maxSteps
+        stepLimit = maxSteps
         pollVisits = 0
         pollFloor = floor
         cancelIsPauseMode = cancelIsPause
@@ -493,7 +493,6 @@ internal class BasePbRows(
                     return null
                 }
                 pollVisits++
-                if (stepBudget != Int.MAX_VALUE) stepBudget--
                 val rowId = posting.toInt()
                 val payload = (posting ushr 32).toInt()
                 val weight = if (payload >= 0) payload.toLong() else allWeights[rowId][payload.inv()]
@@ -597,7 +596,6 @@ internal class BasePbRows(
                 return null
             }
             pollVisits++
-            if (stepBudget != Int.MAX_VALUE) stepBudget--
             work++
             val lit = literals[cursor++]
             val v = Lit.variable(lit)
@@ -663,7 +661,7 @@ internal class BasePbRows(
 
     // Guarantees one step of progress before polling so a slice that pauses on its second check still advances.
     private fun pauseBeforeStep(cancellation: ExecutionControl): Boolean {
-        if (stepBudget != Int.MAX_VALUE && stepBudget <= 0) {
+        if (pollVisits >= stepLimit && stepLimit != Int.MAX_VALUE) {
             paused = true
             return true
         }
@@ -677,7 +675,6 @@ internal class BasePbRows(
 
     private fun recordStep() {
         pollVisits++
-        if (stepBudget != Int.MAX_VALUE) stepBudget--
         state.work++
     }
 
