@@ -73,11 +73,6 @@ class PortfolioPlanTest {
             listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
             linearMipLpShares(optimization, pbFacts.profile, pbFacts, lpIdentities).toList(),
         )
-        assertTrue(
-            linearMipLpShares(
-                optimization, mixedInteger, mixedFacts, lpIdentities, hasNumericalCompanion = true,
-            ).isEmpty(),
-        )
         assertTrue(linearMipLpShares(optimization, intMipProfile, nonLinearFacts, lpIdentities).isEmpty())
     }
 

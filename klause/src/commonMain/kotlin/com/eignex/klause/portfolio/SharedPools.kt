@@ -11,7 +11,6 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelEvidence
 import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -35,7 +34,6 @@ internal class SharedPools(
     localSearchProjection: LocalSearchPreparation? = null,
     localSearchInvariants: InvariantNetworkPreparation? = null,
     val identity: ModelIdentity? = null,
-    val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
     val propagationIndexes: SharedPropagationIndexes? = null,
     val rootLpPoint: SharedRootLpPoint? = null,
     buildLocalSearchProjection: (() -> LocalSearchPreparation?)? = null,

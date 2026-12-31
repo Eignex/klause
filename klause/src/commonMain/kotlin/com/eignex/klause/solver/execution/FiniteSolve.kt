@@ -7,7 +7,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.ArmFault
-import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.MinimizeResult
@@ -152,7 +151,6 @@ internal data class FiniteRunEvidence(
     val completeSearchAdmitted: Boolean? = null,
     val nativeSourceResult: SolveResult? = null,
     val nativeSourceMinimum: MinimizeResult? = null,
-    val nativeObjectiveBound: FiniteObjectiveBound? = null,
     val componentBound: BigFraction? = null,
     // The objective's own value of the outcome's best sample.
     val bestScore: Double? = null,

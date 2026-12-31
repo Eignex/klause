@@ -81,7 +81,6 @@ class PortfolioWorker private constructor(
     val acceptsInstructionBudget: Boolean get() = withInstructions
 
     internal var backtrackArm: BacktrackArm? = null
-    internal var companionRole: CompanionRole? = null
     internal var family: ArmFamily = if (withInstructions) ArmFamily.LocalSearch else ArmFamily.Backtrack
 
     internal var restartingSearch: Boolean = false
@@ -265,7 +264,6 @@ class PortfolioWorker private constructor(
             },
         ).bindEvidence(model, provesResults = permitsSourceProofs).also { worker ->
             worker.backtrackArm = backtrackArm
-            worker.companionRole = companionRole
             worker.family = family
             worker.restartingSearch = restartingSearch
             worker.lpTree = lpTree
@@ -475,7 +473,6 @@ class PortfolioWorker private constructor(
             ).also {
                 it.family = descriptor.family
                 it.backtrackArm = descriptor.backtrackArm
-                it.companionRole = descriptor.companionRole
                 it.role = descriptor.role
                 it.auxiliaryProof = descriptor.auxiliaryProof
                 it.earlyCoreTrial = descriptor.earlyCoreTrial
@@ -536,5 +533,3 @@ internal fun localSearchWorker(
         p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
     },
 )
-
-internal enum class CompanionRole { NumericalTraversal, JointRepair }

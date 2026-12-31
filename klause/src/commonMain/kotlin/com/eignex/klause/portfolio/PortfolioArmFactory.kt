@@ -17,7 +17,6 @@ internal class PortfolioWorkerDescriptor(
     val family: ArmFamily,
     val withInstructions: Boolean,
     val backtrackArm: BacktrackArm? = null,
-    val companionRole: CompanionRole? = null,
     val role: String? = null,
     val auxiliaryProof: Boolean = false,
     val earlyCoreTrial: Boolean = false,

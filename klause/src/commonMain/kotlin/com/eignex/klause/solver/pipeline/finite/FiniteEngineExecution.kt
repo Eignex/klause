@@ -35,7 +35,6 @@ import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
-import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
@@ -93,7 +92,7 @@ internal class FiniteExecutionRequest(
     val sourceMapping: SourceMapping? = null,
     val sourceBlockHints: ProjectedDefinitionHints? = null,
     val sourceControls: SourceFiniteControls? = null,
-    val numericalCompanionParams: TheoryParams? = null,
+    val numericalRepairParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
     val optimalityGap: OptimalityGap? = null,
     // A caller's score over [problem], minimized in place of [objective].
@@ -514,9 +513,8 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         onFault = settings.onPortfolioFault,
         preparedPlan = request.preparedPlan,
         cancellation = request.cancellation,
-        numericalCompanions = request.numericalCompanionParams?.let {
-            FiniteNumericalOptions(it,
-                numericalRepairCheck = request.numericalRepairCheck)
+        numericalRepair = request.numericalRepairCheck?.let { check ->
+            request.numericalRepairParams?.let { NumericalRepairOptions(it, check) }
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
@@ -581,7 +579,6 @@ private fun executePortfolio(
             }
             FiniteExecution(completed.outcome, completed.evidence.copy(
                 completeSearchAdmitted = it.completeSearchAdmitted,
-                nativeObjectiveBound = finiteObjectiveBound(it.nativeObjectiveBound, request.sourceMapping),
             ))
         }
     }
