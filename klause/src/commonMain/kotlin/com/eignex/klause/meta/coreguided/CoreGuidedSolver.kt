@@ -39,13 +39,13 @@ internal class CoreGuidedSolver(
     ResumableOptimizer<BacktrackParams> {
     override fun session(): Session<BacktrackParams> = object : StatelessSession<BacktrackParams>(this) {
         override fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
-            problem.scopedApproximateCount(assumptions, config, relaxation)
+            solver.problem.scopedApproximateCount(assumptions, config, relaxation)
 
         override fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
-            problem.scopedExactCount(assumptions, config, relaxation)
+            solver.problem.scopedExactCount(assumptions, config, relaxation)
 
         override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
-            problem.scopedCount(assumptions, config, relaxation)
+            solver.problem.scopedCount(assumptions, config, relaxation)
     }
 
     override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {

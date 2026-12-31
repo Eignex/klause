@@ -59,9 +59,10 @@ class LocalSearchSolver(
      *  generation. Requires [definitionalSweep]. */
     val perMoveInvariants: Boolean = false,
     /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point, and
-     *  also decides continuous leaves during model counting and [SampleQuality.ACCURATE] sampling. Without one,
-     *  such a model is declined except by minimization of an [Objective] known only by its score, which completes
-     *  its own candidates at the continuous values it scored, or at the nearest feasible ones. */
+     *  also supplies continuous witnesses during model counting and [SampleQuality.ACCURATE] sampling (a point-only
+     *  refutation leaves the discrete assignment undecided rather than excluding other continuous points). Without
+     *  one, such a model is declined except by minimization of an [Objective] known only by its score, which
+     *  completes its own candidates at the continuous values it scored, or at the nearest feasible ones. */
     val completion: CandidateCompletion? = null,
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
@@ -137,10 +138,12 @@ class LocalSearchSolver(
         openSamples(params, warm = null)
 
     internal val countingCompleter: LeafCandidateCompleter? = completion?.let { completer ->
+        val refutesLeaf = (completer as? ResumableCandidateCompletion)?.refutesDiscreteLeaf == true
         LeafCandidateCompleter { candidate, cancellation ->
             when (val decision = completer.complete(candidate, cancellation)) {
                 is Completion.Witness -> LeafCandidateDecision.Witness(decision.sample)
-                is Completion.Refuted -> LeafCandidateDecision.Refuted
+                is Completion.Refuted ->
+                    if (refutesLeaf) LeafCandidateDecision.Refuted else LeafCandidateDecision.Undecided
                 is Completion.Undecided -> LeafCandidateDecision.Undecided
             }
         }

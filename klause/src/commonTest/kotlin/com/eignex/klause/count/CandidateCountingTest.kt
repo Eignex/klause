@@ -1,6 +1,8 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
@@ -118,7 +120,7 @@ class CandidateCountingTest {
     }
 
     @Test
-    fun `custom candidate completion should count witnesses exclude refutations and retain undecided mass`() {
+    fun `custom candidate completion should count witnesses and retain undecided mass on point refutations`() {
         val model = realProblem(
             intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
@@ -135,8 +137,30 @@ class CandidateCountingTest {
         val count = LocalSearchSolver(model, completion = completion).exactCount().last()
 
         assertEquals(1L, count.lower)
-        assertEquals(2L, count.upper)
+        assertEquals(3L, count.upper)
         assertFalse(count.exact)
+    }
+
+    @Test
+    fun `point-only candidate completion refutation should not claim zero count on feasible real models`() {
+        val model = realProblem(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        ).bake()
+        val validator = CandidateCompletion { candidate, _ ->
+            if (candidate.reals[0] >= 1.0) Completion.Witness(candidate) else Completion.Refuted()
+        }
+        val solver = LocalSearchSolver(model, completion = validator)
+
+        val exact = solver.exactCount().last()
+        val approx = solver.approximateCount(ApproxCountConfig(seed = 0L))
+
+        assertEquals(0L, exact.lower)
+        assertEquals(1L, exact.upper)
+        assertFalse(exact.exact)
+        assertFalse(approx.exact)
+        assertEquals(0.0, approx.confidence)
     }
 
     @Test

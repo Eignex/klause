@@ -23,6 +23,10 @@ internal interface ResumableCandidateCompletion : CandidateCompletion {
     fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>?
 
     fun repeatsLinearLeaf(target: LinearObjective): Boolean = false
+
+    // True only when Completion.Refuted proves no continuous completion exists for the candidate's
+    // discrete assignment, rather than rejecting only its proposed continuous point.
+    val refutesDiscreteLeaf: Boolean get() = false
 }
 
 /** What a [CandidateCompletion] made of one candidate; a refutation covers the candidate, never the model. */
