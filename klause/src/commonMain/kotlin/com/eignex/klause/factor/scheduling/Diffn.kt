@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.toIntIntMap
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
@@ -60,7 +61,8 @@ class Diffn(
     )
 
     // Position-faithful: rectangle i is identified by index, so every array keeps its order.
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.bool(nonStrict)
         sink.constLongs(widths)
         sink.constLongs(heights)

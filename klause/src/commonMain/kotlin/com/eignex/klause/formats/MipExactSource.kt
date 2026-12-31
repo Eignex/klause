@@ -68,8 +68,9 @@ internal class MipExactSource(
             ) ?: return cancelled()
         }
         val columns = columnsByName(view)?.takeUnless { stop() } ?: return cancelled()
-        val objectiveSpec = if (sense == null || affine.objective == null) null else {
-            directQuadraticObjective(affine.objective, objectiveProducts, view.columns, stop) ?: return cancelled()
+        val affineObjective = affine.objective
+        val objectiveSpec = if (sense == null || affineObjective == null) null else {
+            directQuadraticObjective(affineObjective, objectiveProducts, view.columns, stop) ?: return cancelled()
         }
         return DeferredSourceOutcome.Ready(
             attachment = SourceAttachment(view.model),

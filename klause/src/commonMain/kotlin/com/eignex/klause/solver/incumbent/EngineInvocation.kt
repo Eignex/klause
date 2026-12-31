@@ -63,7 +63,8 @@ internal class EngineInvocation(
         require(scope == null || (scope.objective != null) == hasSourceObjective) {
             "capture has a different source objective"
         }
-        require(scope?.objective == null || scope.objective.sense == sense) {
+        val scopeObjective = scope?.objective
+        require(scopeObjective == null || scopeObjective.sense == sense) {
             "capture has a different source direction"
         }
     }

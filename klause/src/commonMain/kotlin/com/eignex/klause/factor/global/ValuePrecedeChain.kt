@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -39,7 +40,8 @@ class ValuePrecedeChain(
     override fun remap(mapping: VarRemap): Factor = ValuePrecedeChain(values, mapping.ints(xs), covered)
 
     // Positional: both value chain order and variable sequence order decide precedence.
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.bool(covered)
         sink.constLongs(values)
         sink.intVars(xs)

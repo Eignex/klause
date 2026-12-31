@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.objective
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntDomain
@@ -108,7 +109,8 @@ internal class ObjectiveBoundFactor(
         realCoeffs,
     )
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.sortedBoolVars(boolVars)
         sink.sortedIntVars(intVars)
     }

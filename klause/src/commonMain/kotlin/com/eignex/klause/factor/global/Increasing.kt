@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntVars
@@ -36,7 +37,8 @@ class Increasing(val xs: IntArray, val strict: Boolean) : KeyedFactor(FactorKind
 
     override fun remap(mapping: VarRemap): Factor = Increasing(mapping.ints(xs), strict)
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.bool(strict)
         sink.intVars(xs)
     }
