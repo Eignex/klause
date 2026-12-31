@@ -1,16 +1,17 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 
-internal data class NlSyntaxTerm(val column: Int, val coefficient: NlNumber)
+internal data class NlSyntaxTerm(val column: Int, val coefficient: SourceNumber)
 
 internal sealed interface NlSyntaxExpr {
     val line: NlLine
 
     class Const(
         override val line: NlLine,
-        val value: NlNumber,
+        val value: SourceNumber,
         val negativeZero: Boolean,
     ) : NlSyntaxExpr
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -282,7 +283,7 @@ internal class NlLowerer(
     )
     private var objectiveExpression: NlExpressionValue.Number? = null
 
-    private fun materialize(number: NlNumber): BigFraction =
+    private fun materialize(number: SourceNumber): BigFraction =
         number.toFraction { cancellation.polynomialSourceCheckpoint(it) }
 
     private fun materializeBounds(bounds: NlSyntaxBounds): NlBounds =

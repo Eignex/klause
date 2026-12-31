@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.lineSequence
 import com.eignex.util.numbers.BigFraction
@@ -46,8 +47,8 @@ internal data class NlBounds(
 )
 
 internal data class NlSyntaxBounds(
-    val lower: NlNumber?,
-    val upper: NlNumber?,
+    val lower: SourceNumber?,
+    val upper: SourceNumber?,
     val complementarity: NlComplementarity? = null,
 )
 

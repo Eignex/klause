@@ -8,7 +8,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -16,8 +15,8 @@ import kotlin.test.assertTrue
 class DecimalLiteralTest {
     @Test
     fun `unsigned decimal fraction accepts scales past one hundred thousand`() {
-        val tiny = assertNotNull(parseUnsignedDecimal("1e-100001")?.toBigFraction())
-        val large = assertNotNull(parseUnsignedDecimal("1e100001")?.toBigFraction())
+        val tiny = assertNotNull(parseUnsignedDecimal("1e-100001")?.toFraction())
+        val large = assertNotNull(parseUnsignedDecimal("1e100001")?.toFraction())
 
         assertEquals(BIG_ONE, tiny.num)
         assertEquals(BIG_ONE, large.den)
@@ -31,7 +30,7 @@ class DecimalLiteralTest {
         val control = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
 
         assertFailsWith<CancellationException> {
-            parsed.toBigFraction { units ->
+            parsed.toFraction { units ->
                 if (control.stoppedAfter(units)) throw CancellationException("interrupted")
             }
         }
@@ -52,7 +51,7 @@ class DecimalLiteralTest {
         assertEquals(Long.MIN_VALUE, minLong.smallIntOrNull())
         assertNull(assertNotNull(parseUnsignedDecimal("1e19")).smallIntOrNull())
 
-        val huge = SourceNumber.of(assertNotNull(parseUnsignedDecimal("1e5000000")))
+        val huge = assertNotNull(parseUnsignedDecimal("1e5000000"))
         assertEquals(-1, compareNonNegativeDecimalIntegers(SourceNumber.ZERO, huge))
         assertEquals(-1, compareNonNegativeDecimalIntegers(SourceNumber.ONE, huge))
         assertEquals(1, compareNonNegativeDecimalIntegers(huge, SourceNumber.ONE))
@@ -95,8 +94,12 @@ class DecimalLiteralTest {
         assertEquals(4, scanUnsignedDecimalEnd("2e+3x", 0))
         assertEquals(2, scanUnsignedDecimalEnd(".5y", 0))
         assertEquals(-1, scanUnsignedDecimalEnd(".y", 0))
-        assertTrue(isUnsignedDecimalLiteral("1e9223372036854775807"))
-        assertTrue(isUnsignedDecimalLiteral("1e-9223372036854775808"))
-        assertFalse(isUnsignedDecimalLiteral("1e9223372036854775808"))
+    }
+
+    @Test
+    fun `a zero mantissa accepts exponents across the signed long range`() {
+        assertTrue(assertNotNull(parseUnsignedDecimal("0e9223372036854775807")).isZero)
+        assertTrue(assertNotNull(parseUnsignedDecimal("0e-9223372036854775808")).isZero)
+        assertNull(parseUnsignedDecimal("0e9223372036854775808"))
     }
 }

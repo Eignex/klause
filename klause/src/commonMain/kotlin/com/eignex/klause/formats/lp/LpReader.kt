@@ -568,9 +568,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
 
             MipFunctionKind.LOGA -> {
-                val parsed = parseUnsignedDecimal(operation.text.uppercase().removePrefix("LOG_"))
+                val base = parseUnsignedDecimal(operation.text.uppercase().removePrefix("LOG_"))
                     ?: operation.error("expected a logarithm base after LOG_")
-                val base = SourceNumber.of(parsed)
                 validateMipFunctionBase(base, logarithm = true, operation::error)
                 MipFunctionalConstraint.Univariate(kind, readColumn().name, result, base)
             }
@@ -761,8 +760,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private fun numericValue(token: LpToken, exact: Boolean = !semantics.relaxesFeasibility): SourceNumber {
         if (token.kind != LpTokenKind.NUMBER) token.error("expected a number, found '${token.text}'")
         return if (exact) {
-            val parsed = parseUnsignedDecimal(token.text) ?: token.error("unsupported decimal '${token.text}'")
-            SourceNumber.of(parsed)
+            parseUnsignedDecimal(token.text) ?: token.error("unsupported decimal '${token.text}'")
         } else {
             SourceNumber.ofDouble(parseDoubleToken(token))
         }
