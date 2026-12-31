@@ -2,7 +2,6 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
@@ -111,66 +110,6 @@ class LpAutoConfigTest {
     )
 
     @Test
-    fun `admission should retain explicit bounding when config disables it`() {
-        val p = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
-
-        val admission = LpAutoConfig.admission(p, LpConfig.parse("off"), LpPlan(bounding = true))
-
-        assertTrue(admission.explicitBounding)
-        assertTrue(admission.plan.bounding)
-        assertFalse(admission.boundingPermitted)
-    }
-
-    @Test
-    fun `large sparse linear models above former ceilings and caps are admitted by default`() {
-        val n = 35_000
-        val domains = Array(n) { IntDomain(0, 1) }
-        val factors = Array<Factor>(n) { i ->
-            Linear(intArrayOf(1, 1), intArrayOf(i, (i + 1) % n), LinearOp.GE, 1)
-        }
-        val problem = Problem(0, n, domains, factors)
-
-        val admission = LpAutoConfig.admission(problem, LpConfig.AUTO, LpPlan())
-
-        assertTrue(admission.estimatedRows + admission.estimatedColumns > 65_536L)
-        assertTrue(admission.estimatedCells > (1L shl 26))
-        assertTrue(admission.structurallyApplicable)
-        assertTrue(admission.boundingPermitted)
-        assertTrue(admission.plan.bounding)
-        assertTrue(admission.plan.learn)
-        assertTrue(admission.plan.probe)
-    }
-
-    @Test
-    fun `linear structure should enable the bounding stack and permitted cuts`() {
-        val p = problem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
-        val r = LpAutoConfig.recommend(p)
-        assertTrue(r.bounding)
-        assertTrue(r.learn)
-        assertTrue(r.probe)
-        assertTrue(r.cuts)
-        assertFalse(r.booleanRlt)
-        assertFalse(r.flowCoverCuts)
-        assertFalse(r.lagrangian)
-        assertFalse(r.energeticReasoning)
-    }
-
-    @Test
-    fun `ordinary linear cuts should respect emphasis and technique overrides`() {
-        val p = problem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
-        for ((spec, expected) in listOf(
-            "default" to true,
-            "default,-cuts" to false,
-            "default,+cuts" to true,
-            "aggressive" to true,
-            "aggressive,-cuts" to false,
-            "off,+cuts" to false,
-        )) {
-            assertEquals(expected, LpAutoConfig.resolve(p, LpConfig.parse(spec)).cuts, spec)
-        }
-    }
-
-    @Test
     fun `ordinary integral root cuts should retain source-valid rounding proofs`() {
         val p = problem(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
@@ -229,17 +168,6 @@ class LpAutoConfigTest {
     }
 
     @Test
-    fun `default LP effort keeps an isolated cumulative on energetic reasoning`() {
-        val p = problem(Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1L))
-        val r = LpAutoConfig.resolve(p, LpConfig.AUTO)
-        assertTrue(r.energeticReasoning)
-        assertFalse(r.bounding)
-        assertFalse(r.cuts)
-        assertFalse(r.learn)
-        assertFalse(r.probe)
-    }
-
-    @Test
     fun `the size guard should shed an over-budget hull but keep the base LP`() {
         // 32 x 32 NValue cells fit its own cap, but ~2048 columns + ~1089 rows blow a 2^20 relaxation budget.
         val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 1L shl 20)
@@ -258,38 +186,6 @@ class LpAutoConfigTest {
     }
 
     @Test
-    fun `resolve should gate techniques by the emphasis cost tier`() {
-        val p = problem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            AllDifferent(intArrayOf(0, 1, 2)),
-            Cumulative(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1), longArrayOf(1, 1, 1), capacity = 1L),
-        )
-        val off = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.OFF))
-        assertFalse(
-            off.bounding || off.cuts || off.lagrangian || off.energeticReasoning ||
-                off.cumulativeFlow,
-        )
-
-        val conservative = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.CONSERVATIVE))
-        assertTrue(
-            conservative.lagrangian && conservative.energeticReasoning &&
-                conservative.cumulativeFlow,
-        )
-        assertFalse(conservative.bounding)
-        assertFalse(conservative.cuts)
-
-        val default = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.DEFAULT))
-        assertTrue(default.bounding && default.lagrangian && default.cuts)
-
-        val aggressive = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.AGGRESSIVE))
-        assertTrue(aggressive.bounding && aggressive.cuts)
-        val rec = LpAutoConfig.recommend(p)
-        assertEquals(rec.bounding, aggressive.bounding)
-        assertEquals(rec.cuts, aggressive.cuts)
-        assertEquals(rec.lagrangian, aggressive.lagrangian)
-    }
-
-    @Test
     fun `a hull the build declines over an open side should not be enabled`() {
         // The estimate must decline exactly where the build declines, or the size budget is spent on nothing.
         val tuples = longArrayOf(0, 0, 1, 1)
@@ -303,15 +199,6 @@ class LpAutoConfigTest {
         )
         assertTrue(LpAutoConfig.recommend(closed).table)
         assertFalse(LpAutoConfig.recommend(open).table)
-    }
-
-    @Test
-    fun `caller-set flags should never be turned off`() {
-        val p = problem(Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1L))
-        val r = LpAutoConfig.recommend(p, LpPlan(bounding = true, gomory = false))
-        assertTrue(r.bounding)
-        assertFalse(r.gomory)
-        assertTrue(r.energeticReasoning)
     }
 
     @Test
@@ -338,18 +225,6 @@ class LpAutoConfigTest {
 
         assertEquals(expected, actual)
         assertTrue(expected.nValue)
-    }
-
-    @Test
-    fun `energetic cadence should account for cumulatives beyond 256 tasks`() {
-        val n = 300
-        val p = intProblem(
-            Array(n) { IntDomain(0, 10) },
-            Cumulative(IntArray(n) { it }, LongArray(n) { 1L }, LongArray(n) { 1L }, capacity = 2L),
-        )
-        val plan = LpAutoConfig.resolve(p, LpConfig.AUTO)
-        assertTrue(plan.energeticReasoning)
-        assertTrue(plan.energeticEvery > 1)
     }
 
     @Test

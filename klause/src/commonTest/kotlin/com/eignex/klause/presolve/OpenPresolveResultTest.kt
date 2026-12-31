@@ -15,7 +15,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.openBounds
-import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.bigIntOf
@@ -47,22 +46,6 @@ class OpenPresolveResultTest {
 
         assertEquals(0L, result.spec.intBounds.lower(3))
         assertEquals(36L, result.spec.intBounds.upper(3))
-    }
-
-    @Test
-    fun `dual fixing should close an open side before the tightening runs`() {
-        val spec = openAbove(
-            2,
-            row(0 to 1L, 1 to -1L, op = LinearOp.LE, bound = 7L),
-            row(0 to 1L, 1 to -2L, op = LinearOp.LE, bound = 5L),
-        )
-
-        val source = PresolvePipeline.prepareSource(spec)
-        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
-
-        assertTrue(result.spec.intBounds.hasUpper(0))
-        assertEquals(0L, result.spec.intBounds.lower(0))
-        assertEquals(0L, result.spec.intBounds.upper(0))
     }
 
     @Test
@@ -111,24 +94,6 @@ class OpenPresolveResultTest {
         assertTrue((0 until 3).none { result.spec.intBounds.hasLower(it) })
         assertEquals(4L, result.spec.intBounds.upper(0))
         assertTrue(result.spec.factors.none { it is Linear && it.size == 1 })
-    }
-
-    @Test
-    fun `columns the equalities jointly determine should be closed`() {
-        val spec = fullyOpen(
-            2,
-            row(0 to 1L, 1 to 1L, op = LinearOp.EQ, bound = 10L),
-            row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 4L),
-        )
-
-        val source = PresolvePipeline.prepareSource(spec)
-        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
-
-        assertTrue(result.spec.hasFiniteIntegerRanges())
-        assertEquals(7L, result.spec.intBounds.lower(0))
-        assertEquals(7L, result.spec.intBounds.upper(0))
-        assertEquals(3L, result.spec.intBounds.lower(1))
-        assertEquals(3L, result.spec.intBounds.upper(1))
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.objective
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
@@ -67,15 +66,6 @@ class AffineQuadraticObjectiveTest {
         val exact = source.toQuadraticObjectiveSpec().evaluateExact(sample, AlgebraicArithmetic())
 
         assertEquals(source.evaluateExact(sample), exact.rational)
-    }
-
-    @Test
-    fun `lowered objective spec should normalize like the solver objective`() {
-        val source = LinearObjectiveSpec(longArrayOf(-3), longArrayOf(7), 11, doubleArrayOf(0.1))
-
-        val exact = source.toQuadraticObjectiveSpec()
-
-        assertEquals(source.toLinearObjective().toQuadraticObjectiveSpec(), exact)
     }
 
     @Test

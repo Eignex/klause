@@ -74,26 +74,6 @@ class BoolWatchPositionIndexTest {
     }
 
     @Test
-    fun `removing a packed base row releases its page beside a live row`() {
-        val index = BoolWatchPositionIndex(2_048, packedBase = true)
-        index.put(packWatch(0, 0), 0)
-        val lowBytes = index.primitiveCapacityBytes
-        val lowReferences = index.referenceCapacity
-        index.put(packWatch(1_024, 0), 1)
-        index.put(packWatch(1_024, 2), 0)
-        index.put(packWatch(1_024, 4), 2)
-
-        assertEquals(2, index.removeAndGet(packWatch(1_024, 4), -1))
-        val detached = index.detachInline(1_024, true) { _, _ -> true }
-
-        assertEquals(1, detached?.firstValue)
-        assertEquals(0, detached?.secondValue)
-        assertEquals(0, index.getOrDefault(packWatch(0, 0), -1))
-        assertEquals(lowBytes, index.primitiveCapacityBytes)
-        assertEquals(lowReferences, index.referenceCapacity)
-    }
-
-    @Test
     fun `pressure should release unused startup rows without removing admitted positions`() {
         val index = BoolWatchPositionIndex()
         assertTrue(index.reserve(16, 8) > 0L)

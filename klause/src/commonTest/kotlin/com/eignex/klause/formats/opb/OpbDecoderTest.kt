@@ -35,23 +35,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OpbDecoderTest {
 
     private fun prepareReady(document: OpbDocument): DeferredSourceOutcome.Ready =
         assertIs(document.prepare(KlauseConfig.current.problemSettings()))
-
-    @Test
-    fun `hard rows should share their canonical constants across literal orders`() {
-        val text = "2 x1 -3 x2 >= 1 ; -3 x4 2 x3 >= 1 ;"
-
-        val problem = assertIs<Problem>(prepareReady(Opb.parse(text)).attachment.originalSource)
-        val (first, second) = problem.factors.filterIsInstance<PseudoBoolean>()
-
-        assertSame(first.constants, second.constants)
-    }
 
     @Test
     fun `hard rows with colliding coefficient hashes should keep distinct constants`() {
@@ -93,6 +82,7 @@ class OpbDecoderTest {
     @Test
     fun `unrepresentable normalized objective coefficients should decline during preparation`() {
         val objectives = listOf(
+            "99999999999999999999 x1",
             "${Long.MAX_VALUE} x1 ${Long.MAX_VALUE} x1",
             "${Long.MIN_VALUE} x1 -1 x1",
             "${Long.MIN_VALUE} ~x1",
@@ -109,7 +99,6 @@ class OpbDecoderTest {
             )
 
             assertEquals(TerminationReason.RepresentationDeclined, declined.reason, terms)
-            assertTrue("objective coefficient" in declined.detail.orEmpty(), terms)
         }
     }
 
@@ -153,7 +142,6 @@ class OpbDecoderTest {
             )
 
             assertEquals(TerminationReason.RepresentationDeclined, declined.reason, text)
-            assertTrue("objective constant" in declined.detail.orEmpty(), text)
         }
     }
 

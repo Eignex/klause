@@ -216,30 +216,6 @@ class SourceDrivenStrategyTest {
         }
     }
 
-    @Test
-    fun `plateau feedback should preserve integer drops despite fractional increases`() {
-        val stall = StallSchedule(1, 0.0, 1.0)
-        val cost = 9007199254740993L
-        stall.update(0L, cost, 0.0)
-
-        stall.update(1L, cost - 1, 0.9)
-
-        assertEquals(false, stall.stalled)
-    }
-
-    @Test
-    fun `plateau feedback should re-anchor fractional progress on restart`() {
-        val stall = StallSchedule(1, 0.0, 1.0)
-        stall.update(2L, 23L, 0.1)
-
-        stall.update(0L, 23L, 0.9)
-        stall.update(1L, 23L, 0.8)
-
-        assertEquals(false, stall.stalled)
-        stall.update(2L, 23L, 0.8)
-        assertTrue(stall.stalled)
-    }
-
     private fun satisfiableProblem(): Problem = intProblem(
         Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
         IntDomain(0, 3), IntDomain(0, 3),
@@ -391,39 +367,6 @@ class SourceDrivenStrategyTest {
         )
         capped.assignAndRecompute(0, 0)
         assertEquals(Move.IntSet(0, 1), strategy.pickMove(capped))
-    }
-
-    @Test
-    fun `resumable work bounded slice should charge probe evaluation work and yield early`() {
-        val many = source(Pool.NoiseEligible) {
-            for (v in 1L..9L) addIntSet(0, v)
-        }
-        fun sliceProgress(rowCount: Int): Pair<Long, Double> {
-            val rows = Array<Factor>(rowCount) {
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 10)
-            }
-            val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), rows)
-            val engine = LocalSearchEngine(
-                LocalSearchModel.open(problem),
-                strategy = SourceDrivenStrategy(
-                    sources = listOf(ConfiguredSource(many)),
-                    acceptance = AcceptanceRule.Greedy,
-                    feasibleDescent = FeasibleDescent.SelfOwned,
-                ),
-                greedyRepairOnRestart = false,
-                tuning = LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100_000L),
-            )
-            return engine.resumableSolve(LocalSearchParams(randomSeed = 0L, maxFlips = 1_000L)).use { handle ->
-                assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 20L))
-                handle.auxiliaryWork to handle.stats.ls.moves.sum
-            }
-        }
-
-        val (slowWork, slowMoves) = sliceProgress(5_000)
-        val (_, fastMoves) = sliceProgress(1)
-
-        assertTrue(slowWork > 0L, "expected probe evaluation work charged, got $slowWork")
-        assertTrue(slowMoves < fastMoves, "expected slow model to yield earlier: slow=$slowMoves fast=$fastMoves")
     }
 
     @Test

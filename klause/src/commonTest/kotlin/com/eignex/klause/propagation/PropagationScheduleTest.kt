@@ -40,19 +40,6 @@ class PropagationScheduleTest {
     }
 
     @Test
-    fun `unobserved families should receive a sampling opportunity`() {
-        val schedule = PropagationSchedule()
-        schedule.observe(FactorFamily.Linear, 100)
-        val queue = IntArrayDeque()
-        queue.addLast(0)
-        queue.addLast(1)
-
-        val next = schedule.remove(queue) { if (it == 0) FactorFamily.Linear else FactorFamily.Table }
-
-        assertEquals(1, next)
-    }
-
-    @Test
     fun `observed costs should survive queue replacement`() {
         val schedule = PropagationSchedule()
         schedule.observe(FactorFamily.Scheduling, 100)

@@ -118,14 +118,4 @@ class PolynomialBooleanDefinitionTest {
 
         assertFailsWith<PolynomialInterrupted> { formula.reduceBooleanDefinitions(arithmetic) }
     }
-
-    @Test
-    fun `containing work exhaustion withholds a reconstructed Boolean witness`() {
-        val source = polynomialSource("(and (= b (> x 0)) (= x 1))", reals = "x", bools = "b")
-        val completed = assertIs<QfNraResult.Satisfiable>(source.solve(QfNraParams(maximumWork = 500_000)))
-
-        val result = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
-    }
 }

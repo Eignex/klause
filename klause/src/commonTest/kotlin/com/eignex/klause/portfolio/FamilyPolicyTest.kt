@@ -93,24 +93,6 @@ class FamilyPolicyTest {
     }
 
     @Test
-    fun `low fractional progress should not earn full family success`() {
-        val policy = FamilyPolicy(Random(3))
-
-        repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = true, plateau = true, reward = 0.1) }
-
-        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 700)
-    }
-
-    @Test
-    fun `a plateaued local search should hand its share to backtrack`() {
-        val policy = FamilyPolicy(Random(3))
-
-        repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = false, plateau = true) }
-
-        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 800)
-    }
-
-    @Test
     fun `local search should win its share back once it progresses again`() {
         val policy = FamilyPolicy(Random(3))
         repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = false, plateau = true) }

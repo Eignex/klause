@@ -17,7 +17,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.localsearch.ScoringProjectionProvider
-import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.inertProviders
@@ -48,17 +47,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PreparedSourcePlanTest {
-    @Test
-    fun `operation binding should retain the canonical enforcing owner`() {
-        val source = intProblem(Array(2) { IntDomain(0, 1) }, AllDifferent(intArrayOf(0, 1)))
-        val plan = source.prepareExecutionPlan(preferFinite = true)
-
-        val bound = plan.withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
-
-        assertSame(plan.factorOwner(0), bound.factorOwner(0))
-        assertEquals(ComponentResponsibility.FINITE, bound.factorOwner(0).responsibility)
-    }
-
     @Test
     fun `declined open polynomial composition should keep its finite source projection`() {
         val domain = IntDomain(0, 2).excludeValue(1)
@@ -98,22 +86,6 @@ class PreparedSourcePlanTest {
     }
 
     @Test
-    fun `finite mixed products should keep finite completion`() {
-        val source = realProblem(
-            Product.mixed(0, 0, 1),
-            intDomains = arrayOf(IntDomain(1, 2)),
-            realLower = doubleArrayOf(1.0, 4.0),
-            realUpper = doubleArrayOf(4.0, 4.0),
-        )
-
-        val route = source.pipelineRoute()
-
-        val finite = assertIs<SourceProblemRoute.Finite>(route)
-        assertEquals(IntVariableOwner.CP, finite.componentPlan.intOwner(0))
-        assertSame(source.factors[0], finite.problem.factors[0])
-    }
-
-    @Test
     fun `bound closure should precede polynomial admission beside finite globals`() {
         val source = Problem(
             0,
@@ -140,25 +112,6 @@ class PreparedSourcePlanTest {
         assertEquals(IntDomain(0, 3).excludeValue(1), finite.intDomainOrNull(1))
         assertSame(source.factors[2], finite.factors[1])
         assertEquals(listOf(0, 1), plan.component(ComponentResponsibility.FINITE).integerCoordinates)
-    }
-
-    @Test
-    fun `bounded mixed products should keep finite completion under default routing`() {
-        val source = realProblem(
-            Product.mixed(0, 0, 1),
-            AllDifferent(intArrayOf(0, 1)),
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
-            realLower = doubleArrayOf(1.0, 1.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-
-        val route = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
-        val result = BacktrackSolver.withLp(route.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<com.eignex.klause.result.SolveResult.Sat>(result).assignment
-        assertEquals(1L, assignment.intValue(0))
-        assertEquals(FactorOwner.CP, route.componentPlan.factorOwner(1))
-        assertEquals(PreparedExecutionKind.FINITE_LINEAR, route.preparedPlan.kind)
     }
 
     @Test

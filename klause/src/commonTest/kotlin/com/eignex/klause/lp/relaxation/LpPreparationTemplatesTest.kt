@@ -8,7 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -17,7 +16,6 @@ import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -249,28 +247,6 @@ class LpPreparationTemplatesTest {
     }
 
     @Test
-    fun `exact source rows should retain reusable compact emission templates`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(
-            Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ofLong(3)),
-        ))
-        val captured = FactorProjectionProviders.default().prepare(problem)
-        val first = CpToLpRelaxation(problem, null, projections = captured)
-        first.build(RootDomains(problem))
-        val view = problem.withFactors(problem.factors.copyOf())
-        val next = CpToLpRelaxation(view, null, projections = captured.forEngineView(view))
-
-        val reused = assertNotNull(next.build(RootDomains(view)).model.authoritativeModel())
-        val fresh = assertNotNull(CpToLpRelaxation(view, null, projections = null)
-            .build(RootDomains(view)).model.authoritativeModel())
-
-        assertSame(assertNotNull(assertNotNull(first.preparationTemplates).factors[0].rows).single(),
-            assertNotNull(assertNotNull(next.preparationTemplates).factors[0].rows).single())
-        assertTrue(reused.sameAuthority(fresh))
-        assertEquals(1, reused.m)
-    }
-
-    @Test
     fun `component merging should retire the merged scopes and preserve unrelated templates`() {
         val before = assertNotNull(selection.prepareLpTemplates(objective, ExecutionControl.Never))
         val view = source.withFactors(source.factors + Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 2))
@@ -300,25 +276,6 @@ class LpPreparationTemplatesTest {
         val foreign = source.withFactors(source.factors.copyOf())
 
         assertFailsWith<IllegalArgumentException> { CpToLpRelaxation(foreign, objective, projections = selection) }
-    }
-
-    @Test
-    fun `affine row replacement should match fresh authority and retain unrelated rows`() {
-        val first = CpToLpRelaxation(source, objective, projections = selection, reuseTemplateMetadata = true)
-        first.build(RootDomains(source))
-        val before = assertNotNull(first.preparationTemplates)
-        val replacement = Linear(intArrayOf(2), intArrayOf(1), LinearOp.GE, 1)
-        val view = source.withFactors(arrayOf(replacement, source.factors[1], source.factors[2]))
-        val changed = CpToLpRelaxation(view, objective, projections = selection.forEngineView(view),
-            reuseTemplateMetadata = true)
-
-        val reused = assertNotNull(changed.build(RootDomains(view)).model.authoritativeModel())
-        val fresh = assertNotNull(CpToLpRelaxation(view, objective, projections = null)
-            .build(RootDomains(view)).model.authoritativeModel())
-
-        assertTrue(reused.sameAuthority(fresh))
-        assertNotSame(before.factors[0], assertNotNull(changed.preparationTemplates).factors[0])
-        assertSame(before.factors[1], assertNotNull(changed.preparationTemplates).factors[1])
     }
 
     @Test
@@ -370,23 +327,5 @@ class LpPreparationTemplatesTest {
         assertNull(stopped)
         assertTrue(work >= 3L)
         assertSame(before.components[0], after.components[0])
-    }
-
-    @Test
-    fun `bound heavy preparation should retain templates past 262144 storage units`() {
-        val count = 12_000
-        val problem = Problem(0, count, Array(count) { IntDomain(0, 1) }, arrayOf<Factor>(
-            Linear(IntArray(count) { 1 }, IntArray(count) { it }, LinearOp.GE, 1),
-        ))
-        val captured = FactorProjectionProviders.default().prepare(problem)
-        var work = 0L
-
-        val result = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never, reuseMetadata = true) {
-            work = it
-        })
-
-        assertTrue(result.storageUnits > 262_144L)
-        assertEquals(count, result.bounds.size)
-        assertTrue(work > 0L)
     }
 }

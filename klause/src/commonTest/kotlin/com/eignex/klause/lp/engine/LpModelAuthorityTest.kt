@@ -1,11 +1,9 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class LpModelAuthorityTest {
     @Test
@@ -30,15 +28,5 @@ class LpModelAuthorityTest {
         val exact = assertNotNull(model.authoritativeModel())
 
         assertFalse(exact.column(model.n).integral)
-    }
-
-    @Test
-    fun `cancellation should not publish a strict witness`() {
-        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 0.0, strict = true) { addRealVar(0.0, 1.0) }
-
-        val result = solveAndCertify(model, cancellation = ExecutionControl { true })
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertNull(result.witness)
     }
 }

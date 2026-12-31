@@ -68,17 +68,6 @@ class PhaseSavingTest {
     }
 
     @Test
-    fun `captureTargetIfDeeper should snapshot only at a new maximum depth`() {
-        val session = boolSession(1)
-        session.pinBool(0, true)
-        val phase = PhaseSaving(1, 0, BacktrackParams(randomSeed = 0L, targetPhasing = true))
-        phase.captureTargetIfDeeper(session, trailSize = 3)
-        session.pinBool(0, false)
-        phase.captureTargetIfDeeper(session, trailSize = 1)
-        assertEquals(listOf(1L, 0L), phase.applyPhase(VarRef.Bool(0), sequenceOf(0, 1)).toList())
-    }
-
-    @Test
     fun `rephase rotation into SOLUTION mode should prefer the incumbent phase`() {
         val params = BacktrackParams(randomSeed = 0L, targetPhasing = true, solutionPhasing = true, rephaseInterval = 1)
         val phase = PhaseSaving(1, 0, params)

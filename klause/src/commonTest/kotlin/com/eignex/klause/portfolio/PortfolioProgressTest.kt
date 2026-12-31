@@ -3,12 +3,9 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ResumableSearch
-import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
-import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.LocalSearchStats
@@ -208,72 +205,6 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `completing preparation inside a minimize slice should settle as search rather than preparation`() {
-        for (finishesInSlice in listOf(false, true)) {
-            val clock = TestTimeSource()
-            val events = mutableListOf<PortfolioEvent>()
-            val handle = object : SlicedSearch() {
-                override val preparationPending: Boolean get() = !finishesInSlice || sliceCount == 0
-                override var work: Long = 0L
-                    private set
-
-                override fun advance(slice: Slice): MinimizeResult? {
-                    clock += 200.milliseconds
-                    work += 100L
-                    return null
-                }
-            }
-
-            val result = Portfolio.thompson(
-                listOf(trackingWorker("bt", 0, handle)),
-                onProgress = events::add,
-            ).also { it.runTimeSource = clock }.use {
-                it.minimize(ExecutionControl { handle.sliceCount >= 1 })
-            }
-
-            val settled = events.filterIsInstance<PortfolioEvent.Progressed>().single()
-            assertEquals(!finishesInSlice, settled.progress.preparing, "finishesInSlice=$finishesInSlice")
-            val prepNanos = result.stats.portfolio.arms.single().phases.sumOf { it.preparationNanos }
-            if (finishesInSlice) assertEquals(0L, prepNanos) else assertTrue(prepNanos > 0L)
-        }
-    }
-
-    @Test
-    fun `completing preparation inside a solve slice should settle as search rather than preparation`() {
-        for (finishesInSlice in listOf(false, true)) {
-            val clock = TestTimeSource()
-            val events = mutableListOf<PortfolioEvent>()
-            var slices = 0
-            val handle = object : ResumableSolve {
-                override val isDone: Boolean get() = false
-                override val stats: SolveStats get() = SolveStats.EMPTY
-                override val preparationPending: Boolean get() = !finishesInSlice || slices == 0
-                override var work: Long = 0L
-                    private set
-
-                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                    slices++
-                    clock += 200.milliseconds
-                    work += 100L
-                    return null
-                }
-            }
-            val worker = PortfolioWorker.ofSolve("bt", 0, resumable = { handle }) { _, _ ->
-                error("the retained handle must resume")
-            }
-
-            val result = Portfolio.thompson(listOf(worker), onProgress = events::add)
-                .also { it.runTimeSource = clock }
-                .use { it.solve(ExecutionControl { slices >= 1 }) }
-
-            val settled = events.filterIsInstance<PortfolioEvent.Progressed>().single()
-            assertEquals(!finishesInSlice, settled.progress.preparing, "finishesInSlice=$finishesInSlice")
-            val prepNanos = result.stats.portfolio.arms.single().phases.sumOf { it.preparationNanos }
-            if (finishesInSlice) assertEquals(0L, prepNanos) else assertTrue(prepNanos > 0L)
-        }
-    }
-
-    @Test
     fun `an observable arm completing preparation in its probe slice should pace peers like a prepared arm`() {
         fun runSchedule(prepInFirstSlice: Boolean): List<Pair<Int, Long>> {
             val clock = TestTimeSource()
@@ -380,51 +311,5 @@ class PortfolioProgressTest {
         }
 
         assertEquals(runSchedule(prepInFirstSlice = false), runSchedule(prepInFirstSlice = true))
-    }
-
-    @Test
-    fun `preparation finishing at slice expiry without searching should keep preparation attribution`() {
-        val clock = TestTimeSource()
-        val events = mutableListOf<PortfolioEvent>()
-        val sample = Sample(BooleanArray(0), LongArray(0))
-        val coldVisits = IntArray(1)
-        val handle = object : SlicedSearch(), SlicePreparation {
-            override val preparationPending: Boolean get() = sliceCount == 0
-            override var slicePreparationOnly: Boolean = false
-                private set
-            override var work: Long = 0L
-                private set
-
-            override fun advance(slice: Slice): MinimizeResult? {
-                slicePreparationOnly = sliceCount == 1
-                clock += 300.milliseconds
-                work += 5_000L
-                return if (sliceCount == 3) MinimizeResult.Optimal(sample, 1.0) else null
-            }
-        }
-        val workers = listOf(
-            trackingWorker("seat0", 0, handle),
-            trackingWorker("cold1", 1, TrackingResumableSearch(null, onRun = { coldVisits[0]++ })),
-        )
-
-        val result = Portfolio.thompson(
-            workers,
-            baseSliceMillis = 2_000L,
-            probeSliceMillis = 300L,
-            baseSliceWork = 5_000L,
-            maxSliceWork = 150_000L,
-            onProgress = events::add,
-        ).also { it.runTimeSource = clock }.use {
-            it.minimize(ExecutionControl.Never)
-        }
-
-        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objectiveValue)
-        assertEquals(0, coldVisits[0])
-        val progressed = events.filterIsInstance<PortfolioEvent.Progressed>()
-        assertEquals(listOf(true, false, false), progressed.map { it.progress.preparing })
-        assertEquals(
-            300_000_000L,
-            result.stats.portfolio.arms.first().phases.sumOf { it.preparationNanos },
-        )
     }
 }

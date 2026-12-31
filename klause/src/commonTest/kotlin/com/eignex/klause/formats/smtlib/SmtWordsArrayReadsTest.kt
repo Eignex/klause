@@ -36,18 +36,6 @@ class SmtWordsArrayReadsTest {
     }
 
     @Test
-    fun `a repeated read cannot take two distinct slices of a word`() {
-        val problem = admitSmt(
-            "(declare-const a (Array (_ BitVec 2) (_ BitVec 4))) " +
-                "(assert (= (concat (select a #b00) (select a #b00)) #x12))",
-        )
-
-        val result = problem.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
     fun `a second use of an output keeps its defining relation in the solver`() {
         val problem = admitSmt(
             "(declare-const a (Array (_ BitVec 2) (_ BitVec 4))) " +

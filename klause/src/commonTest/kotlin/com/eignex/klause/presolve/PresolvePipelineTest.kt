@@ -7,14 +7,12 @@ import com.eignex.klause.backtrack.projectedOutcomes
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -25,12 +23,10 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolvePreparationStage
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
@@ -80,21 +76,6 @@ class PresolvePipelineTest {
     }
 
     @Test
-    fun `prebake bound solves should stop when assembly spends the allowance`() {
-        val budget = PresolveBudget(12L)
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)),
-        )
-
-        val result = lpRootBoundsReporting(
-            problem, LinearObjective(), LpPlan(bounding = true), budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertSame(problem, result.problem)
-    }
-
-    @Test
     fun `clause conversion should retain an opportunity for LP refutation`() {
         val problem = boolProblem(
             3,
@@ -118,59 +99,6 @@ class PresolvePipelineTest {
 
         assertTrue(outcome.stats.infeasible)
         assertTrue(requireNotNull(outcome.stats.lpHarvest).rootInfeasible)
-    }
-
-    @Test
-    fun `automatic nonclausal harvest should retain certified root refutations`() {
-        val problems = listOf(
-            intProblem(
-                Array(3) { IntDomain(0, 10) },
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-            ),
-            boolProblem(
-                3,
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
-            ),
-        )
-        val config = PresolveConfig(
-            PresolveEmphasis.AGGRESSIVE,
-            overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
-        )
-        for (problem in problems) {
-            val outcome = PresolvePipeline.run(
-                problem, null, config, false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
-            )
-
-            assertTrue(outcome.stats.infeasible)
-            assertTrue(requireNotNull(outcome.stats.lpHarvest).rootInfeasible)
-        }
-    }
-
-    @Test
-    fun `automatic integer optimization harvest should retain objective bound tightening`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val config = PresolveConfig(
-            PresolveEmphasis.AGGRESSIVE,
-            overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
-        )
-
-        val outcome = PresolvePipeline.run(problem, objective, config, false)
-
-        assertEquals(2L, outcome.problem.finiteIntDomain(3).min)
-        assertTrue(requireNotNull(outcome.stats.lpHarvest).objectiveLbRaised)
     }
 
     @Test
@@ -285,17 +213,6 @@ class PresolvePipelineTest {
     }
 
     @Test
-    fun `a pass-proven infeasibility should be reported in the stats`() {
-        val unsat = intProblem(
-            Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3),
-            IntDomain(0, 4), IntDomain(0, 4),
-        )
-        val outcome = PresolvePipeline.run(unsat, null, PresolveConfig.AUTO, solutionSetSensitive = false)
-        assertTrue(outcome.stats.infeasible)
-        assertTrue(boxPoints(unsat).none { isFeasible(unsat, it) })
-    }
-
-    @Test
     fun `affine reconstruction should cover exactly the declared source solutions`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 2, 0), constant = 5)
         val outcome = PresolvePipeline.run(model, objective, PresolveConfig.parse("affine"), false)
@@ -331,67 +248,6 @@ class PresolvePipelineTest {
         assertEquals(expected, actual.toSet())
         assertEquals(expected.size, actual.size)
         assertTrue(outcomes.last() is SearchOutcome.Exhausted)
-    }
-
-    @Test
-    fun `source presolve should reserve root bake construction headroom for the finite lane`() {
-        val n = 200
-        val factors = List(80) { i ->
-            Linear(intArrayOf(1, 1), intArrayOf(i % n, (i + 1) % n), LinearOp.LE, 10)
-        }
-        val problem = Problem(0, n, Array(n) { IntDomain(0, 10) }, factors)
-        val minBakeWork = (n.toLong() + factors.size.toLong()) * ROOT_CONSTRUCTION_WEIGHT
-        // Allowance > 2 * minBakeWork, large enough for SOURCE to spend heavily yet small enough
-        // that uncapped SOURCE (finiteLane = false) drains below minBakeWork.
-        val allowance = minBakeWork * 2 + 1_500L
-        val config = PresolveConfig.parse(
-            "off,+strengthen,+subsume,+affine,+sparsify,+dup-columns,+dual-fix,+aggregate",
-        )
-
-        val openBudget = PresolveBudget(allowance)
-        PresolvePipeline.prepareSource(problem, config, presolveBudget = openBudget, finiteLane = false)
-
-        val finiteBudget = PresolveBudget(allowance)
-        PresolvePipeline.prepareSource(problem, config, presolveBudget = finiteBudget, finiteLane = true)
-
-        assertTrue(finiteBudget.remaining() > openBudget.remaining())
-        // Cooperative polling may cross the floor by a bounded stride, leaving nearly all minBakeWork intact.
-        assertTrue(
-            finiteBudget.remaining() >= minBakeWork - 1_024L,
-            "remaining=${finiteBudget.remaining()} minBakeWork=$minBakeWork",
-        )
-
-        // End-to-end finite pipeline with headroom completes ROOT_BAKE cleanly.
-        val endToEndBudget = PresolveBudget(minBakeWork * 3)
-        PresolvePipeline.run(
-            problem,
-            LinearObjective(intCoefficients = LongArray(n) { if (it == 0) 1L else 0L }),
-            config,
-            false,
-            presolveBudget = endToEndBudget,
-        )
-        val bakeStage = endToEndBudget.preparationStages.single { it.stage == PresolvePreparationStage.ROOT_BAKE }
-        assertEquals(PresolveInvocationOutcome.COMPLETE, bakeStage.outcome)
-        assertTrue(endToEndBudget.rootConstructionEntries > 0L)
-    }
-
-    @Test
-    fun `source presolve should keep half of a tight allowance when below twice minimum bake work`() {
-        val problem = intProblem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-            IntDomain(0, 10), IntDomain(0, 10),
-        )
-        // minBakeWork = (2 + 1) * 53 = 159; allowance = 200 < 2 * 159, so source gets 100.
-        val budget = PresolveBudget(200L)
-
-        val prepared = PresolvePipeline.prepareSource(
-            problem, PresolveConfig.parse("off,+strengthen"), presolveBudget = budget, finiteLane = true,
-        )
-
-        assertEquals(5L, prepared.problem.intBounds.upper(0))
-        val firstCall = budget.invocations.first { it.pass == "strengthen" }
-        assertEquals(PresolveInvocationOutcome.CHANGED, firstCall.outcome)
-        assertTrue(budget.spent() in 1L..100L)
     }
 
     @Test

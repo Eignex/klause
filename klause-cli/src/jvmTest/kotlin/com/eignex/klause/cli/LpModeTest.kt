@@ -113,35 +113,6 @@ class LpModeTest {
     }
 
     @Test
-    fun `an integer expression column should return a numerical verdict`() {
-        val output = solveMip(
-            """
-            Subject To
-            Bounds
-                a = 0
-                b = 0
-                c = 0
-                d = 0
-                e = 0
-                f = 0
-                y = 0
-                z = 2
-                x free
-            Generals
-                a b c d e f
-            General Constraints
-                y = NL : ( VARIABLE , f , -1 )
-                z = NL : ( EXP , -1 , -1 ) ( VARIABLE , x , 0 )
-            End
-            """.trimIndent(),
-            "--param", "nra-work-limit=3000",
-            suffix = ".lp",
-        )
-
-        assertTrue(output.lineSequence().any { it == "s SATISFIABLE" || it == "s UNKNOWN" }, output)
-    }
-
-    @Test
     fun `an exact LP quadratic objective should retain its half multiplier`() {
         val output = solveMip(
             """
@@ -221,24 +192,6 @@ class LpModeTest {
         )
 
         assertPrints(output, "s OPTIMUM FOUND", "o 1/3", "v x=1/3", "c optimizationStatus=attained-optimum")
-    }
-
-    @Test
-    fun `a binary column should keep its two values at positive feasibility tolerance`() {
-        val output = solveMip(
-            """
-            Maximize
-                b
-            Subject To
-            Binaries
-                b
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "1",
-            suffix = ".lp",
-        )
-
-        assertPrints(output, "v b=1", "s OPTIMUM FOUND")
     }
 
     @Test

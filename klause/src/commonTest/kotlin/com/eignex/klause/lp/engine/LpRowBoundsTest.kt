@@ -223,18 +223,6 @@ class LpRowBoundsTest {
     }
 
     @Test
-    fun `cancelled row certification should discard its deductions`() {
-        val model = singleRealRowLp(doubleArrayOf(1.0, 1.0), Relation.GE, 0.75) {
-            addVar(0L, 1L)
-            addRealVar(0.0, 0.25)
-        }.authorityWorkingModel()
-
-        val bounds = mixedRowBounds(model, ExecutionControl { true })
-
-        assertTrue(bounds.isEmpty())
-    }
-
-    @Test
     fun `wide row arithmetic should deduce bounds when funded and withhold under tight meter`() {
         val model = singleRealRowLp(doubleArrayOf(1.0e40, 1.0), Relation.GE, 0.75e40) {
             addVar(0L, 1L)

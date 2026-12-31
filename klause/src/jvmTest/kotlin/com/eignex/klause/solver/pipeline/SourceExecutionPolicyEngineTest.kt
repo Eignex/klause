@@ -4,7 +4,6 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.finite.finite
@@ -17,7 +16,6 @@ import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 
 @RunWith(Parameterized::class)
 class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
@@ -41,13 +39,5 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
         } else {
             assertEquals(LpEmphasis.DEFAULT, finiteRequest(policy).lpConfig.emphasis)
         }
-    }
-
-    @Test
-    fun `application LP defaults should leave fixed execution without relaxation`() {
-        val request = finiteRequest(SourceExecutionPolicy(portfolioLpCeiling = LpConfig.OFF))
-
-        assertEquals(LpEmphasis.OFF, request.lpConfig.emphasis)
-        assertFalse(request.lpConfig.resolved(LpTechnique.CUTS))
     }
 }

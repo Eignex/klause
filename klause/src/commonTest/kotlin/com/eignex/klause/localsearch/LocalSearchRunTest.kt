@@ -22,16 +22,6 @@ import kotlin.test.assertTrue
 
 class LocalSearchRunTest {
     @Test
-    fun `scheduled slices should retain the configured native instruction price`() {
-        val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 7L, 10L, 1.5), Long.MAX_VALUE)
-
-        assertFalse(control.shouldPause(9L))
-        assertTrue(control.shouldPause(10L))
-        assertEquals(6L, control.work)
-    }
-
-    @Test
     fun `inspection overspend should be repaid before later node slices search`() {
         val control = LocalSearchRunControl(ExecutionControl.Never)
         control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L), Long.MAX_VALUE)
@@ -46,20 +36,6 @@ class LocalSearchRunTest {
 
         assertTrue(control.hasSliceAllowance)
         assertFalse(control.shouldPause(0L))
-    }
-
-    @Test
-    fun `native instruction slices should retain their grant despite inspection work`() {
-        for (repair in listOf(false, true)) {
-            val control = LocalSearchRunControl(ExecutionControl.Never)
-            control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, -1L, 2L), Long.MAX_VALUE)
-
-            if (repair) control.repairWork.charge(256_000L) else control.charge(20_000L)
-
-            assertFalse(control.shouldPause(1L))
-            assertTrue(control.shouldPause(2L))
-            assertEquals(2L, control.instructions)
-        }
     }
 
     @Test

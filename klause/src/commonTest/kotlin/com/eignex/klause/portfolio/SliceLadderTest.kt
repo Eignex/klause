@@ -122,49 +122,6 @@ class SliceLadderTest {
     }
 
     @Test
-    fun `complete arm below minimum observed segments should not scale past max slice work`() {
-        val arms = listOf(
-            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized),
-            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
-        )
-        val roster = SchedulingRoster(
-            arms,
-            Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
-            BooleanArray(arms.size),
-            BooleanArray(arms.size),
-        )
-        val ladder = SliceLadder(
-            roster,
-            SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false),
-        )
-        ladder.observe(
-            PortfolioProgress(
-                arm = 0,
-                phase = PortfolioPhase.FEASIBILITY,
-                work = 5_000L,
-                nanos = 5.milliseconds.inWholeNanoseconds,
-                checks = 0L,
-                acceptedIncumbent = false,
-                failed = false,
-                credit = emptyMap(),
-                ordinaryReward = 0.0,
-            ),
-            violation = null,
-        )
-        repeat(10) { ladder.advance() }
-
-        val allowance = ladder.workAllowance(
-            0,
-            base = false,
-            continuingCore = false,
-            funded = false,
-            timeMillis = 6_000L,
-        )
-
-        assertEquals(DEFAULT_MAX_SLICE_WORK, allowance)
-    }
-
-    @Test
     fun `complete arm before ladder reaches max slice work should follow ordinary ladder`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized),

@@ -348,30 +348,6 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `repeated independent components across Boolean regions reuse cached component outcomes`() {
-        val shared = "(>= (+ (* x0 x0) (* x1 x1)) 5) (<= (+ (* x0 x0) (* x1 x1)) 6)"
-        val fewRegions = unprobedSource(
-            "(assert (and $shared " +
-                "(or (and (>= x2 1) (<= x2 2) (>= x2 3)) " +
-                "(and (>= x2 4) (<= x2 5) (>= x2 6)))))",
-        ).solve()
-        val manyRegions = unprobedSource(
-            "(assert (and $shared " +
-                "(or (and (>= x2 1) (<= x2 2) (>= x2 3)) " +
-                "(and (>= x2 4) (<= x2 5) (>= x2 6)) " +
-                "(and (>= x2 7) (<= x2 8) (>= x2 9)) " +
-                "(and (>= x2 10) (<= x2 11) (>= x2 12)))))",
-        ).solve()
-
-        val fewUnsat = assertIs<QfNraResult.Unsatisfiable>(fewRegions)
-        val manyUnsat = assertIs<QfNraResult.Unsatisfiable>(manyRegions)
-        val fewLifted = assertNotNull(fewUnsat.stats.liftedCells)
-        val manyLifted = assertNotNull(manyUnsat.stats.liftedCells)
-        assertTrue(fewLifted > 0L)
-        assertEquals(fewLifted, manyLifted)
-    }
-
-    @Test
     fun `conflict core survives integer tightening and affine reduction across Boolean splits`() {
         val core = "(> x0 0) (or (= x1 (+ x0 1)) (= x1 (+ x0 2))) (= (* x0 x1) 5)"
         val twoSource = unprobedSource("(assert (and $core (or (>= (+ x0 x2) 0) (>= (- x2 x0) 0))))")

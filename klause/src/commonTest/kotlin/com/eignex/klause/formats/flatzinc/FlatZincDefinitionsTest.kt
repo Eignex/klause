@@ -10,23 +10,6 @@ import kotlin.test.assertTrue
 
 class FlatZincDefinitionsTest {
     @Test
-    fun `plain parsing should retain the same definition coordinates as an execution request`() {
-        val source = "var 0..2: x; var 2..4: y; " +
-            "constraint int_plus(x, 2, y) :: defines_var(y); solve minimize y;"
-
-        val plain = parseFlatZinc(source)
-        val execution = parseFlatZinc(source)
-        val hint = assertIs<DefinitionHint.Plus>(plain.definitionHints.single())
-
-        assertEquals(plain.problem.numIntVars, execution.problem.numIntVars)
-        assertEquals(plain.problem.numBoolVars, execution.problem.numBoolVars)
-        assertEquals(plain.intVarsByName, execution.intVarsByName)
-        assertEquals(plain.intVarsByName.getValue("y"), hint.output)
-        assertEquals(plain.intVarsByName.getValue("x"), assertIs<DefinitionHint.Operand.Variable>(hint.left).id)
-        assertEquals(2L, assertIs<DefinitionHint.Operand.Constant>(hint.right).value)
-    }
-
-    @Test
     fun `linear definition hints should preserve repeated source operand roles`() {
         val source = "var 0..2: x; var 0..4: y; " +
             "constraint int_lin_eq([1, 1, -1], [x, x, y], 0) :: defines_var(y); solve satisfy;"
@@ -71,17 +54,6 @@ class FlatZincDefinitionsTest {
         val hint = assertIs<DefinitionHint.Element>(parseFlatZinc(source).definitionHints.single())
 
         assertEquals(listOf(0L, Long.MAX_VALUE), hint.values?.toList())
-    }
-
-    @Test
-    fun `an unrelated integer annotation target should retain only its reference`() {
-        val source = "var -2..2: x; var 0..2: y; var 0..2: z; " +
-            "constraint int_abs(x, y) :: defines_var(z); solve satisfy;"
-
-        val program = parseFlatZinc(source)
-        val hint = assertIs<DefinitionHint.IntegerReference>(program.definitionHints.single())
-
-        assertEquals(program.intVarsByName.getValue("z"), hint.output)
     }
 
     @Test

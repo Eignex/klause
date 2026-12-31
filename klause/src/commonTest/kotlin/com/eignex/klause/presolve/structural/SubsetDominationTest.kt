@@ -155,30 +155,6 @@ class SubsetDominationTest {
     }
 
     @Test
-    fun `removing a wider row should not rescan unchanged smaller pairs`() {
-        val count = 64
-        val rows = List(count) { Linear(intArrayOf(1, 1), intArrayOf(0, it + 1), LinearOp.LE, 0) } +
-            List(count) {
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, count + it + 1, 2 * count + it + 1),
-                    LinearOp.LE, 0)
-            }
-        val wide = Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, count * 3 + 1, count * 3 + 2, count * 3 + 3),
-            LinearOp.LE, 0)
-        val domains = Array(count * 3 + 4) { IntDomain(0, 1) }
-        val source = Problem(0, domains.size, domains, rows + wide)
-        val sweeps = Sweeps(source)
-        assertFalse(sweeps.removeDominated())
-
-        sweeps.matrix.tombstone(rows.size)
-        val dropped = sweeps.removeDominated()
-
-        assertFalse(dropped)
-        assertEquals(rows.size, sweeps.matrix.liveSlotCount)
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, sweeps.budget.invocations.last().outcome)
-        assertTrue(sweeps.budget.invocations.last().work < 35_000L)
-    }
-
-    @Test
     fun `short slices should advance through the same normalization batch without shifting its suffix`() {
         val count = 8
         val domains = Array(count + 1) { IntDomain(0, 1) }

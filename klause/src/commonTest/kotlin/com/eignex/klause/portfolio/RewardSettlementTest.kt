@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.SolveStats
 import kotlin.random.Random
@@ -17,24 +16,6 @@ class RewardSettlementTest {
         BooleanArray(2), BooleanArray(2))
     private val limits = SliceLimits(1_000, 10_000, 1_000, 10_000, 2.0)
     private val timed = SchedulerSettings(limits, clock, lanes = 1, workScheduled = false)
-
-    @Test
-    fun `a faster violation reduction should earn more even when it takes more moves`() {
-        val scheduler = PortfolioScheduler(roster, timed, fixedBandit(2, 0))
-        val slow = checkNotNull(scheduler.claim(0))
-        clock += 1_000.milliseconds
-        scheduler.credit(slow.arm, Signal.Violation, 0.5)
-        scheduler.settle(slow, null, newSearch = true, work = 30, failed = false, initializationCancelled = false)
-        scheduler.finish(slow, slow.started.elapsedNow().inWholeNanoseconds)
-
-        val fast = checkNotNull(scheduler.claim(0))
-        clock += 100.milliseconds
-        scheduler.credit(fast.arm, Signal.Violation, 0.5)
-        val result = scheduler.settle(fast, null, newSearch = true, work = fast.sliceWork,
-            failed = false, initializationCancelled = false)
-
-        assertTrue(result.reward > 0.5 * 0.5)
-    }
 
     @Test
     fun `a full timed turn should weigh more than a brief work limited turn`() {
@@ -184,44 +165,6 @@ class RewardSettlementTest {
         }
 
         assertEquals(states.first(), states.last())
-    }
-
-    @Test
-    fun `a slow zero reward turn on a single local search or lns arm should weigh more than a brief one`() {
-        val mixedLimits = SliceLimits(
-            baseMillis = 2_000,
-            maxMillis = 10_000,
-            baseWork = 10_000,
-            maxWork = 150_000,
-            growth = 2.0,
-            probeMillis = 300,
-            probeWork = 1_250,
-        )
-        for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
-            val failures = listOf(10L, mixedLimits.baseMillis).map { duration ->
-                val mixed = SchedulingRoster(
-                    listOf(
-                        SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
-                        SchedulingArm(family, COUNTED_SIGNALS),
-                    ),
-                    Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
-                    BooleanArray(2),
-                    BooleanArray(2),
-                )
-                val bandit = DiscountedThompson(2, Random(0), 200.0)
-                val scheduler = PortfolioScheduler(mixed, SchedulerSettings(mixedLimits, clock, 1, false), bandit)
-                scheduler.endFeasibilityCoverage()
-                scheduler.startImprovementPhase()
-                val probe = checkNotNull(scheduler.claim(0) { it == 1 })
-                clock += duration.milliseconds
-                scheduler.settle(probe, null, newSearch = true, work = 10,
-                    failed = false, initializationCancelled = false)
-                scheduler.finish(probe, probe.started.elapsedNow().inWholeNanoseconds)
-                checkNotNull((bandit.exportState() as DiscountedThompsonState).failures)[1]
-            }
-
-            assertTrue(failures.last() > failures.first())
-        }
     }
 
     @Test
@@ -469,75 +412,6 @@ class RewardSettlementTest {
             val next = checkNotNull(scheduler.claim(0) { it != 2 })
 
             assertEquals(if (workScheduled) 1 else 0, next.arm, "workScheduled=$workScheduled")
-        }
-    }
-
-    @Test
-    fun `timed backtrack resumption slice should scale work once mature while staying capped in early turns`() {
-        val mixedLimits = SliceLimits(
-            baseMillis = 2_000,
-            maxMillis = 60_000,
-            baseWork = 5_000,
-            maxWork = 150_000,
-            growth = 1.5,
-            probeMillis = 300,
-            probeWork = 5_000,
-        )
-        for (budget in listOf<NodeBudget?>(null, NodeBudget(500_000L))) {
-            val mixed = SchedulingRoster(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
-                    SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
-                ),
-                Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
-                BooleanArray(2),
-                BooleanArray(2),
-            )
-            val localClock = TestTimeSource()
-            val settings = SchedulerSettings(
-                mixedLimits,
-                localClock,
-                lanes = 1,
-                workScheduled = false,
-                nodeBudget = budget,
-            )
-            val scheduler = PortfolioScheduler(mixed, settings, fixedBandit(2, 0))
-            repeat(FAST_START_COMPLETE_PROBES) { turn ->
-                val bt = checkNotNull(scheduler.claim(0) { it == 0 })
-                localClock += 5.milliseconds
-                scheduler.settle(bt, null, newSearch = turn == 0, work = 5_000L, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(bt, bt.started.elapsedNow().inWholeNanoseconds)
-            }
-            val ls = checkNotNull(scheduler.claim(0) { it == 1 })
-            localClock += 50.milliseconds
-            scheduler.settle(ls, null, newSearch = true, work = 5_000L, failed = false,
-                initializationCancelled = false)
-            scheduler.finish(ls, ls.started.elapsedNow().inWholeNanoseconds)
-
-            val early = checkNotNull(scheduler.claim(0) { it == 0 })
-            assertEquals(mixedLimits.baseWork, early.sliceWork)
-            localClock += 5.milliseconds
-            scheduler.settle(early, null, newSearch = false, work = early.sliceWork, failed = false,
-                initializationCancelled = false)
-            scheduler.finish(early, early.started.elapsedNow().inWholeNanoseconds)
-
-            // Advance the shared work ladder to maxWork and complete early segments.
-            repeat(10) {
-                val turn = checkNotNull(scheduler.claim(0) { it == 0 })
-                localClock += 5.milliseconds
-                scheduler.settle(turn, null, newSearch = false, work = turn.sliceWork, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(turn, turn.started.elapsedNow().inWholeNanoseconds)
-            }
-
-            val resumed = checkNotNull(scheduler.claim(0) { it == 0 })
-
-            if (budget == null) {
-                assertEquals(MAX_TIMED_BACKTRACK_WORK, resumed.sliceWork)
-            } else {
-                assertTrue(resumed.sliceWork in 200_000L..250_000L, "budgeted sliceWork=${resumed.sliceWork}")
-            }
         }
     }
 

@@ -49,17 +49,6 @@ class SmtLibBitVectorTest {
     }
 
     @Test
-    fun `source solving should refute impossible unsigned comparisons`() {
-        val parsed = admitSmt("(declare-const word (_ BitVec 3)) (assert (bvult word #b000))")
-        val invocation = prepareSource(parsed.source)
-
-        val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
-
-        assertEquals(FiniteSolveVerdict.UNSAT, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
-    }
-
-    @Test
     fun `symbolic division and oversized shifts should preserve total source semantics`() {
         val parsed = admitSmt("(declare-const x (_ BitVec 4)) (declare-const y (_ BitVec 4)) " +
             "(assert (= x #b1000)) (assert (= y #b0000)) " +

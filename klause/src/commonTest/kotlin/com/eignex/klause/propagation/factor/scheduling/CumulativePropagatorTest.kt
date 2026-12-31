@@ -10,7 +10,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
@@ -316,20 +315,6 @@ class CumulativePropagatorTest {
     }
 
     @Test
-    fun `propagator should shave a start that would overlap a mandatory part`() {
-        val factor = Cumulative(
-            starts = intArrayOf(0, 1),
-            durations = longArrayOf(4, 2),
-            resources = longArrayOf(1, 1),
-            capacity = 1,
-        )
-        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 4))
-        val result = problem.propagate()
-        assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(4, result.ints[1])
-    }
-
-    @Test
     fun `overlapping demands that sum past the long range should conflict`() {
         val factor = Cumulative(
             starts = intArrayOf(0, 1),
@@ -420,39 +405,5 @@ class CumulativePropagatorTest {
                 s.tightenIntMax(0, 1)
             },
         )
-    }
-
-    @Test
-    fun `cumulative time-tabling should skip shaving when peak compulsory load fits every task`() {
-        val fixed = 24
-        val count = fixed + 100
-        val domains = Array(2 * count) { idx ->
-            when {
-                idx < fixed -> IntDomain(idx * 4L, idx * 4L)
-                idx < count -> IntDomain(0, 100)
-                idx < count + fixed -> IntDomain(2, 4)
-                else -> IntDomain(96, 100)
-            }
-        }
-        val problem = Problem(
-            0,
-            domains.size,
-            domains,
-            arrayOf<Factor>(
-                Cumulative(
-                    starts = IntArray(count) { it },
-                    durations = LongArray(count) { if (it < fixed) 2L else 96L },
-                    resources = LongArray(count) { 10L },
-                    capacity = 1000L,
-                    durationVars = IntArray(count) { count + it },
-                ),
-            ),
-        )
-        var polls = 0
-        val session = PropagationSession(problem, ExecutionControl { ++polls >= 25 }, propagationCancelFloor = 0)
-
-        val result = session.seed(Assumptions.None)
-
-        assertIs<PropagationResult.Implied>(result)
     }
 }

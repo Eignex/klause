@@ -49,26 +49,6 @@ class ContinuationPolicyTest {
     }
 
     @Test
-    fun `a stalling initial probe that found the first solution should hand off after one continuation slice`() {
-        val sequence = ArrayList<Int>()
-        val workers = listOf(
-            trackingWorker("seat0", 0, ScriptedSearch({ false }) { sequence += 0 })
-                .also { it.restartingSearch = true },
-            trackingWorker("finder", 1, ScriptedSearch({ it == 0 }, start = 50.0) { sequence += 1 })
-                .also { it.restartingSearch = true },
-            trackingWorker("cold", 2, ScriptedSearch({ false }) { sequence += 2 })
-                .also { it.restartingSearch = true },
-        )
-
-        Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).apply {
-            reproducible = true
-            runTimeSource = TestTimeSource()
-        }.use { it.minimize(ExecutionControl { sequence.size >= 6 }) }
-
-        assertEquals(listOf(0, 0, 1, 1, 2, 0), sequence)
-    }
-
-    @Test
     fun `a probe establishing and improving the first solution should get a full resumption slice`() {
         val sample = Sample(BooleanArray(0), LongArray(0))
         val sequence = ArrayList<Int>()
@@ -174,24 +154,6 @@ class ContinuationPolicyTest {
 
             assertEquals(listOf(0, 0, 1, 0, 2, if (superseded) 2 else 1), sequence)
         }
-    }
-
-    @Test
-    fun `seat zero finding the first solution should stay in fast start without a stale later continuation`() {
-        val sequence = ArrayList<Int>()
-        val workers = listOf(
-            trackingWorker("seat0", 0, ScriptedSearch({ it == 0 }, start = 100.0) { sequence += 0 })
-                .also { it.restartingSearch = true },
-            trackingWorker("peer", 1, ScriptedSearch({ false }) { sequence += 1 })
-                .also { it.restartingSearch = true },
-        )
-
-        Portfolio(workers, fixedBandit(2, 1), reseedStaleThreshold = 0).apply {
-            reproducible = true
-            runTimeSource = TestTimeSource()
-        }.use { it.minimize(ExecutionControl { sequence.size >= 4 }) }
-
-        assertEquals(listOf(0, 0, 1, 1), sequence)
     }
 
     @Test

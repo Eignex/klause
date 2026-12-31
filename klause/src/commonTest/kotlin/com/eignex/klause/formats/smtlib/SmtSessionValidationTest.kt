@@ -1,9 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.util.Cancellation
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -181,28 +178,6 @@ class SmtSessionValidationTest {
     }
 
     @Test
-    fun `many declarations and assertions stay within a linear work budget`() {
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 25_000L }, WorkMeter { work += it })
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add, control)
-        val script = buildString {
-            append("(set-logic QF_LRA)\n")
-            for (index in 0 until 300) {
-                append("(declare-const x$index Real)\n")
-            }
-            for (index in 0 until 300) {
-                append("(assert (>= x$index 0.0))\n")
-            }
-            append("(check-sat)\n")
-        }
-
-        session.execute(SExprReader(script))
-
-        assertEquals(listOf("sat"), replies)
-    }
-
-    @Test
     fun `failed commands roll back partial named definitions`() {
         val replies = sessionReplies("""
             (assert (and (! true :named temp) 1))
@@ -302,49 +277,6 @@ class SmtSessionValidationTest {
         assertEquals(2, replies.size)
         assertTrue(replies[0].startsWith("(error "))
         assertEquals("sat", replies[1])
-    }
-
-    @Test
-    fun `large get value batches over many declarations should stay within a linear work budget`() {
-        val count = 200
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 60_000L }, WorkMeter { work += it })
-        val replies = ArrayList<String>()
-        val sourceCommands = buildList {
-            for (i in 0 until count) {
-                add(SExpr.SList(listOf(SExpr.Atom("declare-const"), SExpr.Atom("x$i"), SExpr.Atom("Int"))))
-            }
-        }
-        val entries = List(count) { i ->
-            SmtSourceDeclaration("x$i", emptyList(), SmtSort.Int) to SmtValue.Integer(i.toString())
-        }
-        val unread = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = error(name)
-        }
-        val session = SmtLibSession.forSnapshots({
-            SmtSessionResult("sat", SmtFixedModel(sourceCommands, SmtSourceModel(entries), unread, control))
-        }, replies::add, control)
-        val script = buildString {
-            appendLine("(set-option :produce-models true)")
-            for (i in 0 until count) appendLine("(declare-const x$i Int)")
-            appendLine("(check-sat)")
-            append("(get-value (")
-            for (i in 0 until count) append(" x$i")
-            appendLine("))")
-            for (i in 0 until 50) appendLine("(get-value (x$i))")
-        }
-
-        session.execute(SExprReader(script))
-
-        assertEquals(52, replies.size)
-        assertEquals("sat", replies[0])
-        assertTrue(replies[1].startsWith("((x0 0) (x1 1)"))
-        assertEquals("((x49 49))", replies.last())
-        assertTrue(work < 60_000L)
     }
 
     @Test

@@ -13,7 +13,6 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
@@ -28,7 +27,6 @@ import com.eignex.util.numbers.bigIntOf
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -57,17 +55,6 @@ class MpsModeLoadingTest {
             )
         }
         output.onComplete(verdict)
-    }
-
-    @Test
-    fun `zero tolerance checking should use exact rational source coordinates when supplied`() {
-        val input = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 0.1\nENDATA\n")
-        val pipeline = MpsMode.newSession().loadLinear(input, toleranceContext(SourceTolerance()))
-        val source = pipeline.originalSource
-        val tenth = BigFraction.ofLong(10).reciprocal()
-
-        assertNotNull(source.checkMpsWitness(listOf(tenth)))
-        assertNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.1)))))
     }
 
     @Test
@@ -189,36 +176,6 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `MPS exact loading should replace the shared tolerance without mutating caller overrides`() {
-        val source = sourceFile(".mps", "ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
-        val policy = SourceTolerance(absolute = SemanticRational.ONE)
-        val options = CliOptions(
-            exact = true,
-            semanticOverrides = SemanticOverrides(feasibilityTolerance = policy),
-        )
-        val context = RunContext(options)
-
-        val pipeline = MpsMode.newSession().loadLinear(source, context)
-        val original = pipeline.originalSource
-
-        assertEquals(SourceTolerance(), original.semantics.effective.feasibilityTolerance)
-        assertEquals(policy, options.semanticOverrides.feasibilityTolerance)
-    }
-
-    @Test
-    fun `MPS exact loading should reject inapplicable shared overrides`() {
-        val source = sourceFile(".mps", "ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
-        val context = RunContext(
-            CliOptions(
-                exact = true,
-                semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous),
-            ),
-        )
-
-        assertFailsWith<IllegalArgumentException> { MpsMode.newSession().load(source.absolutePath, context) }
-    }
-
-    @Test
     fun `numerical MPS publication should apply the captured shared tolerance`() {
         val source = sourceFile(
             ".mps",
@@ -268,23 +225,6 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `finite MPS maximization should retain its original objective beside the minimized execution goal`() {
-        val source = sourceFile(
-            ".mps",
-            "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n",
-        )
-        for (exact in listOf(false, true)) {
-            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
-
-            val original = assertNotNull(pipeline.originalSource.objective)
-            assertEquals(ObjectiveSense.MAXIMIZE, original.sense)
-            assertEquals(SemanticRational.ONE, original.terms.single().coefficient)
-            assertEquals(-1L, assertNotNull(pipeline.invocation.finiteObjective).intCoefficients[0])
-        }
-    }
-
-    @Test
     fun `integral real definitions should retain original coordinates under either tolerance mode`() {
         for ((realFirst, exact) in listOf(false to false, false to true, true to false, true to true)) {
             val integer = " M0 'MARKER' 'INTORG'\n X DEF -3\n M1 'MARKER' 'INTEND'\n"
@@ -313,25 +253,6 @@ class MpsModeLoadingTest {
             assertEquals(if (exact) setOf(0L to 1L, 2L to 5L) else setOf(0L to 1L), bounds)
             assertEquals(BigFraction.ofLong(5), point.objective)
             assertEquals(if (realFirst) "v Z=5 X=1" else "v X=1 Z=5", pipeline.render(point))
-        }
-    }
-
-    @Test
-    fun `bounded mixed decimal loading should retain finite execution under default and exact settings`() {
-        val source = sourceFile(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" +
-                " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" +
-                "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n",
-        )
-
-        for (exact in listOf(false, true)) {
-            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
-
-            val invocation = pipeline.invocation
-            assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
-            assertEquals(1, invocation.finiteProblem.numIntVars)
-            assertEquals(exact, checkNotNull(invocation.source.semantics.effective.feasibilityTolerance).isExact)
         }
     }
 

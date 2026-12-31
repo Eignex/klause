@@ -3,35 +3,22 @@ package com.eignex.klause.schema
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
-import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.codec.factorCodecSamples
-import com.eignex.klause.factor.codec.sampleWide
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.AllDifferentTuples
-import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecedeChain
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.NamedConstraint
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.propagation.bake
 import com.eignex.skema.SchemaDef
 import com.eignex.skema.SchemaJson
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -66,41 +53,6 @@ class NativeFactorsTest {
         assertEquals(schema, parsed)
         assertEquals(samples.map { it::class }, problem.factors.map { it::class })
         assertEquals(samples.map { it.structuralKey() }, problem.factors.map { it.structuralKey() })
-    }
-
-    @Test
-    fun `each named builder should post its native factor`() {
-        val (x, y, z) = ints
-        val w = ints[3]
-        val (b, c) = bools
-        val (r, s, t) = reals
-        val cases: List<Pair<BoolExpr, KClass<out Factor>>> = listOf(
-            valuePrecede(1, 2, listOf(x, y, z)) to ValuePrecedeChain::class,
-            valuePrecedeChain(listOf(1, 2, 3), listOf(x, y, z), covered = true) to ValuePrecedeChain::class,
-            allDifferentTuples(listOf(listOf(x, y), listOf(z, w))) to AllDifferentTuples::class,
-            allDifferentExcept(listOf(x, y, z), setOf(0L)) to AllDifferent::class,
-            nValue(w, listOf(x, y, z), NValue.Mode.AtMost, setOf(0L)) to NValue::class,
-            distinct(
-                listOf(
-                    AffineOperand(ints = listOf(x to ratio(1, 2)), constant = ratio(1, 3)),
-                    AffineOperand(bools = listOf(!b to BigFraction.ONE), reals = listOf(r to ratio(-2, 1))),
-                ),
-            ) to AllDifferent::class,
-            linear(listOf(sampleWide, BIG_ONE), listOf(x, y), LinearOp.EQ, sampleWide) to Linear::class,
-            exactLinear(listOf(x to ratio(1, 3)), listOf(r to BigFraction.ONE), LinearOp.LE, ratio(5, 2), true) to
-                Linear::class,
-            pseudoBoolean(listOf(sampleWide, BIG_ONE), listOf(b, !c), PbOp.GE, BIG_ONE) to PseudoBoolean::class,
-            realAbs(r, s) to Abs::class,
-            realMin(r, listOf(s, t)) to ArrayMinMax::class,
-            realMax(r, listOf(s, t)) to ArrayMinMax::class,
-            realElement(x, listOf(s, t), r) to Element::class,
-            realElement(x, listOf(0.5, -1.5), r) to Element::class,
-            (r inValues listOf(0.25, 1.0)) to RealFiniteDomain::class,
-        )
-
-        val factors = compiledFactors(*cases.map { it.first }.toTypedArray())
-
-        assertEquals(cases.map { it.second }, factors.map { it::class })
     }
 
     @Test

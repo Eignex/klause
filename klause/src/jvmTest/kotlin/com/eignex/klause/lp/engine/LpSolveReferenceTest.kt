@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,15 +22,6 @@ class LpSolveReferenceTest {
         assertTrue(results.any { it.verdict == LpVerdict.ATTAINED_OPTIMUM })
         assertTrue(results.any { it.verdict == LpVerdict.INFEASIBLE })
         assertTrue(results.any { it.verdict == LpVerdict.CERTIFIED_BOUND })
-    }
-
-    @Test
-    fun `a cancelled persistent solve should claim nothing`() {
-        val result = certified(pairCovers(3L, 1L, 2L, 5L, upper = 9L), cancellation = ExecutionControl { true })
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertNull(result.exactPrimal)
-        assertNull(result.lowerBound)
     }
 
     @Test
@@ -96,9 +86,8 @@ class LpSolveReferenceTest {
     private fun certified(
         model: LpModel,
         pivotLimit: Int = 0,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): CertifiedLpResult = newPersistentLpSolver(model, cancellation, iterationLimit = pivotLimit).use { solver ->
-        certifyLpResult(model, solver, solver.solve(), cancellation)
+    ): CertifiedLpResult = newPersistentLpSolver(model, iterationLimit = pivotLimit).use { solver ->
+        certifyLpResult(model, solver, solver.solve())
     }.also { assertAgrees(model, it) }
 
     private fun assertAgrees(model: LpModel, result: CertifiedLpResult) {

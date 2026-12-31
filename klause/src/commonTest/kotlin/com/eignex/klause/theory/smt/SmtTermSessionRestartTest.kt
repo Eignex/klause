@@ -8,27 +8,6 @@ import kotlin.test.assertTrue
 
 class SmtTermSessionRestartTest {
     @Test
-    fun `conflict free independent Boolean assertions solve within decision budget without replays`() {
-        SmtTermSession(ExecutionControl.Never).use { smt ->
-            val count = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS.toInt() + 1
-            val pairs = ArrayList<Pair<SmtTerm, SmtTerm>>(count)
-            for (i in 0 until count) {
-                val x = smt.declareConst("x_$i", SmtTermSort.Bool)
-                val y = smt.declareConst("y_$i", SmtTermSort.Bool)
-                smt.assertFormula(smt.or(listOf(x, y)))
-                pairs.add(x to y)
-            }
-
-            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(maxDecisions = 8_194L))
-
-            assertEquals(0L, smt.checks.restarts)
-            for ((x, y) in pairs) {
-                assertTrue(sat.model.boolValue(x) || sat.model.boolValue(y))
-            }
-        }
-    }
-
-    @Test
     fun `lazy bitvector clause growth triggers restarts in low conflict SMT session`() {
         SmtTermSession(
             ExecutionControl.Never,

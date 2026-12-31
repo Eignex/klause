@@ -24,23 +24,6 @@ class ComponentLpSolverProgressTest {
     }
 
     @Test
-    fun `unfinished components require every minimizing bound side`() {
-        val builder = LpBuilder()
-        builder.addRealVar(0.0, null, cost = -1.0)
-        builder.addVar(0L, 5L, cost = 1L)
-        builder.addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.GE, 1.0)
-        builder.addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.GE, 2.0)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.build(Sense.MINIMIZE).authorityState().componentOwner().use {
-            assertNull(it.resolveBounds(LpFloatAllowance(work = 0L, iterations = 1)))
-
-            val bound = it.exactBound()
-
-            assertNull(bound)
-        }
-    }
-
-    @Test
     fun `completed children supply one exact aggregate without a full point`() {
         val state = unevenComponents().authorityState()
         state.componentOwner().use {

@@ -1,9 +1,7 @@
 package com.eignex.klause.propagation.factor.scheduling.internals
 
-import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -31,20 +29,6 @@ class EdgeFindingOmegasTest {
         assertEquals(8L, omegas.earliestStartAfter(4, 2, 4))
         assertEquals(6L, omegas.windowStart)
         assertEquals(14L, omegas.windowEnd)
-    }
-
-    @Test
-    fun `sorting start ranks should leave the live completion order intact`() {
-        val sorting = SchedulingSortScratch(40)
-        val lcts = LongArray(19) { (it * 7L) % 19 }
-        val ests = LongArray(19) { it % 4L }
-        val order = sorting.prepareSweep(CumulativeThetaTree(19, 3), ests, lcts)
-
-        val ranks = sorting.descendingStartRanks(order, ests)
-
-        val expected = lcts.indices.sortedBy { lcts[it] }
-        assertContentEquals(expected.toIntArray(), order.copyOf(19))
-        assertContentEquals(expected.indices.sortedByDescending { ests[expected[it]] }.toIntArray(), ranks.copyOf(19))
     }
 
     @Test

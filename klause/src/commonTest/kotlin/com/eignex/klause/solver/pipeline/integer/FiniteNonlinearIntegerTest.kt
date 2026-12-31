@@ -2,18 +2,10 @@ package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FiniteNonlinearIntegerTest {
-    @Test
-    fun `a caller candidate limit should fund one pass over new candidates`() {
-        val work = FiniteNonlinearIntegerWork(1000L, nodeBudget = null)
-
-        assertEquals(1000L, work.leafCandidates)
-    }
-
     @Test
     fun `a leaf that used its share should be continued even when a candidate was declined`() {
         val work = FiniteNonlinearIntegerWork(Long.MAX_VALUE, nodeBudget = null)

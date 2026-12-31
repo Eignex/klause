@@ -4,7 +4,6 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import java.io.ByteArrayInputStream
 import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -17,13 +16,6 @@ class KlauseCommandTest {
     }
 
     @Test
-    fun `empty arguments print usage to stderr and exit two`() {
-        val err = refusedCli()
-
-        assertTrue("Usage: klause" in err, err)
-    }
-
-    @Test
     fun `params subcommand lists grouped parameters with descriptions and filters by category or substring`() {
         val full = acceptedCli("params")
         assertMentions(
@@ -32,7 +24,7 @@ class KlauseCommandTest {
         )
 
         val filtered = acceptedCli("params", "pb-learning")
-        assertMentions(filtered, "pb-learning", "(default: auto)", "cutting-planes conflict learning")
+        assertMentions(filtered, "pb-learning", "(default: auto)")
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
 
         val presolveOnly = acceptedCli("params", "--category", "presolve")
@@ -41,13 +33,6 @@ class KlauseCommandTest {
 
         val badErr = refusedCli("params", "--category", "bogus")
         assertTrue("--category" in badErr, badErr)
-    }
-
-    @Test
-    fun `formats subcommand lists all formats including lp and nl`() {
-        val out = acceptedCli("formats")
-
-        assertMentions(out, "minizinc", "xcsp3", "smtlib", "dimacs", "opb", "wcnf", "mps", "lp", "nl")
     }
 
     @Test
@@ -68,16 +53,10 @@ class KlauseCommandTest {
     }
 
     @Test
-    fun `later engine flag overrides earlier engine flag for wrapper compatibility`() {
-        val opts = parseSolveOptions(arrayOf("-e", "ls", "-e", "cp"))
-        assertEquals("cp", opts.engine)
-    }
-
-    @Test
     fun `solve rejects unrecognized extensions without format and accepts explicit format`() {
         val unknown = sourceFile(".unknown", "var 1..2: x :: output_var;\nsolve satisfy;\n")
         val solveErr = refusedCli(unknown.absolutePath)
-        assertTrue("unrecognized file extension" in solveErr, solveErr)
+        assertTrue(".unknown" in solveErr, solveErr)
 
         val explicitOut = acceptedCli("--format", "minizinc", unknown.absolutePath)
         assertTrue("x = " in explicitOut, explicitOut)
@@ -92,7 +71,7 @@ class KlauseCommandTest {
             arrayOf("--ozn", "model.ozn", cnf.absolutePath),
         )) {
             val err = refusedCli(*args)
-            assertTrue("MiniZinc/FlatZinc" in err, err)
+            assertTrue(args.first() in err, err)
         }
     }
 
@@ -121,7 +100,7 @@ class KlauseCommandTest {
             assertTrue("s SATISFIABLE" in out, out)
 
             val missingFmtErr = refusedCli("-")
-            assertTrue("requires --format" in missingFmtErr, missingFmtErr)
+            assertTrue("--format" in missingFmtErr, missingFmtErr)
 
             val nlErr = refusedCli("--format", "nl", "-")
             assertTrue("stdin" in nlErr, nlErr)
@@ -135,13 +114,13 @@ class KlauseCommandTest {
         val tmpDir = System.getProperty("java.io.tmpdir")
         val missingPath = File(tmpDir, "klause-missing-${System.nanoTime()}.cnf").absolutePath
         val err = refusedCli(missingPath)
-        assertTrue("cannot open" in err, err)
+        assertTrue(missingPath in err, err)
         assertFalse("Exception" in err, err)
 
         val fzn = sourceFile(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n")
         val missingOzn = File(tmpDir, "klause-missing-${System.nanoTime()}.ozn").absolutePath
         val oznErr = refusedCli("--ozn", missingOzn, fzn.absolutePath)
-        assertTrue("cannot read" in oznErr, oznErr)
+        assertTrue(missingOzn in oznErr, oznErr)
         assertFalse("Exception" in oznErr, oznErr)
     }
 

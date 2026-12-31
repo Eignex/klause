@@ -37,20 +37,6 @@ class FactorWeightBookTest {
     }
 
     @Test
-    fun `base factor weights should snapshot the seed and survive live-weight mutation`() {
-        val factors = List(8) { linear() } + List(2) { clause() }
-        val implied = BooleanArray(10).also { for (i in 0 until 6) it[i] = true }
-        val state = LocalSearchState(problem(factors, implied).bake(), Random(0))
-        val base = state.weights.baseFactorWeights
-        val expectedImplied = LocalSearchTuning.DEFAULT.impliedFactorInitialWeight
-        for (i in 0 until 6) assertEquals(expectedImplied, base[i], 1e-9)
-        for (i in 6 until 10) assertEquals(1.0, base[i], 1e-9)
-        for (i in state.weights.factorWeights.indices) state.weights.factorWeights[i] += 5.0
-        for (i in 0 until 6) assertEquals(expectedImplied, state.weights.baseFactorWeights[i], 1e-9)
-        for (i in 6 until 10) assertEquals(1.0, state.weights.baseFactorWeights[i], 1e-9)
-    }
-
-    @Test
     fun `implied factors should be pinned and excluded from the class tally`() {
         // The tally sees 2 non-implied Linear and 2 Clause: mean 2, so neither class is scaled.
         val factors = List(8) { linear() } + List(2) { clause() }

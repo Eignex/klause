@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.boolProblem
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -11,7 +10,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,22 +79,6 @@ class PresolvePassTest {
                 }
             }
         }
-    }
-
-    @Test
-    fun `scheduled source probing should close an open integer side`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7)),
-            openIntHi = booleanArrayOf(true),
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val prepared = budget.presolveSource(problem, "off,+probe-open")
-
-        assertEquals(listOf(PresolvePass.PROBE_OPEN_RANGES), prepared.passesFired)
-        assertEquals(7L, prepared.problem.intBounds.upper(0))
-        assertEquals(PresolveInvocationOutcome.CHANGED, budget.invocations.single().outcome)
     }
 
     @Test

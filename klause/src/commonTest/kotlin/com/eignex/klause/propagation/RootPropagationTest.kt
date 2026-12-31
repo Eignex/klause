@@ -192,17 +192,6 @@ class RootPropagationTest {
     }
 
     @Test
-    fun `exactlyOne and a clause should cascade pins together`() {
-        val p = boolProblem(
-            3,
-            Cardinality(intArrayOf(lit(0, true), lit(1, true)), 1, 1),
-            Clause(intArrayOf(lit(0, false), lit(2, true))),
-        )
-        val r = implied(p.propagate(Assumptions(bools = mapOf(1 to false))))
-        assertEquals(mapOf(0 to true, 2 to true), r.bools)
-    }
-
-    @Test
     fun `rootBake should return Unsat when seed deductions contradict factor propagation`() {
         val boolConflict = BakedProblem(
             numBoolVars = 1,

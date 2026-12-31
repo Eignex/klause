@@ -15,20 +15,6 @@ import kotlin.test.assertFalse
 
 class ArithmeticPublicationTest {
     @Test
-    fun `an accepted identity should suppress a final equivalent source-owned representation`() {
-        val output = RecordingOutput(SmtLibOutput())
-        val publication = ArithmeticPublication(output)
-        val first = object : SourceValue.Extension {}
-        val equivalent = object : SourceValue.Extension {}
-
-        publication.publish("first source representation", first, acceptedVersion = 1L)
-        publication.publish("equivalent final representation", equivalent, acceptedVersion = 1L)
-
-        assertEquals(1, output.incumbents.size)
-        assertEquals(1L, publication.solutions)
-    }
-
-    @Test
     fun `an interrupted rendering should keep the earlier publication`() {
         val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)

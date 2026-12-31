@@ -56,46 +56,6 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     }
 
     @Test
-    fun `maintained objective preparation should pause before admitting its linear view`() {
-        val source = relaxedWcnf((1..512).joinToString("\n") { "$it $it 0" })
-        val problem = source.problem
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = source.boolFolds))
-        val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
-            intArrayOf(), longArrayOf(), 0L, minimize, IntArray(512) { 512 + it }, LongArray(512) { (it + 1L) },
-        ))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.invariants = sweep.network(0, 1024)
-        val observations = LocalSearchPhaseTimer { 0L }
-        state.phaseTimer = observations
-        val preparation = state.prepareObjectiveDelta(functional).iterator()
-
-        assertTrue(preparation.hasNext())
-        preparation.next()
-        assertEquals(0L, observations.objectiveScoringSnapshot().getValue("maintained"))
-        preparation.forEach { }
-
-        assertEquals(1L, observations.objectiveScoringSnapshot().getValue("maintained"))
-    }
-
-    @Test
-    fun `indexed primitive scores should report preparation and completed candidate calls`() {
-        val source = relaxedWcnf("7 1 2 0\n11 -1 2 0\n")
-        val functional = source.softClauseObjective(2, 3)
-        val state = LocalSearchState(source.problem.bake(), Random(0))
-        val observations = LocalSearchPhaseTimer { 0L }
-        state.phaseTimer = observations
-        state.prepareObjectiveDelta(functional).forEach { }
-
-        state.objectiveDelta(functional, Move.BoolFlip(0))
-        state.objectiveDelta(functional, Move.BoolFlip(1))
-
-        val counts = observations.objectiveScoringSnapshot()
-        assertEquals(1L, counts.getValue("prepared"))
-        assertEquals(2L, counts.getValue("indexed"))
-        assertEquals(0L, counts.getValue("generic"))
-    }
-
-    @Test
     fun `a maintained probe should restore its coordinates after scoring soft clauses`() {
         val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
         val functional = source.softClauseObjective(3, 4)

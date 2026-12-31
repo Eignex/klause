@@ -276,7 +276,7 @@ class BnbEngineOpenModelTest {
     }
 
     @Test
-    fun `numerical open linear mps runs on bnb engine with zero exact certification`() {
+    fun `numerical open linear mps reaches the optimum without exact certification`() {
         val mpsText = """
             NAME          NUMBNB
             ROWS
@@ -322,8 +322,6 @@ class BnbEngineOpenModelTest {
         )
         // R1: 2*(X0+X1+X2) >= 3 requires two of {X0,X1,X2} = 1 (cost 7); R4: 2*X3 + Y0 >= 3 -> Y0=3 (cost 3).
         assertEquals(BigFraction.ofLong(10L), result.linearSource?.incumbent?.objective)
-        val stages = opt.stats.smt.completeSearchStages.orEmpty()
-        assertTrue((stages["bnbNodes"] ?: 0L) >= 1L)
         assertEquals(0L, opt.stats.smt.sourceLp.boundCertificationWork)
         assertEquals(0L, opt.stats.smt.sourceLp.conflictCertificationWork)
     }

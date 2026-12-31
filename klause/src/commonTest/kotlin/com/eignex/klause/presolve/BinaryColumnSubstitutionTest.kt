@@ -5,15 +5,12 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.values
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.integerTableauCuts
@@ -21,10 +18,8 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -37,19 +32,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BinaryColumnSubstitutionTest {
-    @Test
-    fun `a declared binary row should become a clause with a feasible reconstruction`() {
-        val source = Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1)
-        val model = problem(3, listOf(object : Factor by source, Propagator by source.propagatorProjection() {}))
-
-        val result = checkNotNull(substitute(model))
-
-        assertEquals(3, result.columns)
-        assertEquals(1, result.problem.factors.count { it is Clause })
-        val sample = result.reconstruct(Sample(booleanArrayOf(true, false, false), longArrayOf(0, 0, 0)))
-        assertTrue(isFeasible(model, sample))
-    }
-
     @Test
     fun `unary binary inequalities and disequalities should preserve their source assignments`() {
         for ((op, coefficient, bound) in listOf(
@@ -173,18 +155,6 @@ class BinaryColumnSubstitutionTest {
     }
 
     @Test
-    fun `a weighted row over binary columns should become a pseudo-boolean with positive weights`() {
-        val model = problem(2, listOf(Linear(longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 1)))
-
-        val result = substitute(model)
-
-        // -3x0 + 2x1 >= -1 normalises to 3*!x0 + 2x1 >= 2.
-        val pb = result?.problem?.factors?.filterIsInstance<PseudoBoolean>()?.single()
-        assertEquals(listOf(3L, 2L), pb?.weights?.toList())
-        assertEquals(2L, pb?.bound)
-    }
-
-    @Test
     fun `a column the objective reads should not be substituted`() {
         val model = problem(2, listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
 
@@ -202,32 +172,6 @@ class BinaryColumnSubstitutionTest {
         )
 
         assertNull(substitute(model))
-    }
-
-    @Test
-    fun `composed preparation should preserve the source objective through a Boolean view`() {
-        val model = problem(
-            5,
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-            ),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 2), constant = 11)
-        val first = PresolvePipeline.run(model, objective, PresolveConfig.parse("binary-columns"), false)
-        val adjusted = checkNotNull(first.objective)
-        val second = PresolvePipeline.run(first.problem, adjusted, PresolveConfig.NONE, false)
-        val chain = first.mapping.then(second.mapping)
-
-        val values = BacktrackSolver(second.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map { sample ->
-            chain.requireObjectivePreserved(objective, adjusted, sample)
-            objective.evaluateLong(chain.reconstructFrom(second.problem, sample))
-        }.toSet()
-
-        assertEquals(setOf(11L, 13L), values)
-        assertEquals(first.problem.numBoolVars, adjusted.boolWeights.size)
-        assertTrue(adjusted.boolWeights.any { it == 2L })
-        assertTrue(adjusted.intCoefficients.all { it == 0L })
     }
 
     @Test

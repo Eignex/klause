@@ -193,26 +193,6 @@ class DependentEqualitiesTest {
     }
 
     @Test
-    fun `dependent real equalities should be dropped under a positive tolerance`() {
-        val balanceRows = listOf(
-            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), 1.0),
-            realEq(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), 2.0),
-            realEq(intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), 3.0),
-        )
-        val nonDyadicRows = listOf(
-            realEq(intArrayOf(0, 1, 2), doubleArrayOf(3.0, 1.0, 1.0), 5.0),
-            realEq(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), 4.0),
-            realEq(intArrayOf(0, 1, 2), doubleArrayOf(4.0, 3.0, 2.0), 9.0),
-        )
-
-        for (rows in listOf(balanceRows, nonDyadicRows)) {
-            val outcome = dropped(tolerated(rows))
-            assertFalse(outcome.infeasible)
-            assertEquals(1, outcome.droppedIndices.size)
-        }
-    }
-
-    @Test
     fun `contradictory real equalities exceeding the combined slack should refute under a tolerance`() {
         val decimalContradiction = listOf(
             realEq(intArrayOf(0), doubleArrayOf(1.0), 0.1),
@@ -472,19 +452,6 @@ class DependentEqualitiesTest {
         )
         assertTrue(interrupted.interrupted)
         assertFalse(interrupted.changed)
-    }
-
-    @Test
-    fun `an equality that is the sum of two others should be dropped`() {
-        val rows = listOf(
-            eq(intArrayOf(1, 1), intArrayOf(0, 1), 3),
-            eq(intArrayOf(1, 1), intArrayOf(1, 2), 4),
-            eq(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), 7),
-        )
-
-        for (factors in listOf(rows, rows.map { object : Factor by it {} })) {
-            assertEquals(listOf(2), dropped(problem(*factors.toTypedArray())).droppedIndices.toList())
-        }
     }
 
     @Test

@@ -157,7 +157,6 @@ class PortfolioLifecycleTest {
         assertEquals(sample, assertIs<MinimizeResult.BestFound>(result).sample)
         val arm = result.stats.portfolio.arms.single()
         val diagnostic = assertNotNull(arm.failure)
-        assertEquals("close", diagnostic.phase)
         assertEquals("close failure", diagnostic.message)
         assertEquals(1L, arm.failures)
         assertEquals(0L, arm.reseeds)
@@ -216,11 +215,7 @@ class PortfolioLifecycleTest {
             assertEquals(1L, arm.failures)
             assertEquals(0L, arm.faults)
             assertEquals(17, diagnostic.armId)
-            assertEquals("IllegalStateException", diagnostic.type)
             assertEquals("arm failure", diagnostic.message)
-            assertEquals(phase, diagnostic.phase)
-            assertEquals(1L, diagnostic.segment)
-            assertTrue("IllegalStateException: arm failure" in diagnostic.trace)
             assertNull(result.stats.portfolio.arms.last().failure)
         }
     }

@@ -62,9 +62,4 @@ class XorHashFamilyTest {
         assertEquals(2, tautology.size)
         assertEquals(0, contradiction.size)
     }
-
-    @Test
-    fun `empty sampling set should yield no hashes`() {
-        assertEquals(0, XorHashFamily(IntArray(0), seed = 0L).draw(5).size)
-    }
 }

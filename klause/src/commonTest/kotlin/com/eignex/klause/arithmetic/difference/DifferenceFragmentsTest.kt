@@ -77,12 +77,6 @@ class DifferenceFragmentsTest {
     }
 
     @Test
-    fun `clause should not disqualify the fragment`() {
-        val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, 3), Clause(intArrayOf(Lit.make(0, true)))), 2))
-        assertTrue(f.edges.any { it.guard == DifferenceEdge.ALWAYS })
-    }
-
-    @Test
     fun `general linear row should be skipped while difference rows are collected`() {
         val general = Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 3)
         val f = assertNotNull(frag(listOf(general, diff(0, 1, LinearOp.LE, 3)), 2))

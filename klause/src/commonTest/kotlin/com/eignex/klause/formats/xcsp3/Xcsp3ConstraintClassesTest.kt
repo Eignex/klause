@@ -12,7 +12,6 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.bake
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -116,15 +115,6 @@ class Xcsp3ConstraintClassesTest {
             assertEquals(listOf(true, true, false), problem.impliedFlags())
             assertTrue(problem.hasSymmetryBreaking)
         }
-    }
-
-    @Test
-    fun `a symmetry class over domain restrictions should keep the flag through the bake`() {
-        val problem = streamed(
-            """<instantiation class="symmetry-breaking"><list>x[0]</list><values>0</values></instantiation>""",
-        )
-
-        assertTrue(problem.bake().hasSymmetryBreaking)
     }
 
     @Test

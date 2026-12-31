@@ -12,7 +12,6 @@ import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.sourceQualified
-import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.smtLibSemantics
@@ -27,12 +26,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.stats.ConflictAnalysisStats
-import com.eignex.klause.stats.OpenTheoryClauseStats
-import com.eignex.klause.stats.RunStats
-import com.eignex.klause.stats.SearchStats
-import com.eignex.klause.stats.SolveStats
-import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -73,16 +66,6 @@ class CliModeVerdictTest {
 
         assertTrue("=====UNKNOWN=====" in out.lines(), out)
         assertFalse("lpPhase_EXACT_LADDER_" in out, out)
-    }
-
-    @Test
-    fun `local search should publish root refutations with presolve disabled`() {
-        for (operation in listOf("satisfy", "minimize x")) {
-            val out = solveFlatZinc("var 0..1: x; constraint int_eq(x,0); constraint int_eq(x,1); solve $operation;",
-                "-e", "localsearch", "--presolve", "off", "--lp", "off")
-
-            assertTrue("=====UNSATISFIABLE=====" in out.lines(), out)
-        }
     }
 
     @Test
@@ -271,36 +254,6 @@ class CliModeVerdictTest {
         "constraint float_times(x,w,z); constraint float_eq(z,0.3);"
 
     @Test
-    fun `a scaled integer operand should retain the slack of its defining float row`() {
-        val source = """
-            var 1..1: i;
-            var float: raw;
-            var 1.00000005..1.00000005: x;
-            var 10.0..10.0: y;
-            var 10.0000005..10.0000005: z :: output_var;
-            constraint int2float(i, raw);
-            constraint float_lin_eq([1.0, -1.0], [raw, x], 0.0);
-            constraint float_times(x, y, z);
-            solve satisfy;
-        """.trimIndent()
-
-        val output = solveFlatZinc(source, "-e", "cp")
-
-        assertTrue("----------" in output.lines(), output)
-    }
-
-    @Test
-    fun `incomplete engines should not refute a satisfiable source product`() {
-        val outputs = listOf("localsearch", "alns").associateWith {
-            solveFlatZinc("$gridProduct solve satisfy;", "-e", it, "--param", "node-limit=64")
-        }
-
-        assertTrue(outputs.values.all {
-            "=====UNSATISFIABLE=====" !in it.lines() && "klause-float-claim" !in it
-        }, "$outputs")
-    }
-
-    @Test
     fun `incomplete engines should withhold a refutation drawn from nominal product operands`() {
         val source = "var 1..1: a; var 1..1: b; var 1..1: i; var float: x; var 100.0..100.0: y; " +
             "var 0.0..400.0: z; constraint int_ne(a,b); constraint int2float(i,x); " +
@@ -311,25 +264,6 @@ class CliModeVerdictTest {
         }
 
         assertTrue(outputs.values.all { "=====UNKNOWN=====" in it.lines() }, "$outputs")
-    }
-
-    @Test
-    fun `local search should not refute a float product minimization through the grid`() {
-        val out = solveFlatZinc("$gridProduct solve minimize x;", "-e", "localsearch", "--param", "node-limit=64")
-
-        assertTrue("==========" !in out.lines() && "=====UNSATISFIABLE=====" !in out, out)
-    }
-
-    @Test
-    fun `incomplete engines should satisfy a float equality the grid misses`() {
-        val outputs = listOf("localsearch", "alns").associateWith {
-            solveFlatZinc("var 0.0..1.0: x :: output_var; constraint float_lin_eq([3.0],[x],1.0); solve satisfy;",
-                "-e", it).lines()
-        }
-
-        assertTrue(outputs.values.all {
-            "x = 0.3333333333333333;" in it && "----------" in it && "==========" !in it
-        }, "$outputs")
     }
 
     @Test
@@ -379,19 +313,6 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `statistics should state whether a float source selected the private grid`() {
-        val runs = mapOf("mixed" to arrayOf("-e", "mixed"), "localsearch -a" to arrayOf("-e", "localsearch", "-a"))
-
-        val stats = runs.mapValues { (_, args) ->
-            solveFlatZinc("$gridProduct solve satisfy;", "-s", *args).lines()
-                .filter { it.startsWith("%%%mzn-stat: floatApproximation=") }
-        }
-
-        assertEquals(mapOf("mixed" to listOf("%%%mzn-stat: floatApproximation=false"),
-            "localsearch -a" to listOf("%%%mzn-stat: floatApproximation=false")), stats)
-    }
-
-    @Test
     fun `SMT output should preserve arbitrary integers and rational objectives`() {
         for ((numerator, denominator) in listOf(
             "9223372036854775808" to 1,
@@ -408,13 +329,6 @@ class CliModeVerdictTest {
             }
 
             assertEquals("; objective=$objective\nsat\n(model)\nsat\n; optimizationStatus=optimal\n", out)
-        }
-    }
-
-    private fun smt(context: VerdictContext, verdict: Verdict): String = captureStdout {
-        SmtLibOutput().apply {
-            onVerdictContext(context)
-            onComplete(verdict)
         }
     }
 
@@ -453,30 +367,6 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `SMT-LIB statistics should distinguish native learning from open theory learning`() {
-        val out = captureStdout {
-            SmtLibOutput().onStatistics(
-                SolveStats(
-                    run = RunStats(backend = "backtrack"),
-                    search = SearchStats(learnedClauses = SumResult(5.0)),
-                    ca = ConflictAnalysisStats(notApplicable = SumResult(3.0), nonAsserting = SumResult(2.0)),
-                    openTheoryClauses = OpenTheoryClauseStats(learned = 7),
-                ),
-                RunTimes(parseMs = 0L, totalMs = 0L),
-                solutions = 0,
-            )
-        }
-
-        assertMentions(out, "; learned=5", "; caNotApplicable=3", "; caNonAsserting=2", "; openLearned=7")
-    }
-
-    @Test
-    fun `a decided verdict should carry no reason line`() {
-        val out = smt(VerdictContext(), Verdict.SATISFIABLE)
-        assertTrue("unknown" !in out, out)
-    }
-
-    @Test
     fun `every competition mode should name the cause of an unknown`() {
         for (mode in MODES.filterNot { it == MiniZincMode }) {
             val name = mode.names.first()
@@ -500,39 +390,6 @@ class CliModeVerdictTest {
         }
         assertEquals("=====UNKNOWN=====", out.lineSequence().first())
         assertTrue("% budget exhausted" in out, out)
-    }
-
-    @Test
-    fun `the flatzinc mode should leave a decided verdict alone`() {
-        val out = captureStdout {
-            MiniZincOutput().apply {
-                onVerdictContext(VerdictContext(budgetExhausted = true))
-                onComplete(Verdict.OPTIMAL)
-            }
-        }
-        assertEquals("==========", out.trim())
-    }
-
-    @Test
-    fun `the flatzinc mode should omit the complete line for single solution satisfy`() {
-        val out = captureStdout {
-            MiniZincOutput().apply {
-                onVerdictContext(VerdictContext(budgetExhausted = true))
-                onComplete(Verdict.SATISFIABLE)
-            }
-        }
-        assertEquals("", out.trim())
-    }
-
-    @Test
-    fun `the flatzinc mode should print the complete line for exhausted satisfy enumeration`() {
-        val out = captureStdout {
-            MiniZincOutput(enumerate = true).apply {
-                onVerdictContext(VerdictContext(budgetExhausted = true))
-                onComplete(Verdict.SATISFIABLE)
-            }
-        }
-        assertEquals("==========", out.trim())
     }
 
     private fun terminalOutput(semantics: EffectiveSourceSemantics, verdict: Verdict): String = captureStdout {

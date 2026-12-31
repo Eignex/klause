@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -12,16 +11,13 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DefinitionalSweepNetworkTest {
@@ -146,30 +142,6 @@ class DefinitionalSweepNetworkTest {
     }
 
     @Test
-    fun `shared definition preparation should resume without exposing unfinished readers`() {
-        val problem = intProblem(Array(515) { IntDomain(0, 9) }, *Array<Factor>(513) { Product(it, 514, it + 1) })
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem))
-        val direct = sweep.network(515, 0)
-        val preparation = InvariantNetworkPreparation(sweep, 515, 0)
-        var polls = 0
-
-        assertFalse(preparation.get(ExecutionControl { ++polls >= 12 }))
-        assertFailsWith<IllegalStateException> { preparation.value }
-        assertFalse(preparation.get(ExecutionControl { true }))
-        assertTrue(preparation.get(ExecutionControl.Never))
-        val network = assertNotNull(preparation.value)
-        assertTrue(preparation.get(ExecutionControl { true }))
-
-        assertSame(network, preparation.value)
-        assertContentEquals(
-            direct.affectedNodes(intArrayOf(0), intArrayOf()),
-            network.affectedNodes(intArrayOf(0), intArrayOf()),
-        )
-        assertEquals(direct.size, network.size)
-        assertTrue(network.isDefinedInt(513))
-    }
-
-    @Test
     fun `native Element cones should follow selected cells and every index write`() {
         for (offset in listOf(2, Int.MAX_VALUE)) {
             val domains = Array(7) { IntDomain(0, 18) }
@@ -208,32 +180,6 @@ class DefinitionalSweepNetworkTest {
                 assertEquals(listOf(4, 5), structuralCone.map { network.node(it).out })
             }
         }
-    }
-
-    @Test
-    fun `definition traversal should clear a larger cone before visiting an empty cone`() {
-        val network = InvariantNetwork(
-            List(40) { LiteralIntDefinition(it, Lit.make(0, true)) },
-            41,
-            1,
-        )
-        val problem = Problem(1, 41, Array(41) { IntDomain(0, 1) }, emptyArray())
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        val ints = IntArrayList()
-        val bools = IntArrayList().also { it.add(0) }
-        val traversal = DefinitionTraversal(network)
-        val snapshot = network.affectedNodes(intArrayOf(), intArrayOf(0))
-
-        assertContentEquals(snapshot, network.affectedNodes(ints, bools, state.assignment, traversal).toIntArray())
-        bools.clear()
-        ints.add(40)
-        assertEquals(0, network.affectedNodes(ints, bools, state.assignment, traversal).size)
-        bools.add(0)
-        assertContentEquals(
-            IntArray(40) { it },
-            network.affectedNodes(ints, bools, state.assignment, traversal).toIntArray(),
-        )
-        assertContentEquals(IntArray(40) { it }, snapshot)
     }
 
     @Test

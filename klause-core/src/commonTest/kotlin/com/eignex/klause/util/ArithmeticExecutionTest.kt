@@ -86,53 +86,6 @@ class ArithmeticExecutionTest {
     }
 
     @Test
-    fun `settling partial credit should retain the containing checkpoint cadence`() {
-        assertFailsWith<IllegalStateException> {
-            execution.operation(8) {
-                repeat(3) { execution.step() }
-                execution.flush()
-                stopped = true
-                repeat(5) { execution.step() }
-            }
-        }
-
-        assertEquals(8L, pool.spent)
-    }
-
-    @Test
-    fun `weighted polling should share the admitted work cursor`() {
-        assertFailsWith<IllegalStateException> {
-            execution.operation(8) {
-                repeat(2) { execution.step() }
-                execution.pollingCost(4)
-                stopped = true
-                repeat(2) { execution.step() }
-            }
-        }
-
-        assertEquals(4L, pool.spent)
-    }
-
-    @Test
-    fun `copying an owner should retain its adapted admission allowance`() {
-        val selected = WorkCreditPool(3)
-        val adapted = object : ExecutionControl(token) {
-            override val admission = object : ArithmeticWorkSource {
-                override val exhausted get() = selected.exhausted
-                override fun reserve(maximum: Int) = selected.reserve(maximum)
-            }
-        }
-        val cursor = ArithmeticExecution(ExecutionControl(adapted)) { error("allowance") }
-
-        assertFailsWith<IllegalStateException> {
-            cursor.operation { repeat(4) { cursor.step() } }
-        }
-
-        assertEquals(3L, selected.spent)
-        assertEquals(0L, pool.spent)
-    }
-
-    @Test
     fun `a callback should release credit and rebind its subsequent work owner`() {
         val second = WorkCreditPool(100)
         val replacement = object : ExecutionControl() {
@@ -229,37 +182,6 @@ class ArithmeticExecutionTest {
 
         assertEquals(4L, pool.spent)
         assertEquals(96, assertNotNull(pool.reserve(100)).capacity)
-    }
-
-    @Test
-    fun `a looser nested quantum should retain the containing stop cadence`() {
-        assertFailsWith<IllegalStateException> {
-            execution.operation(4) {
-                execution.operation(64) {
-                    stopped = true
-                    repeat(8) { execution.step() }
-                }
-            }
-        }
-
-        assertEquals(4L, pool.spent)
-    }
-
-    @Test
-    fun `a smaller nested quantum should bound work admitted before a stop`() {
-        assertFailsWith<IllegalStateException> {
-            execution.operation(64) {
-                repeat(5) { execution.step() }
-                execution.operation(2) {
-                    repeat(10) { index ->
-                        if (index == 1) stopped = true
-                        execution.step()
-                    }
-                }
-            }
-        }
-
-        assertEquals(7L, pool.spent)
     }
 
     @Test

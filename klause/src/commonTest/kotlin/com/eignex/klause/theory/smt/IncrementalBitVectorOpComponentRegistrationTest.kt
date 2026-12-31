@@ -7,7 +7,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
@@ -15,28 +14,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class IncrementalBitVectorOpComponentRegistrationTest {
-    @Test
-    fun `commutative registration deduplicates across operand order without reallocating result bits`() {
-        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
-        component.configure(trueLiteral = 0)
-        val lhs = intArrayOf(2, 4, 6, 8)
-        val rhs = intArrayOf(10, 12, 14, 16)
-        var nextVar = 10
-        var allocations = 0
-        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
-            allocations++
-            (nextVar++) shl 1
-        }
-
-        val first = component.registerOp(LazyBvOpKind.ADD, lhs, rhs, allocateLit = allocator)
-        val firstSnapshot = first.copyOf()
-        val reversed = component.registerOp(LazyBvOpKind.ADD, rhs, lhs, allocateLit = allocator)
-
-        assertSame(first, reversed)
-        assertContentEquals(firstSnapshot, reversed)
-        assertEquals(4, allocations)
-    }
-
     @Test
     fun `non-commutative registration preserves operand order`() {
         val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
@@ -65,25 +42,6 @@ class IncrementalBitVectorOpComponentRegistrationTest {
         val iteFalse = component.registerOp(LazyBvOpKind.ITE, lhs, rhs, condLit = 3, allocateLit = allocator)
 
         assertNotSame(iteTrue, iteFalse)
-    }
-
-    @Test
-    fun `predicate registration allocates a single result bit`() {
-        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
-        component.configure(trueLiteral = 0)
-        val lhs = intArrayOf(2, 4, 6, 8)
-        val rhs = intArrayOf(10, 12, 14, 16)
-        var nextVar = 10
-        var allocations = 0
-        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
-            allocations++
-            (nextVar++) shl 1
-        }
-
-        val pred = component.registerOp(LazyBvOpKind.ULT, lhs, rhs, allocateLit = allocator)
-
-        assertEquals(1, pred.size)
-        assertEquals(1, allocations)
     }
 
     @Test

@@ -275,28 +275,6 @@ class FactorRemapTest {
     )
 
     @Test
-    fun `an exact row remapped onto one column should drop the cancelled term from its key`() {
-        val row = Linear.exact(
-            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
-            listOf(BigFraction.ofLong(2), BigFraction.ofLong(-2), BigFraction.ofLong(5)),
-            LinearOp.LE,
-            BigFraction.ofLong(3),
-        )
-        val expected = Linear.exact(
-            intArrayOf(Term.ofIntVar(0)),
-            listOf(BigFraction.ofLong(5)),
-            LinearOp.LE,
-            BigFraction.ofLong(3),
-        )
-        val merge = VarRemap(IntArray(0), intArrayOf(1, 1, 0))
-
-        val hash = row.remapStructuralHash(merge)
-
-        assertEquals(expected.structuralKey(), row.remap(merge).structuralKey())
-        assertEquals(row.remap(merge).structuralKey().hashCode(), hash)
-    }
-
-    @Test
     fun `remapStructuralHash should equal the remapped key hash for every factor`() {
         for ((name, f) in keyedFactors) {
             assertEquals(

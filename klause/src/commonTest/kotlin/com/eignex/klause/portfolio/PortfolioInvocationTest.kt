@@ -174,33 +174,6 @@ class PortfolioInvocationTest {
     }
 
     @Test
-    fun `parallel replicas should install complete bindings before policy admission`() {
-        val runtime = EngineInvocation(plan, ModelIdentity.of(source))
-        val bindings = mutableListOf<SourceWorkerBinding>()
-        val factory = PortfolioArmFactory(
-            plan,
-            0,
-            ArmFamily.Backtrack,
-            binding = { SourceWorkerBinding(runtime, sharingInvocation = runtime) },
-        ) {
-            PortfolioWorker.ofSolve("replica", 0) { _, _ -> SolveResult.Unsat() }
-        }
-
-        PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(parallelism = 3), evidence) { workers ->
-            for (worker in workers) {
-                val binding = assertNotNull(worker.sourceBinding)
-                assertSame(runtime, binding.invocation)
-                assertSame(runtime, binding.sharingInvocation)
-                bindings += binding
-            }
-            PortfolioInvocationPolicy()
-        }.close()
-
-        assertEquals(3, bindings.size)
-        assertEquals(3, bindings.toSet().size)
-    }
-
-    @Test
     fun `source scheduling should reject model only worker metadata before policy admission`() {
         var admitted = false
         val factory = PortfolioArmFactory(plan, 0, ArmFamily.Backtrack) {

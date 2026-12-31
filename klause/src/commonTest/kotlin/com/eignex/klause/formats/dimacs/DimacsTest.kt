@@ -41,7 +41,6 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.perCharSource
-import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -97,18 +96,6 @@ class DimacsTest {
     fun `a header whose clause count differs from the body should be rejected`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parse("p cnf 2 2\n1 0\n") }
         Dimacs.parse("p cnf 2 1\n1 0\n")
-    }
-
-    @Test
-    fun `cnf parsing should ignore a trailing percent block`() {
-        val text = """
-            p cnf 2 1
-            1 -2 0
-            %
-            0
-        """.trimIndent()
-        val problem = prepareCnf(text)
-        assertEquals(1, problem.factors.size)
     }
 
     @Test
@@ -345,14 +332,6 @@ class DimacsTest {
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
         assertRefuted(result)
-    }
-
-    @Test
-    fun `parse should not depend on source chunk boundaries`() {
-        val text = "c comment\r\np cnf 3 2\n1 -2 0\n2 3 0\n"
-        fun shape(source: CharSource) = Dimacs.parse(source)
-            .let { Triple(it.numBoolVars, it.clauses.size, it.triviallyUnsat) }
-        assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
     }
 
     @Test

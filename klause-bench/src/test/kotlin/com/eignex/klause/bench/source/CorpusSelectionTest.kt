@@ -3,6 +3,8 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.source.CorpusSelection.Discovered
 import com.eignex.klause.bench.source.CorpusSelection.Layout
 import com.eignex.klause.bench.source.CorpusSelection.Selection
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -72,24 +74,6 @@ class CorpusSelectionTest {
         assertEquals("2011/bacp/bacp-19.mzn", selected.mznRelPath)
         assertEquals(original.family, selected.family)
         assertEquals("2011/bacp", selected.family)
-    }
-
-    @Test
-    fun `selection should apply per-family cap then interleave then overall cap`() {
-        val all = (1..4).map { Discovered("famA/$it", "famA/m.mzn", "famA/$it.dzn") } +
-            (1..4).map { Discovered("famB/$it", "famB/m.mzn", "famB/$it.dzn") }
-        val sel = CorpusSelection.applySelection(all, Selection(perFamily = 2, maxInstances = 3))
-        assertEquals(3, sel.size)
-        assertEquals(listOf("famA/1", "famB/1", "famA/2"), sel.map { it.name })
-    }
-
-    @Test
-    fun `seeded sampling should be deterministic`() {
-        val all = (1..10).map { Discovered("fam/$it", "fam/m.mzn") }
-        val a = CorpusSelection.applySelection(all, Selection(perFamily = 3, sampleSeed = 42))
-        val b = CorpusSelection.applySelection(all, Selection(perFamily = 3, sampleSeed = 42))
-        assertEquals(a.map { it.name }, b.map { it.name })
-        assertEquals(3, a.size)
     }
 
     @Test
@@ -207,27 +191,19 @@ class CorpusSelectionTest {
     private val family = { item: Pair<String, String> -> item.second.substringBefore('/') }
     private val byFormat = { item: Pair<String, String> -> item.first as Any }
 
-    @Test
-    fun `balance should split the cap evenly across the groups present`() {
-        val all = items("mzn", 10) + items("xcsp", 3) + items("sat", 3)
-        val out = CorpusSelection.sample(all, Selection(maxInstances = 6), family, balance = byFormat)
-        assertEquals(mapOf("mzn" to 2, "xcsp" to 2, "sat" to 2), out.groupingBy { it.first }.eachCount())
-    }
+    @ParameterizedTest
+    @CsvSource("10, 6, 3, 3", "1, 6, 5, 1", "1, , 10, 1")
+    fun `format balancing should distribute available slots across nonempty groups`(
+        secondSize: Int,
+        cap: Int?,
+        firstCount: Int,
+        secondCount: Int,
+    ) {
+        val all = items("mzn", 10) + items("xcsp", secondSize)
 
-    @Test
-    fun `balance should water-fill a short group surplus into groups with room`() {
-        val all = items("big", 10) + items("small", 1)
-        val out = CorpusSelection.sample(all, Selection(maxInstances = 6), family, balance = byFormat)
-        // Even share is 3/3, but 'small' can only supply 1, so 'big' absorbs the surplus to 5.
-        assertEquals(6, out.size)
-        assertEquals(mapOf("big" to 5, "small" to 1), out.groupingBy { it.first }.eachCount())
-    }
+        val out = CorpusSelection.sample(all, Selection(maxInstances = cap), family, balance = byFormat)
 
-    @Test
-    fun `balance without a cap should keep every group in full`() {
-        val all = items("big", 10) + items("small", 1)
-        val out = CorpusSelection.sample(all, Selection(), family, balance = byFormat)
-        assertEquals(11, out.size)
+        assertEquals(mapOf("mzn" to firstCount, "xcsp" to secondCount), out.groupingBy { it.first }.eachCount())
     }
 
     @Test

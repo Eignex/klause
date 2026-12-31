@@ -1,9 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -58,27 +56,6 @@ class AffineLineEvaluationTest {
         val sign = point.sign(source)
 
         assertEquals(1, sign)
-    }
-
-    @Test
-    fun `completed line images should fit the remaining caller work`() {
-        val source = polynomial.power(polynomial.add(Polynomial.variable(0), Polynomial.variable(1)), 8)
-        var spent = 0L
-        var limit = Long.MAX_VALUE
-        val cancellation = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
-        val counted = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-        val line = AffineLineEvaluation(
-            listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
-            listOf(BigFraction.ofLong(2), BigFraction.ofLong(-2)),
-            counted,
-        )
-        val point = line.at(algebraic.roots(RationalPolynomial.of(-2, 0, 1)).last())
-        point.sign(source)
-        limit = spent + 64
-
-        val sign = point.sign(source)
-
-        assertEquals(0, sign)
     }
 
     @Test

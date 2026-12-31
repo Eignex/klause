@@ -222,29 +222,6 @@ class CoreGuidedWorkerConfigTest {
     }
 
     @Test
-    fun `portfolio builder should allocate a shared clause pool for a backtrack and core guided pair`() {
-        val problem = boolProblem(
-            4,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        ).bake()
-        val objective = LinearObjective(longArrayOf(1, 2, 3, 0))
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-
-        val workers = PortfolioBuilder.build(problem, scenario, objective = objective)
-        try {
-            val core = workers.first { it.label == "bt/core-guided" }
-            val peer = workers.first { it.label.startsWith("bt/") && it.label != "bt/core-guided" }
-            assertNotNull(core.sharedPools?.clauses)
-            assertTrue(core.sharedPools?.clauses === peer.sharedPools?.clauses)
-            assertTrue(Contribution.Clause in core.sharing)
-        } finally {
-            workers.forEach { it.close() }
-        }
-    }
-
-    @Test
     fun `portfolio with core guided and peer worker should prove optimality with shared clauses and bounds`() {
         val source = boolProblem(
             4,

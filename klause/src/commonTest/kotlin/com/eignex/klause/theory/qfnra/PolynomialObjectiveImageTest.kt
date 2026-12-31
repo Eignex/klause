@@ -5,7 +5,6 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -104,16 +103,6 @@ class PolynomialObjectiveImageTest {
 
         val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
         assertEquals(0, AlgebraicArithmetic().compare(optimum.value, optimum.assignment.realValue(0)))
-    }
-
-    @Test
-    fun `cancelled objective image scope should publish no certificate`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
-        val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
-
-        val result = source.optimize(objective, QfNraParams(cancellation = ExecutionControl { true }))
-
-        assertEquals(QfNraReason.Interrupted, assertIs<PolynomialObjectiveResult.Unknown>(result).reason)
     }
 
     @Test

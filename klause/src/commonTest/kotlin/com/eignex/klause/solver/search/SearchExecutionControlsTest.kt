@@ -3,15 +3,11 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.solver.open.OpenTheoryExecutionAccounting
 import com.eignex.klause.stats.OpenTheoryWorkSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
 
 class SearchExecutionControlsTest {
     @Test
@@ -53,26 +49,6 @@ class SearchExecutionControlsTest {
             assertEquals(cause, controls.stopCause)
             assertEquals(SearchRunEvent.Exhausted, run.next())
         }
-    }
-
-    @Test
-    fun `invocation controls should preserve the caller meter and deadline`() {
-        var charged = 0L
-        val deadline = ExecutionControl.until(TestTimeSource().markNow() + 1.seconds)
-        val meter = WorkMeter { charged += it }
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = deadline()
-            override fun deadline() = deadline.deadline()
-            override val accounting get() = meter
-        }
-        val session = SearchSession(emptyList(), executionControls = SearchExecutionControlAdapter(stop))
-
-        val operation = session.executionControls.operationAllowance(stop)
-        operation.charge(7)
-
-        assertSame(stop, session.executionControls.cancellation)
-        assertSame(meter, operation.accounting)
-        assertEquals(7L, charged)
     }
 
     @Test

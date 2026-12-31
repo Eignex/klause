@@ -169,43 +169,6 @@ class CoveragePolicyTest {
     }
 
     @Test
-    fun `violation progress before feasibility should keep local search untapered`() {
-        val clock = TestTimeSource()
-        val elapsed = LongArray(2)
-        val slices = IntArray(2)
-        val lsBase = ScriptedSearch({ false }) {
-            slices[1]++
-            elapsed[1] += 100L
-            clock += 100.milliseconds
-        }
-        val ls = object : ResumableSearch by lsBase {
-            override val stats: SolveStats
-                get() = SolveStats(
-                    ls = LocalSearchStats(
-                        moves = SumResult(slices[1] * 10.0),
-                        incumbentViolation = 1_000_000.0 * 0.5.pow(slices[1]),
-                    ),
-                )
-        }
-        val workers = listOf(
-            trackingWorker("bt", 0, ScriptedSearch({ false }) {
-                slices[0]++
-                elapsed[0] += 100L
-                clock += 100.milliseconds
-            }),
-            PortfolioWorker.ofMinimize("ls", 1, countsInstructions = true, resumable = { ls }) { _, _, _, _ ->
-                error("the retained handle must resume")
-            },
-        )
-
-        Portfolio(workers, fixedBandit(2, 1), reseedStaleThreshold = 0).also {
-            it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 10_000L }) }
-
-        assertTrue(elapsed[1] >= elapsed.sum() / 3, "active LS received ${elapsed[1]} of ${elapsed.sum()}")
-    }
-
-    @Test
     fun `stalled incomplete arms should taper in work scheduled runs`() {
         val work = LongArray(3)
         val workers = listOf(

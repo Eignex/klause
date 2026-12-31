@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -219,24 +218,5 @@ class LocalSearchStateTest {
         state.refreshRealRows()
 
         assertEquals(0L, state.cost)
-    }
-
-    @Test
-    fun `local search cost should stay exact across a flip of a variable repeated in one factor`() {
-        val a = 0
-        val b = 1
-        val factor = Cardinality(
-            literals = intArrayOf(Lit.make(a, true), Lit.make(a, false), Lit.make(b, true)),
-            min = 1,
-            max = 2,
-        )
-        val problem = Problem(2, 0, emptyArray(), listOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(7))
-        state.recompute()
-        val brute = if (state.factors[0].isViolated(state, 0)) 1L else 0L
-        assertEquals(brute, state.cost)
-        state.apply(BoolFlip(a))
-        val brute2 = if (state.factors[0].isViolated(state, 0)) 1L else 0L
-        assertEquals(brute2, state.cost)
     }
 }

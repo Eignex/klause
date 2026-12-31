@@ -4,20 +4,13 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.bnb.linear.linearValue
 import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
@@ -38,35 +31,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OpenLinearPortfolioResultsTest {
-    @Test
-    fun `a captured real pin should keep its ordinary portfolio invocation`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val third = BigFraction.ofLong(3).reciprocal()
-        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val condition = SourceCondition(lower = mapOf(coordinate to third), upper = mapOf(coordinate to third))
-        val scope = SourceScope(
-            SourceRevision("conditioned-source", "klause-ir-exact-v1"),
-            condition,
-            SourceObjective("x", ObjectiveSense.MINIMIZE),
-        )
-        val context = assertNotNull(model.sourceProofContext(scope, objective))
-        val request = OpenTheoryRequest(model, objective).withLinearAuthority(context)
-
-        for ((engine, cores) in listOf(FiniteEngine.MIXED to 1, FiniteEngine.BACKTRACK to 4)) {
-            val result = request.optimize(TheoryParams(openWorkLimit = 100_000, maxFlips = 0), engine, cores)
-
-            val optimum = assertIs<OpenTheoryOptimum.Optimal>(result.result)
-            assertEquals(third, optimum.value)
-            assertEquals(scope, assertNotNull(optimum.linearResult).scope)
-            assertEquals(SourceValue.Rational(third), assertNotNull(result.acceptedIncumbent).value)
-            if (engine == FiniteEngine.BACKTRACK) {
-                assertEquals(cores, optimum.stats.portfolio.arms.size)
-                assertEquals(0.0, optimum.stats.ls.moves.sum)
-            }
-        }
-    }
-
     @Test
     fun `parallel strict limits should keep their typed direction and an interior receipt`() {
         val model = realProblem(

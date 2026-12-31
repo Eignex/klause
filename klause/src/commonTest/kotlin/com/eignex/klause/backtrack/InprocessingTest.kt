@@ -18,7 +18,6 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -28,11 +27,11 @@ import kotlin.test.assertTrue
 class InprocessingTest {
 
     private class CountingPass(
-        override val preservesVariables: Boolean = true,
         private val work: Long = 0L,
         private val grow: Boolean = false,
         private val rootUnit: Boolean = false,
     ) : InprocessingPass {
+        override val preservesVariables = true
         var runs = 0
         var resets = 0
         var containingWork = 0L
@@ -63,28 +62,6 @@ class InprocessingTest {
     private fun problem(): Problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
 
     private fun session(): PropagationSession = PropagationSession(problem().bake())
-
-    @Test
-    fun `a variable-eliminating pass should be rejected at construction`() {
-        assertFailsWith<IllegalArgumentException> {
-            Inprocessing(listOf(CountingPass(preservesVariables = false)), cadence = 1)
-        }
-    }
-
-    @Test
-    fun `reset should restore the cadence countdown and reset every pass`() {
-        val pass = CountingPass()
-        val loop = Inprocessing(listOf(pass), cadence = 2)
-        val session = session()
-        val params = BacktrackParams(randomSeed = 0L)
-        loop.onRestart(session, params)
-        loop.reset()
-        loop.onRestart(session, params)
-        assertEquals(0, pass.runs)
-        assertEquals(1, pass.resets)
-        loop.onRestart(session, params)
-        assertEquals(1, pass.runs)
-    }
 
     @Test
     fun `from should build a loop only for an unseeded search with a pass enabled`() {

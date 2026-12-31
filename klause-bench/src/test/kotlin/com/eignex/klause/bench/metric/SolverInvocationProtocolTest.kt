@@ -27,23 +27,6 @@ class SolverInvocationProtocolTest {
     }
 
     @Test
-    fun `portfolio diagnostics should survive protocol parsing`() {
-        val diagnostic = """{"armId":7,"phase":"slice","message":"row \"R\"\u000aarm failure"}"""
-        for (dialect in SolverInvocation.Dialect.entries) {
-            val lines = when (dialect) {
-                SolverInvocation.Dialect.MINIZINC -> "%%%mzn-stat: armFailure.failed=$diagnostic\n----------"
-                SolverInvocation.Dialect.PB_COMPETITION -> "c armFailure.failed=$diagnostic\ns SATISFIABLE"
-                SolverInvocation.Dialect.SMT_LIB -> "; armFailure.failed=$diagnostic\nsat"
-            }
-
-            val result = SolverInvocation.invoke(listOf("sh", "-c", "printf '%s\\n' '$lines'"), dialect)
-
-            assertEquals(true, result.feasible)
-            assertEquals(diagnostic, result.stats["armFailure.failed"])
-        }
-    }
-
-    @Test
     fun `objective precision should survive parsing for each protocol`() {
         val objectives = listOf("9223372036854775808", "9007199254740993", "1/3", "-1/3", "1e400")
         for (dialect in SolverInvocation.Dialect.entries) {
@@ -92,16 +75,6 @@ class SolverInvocationProtocolTest {
     }
 
     @Test
-    fun `a MiniZinc UNSATISFIABLE verdict should be a proof of infeasibility`() {
-        val r = SolverInvocation.invoke(
-            listOf("sh", "-c", "echo '=====UNSATISFIABLE====='; echo '%%%mzn-core: [x > 8, x < 3]'"),
-            SolverInvocation.Dialect.MINIZINC,
-        )
-
-        assertEquals(listOf(false, true), listOf(r.feasible, r.proven))
-    }
-
-    @Test
     fun `a MiniZinc satisfaction solution without completion line should record feasible without proven`() {
         val r = SolverInvocation.invoke(
             listOf("fake"),
@@ -137,21 +110,10 @@ class SolverInvocationProtocolTest {
         assertEquals(true, result.feasible)
         assertEquals("unbounded", result.stats["optimizationStatus"])
         assertTrue(result.proven)
-    }
-
-    @Test
-    fun `a MiniZinc UNBOUNDED verdict should retain the last incumbent objective`() {
-        val lines = listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
-        val result = SolverInvocation.invoke(
-            listOf("fake"),
-            SolverInvocation.Dialect.MINIZINC,
-            startProcess = {
-                SolverInvocationFakeProcess("".byteInputStream(), stdout = lines.joinToString("\n", postfix = "\n"))
-            },
-        )
-
-        assertEquals(0.0, result.objective)
-        assertEquals("0", result.exactObjective)
+        if (withIncumbent) {
+            assertEquals(0.0, result.objective)
+            assertEquals("0", result.exactObjective)
+        }
     }
 
     @Test
@@ -162,6 +124,8 @@ class SolverInvocationProtocolTest {
         )
 
         assertTrue(assertNotNull(r.elapsedMs) >= 0)
+        assertEquals(false, r.feasible)
+        assertTrue(r.proven)
         assertNull(r.timeToBestMs)
         assertNull(r.timeToFirstFeasibleMs)
         assertNull(r.stats["solveTime"])

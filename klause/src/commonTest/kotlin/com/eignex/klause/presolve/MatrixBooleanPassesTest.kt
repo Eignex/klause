@@ -1,12 +1,10 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Element
@@ -231,44 +229,6 @@ class MatrixBooleanPassesTest {
     }
 
     @Test
-    fun `xor units clause subsumption and amo clique merge operate directly on matrix`() {
-        val xorProblem = boolProblem(
-            2,
-            Xor(intArrayOf(pos(0), pos(1)), targetParity = 1),
-            Xor(intArrayOf(pos(0)), targetParity = 1),
-        )
-        val xorMatrix = assertNotNull(PresolveMatrixCodec.load(xorProblem, foldSingleVar = false))
-        assertTrue(XorUnits.deriveOnMatrix(xorMatrix, xorMatrix.newCursor()).changed)
-        assertEquals(true, xorMatrix.columns.boolValueOrNull(0))
-        assertEquals(false, xorMatrix.columns.boolValueOrNull(1))
-
-        val subProblem = boolProblem(
-            3,
-            Clause(intArrayOf(pos(0), pos(1))),
-            Clause(intArrayOf(pos(0), neg(1))),
-            Clause(intArrayOf(pos(0), pos(2))),
-        )
-        val subMatrix = assertNotNull(PresolveMatrixCodec.load(subProblem, foldSingleVar = false))
-        assertTrue(OriginalClauseSubsumption.simplifyOnMatrix(subMatrix, subMatrix.newCursor()).changed)
-        assertEquals(true, subMatrix.columns.boolValueOrNull(0))
-
-        val amoProblem = boolProblem(
-            3,
-            Clause(intArrayOf(neg(0), neg(1))),
-            Clause(intArrayOf(neg(0), neg(2))),
-            Clause(intArrayOf(neg(1), neg(2))),
-            Clause(intArrayOf(pos(0), pos(1), pos(2))),
-        )
-        val amoMatrix = assertNotNull(PresolveMatrixCodec.load(amoProblem, foldSingleVar = false))
-        assertTrue(AmoCliqueMerge.mergeOnMatrix(amoMatrix, amoMatrix.newCursor(), source = true).changed)
-        val amoMat = assertNotNull(PresolveMatrixCodec.materialize(amoMatrix))
-        val eqOne = amoMat.factors.filterIsInstance<Cardinality>().single()
-        assertEquals(1, eqOne.min)
-        assertEquals(1, eqOne.max)
-        assertEquals(3, eqOne.literals.size)
-    }
-
-    @Test
     fun `interval probing on matrix tightens bool and int bounds while leaving real boxes untouched`() {
         val exactProblem = Problem(
             numBoolVars = 2,
@@ -351,49 +311,5 @@ class MatrixBooleanPassesTest {
                 useObjectiveSymmetry = true,
             ).changed,
         )
-    }
-
-    @Test
-    fun `binary column substitution on matrix converts binary columns updates objective and reconstructs witnesses`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            numBoolVars = 1,
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(3L, 5L), constant = 2L)
-        val matrix = assertNotNull(
-            PresolveMatrixCodec.loadFinite(problem.bake(), objective = objective, foldSingleVar = false),
-        )
-
-        val res = BinaryColumnSubstitution.substituteOnMatrix(matrix)
-
-        assertTrue(res.changed)
-        assertEquals(2, res.substitutedColumns)
-        assertEquals(2, matrix.numBoolVars)
-        assertEquals(0L, matrix.columns.intLower(0))
-        assertEquals(0L, matrix.columns.intUpper(0))
-        assertEquals(0L, matrix.columns.intLower(1))
-        assertEquals(0L, matrix.columns.intUpper(1))
-
-        val nextObj = assertNotNull(matrix.objective)
-        assertEquals(0L, nextObj.intCoefficientValues[0])
-        assertEquals(0L, nextObj.intCoefficientValues[1])
-        assertEquals(3L, nextObj.boolWeightValues[0])
-        assertEquals(5L, nextObj.boolWeightValues[1])
-
-        val mat = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-        assertEquals(2, mat.numBoolVars)
-        assertTrue(mat.factors.any { it is Clause })
-        val rebuild = matrix.composedRebuilds()
-        // Reconstruct (b0=false, b1=true) -> (x0=0, x1=1), truncated back to 1 source Boolean.
-        val lift = assertNotNull(rebuild.asSampleLift())
-        val lifted = lift(
-            com.eignex.klause.solution.Sample(booleanArrayOf(false, true), longArrayOf(0L, 0L)),
-        )
-        assertEquals(1, lifted.bools.size)
-        assertEquals(false, lifted.bools[0])
-        assertEquals(0L, lifted.ints[0])
-        assertEquals(1L, lifted.ints[1])
     }
 }

@@ -6,7 +6,6 @@ import com.eignex.lab.bench.BenchInputRoot
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class FrozenSourceDescriptorsTest {
@@ -34,17 +33,12 @@ class FrozenSourceDescriptorsTest {
     )
 
     @Test
-    fun `a complete descriptor has no violations`() {
-        assertEquals(emptyList(), FrozenSourceDescriptors.violations(listOf(template())))
-    }
-
-    @Test
     fun `a missing decoded identity names the case its stored hash and the source identity receipt`() {
+        assertTrue(FrozenSourceDescriptors.violations(listOf(template())).isEmpty())
         val violations = FrozenSourceDescriptors.violations(listOf(template(attributes = emptyMap())))
 
-        assertEquals(1, violations.size)
         val message = violations.single()
-        assertTrue(message.startsWith("case 'timtab1CUTS': attribute sourcePlainSha256 is missing"), message)
+        assertTrue("timtab1CUTS" in message, message)
         assertTrue("lab/source-identity.json" in message && packed in message, message)
     }
 

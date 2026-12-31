@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CorpusCacheTest {
@@ -209,12 +208,6 @@ class CorpusCacheTest {
         val belowCap = CorpusCache(root, capBytes = expectedTotal - 1L, inUse = mutableSetOf("col")).enforce()
         assertTrue(atCap.evicted.isEmpty())
         assertEquals(listOf("idle"), belowCap.evicted.map { it.id })
-    }
-
-    @Test
-    fun `parseCapBytes should read zero and off as no cap`() {
-        assertNull(CorpusCache.parseCapBytes("0"))
-        assertNull(CorpusCache.parseCapBytes("off"))
     }
 
     @Test

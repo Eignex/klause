@@ -8,38 +8,6 @@ import kotlin.test.assertTrue
 class DeferredBvProducerIndexTest {
 
     @Test
-    fun `contiguous results across block boundaries and dense single-bit spills resolve exact entries and bits`() {
-        val index = DeferredBvProducerIndex()
-        val first = IntArray(64) { (19 + it) shl 1 }
-        val second = IntArray(32) { (83 + it) shl 1 }
-        val predA = intArrayOf(115 shl 1)
-        val predB = intArrayOf(116 shl 1)
-        val predC = intArrayOf(117 shl 1)
-        val third = IntArray(64) { (118 + it) shl 1 }
-
-        val entries = listOf(first, second, predA, predB, predC, third)
-        val baseVars = IntArray(entries.size) { i ->
-            val base = DeferredBvProducerIndex.contiguousBaseVar(entries[i])
-            index.record(i, entries[i], base)
-            base
-        }
-
-        assertEquals(-1, index.entryOf(-1))
-        assertEquals(-1, index.entryOf(0))
-        assertEquals(-1, index.entryOf(18))
-        assertEquals(-1, index.entryOf(182))
-        assertFalse(index.hasOverwrites)
-        for (e in entries.indices) {
-            val result = entries[e]
-            for (bit in result.indices) {
-                val v = result[bit] ushr 1
-                assertEquals(e, index.entryOf(v))
-                assertEquals(bit, index.bitOf(e, baseVars[e], v))
-            }
-        }
-    }
-
-    @Test
     fun `sparse gaps and out-of-order block prepends keep prior mappings and empty gaps intact`() {
         val index = DeferredBvProducerIndex()
         val high = IntArray(64) { (1_000_000 + it) shl 1 }

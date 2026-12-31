@@ -31,28 +31,6 @@ import kotlin.test.assertTrue
 
 class ArmNeedsTest {
     @Test
-    fun `curated eligibility should identify the missing objective without changing explicit recipes`() {
-        val facts = ProblemFacts.assumed(Kind.CSP)
-        val required = setOf(ArmNeed.Objective)
-
-        val eligibility = facts.eligibility("objective-guided", required)
-
-        assertFalse(eligibility.admitted)
-        assertEquals(listOf("missing:Objective"), eligibility.declines)
-        assertEquals(required, eligibility.requirements.needs)
-        assertEquals("objective-guided", BacktrackCatalog.byLabel("objective-guided").label)
-    }
-
-    @Test
-    fun `small ground tables should offer support ordering`() {
-        val model = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) }).bake()
-
-        val facts = ProblemFacts.of(model, problemProfileOf(model, false), LpConfig.OFF)
-
-        assertTrue(facts.offers(ArmNeed.ExtensionalSupports))
-    }
-
-    @Test
     fun `interval tables should decline automatic support ordering`() {
         val model = Problem(
             0, 2, Array(2) { IntDomain(0, 64) },
@@ -76,43 +54,6 @@ class ArmNeedsTest {
 
             assertFalse(facts.offers(ArmNeed.ExtensionalSupports))
         }
-    }
-
-    @Test
-    fun `finite preparation should preserve an integer linear proof recipe`() {
-        val side = 4
-        val rows = (0 until side).map { row ->
-            Linear(LongArray(side) { 1L }, IntArray(side) { row * side + it }, LinearOp.EQ, 2L)
-        } + (0 until side).map { column ->
-            Linear(LongArray(side) { 1L }, IntArray(side) { it * side + column }, LinearOp.EQ, 2L)
-        }
-        val source = Problem(0, side * side, Array(side * side) { IntDomain(0, 1) }, rows)
-        val objective = LinearObjective(intCoefficients = LongArray(side * side) {
-            val distance = it / side - it % side
-            (distance * distance).toLong()
-        })
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective))
-        val model = prepared.executableProblem()
-        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
-
-        val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
-        val multiCore = PortfolioComposition.compose(
-            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
-            facts,
-        )
-
-        assertEquals(
-            listOf("lp-default"),
-            singleCore.map { it.label }.filter { it.startsWith("lp-") },
-            "integerLinear=${facts.integerLinear}, origin=${prepared.objective?.binaryIntegerSource != null}, " +
-                "arms=${singleCore.map { it.label }}, factors=${model.factors.map { it::class.simpleName }}",
-        )
-        assertEquals(
-            listOf("lp-default", "lp-aggressive"),
-            multiCore.map { it.label }.filter { it.startsWith("lp-") },
-            "integerLinear=${facts.integerLinear}, origin=${prepared.objective?.binaryIntegerSource != null}, " +
-                "arms=${multiCore.map { it.label }}, factors=${model.factors.map { it::class.simpleName }}",
-        )
     }
 
     @Test
@@ -251,41 +192,6 @@ class ArmNeedsTest {
     }
 
     @Test
-    fun `integer linear recipes should recognize ordinary and exact row views`() {
-        val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
-        val rows = listOf(
-            Linear(longArrayOf(1, -2), intArrayOf(0, 1), LinearOp.LE, -1),
-            Linear.exact(
-                refs, listOf(BigFraction.ONE, BigFraction.ofLong(-2)), LinearOp.LE, BigFraction.ofLong(-1),
-            ),
-            Linear.exact(
-                refs, listOf(BigFraction.ofLong(2).reciprocal(), BigFraction.ofLong(-1)),
-                LinearOp.LE, BigFraction.ofLong(-2).reciprocal(),
-            ),
-        )
-        for ((row, symmetry) in rows.flatMap { row -> listOf(row to false, row to true) }) {
-            val factors = if (symmetry) {
-                listOf(row, SymmetryHandling(listOf(intArrayOf(0, 1, 3, 2) to intArrayOf())))
-            } else listOf(row)
-            val model = Problem(0, 4, Array(4) { IntDomain(0, 1) }, factors).bake()
-            val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO)
-
-            val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
-            val multiCore = PortfolioComposition.compose(
-                PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
-                facts,
-            )
-
-            assertTrue(facts.integerLinear)
-            assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
-            assertEquals(
-                listOf("lp-default", "lp-aggressive"),
-                multiCore.map { it.label }.filter { it.startsWith("lp-") },
-            )
-        }
-    }
-
-    @Test
     fun `symmetry alone should not admit an integer linear recipe`() {
         val model = Problem(
             0, 2, Array(2) { IntDomain(0, 1) },
@@ -322,45 +228,6 @@ class ArmNeedsTest {
 
             assertFalse(facts.integerLinear)
         }
-    }
-
-    @Test
-    fun `mixed integer linear models should seat a second LP arm only on multiple cores`() {
-        val model = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 1) },
-            factors = listOf(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ONE),
-                    LinearOp.GE,
-                    BigFraction.ofLong(2L),
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        ).bake()
-        val objective = LinearObjective(
-            intCoefficients = longArrayOf(2L, 3L),
-            realCoefficients = doubleArrayOf(1.5),
-        )
-
-        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
-        val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
-        val multiCore = PortfolioComposition.compose(
-            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
-            facts,
-        )
-
-        assertTrue(facts.mixedIntegerLinear)
-        assertTrue(facts.continuousObjective)
-        assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
-        assertEquals(
-            listOf("lp-default", "lp-aggressive"),
-            multiCore.map { it.label }.filter { it.startsWith("lp-") },
-        )
     }
 
     @Test

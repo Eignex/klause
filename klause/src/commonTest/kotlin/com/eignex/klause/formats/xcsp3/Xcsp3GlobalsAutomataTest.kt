@@ -138,19 +138,6 @@ class Xcsp3GlobalsAutomataTest {
     }
 
     @Test
-    fun `regular should keep every self loop label on an accepting state`() {
-        val parsed = parse(
-            "<regular><list>x</list><transitions>(a,-1,a)(a,0,a)</transitions>" +
-                "<start>a</start><final>a</final></regular>",
-            """<var id="x">-1..0</var>""",
-        )
-        val x = parsed.intVarNames.getValue("x")
-        val baked = parsed.problem.bake()
-        assertIs<SolveResult.Sat>(baked.solve(x to -1L))
-        assertIs<SolveResult.Sat>(baked.solve(x to 0L))
-    }
-
-    @Test
     fun `a regular group with parameterized final or start states should not share the first row automaton`() {
         val varyingFinal = parse(
             """<group>

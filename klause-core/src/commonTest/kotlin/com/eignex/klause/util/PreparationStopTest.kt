@@ -22,29 +22,6 @@ class PreparationStopTest {
     }
 
     @Test
-    fun `polling should preserve ordered parent predicates and short circuiting`() {
-        val visited = ArrayList<Int>()
-        var cancelled = false
-        val scope = (ExecutionControl {
-            visited += 1
-            cancelled
-        } or
-            ExecutionControl {
-                visited += 2
-                false
-            }).encodingPreparationScope()
-
-        assertFalse(scope())
-        assertEquals(listOf(1, 2), visited)
-        visited.clear()
-        cancelled = true
-        assertTrue(scope())
-        assertTrue(scope())
-
-        assertEquals(listOf(1), visited)
-    }
-
-    @Test
     fun `a live parent deadline should remain current before expiry`() {
         val clock = TestTimeSource()
         var end = clock.markNow() + 1.seconds

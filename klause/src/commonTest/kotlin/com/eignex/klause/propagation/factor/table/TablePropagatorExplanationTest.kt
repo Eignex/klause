@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.recordingState
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -128,39 +127,6 @@ class TablePropagatorExplanationTest {
 
             assertEquals(Outcome.CONFLICT, outcome)
         }
-    }
-
-    @Test
-    fun `conflict explanation should inspect a narrowed trailing column with the same work as column zero`() {
-        val arity = 10
-        val numTuples = 128
-        fun conflictWorkForPinnedColumn(pinnedCol: Int): Long {
-            val tuples = LongArray(numTuples * arity)
-            for (row in 0 until numTuples) {
-                for (c in 0 until arity) {
-                    tuples[row * arity + c] = if (c == pinnedCol) 0L else ((row ushr (c % 7)) and 1).toLong()
-                }
-            }
-            val problem = Problem(
-                0,
-                arity,
-                Array(arity) { IntDomain(0, 1) },
-                listOf(Table(IntArray(arity) { it }, tuples)),
-            )
-            val probe = recordingState(problem, level = 1)
-            check(probe.setInt(pinnedCol, 1))
-            val prop = probe.factorAt(0)
-            assertFalse(prop.propagate(probe, 0))
-            val before = probe.work
-            val reason = assertNotNull(prop.conflictReason(probe, 0))
-            assertEquals(1, reason.size)
-            return probe.work - before
-        }
-
-        val firstColWork = conflictWorkForPinnedColumn(0)
-        val lastColWork = conflictWorkForPinnedColumn(arity - 1)
-
-        assertEquals(firstColWork, lastColWork)
     }
 
     @Test

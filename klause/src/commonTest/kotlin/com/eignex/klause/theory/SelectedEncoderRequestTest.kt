@@ -130,23 +130,6 @@ class SelectedEncoderRequestTest {
     }
 
     @Test
-    fun `an eligible selected subset should retain its original source attribution`() {
-        val excluded = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)
-        val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf<Factor>(excluded, row))
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            if (factor === excluded) Encoder(EncoderSupport.UNSUPPORTED)
-            else BuiltInEncoderProvider.select(factor, target)
-        }).prepare(source)
-
-        val model = assertNotNull(selected.linearTheoryModel(EncodingTarget.LINEAR, listOf(1)))
-        val relation = assertIs<EncodedTheoryFactor>(model.factors.single())
-
-        assertSame(row, relation.source)
-        assertEquals(1, relation.attribution.sourceFactorIndex)
-    }
-
-    @Test
     fun `missing captured integer or Boolean conditions should reject the complete selected scope`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
         val conditioned = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)

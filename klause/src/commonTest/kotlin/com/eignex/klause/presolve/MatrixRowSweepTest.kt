@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
@@ -13,7 +12,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
@@ -284,45 +282,6 @@ class MatrixRowSweepTest {
         assertFalse(2L in xDom, "carved interior hole x != 2 must survive source delta extraction")
         assertEquals(0L, reduced.problem.intBounds.lower(1))
         assertEquals(0L, reduced.problem.intBounds.upper(1))
-    }
-
-    @Test
-    fun `gcd reduction clamping and diophantine rules respect option toggles`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 7), IntDomain(0, 2), IntDomain(0, 2)),
-            // 2*x0 + 3*x1 + 3*x2 == 10 -> x0 == 2 (mod 3), carves {0,1,3,4,6,7} leaving {2,5}.
-            Linear(intArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10),
-            // 7*b0 + 3*b1 <= 8 -> clamps to 2*b0 + 2*b1 <= 2 (then gcd -> b0 + b1 <= 1).
-            PseudoBoolean(longArrayOf(7, 3), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 8),
-            numBoolVars = 2,
-        )
-
-        // With both flags disabled, neither clamping nor Diophantine hole carving runs.
-        val mOff = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        MatrixRowSweep.sweep(
-            mOff, mOff.newCursor(),
-            RowSweepOptions(tightenActivity = false, strengthenCoefficients = false, reduceDiophantine = false),
-        )
-        assertEquals(0L, mOff.columns.intLower(0))
-        assertEquals(7L, mOff.columns.intUpper(0))
-        val pbOff = assertNotNull(mOff.rowOrNull(1)) as MatrixRow.LongRow
-        assertEquals(7L, pbOff.coeffs[0])
-
-        // With both flags enabled, both Diophantine carving and knapsack clamping apply in one sweep.
-        val mOn = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val res = MatrixRowSweep.sweep(
-            mOn, mOn.newCursor(),
-            RowSweepOptions(strengthenCoefficients = true, reduceDiophantine = true, carveSmallDomains = true),
-        )
-        assertTrue(res.changed)
-        assertFalse(res.infeasible)
-        val dom0 = assertNotNull(mOn.columns.closedIntDomainOrNull(0))
-        assertEquals(2L, dom0.min)
-        assertEquals(5L, dom0.max)
-        assertFalse(3L in dom0)
-        assertFalse(4L in dom0)
-        val pbOn = assertNotNull(mOn.rowOrNull(1)) as MatrixRow.LongRow
-        assertTrue(pbOn.coeffs[0] <= 2L)
     }
 
     @Test

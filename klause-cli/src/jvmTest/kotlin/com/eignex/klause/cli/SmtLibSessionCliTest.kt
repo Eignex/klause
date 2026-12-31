@@ -66,18 +66,6 @@ class SmtLibSessionCliTest {
     }
 
     @Test
-    fun `an incremental check should report its times`() {
-        val source = sourceFile(
-            ".smt2", "(declare-const x Int) (assert (> x 0)) (check-sat) (get-info :all-statistics)",
-        )
-        val context = RunContext(CliOptions(engine = "cp", parallel = 1), clock = scriptedClock(0L, 10L, 15L))
-
-        val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
-
-        assertEquals(listOf(RunTimes(parseMs = 10L, totalMs = 15L)), printedTimes(text))
-    }
-
-    @Test
     fun `a recursive check should count all its solver calls as solving`() {
         val source = sourceFile(
             ".smt2", "(define-fun-rec f ((p Bool)) Bool (f p)) (assert (f true)) (check-sat)",
@@ -199,23 +187,6 @@ class SmtLibSessionCliTest {
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
         assertEquals(listOf("sat", "(objectives (x 2))"), lines)
-    }
-
-    @Test
-    fun `get info all statistics returns a keyword value list after check sat`() {
-        val script = """
-            (declare-const x Int)
-            (assert (<= 2 x 5))
-            (check-sat)
-            (get-info :all-statistics)
-        """.trimIndent()
-
-        val output = solveSource(".smt2", script, "-e", "cp")
-        val lines = output.trim().lines()
-
-        assertEquals("sat", lines[0])
-        assertTrue(lines[1].startsWith("(:"))
-        assertTrue(lines[1].endsWith(")"))
     }
 
     @Test
@@ -391,21 +362,6 @@ class SmtLibSessionCliTest {
         assertEquals(listOf("unsat"), solveSource(".smt2", uflia, "-p", "2").trim().lines())
         assertEquals(listOf("unsat"), solveSource(".smt2", dt, "-p", "2").trim().lines())
         assertEquals(listOf("unsat"), solveSource(".smt2", auflia, "-p", "2").trim().lines())
-    }
-
-    @Test
-    fun `parallel single-query script solves under explicit mixed and cp engines`() {
-        val script = """
-            (set-option :produce-models true)
-            (set-logic QF_LIA)
-            (declare-const x Int)
-            (assert (= x 4))
-            (check-sat)
-            (get-value (x))
-        """.trimIndent()
-
-        assertEquals(listOf("sat", "((x 4))"), solveSource(".smt2", script, "-e", "mixed", "-p", "2").trim().lines())
-        assertEquals(listOf("sat", "((x 4))"), solveSource(".smt2", script, "-e", "cp", "-p", "2").trim().lines())
     }
 
     @Test

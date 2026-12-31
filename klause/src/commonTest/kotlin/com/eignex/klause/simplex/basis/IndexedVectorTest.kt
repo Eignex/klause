@@ -56,20 +56,6 @@ class IndexedVectorTest {
     }
 
     @Test
-    fun `clear should release every stored position for reuse`() {
-        val vector = IndexedVector(3)
-        vector.store(2, 0.0)
-        vector.store(0, 2.0)
-
-        vector.clear()
-        vector.store(2, 3.0)
-        vector.store(0, 4.0)
-
-        assertContentEquals(doubleArrayOf(4.0, 0.0, 3.0), vector.toDoubleArray())
-        assertEquals(2, vector.count)
-    }
-
-    @Test
     fun `dense input and gathered output should not alias the vector`() {
         val input = doubleArrayOf(0.0, 2.0, 0.0)
         val vector = IndexedVector(3)

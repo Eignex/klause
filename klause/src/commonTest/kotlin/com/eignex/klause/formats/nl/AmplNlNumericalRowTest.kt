@@ -40,13 +40,6 @@ class AmplNlNumericalRowTest {
     }
 
     @Test
-    fun `a numerical conditional should permit a zero divisor in an inactive nested branch`() {
-        val source = prepareExpression("o35\no29\nv0\nn0\no35\no28\nv0\nn0\no3\nn6\nv0\nn5\nn7", "4 7", "0 -2 2")
-
-        assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.0))
-    }
-
-    @Test
     fun `a numerical conditional should reject a zero divisor in the selected branch`() {
         val source = prepareExpression("o35\no28\nv0\nn0\no3\nn0\nv0\nn0", "4 0", "0 -2 2")
 

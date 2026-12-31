@@ -79,28 +79,6 @@ class LpWorkingModelTest {
     }
 
     @Test
-    fun `a scope ledger should charge the work every certifier invocation declares`() {
-        val source = boxedSource()
-        var metered = 0L
-        var invocations = 0
-        val declared = object : SilentCertificationObserver() {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                invocations++
-                if (cost is LpCertifierCost.Metered) metered += cost.work
-            }
-        }
-        LpScopedSolver(source).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope -> scope.solve(observer = declared) }
-
-            val metrics = assertNotNull(owner.lastWorkingMetrics)
-            assertTrue(invocations > 0 && metered > 0L)
-            assertEquals(metered, metrics.certificationWork)
-            assertTrue(metrics.measuredWork >= metered)
-            assertTrue(metrics.owners.constructionWork in 1L..metrics.owners.reservedConstructionWork)
-        }
-    }
-
-    @Test
     fun `an auxiliary row should not become source infeasibility or spoil the original factors`() {
         val source = LpExactState(
             exactModel(

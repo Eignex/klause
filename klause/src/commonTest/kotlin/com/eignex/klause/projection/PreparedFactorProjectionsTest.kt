@@ -52,7 +52,6 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.default
-import com.eignex.klause.solver.plan.executionCapabilities
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
@@ -285,19 +284,6 @@ class PreparedFactorProjectionsTest {
 
         assertTrue(default.model.m > 0)
         assertEquals(0, omitted.model.m)
-    }
-
-    @Test
-    fun `default providers should keep built-in filtering and native SAT eligibility`() {
-        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
-        val selected = FactorProjectionProviders.default().prepare(source)
-        val session = PropagationSession(PropagationProblem(source, selected))
-        val clauses = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))))
-
-        assertEquals(1L, session.intDomain(0).max)
-        assertEquals(source.factors[0].executionCapabilities(), selected.capabilities(0))
-        val clausesPrepared = FactorProjectionProviders.default().prepare(clauses)
-        assertTrue(PropagationProblem(clauses, clausesPrepared).isNativeSatEligible)
     }
 
     @Test

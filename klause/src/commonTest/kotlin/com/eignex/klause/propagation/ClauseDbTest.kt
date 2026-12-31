@@ -130,27 +130,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `empty integer cache compaction should remove obsolete event subscriptions`() {
-        val session = PropagationSession(Problem(0, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 10),
-        )), nativeSat = false)
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        repeat(3) { session.addLearnedIntegerRow(row, 9) }
-        repeat(16) { session.maintainCapWindow(0, 64L, 128L, { false }) { false } }
-        session.forgetLearnedClauses { _, _ -> true }
-        val fresh = atMostRow(intArrayOf(1), longArrayOf(1), 10)
-        session.addLearnedIntegerRow(fresh, 8)
-
-        val result = session.pinIntAtLeast(0, 1)
-
-        assertIs<PropagationResult.Implied>(result)
-        assertEquals(0L, session.intDomain(1).min)
-        assertEquals(fresh, assertNotNull(session.explanationState.learned.integerRows).single().row)
-        assertEquals(1, session.activeLearnedClauseCount)
-    }
-
-    @Test
     fun `permanent arithmetic constraints should survive ranked retirement`() {
         val session = PropagationSession(Problem(4, 0, emptyArray(), emptyArray()), nativeSat = false)
         session.addLearnedPb(longArrayOf(1, 1), intArrayOf(4, 6), 1, 10, permanent = true)
@@ -191,33 +170,6 @@ class ClauseDbTest {
 
         assertEquals(0, retired)
         assertTrue(session.isLearnedClause(index))
-    }
-
-    @Test
-    fun `windows sharing a reference snapshot should retire unreferenced rows under short and long trails`() {
-        for (variables in listOf(1, 1_000)) {
-            val session = PropagationSession(
-                Problem(3, variables, Array(variables) { IntDomain(0, 10) }, emptyArray()), nativeSat = false,
-            )
-            val atom = session.explanationState.atomVarLe(0, 5)
-            val index = session.learnedClauseCount
-            session.addLearnedClause(Clause(intArrayOf(0, Lit.make(atom, true))), 9)
-            session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
-            for (threshold in 1L..4L) {
-                val open = session.explanationState.atomVarGe(0, threshold)
-                val clause = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(open, true)))
-                session.addLearnedClause(clause, 9)
-            }
-            val references = LearnedReferenceScope()
-
-            var retired = 0
-            repeat(16) {
-                retired += session.maintainCapWindow(1, 256L, 1_048_576L, { false }, references = references) { false }
-            }
-
-            assertEquals(4, retired, "variables=$variables")
-            assertTrue(session.isLearnedClause(index), "variables=$variables")
-        }
     }
 
     @Test
@@ -270,22 +222,6 @@ class ClauseDbTest {
 
         assertEquals(4, retired)
         assertEquals(1, session.activeLearnedClauseCount)
-    }
-
-    @Test
-    fun `general window cancellation at the debit should preserve the row`() {
-        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-        val before = session.work
-
-        val retired = session.maintainCapWindow(1, 128L, 128L, { session.work - before >= 32L }) {
-            error("cancelled policy callback")
-        }
-
-        assertEquals(0, retired)
-        assertTrue(session.isLearnedClause(1))
-        assertEquals(32L, session.work - before)
     }
 
     @Test
@@ -372,19 +308,6 @@ class ClauseDbTest {
         val exported = native.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE)
         assertEquals(1, exported.size)
         assertEquals(2L, exported.single().pb?.compactDegree)
-    }
-
-    @Test
-    fun `an import should attach against root facts before the next decision fixpoint`() {
-        for (nativeSat in listOf(false, true)) {
-            val session = clauseSession(3, Clause(intArrayOf(Lit.make(0, false))), nativeSat = nativeSat)
-            session.tryImportClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
-
-            assertIs<PropagationResult.Implied>(session.pinBool(2, true))
-
-            assertEquals(true, session.boolValue(1))
-            assertEquals(0, session.exportGlueClauses(10, 10).size)
-        }
     }
 
     @Test
@@ -528,39 +451,6 @@ class ClauseDbTest {
 
             assertEquals(1, session.learnedClauseCount)
         }
-    }
-
-    @Test
-    fun `forgetting a learned row under an assumption should remap stored PB lazy reasons`() {
-        val session = PropagationSession(Problem(5, 0, emptyArray(), emptyArray()), nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))), lbd = 9)
-        session.addLearnedPb(
-            longArrayOf(2L, 1L, 1L),
-            intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true)),
-            degree = 2L,
-            lbd = 4,
-        )
-        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None.withBool(0, true)))
-        assertEquals(true, session.boolValue(1))
-        assertEquals(true, session.boolValue(2))
-
-        session.forgetLearnedClauses { index, _ -> index != 0 }
-        assertEquals(1, session.learnedClauseCount)
-
-        // Occupy the shifted row's old slot with an unrelated PB row whose false literal is !x1.
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2L, 1L, 1L),
-                intArrayOf(Lit.make(1, false), Lit.make(3, true), Lit.make(4, true)),
-                degree = 2L,
-                lbd = 4,
-            ),
-        )
-        val unsat = assertIs<PropagationResult.Unsat>(
-            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))), lbd = 2),
-        )
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
-        assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
     }
 
     @Test

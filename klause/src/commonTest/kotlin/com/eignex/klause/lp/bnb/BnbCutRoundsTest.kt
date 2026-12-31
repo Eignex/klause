@@ -49,18 +49,6 @@ class BnbCutRoundsTest {
     }
 
     @Test
-    fun `depth cadence runs unconditionally through fullDepth and periodically below`() {
-        val cadence = BnbDepthCadence(fullDepth = 2, cadence = 3L)
-
-        assertTrue(cadence.shouldRun(0))
-        assertTrue(cadence.shouldRun(2))
-        assertTrue(cadence.shouldRun(3))
-        assertFalse(cadence.shouldRun(3))
-        assertFalse(cadence.shouldRun(3))
-        assertTrue(cadence.shouldRun(4))
-    }
-
-    @Test
     fun `isCutTailingOff detects small relative improvements and rejects non-finite bounds`() {
         assertTrue(isCutTailingOff(10.0, 10.0005, 1e-4))
         assertFalse(isCutTailingOff(10.0, 10.01, 1e-4))

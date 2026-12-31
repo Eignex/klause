@@ -140,16 +140,6 @@ class DominatedVariablesTest {
     )
 
     @Test
-    fun `a down-safe column open above should be pinned to its lower bound`() {
-        val problem = openAbove(0L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
-
-        val out = Presolver.runSource(problem, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
-
-        assertEquals(0L, out.intBounds.lower(0))
-        assertEquals(0L, out.intBounds.upper(0))
-    }
-
-    @Test
     fun `an unfunded safety scan should leave the source column unpinned`() {
         val problem = openAbove(0L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))

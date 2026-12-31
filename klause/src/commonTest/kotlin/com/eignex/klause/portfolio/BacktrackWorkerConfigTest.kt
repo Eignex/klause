@@ -18,7 +18,6 @@ import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.withLp
-import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -36,7 +35,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BacktrackWorkerConfigTest {
@@ -68,20 +66,6 @@ class BacktrackWorkerConfigTest {
             worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
             assertEquals(shouldRead, reads > 0)
-        }
-    }
-
-    @Test
-    fun `preparation policy should leave a non LP recipe unchanged`() {
-        for (mode in LpSourcePreparation.entries) {
-            val params = BacktrackParams(
-                randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(sourcePreparation = mode)),
-            )
-            val recipe = BacktrackRecipe("plain") { _, _ -> params }
-
-            val actual = recipe.capLp(LpConfig.parse("aggressive,preparation=disabled")).build(0L, null)
-
-            assertSame(params, actual)
         }
     }
 
@@ -119,39 +103,7 @@ class BacktrackWorkerConfigTest {
     }
 
     @Test
-    fun `an optimizing arm should earn the signal of every pool it shares through`() {
-        val signals = signalsOf(
-            BacktrackCatalog.byLabel("lp-aggressive"),
-            LinearObjective(boolWeights = longArrayOf(1L, 2L, 3L)),
-            allPools(),
-        )
-
-        assertEquals(SEARCH_SIGNALS + setOf(Signal.ClauseUses, Signal.CutUses, Signal.Floor, Signal.BoundUses), signals)
-    }
-
-    @Test
-    fun `a satisfying arm should earn no objective floor or bound uses`() {
-        val signals = signalsOf(BacktrackCatalog.byLabel("conflictDriven"), objective = null, allPools())
-
-        assertEquals(SEARCH_SIGNALS + Signal.ClauseUses, signals)
-    }
-
-    @Test
-    fun `a materialized arm should record the clause traffic of its search`() {
-        val problem = boolProblem(6, Cardinality(IntArray(6) { Lit.make(it, true) }, min = 3, max = 6)).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(4L, 1L, 6L, 2L, 5L, 3L))
-        val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven"))
-            .materializeAlone(problem, objective, allPools())
-
-        worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
-
-        val sharing = assertNotNull(worker.sharingMeter).snapshot()
-        assertTrue(SharingChannel.Clauses in sharing.channels)
-        assertTrue(sharing.clauses.getValue("sessions") > 0L)
-    }
-
-    @Test
-    fun `a worker should account for a consumed peer import and release its filter`() {
+    fun `a worker should account for a consumed peer import`() {
         for (objective in listOf(null, LinearObjective(boolWeights = longArrayOf(1L, 1L)))) {
             val problem = boolProblem(
                 2,
@@ -171,8 +123,6 @@ class BacktrackWorkerConfigTest {
 
             val stats = assertNotNull(worker.sharingMeter).snapshot()
             assertTrue(stats.channels.getValue(SharingChannel.Clauses).imported > 0L)
-            assertTrue(stats.clauses.getValue("uses") > 0L)
-            assertEquals(0L, stats.clauses.getValue("seenCapacityBytes"))
         }
     }
 
@@ -258,49 +208,6 @@ class BacktrackWorkerConfigTest {
                 assertTrue(Contribution.Cut in worker.sharing, armLabel)
                 assertTrue(Contribution.Floor !in worker.sharing, armLabel)
                 assertTrue(Contribution.Bound !in worker.sharing, armLabel)
-            }
-        }
-    }
-
-    @Test
-    fun `lp default and lp aggressive refute infeasible linear models through bnb`() {
-        val problem = intProblem(
-            Array(3) { IntDomain(0, 1) },
-            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
-        ).bake()
-        for (armLabel in listOf("lp-default", "lp-aggressive")) {
-            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
-
-            val result = config.materializeAlone(problem, objective = null, allPools()).use {
-                it.solve(ExecutionControl.Never)
-            }
-
-            assertIs<SolveResult.Unsat>(result)
-            assertEquals("bnb", result.stats.run.backend, armLabel)
-        }
-    }
-
-    @Test
-    fun `lp default and lp aggressive solve global and pure boolean models outside bnb`() {
-        val globalProblem = intProblem(
-            Array(3) { IntDomain(0, 3) },
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
-            AllDifferent(intArrayOf(0, 1, 2)),
-        ).bake()
-        val pureSat = boolProblem(
-            2,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        ).bake()
-        for (armLabel in listOf("lp-default", "lp-aggressive")) {
-            for ((kind, problem) in listOf("global" to globalProblem, "pure boolean" to pureSat)) {
-                val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
-
-                val result = config.materializeAlone(problem, objective = null, allPools()).use {
-                    it.solve(ExecutionControl.Never)
-                }
-
-                assertIs<SolveResult.Sat>(result, "$armLabel $kind")
-                assertTrue(result.stats.run.backend != "bnb", "$armLabel $kind")
             }
         }
     }

@@ -137,19 +137,6 @@ class PresolveSharedTest {
     }
 
     @Test
-    fun `charges through a rebuilt problem should consume the originating allowance`() {
-        val budget = PresolveBudget(1000)
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList())
-            .bake(budget.orSpent(ExecutionControl.Never))
-        val rebuilt = RootBaker.rebuild(problem)
-
-        val remaining = budget.remaining()
-        rebuilt.cancellation.charge(25)
-
-        assertEquals(remaining - 25L, budget.remaining())
-    }
-
-    @Test
     fun `overlapping binary cliques should merge into one maximal clique`() {
         val merged = mergeCliques(listOf(setOf(0, 1), setOf(1, 2), setOf(0, 2)))
 

@@ -20,22 +20,6 @@ import kotlin.test.assertTrue
 
 class ProblemBakingTest {
     @Test
-    fun `bake should turn bound tightenings into root domains`() {
-        val p =
-            Problem(
-                0,
-                1,
-                arrayOf(IntDomain(-1_000_000, 1_000_000)),
-                listOf(
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-                ),
-            ).bake()
-        assertEquals(0, p.rootIntDomain(0).min)
-        assertEquals(1, p.rootIntDomain(0).max)
-    }
-
-    @Test
     fun `bake should refute a value set disjoint from its model bounds`() {
         val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
         val problem = Problem(

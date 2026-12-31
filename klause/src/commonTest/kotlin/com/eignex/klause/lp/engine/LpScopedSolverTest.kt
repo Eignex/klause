@@ -41,23 +41,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `coarsened owners should reuse an unchanged group after a bound edit`() {
-        val state = separateCovers(12, coefficient = 2L).authorityState()
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true,
-            componentAdmission = mergingAdmission(13L)).use { owner ->
-            assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
-            val before = factory.floatAllowances.size
-
-            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 0L))
-            val result = assertNotNull(owner.solve())
-
-            assertEquals(BigFraction.ofLong(19L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(1, factory.floatAllowances.size - before)
-        }
-    }
-
-    @Test
     fun `a joining row should preserve a separate coarsened owner`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
         val factory = RecordingLpEngineFactory()

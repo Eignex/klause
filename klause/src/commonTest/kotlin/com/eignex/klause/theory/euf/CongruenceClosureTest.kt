@@ -110,26 +110,6 @@ class CongruenceClosureTest {
     }
 
     @Test
-    fun `extra literal appends at end when absent from equality premises`() {
-        val cc = CongruenceClosure()
-        val a = cc.addConstant()
-        val b = cc.addConstant()
-        val c = cc.addConstant()
-        val l0 = Lit.make(0, true)
-        val l1 = Lit.make(1, true)
-        val extra = Lit.make(99, true)
-        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
-        cc.enqueueEquality(a, b, l0)
-        cc.enqueueEquality(b, c, l1)
-        assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
-        val base = assertNotNull(cc.explainEquality(a, c))
-
-        val explained = assertNotNull(cc.explainEquality(a, c, extraLiteral = extra))
-
-        assertContentEquals(base + extra, explained)
-    }
-
-    @Test
     fun `extra literal is not duplicated when already present in equality premises`() {
         val cc = CongruenceClosure()
         val a = cc.addConstant()

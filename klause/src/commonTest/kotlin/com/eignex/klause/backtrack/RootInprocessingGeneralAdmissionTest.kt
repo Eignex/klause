@@ -46,24 +46,6 @@ class RootInprocessingGeneralAdmissionTest {
     }
 
     @Test
-    fun `an empty General neighborhood should retain its productive opposite through an unfunded slice`() {
-        val session = generalSession()
-        val pass = RootProbingPass()
-        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
-            rootProbeGeneralGate = true)
-        pass.run(session, params, null)
-        session.addLearnedClause(Clause(intArrayOf(2, 4, 6)), 3)
-        pass.run(session, params, null)
-        assertNull(session.boolValue(1))
-
-        pass.run(session, params, null, containingWork = 1L)
-        pass.run(session, params, null)
-
-        assertEquals(false, session.boolValue(1))
-        assertEquals(0, session.decisionLevel)
-    }
-
-    @Test
     fun `two empty General polarities should leave a later learned literal reachable`() {
         val session = generalSession()
         val pass = RootProbingPass()

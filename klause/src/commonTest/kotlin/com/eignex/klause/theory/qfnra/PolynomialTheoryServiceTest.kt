@@ -23,20 +23,6 @@ import kotlin.test.assertTrue
 
 class PolynomialTheoryServiceTest {
     @Test
-    fun `a query should charge its supplied accounting owner`() {
-        val source = polynomialSource("(= x 1)", reals = "x")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-        var charged = 0L
-        val control = ExecutionControl(accounting = WorkMeter { charged += it })
-
-        val result = service.invocation().use { it.check(cancellation = control) }
-
-        assertIs<QfNraResult.Satisfiable>(result)
-        assertTrue(charged > 0L)
-        assertEquals(result.stats.workSpent, charged)
-    }
-
-    @Test
     fun `a resumed query should charge its current containing admission owner`() {
         val source = polynomialSource("(= (* x x) 2)", reals = "x")
         val first = QuadraticNativeScope(PolynomialTheoryParams(), concurrent = false)

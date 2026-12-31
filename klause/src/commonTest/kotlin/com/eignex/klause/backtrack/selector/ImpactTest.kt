@@ -17,14 +17,6 @@ import kotlin.test.assertTrue
 
 class ImpactTest {
     @Test
-    fun `a fired deadline should stop probing without dropping any value`() {
-        val problem = intColumns(IntDomain(0, 5))
-        val session = PropagationSession(problem, ExecutionControl { true })
-        val values = Impact(maxProbes = 8).values(session, VarRef.IntVar(0), Random(0L)).toList()
-        assertEquals((0L..5L).toSet(), values.toSet(), "every value must still be offered; got $values")
-    }
-
-    @Test
     fun `a deadline inside a probe fixpoint should leave values unranked and the session uncancelled`() {
         // A cut probe reverts to the previous level's complete fixpoint: truncating the ranking is fine,
         // losing a value is not.

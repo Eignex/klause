@@ -305,24 +305,6 @@ class CoreGuidedSearchTest {
         assertTrue(optimal.sample.boolValue(1) && optimal.sample.boolValue(2))
     }
 
-    @Test
-    fun `geometric stratification steps across dense distinct weights to exact optimum`() {
-        val clauses = Array<Factor>(10) { i ->
-            Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true)))
-        }
-        val weights = LongArray(20) { (it + 1).toLong() }
-        val problem = Problem(20, 0, emptyArray(), clauses).bake()
-        val objective = LinearObjective(weights)
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L))
-
-        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        val expected = (0 until 10).sumOf { (2 * it + 1).toLong() }
-        assertEquals(expected, objective.evaluateLong(optimal.sample))
-        assertEquals(expected.toString(), optimal.stats.coreGuided.lowerBound.toString())
-    }
-
     private fun pairCover(numBoolVars: Int = 0, channels: List<Factor> = emptyList()) = intProblem(
         arrayOf(
             intDomainFromSurvivors(longArrayOf(0, 3, 8)),

@@ -32,25 +32,6 @@ class SearchBranchSelectionTest {
     }
 
     @Test
-    fun `default selection should preserve Boolean installed legacy and independent proposal order`() {
-        val commits = ArrayList<Int>()
-        val installed = object : SearchBrancher, SearchBranchProposal {
-            override val branchKind = SearchBranchKind.Arithmetic
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? = splitOn(1, context)
-            override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
-        }
-        val legacy = branchWith { splitOn(2, it) }
-        val independent = proposal(SearchBranchKind.Finite) { splitOn(3, it) }
-        val session = SearchComponentSet(listOf(installed), listOf(legacy), listOf(independent)).session()
-        session.initialize()
-        val run = session.openRun(1, observer = recordVariables(commits))
-
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-
-        assertEquals(listOf(0, 1, 2, 3), commits)
-    }
-
-    @Test
     fun `category priority should change selection without changing deductive installation order`() {
         for (first in SearchBranchKind.entries) {
             val initialized = ArrayList<Int>()

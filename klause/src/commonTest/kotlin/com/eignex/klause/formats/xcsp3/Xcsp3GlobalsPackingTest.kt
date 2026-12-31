@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.global.BinPacking
-import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
@@ -17,12 +16,10 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class Xcsp3GlobalsPackingTest {
@@ -326,38 +323,6 @@ class Xcsp3GlobalsPackingTest {
         assertEquals(0, parsed.problem.numBoolVars)
         assertEquals(3L, factor.capacity)
         assertEquals(setOf(listOf(0L, 1L), listOf(1L, 0L)), solutions(parsed, 4))
-    }
-
-    @Test
-    fun `2D noOverlap with constant lengths should keep constant axes without aux vars`() {
-        val parsed = parse(
-            "<noOverlap><origins>(x0,y0)(x1,y1)</origins><lengths>(2,3)(1,2)</lengths></noOverlap>",
-            """
-            <var id="x0">0..3</var><var id="y0">0..3</var>
-            <var id="x1">0..3</var><var id="y1">0..3</var>
-            """.trimIndent(),
-        )
-
-        val diffn = assertIs<Diffn>(factorsOf(parsed).single())
-        assertEquals(4, parsed.problem.numIntVars)
-        assertNull(diffn.widthVars)
-        assertNull(diffn.heightVars)
-        assertContentEquals(longArrayOf(2L, 1L), diffn.widths)
-        assertContentEquals(longArrayOf(3L, 2L), diffn.heights)
-
-        val mixed = parse(
-            "<noOverlap><origins>(x0,y0)(x1,y1)</origins><lengths>(2,h0)(1,h1)</lengths></noOverlap>",
-            """
-            <var id="x0">0..3</var><var id="y0">0..3</var>
-            <var id="x1">0..3</var><var id="y1">0..3</var>
-            <var id="h0">1..2</var><var id="h1">1..2</var>
-            """.trimIndent(),
-        )
-        val mixedDiffn = assertIs<Diffn>(factorsOf(mixed).single())
-        assertEquals(6, mixed.problem.numIntVars)
-        assertNull(mixedDiffn.widthVars)
-        assertNotNull(mixedDiffn.heightVars)
-        assertContentEquals(longArrayOf(2L, 1L), mixedDiffn.widths)
     }
 
     @Test

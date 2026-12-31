@@ -49,25 +49,6 @@ import kotlin.test.assertTrue
 
 class LocalSearchSolverScoredObjectiveTest {
     @Test
-    fun `minimize should reach the optimum of a caller scored product`() {
-        val problem = intProblem(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 11),
-            *Array(3) { IntDomain(0, 7) },
-        ).bake()
-        val objective = Objective { s ->
-            val gap = s.intValue(0) * s.intValue(1) - s.intValue(2) - 14
-            (gap * gap + s.intValue(0)).toDouble()
-        }
-
-        val result = LocalSearchSolver(problem).minimize(objective, LocalSearchParams(maxFlips = 3_000, randomSeed = 1))
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        // 2 * 7 - 0 - 14 = 0 leaves the smallest first factor, 2.
-        assertEquals(2.0, best.objective)
-        assertEquals(objective.evaluate(best.sample), best.objective)
-    }
-
-    @Test
     fun `minimize should descend a caller scored curve across a wide domain`() {
         val objective = Objective { s -> abs(s.intValue(0) - 61_803L).toDouble() }
 

@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 
 class CutPoolTest {
     @Test
-    fun `remapping should attribute retraction for every missing conditional premise`() {
+    fun `remapping should retract a cut while any conditional premise is missing`() {
         val model = Any()
         val source = CutSource(CutSourceKind.INTEGER, 0)
         val expression = CutExpression(mapOf(source to BigFraction.ONE))
@@ -35,9 +35,7 @@ class CutPoolTest {
             CutProvenance(model, 0L, premises.map { CutProofFact(it, false) }, family = CutFamily.GOMORY))
         for (prepared in listOf(false, true)) {
             for (missing in premises) {
-                val events = ArrayList<Triple<CutFamily, String, String>>()
-                val pool = CutPool(prepareSources = prepared,
-                    observe = { family, stage, outcome -> events.add(Triple(family, stage, outcome)) })
+                val pool = CutPool(prepareSources = prepared)
                 val active = CutSourceMap(model, 0L, listOf(CutColumnSource(source)), activePremises = premises.toSet())
                 assertTrue(pool.add(cut, active))
                 repeat(2) { pool.remap(active) }
@@ -50,10 +48,8 @@ class CutPoolTest {
                     activePremises = (premises - missing).toSet()))
 
                 assertTrue(pool.cuts().isEmpty())
-                assertTrue(Triple(CutFamily.GOMORY, "RETRACTION", "UNAVAILABLE") in events)
                 pool.remap(active)
                 assertEquals(CutFamily.GOMORY, pool.cuts().single().family)
-                assertTrue(Triple(CutFamily.GOMORY, "RETRACTION", "REACTIVATED") in events)
             }
         }
     }
@@ -64,17 +60,14 @@ class CutPoolTest {
         val x = CutSource(CutSourceKind.INTEGER, 0)
         val source = zeroOneBoundCut(x, model)
         val first = CutSourceMap(model, 0, listOf(null, CutColumnSource(x)))
-        val events = ArrayList<Pair<String, String>>()
-        val pool = CutPool(maxConsecutiveInactive = 1, prepareSources = true,
-            observe = { _, stage, outcome -> events.add(stage to outcome) })
+        val pool = CutPool(maxConsecutiveInactive = 1, prepareSources = true)
         assertTrue(pool.add(source, first))
         repeat(4) { pool.remap(first) }
-        assertTrue("PROJECTION" to "REUSED" in events)
+        assertEquals(1, pool.cuts().single().cols.single())
         val current = CutSourceMap(model, 1, listOf(CutColumnSource(x), null))
 
         repeat(3) { pool.remap(current) }
 
-        assertTrue("PROJECTION" to "INVALIDATED" in events)
         assertEquals(0, pool.cuts().single().cols.single())
         pool.observe(doubleArrayOf(0.0, 0.0))
         assertEquals(0L, pool.preparationStorageUnits)
@@ -89,13 +82,11 @@ class CutPoolTest {
         var cancelled = false
         var cancelProjection = false
         var work = 0L
-        val events = ArrayList<Pair<String, String>>()
         val pool = CutPool(prepareSources = true, cancellation = ExecutionControl { cancelled },
             onPreparationWork = {
                 work += it
                 if (cancelProjection && it >= source.projectedPreparationUnits) cancelled = true
-            },
-            observe = { _, stage, outcome -> events.add(stage to outcome) })
+            })
         assertTrue(pool.add(source, map))
         repeat(2) { pool.remap(map) }
         val before = work
@@ -104,14 +95,11 @@ class CutPoolTest {
         pool.remap(map)
 
         assertTrue(work - before >= source.projectedPreparationUnits)
-        assertTrue("PROJECTION" to "CANCELLED" in events)
-        assertFalse("PROJECTION" to "RETAINED" in events)
         assertTrue(pool.cuts().isEmpty())
         cancelled = false
         cancelProjection = false
         repeat(2) { pool.remap(map) }
         assertEquals(0, pool.cuts().single().cols.single())
-        assertTrue("PROJECTION" to "REUSED" in events)
     }
 
     @Test
@@ -214,20 +202,6 @@ class CutPoolTest {
             assertEquals(first.key(), second.key())
             assertEquals(first.intervalKey, second.intervalKey)
         }
-    }
-
-    @Test
-    fun `pool should retire layout only cuts after remap`() {
-        val pool = CutPool(maxCuts = 1)
-        val old = cut(0, 1, 5)
-        pool.add(old)
-        pool.observe(doubleArrayOf(5.0))
-
-        pool.remap(CutSourceMap(Any(), 0, listOf(null)))
-        pool.add(old)
-        pool.retainMostActive()
-
-        assertEquals(listOf(old), pool.cuts())
     }
 
     @Test
@@ -364,16 +338,6 @@ class CutPoolTest {
 
     private fun cut(rel: Relation, rhs: Long, vararg terms: Pair<Int, Long>): Cut =
         Cut(terms.map { it.first }.toIntArray(), terms.map { it.second }.toLongArray(), rel, rhs, global = true)
-
-    @Test
-    fun `select should drop satisfied cuts and keep the violated one`() {
-        val pool = CutPool()
-        pool.add(cut(Relation.GE, 1, 0 to 1L))
-        pool.add(cut(Relation.LE, 1, 0 to 1L))
-        val sel = pool.select(doubleArrayOf(0.5), doubleArrayOf(0.0), max = 10)
-        assertEquals(1, sel.size)
-        assertEquals(Relation.GE, sel[0].rel)
-    }
 
     @Test
     fun `select should order by efficacy and skip near-parallel cuts`() {

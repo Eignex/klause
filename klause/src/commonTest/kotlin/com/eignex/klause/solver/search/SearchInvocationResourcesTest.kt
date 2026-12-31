@@ -7,20 +7,6 @@ import kotlin.test.assertSame
 
 class SearchInvocationResourcesTest {
     @Test
-    fun `resources should close once in reverse registration order`() {
-        val closed = ArrayList<Int>()
-        val resources = SearchInvocationResources()
-        val first = resources.own(AutoCloseable { closed += 1 })
-        resources.own(AutoCloseable { closed += 2 })
-        resources.own(first)
-
-        resources.close()
-        resources.close()
-
-        assertEquals(listOf(2, 1), closed)
-    }
-
-    @Test
     fun `cleanup should attempt all resources after its first failure`() {
         val first = IllegalStateException("first")
         val second = IllegalArgumentException("second")

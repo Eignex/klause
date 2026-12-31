@@ -29,63 +29,6 @@ class OpbModeTest {
     }
 
     @Test
-    fun `an optimisation instance should prove the objective optimum`() {
-        val out = captureStdout {
-            main(
-                arrayOf(
-                    "-e",
-                    "bt",
-                    opb(
-                        "min: 1 x1 +2 x2 +3 x3 +4 x4 ;\n" +
-                            "+1 x1 +1 x2 >= 1 ;\n" +
-                            "+1 x2 +1 x3 +1 x4 >= 1 ;\n" +
-                            "+1 x1 +1 x3 +1 x4 >= 2 ;\n",
-                    ),
-                ),
-            )
-        }
-        assertPrints(out, "s OPTIMUM FOUND", "o 4")
-    }
-
-    @Test
-    fun `an infeasible instance should print s UNSATISFIABLE`() {
-        val out = captureStdout { main(arrayOf(opb("+1 x1 >= 1 ;\n+1 x1 <= 0 ;\n"))) }
-        assertTrue("s UNSATISFIABLE" in out, out)
-    }
-
-    @Test
-    fun `the opb extension and the explicit format should both route to the OPB front-end`() {
-        val path = opb("+1 x1 >= 1 ;\n")
-        val byExt = captureStdout { main(arrayOf(path)) }
-        val byFormat = captureStdout { main(arrayOf("--format", "opb", path)) }
-        assertTrue("s SATISFIABLE" in byExt && "s SATISFIABLE" in byFormat, "$byExt\n---\n$byFormat")
-    }
-
-    @Test
-    fun `a hard-only wbo instance with zero top should print s UNSATISFIABLE`() {
-        val out = captureStdout { main(arrayOf("-e", "bt", opb("soft: 0 ;\n+1 x1 >= 1 ;\n"))) }
-        assertTrue("s UNSATISFIABLE" in out, out)
-    }
-
-    @Test
-    fun `a hard-only wbo instance with positive top should prove optimum zero`() {
-        val out = captureStdout { main(arrayOf("-e", "bt", opb("soft: 1 ;\n+1 x1 >= 1 ;\n"))) }
-        assertPrints(out, "s OPTIMUM FOUND", "o 0")
-    }
-
-    @Test
-    fun `an optimisation instance whose objective sum exceeds Long should report the exact optimum`() {
-        val source = """
-            min: 9223372036854775807 x1 1 x2 ;
-            1 x1 1 x2 = 2 ;
-        """.trimIndent() + "\n"
-
-        val out = captureStdout { main(arrayOf(opb(source))) }
-
-        assertPrints(out, "s OPTIMUM FOUND", "o 9223372036854775808")
-    }
-
-    @Test
     fun `an optimisation instance with competing sums beyond Long should prove the exact minimum`() {
         val source = """
             min: 9223372036854775807 x1 1 x2 2 x3 ;

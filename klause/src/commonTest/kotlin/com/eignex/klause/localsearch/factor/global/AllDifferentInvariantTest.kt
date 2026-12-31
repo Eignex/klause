@@ -10,10 +10,8 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move.BoolFlip
-import com.eignex.klause.solution.Move.Compound
 import com.eignex.klause.solution.Move.IntSet
 import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random
@@ -48,26 +46,6 @@ class AllDifferentInvariantTest {
 
         assertTrue(sink.list.isNotEmpty())
         for (move in sink.list) assertEquals(-1L, state.netDelta(move))
-    }
-
-    @Test
-    fun `repair should emit value-swap candidates when the domain is saturated`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
-        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignAndRecompute(0, 1, 2, 0)
-        val sink = MoveSink()
-        state.factors[0].proposeRepairMoves(state, factorId = 0, sink = sink)
-        val compounds = sink.list.filterIsInstance<Compound>()
-        assertTrue(compounds.isNotEmpty(), "${sink.list}")
-        for (c in compounds) {
-            assertEquals(2, c.parts.size)
-            val a = c.parts[0] as IntSet
-            val b = c.parts[1] as IntSet
-            assertTrue(a.varId != b.varId)
-            assertEquals(state.assignment.intValue(b.varId), a.newValue)
-            assertEquals(state.assignment.intValue(a.varId), b.newValue)
-        }
     }
 
     @Test

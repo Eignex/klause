@@ -86,7 +86,7 @@ class SuitesTest {
     }
 
     @Test
-    fun `every committed LP and nonlinear set resolves offline against committed corpus indexes`() {
+    fun `committed sets should resolve offline against their corpus indexes`() {
         val sets = listOf(
             "netlib-lp",
             "netlib-infeas",
@@ -102,6 +102,7 @@ class SuitesTest {
             "nlp",
             "mp-nonlinear",
             "minlplib-nlp",
+            "smt-datatypes-v1",
         )
         for (setName in sets) {
             val entries = ProblemSets.load(listOf(setName))
@@ -132,12 +133,5 @@ class SuitesTest {
                 assertTrue(index.files.isNotEmpty(), "empty committed index for '${collection.id}'")
             }
         }
-    }
-
-    @Test
-    fun `datatype set resolves offline against committed corpus indexes`() {
-        val entries = ProblemSets.load(listOf("smt-datatypes-v1"))
-        assertTrue(entries.isNotEmpty())
-        assertIndexed(entries, "smt-datatypes-v1")
     }
 }

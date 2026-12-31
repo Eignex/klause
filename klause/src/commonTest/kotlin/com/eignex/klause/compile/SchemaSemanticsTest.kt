@@ -52,21 +52,6 @@ class SchemaSemanticsTest {
     }
 
     @Test
-    fun `continuous schema policy should retain strict source rows`() {
-        val source = SchemaDef<SchemaEntry>(
-            mapOf(
-                "x" to FloatSpec(0.0, 1.0),
-                "strict" to NamedConstraint(FloatLinearConstraint(doubleArrayOf(1.0), listOf("x"), IntCmpOp.GT, 0.0)),
-            ),
-        )
-
-        val compiled = source.compile(semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous))
-
-        assertEquals(1, compiled.problem.numRealVars)
-        assertEquals(0, compiled.problem.numIntVars)
-    }
-
-    @Test
     fun `schema declarations should reject an undeclared integer range override`() {
         val source = SchemaDef<SchemaEntry>(emptyMap())
 

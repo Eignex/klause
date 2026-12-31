@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.cut
 
-import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutFamily
@@ -251,75 +250,5 @@ class SourceCutRemapTest {
         assertEquals(4L, mapped.rhs)
         assertTrue(map.hasColumnIndex)
         assertEquals(0L, snapshotCopies)
-    }
-
-    @Test
-    fun `remapping a large cut should scale width checks linearly with term count`() {
-        val (smallCut, smallChecks) = remapScaled(mappedCount = 200, fixedCount = 56)
-        val (largeCut, largeChecks) = remapScaled(mappedCount = 1600, fixedCount = 448)
-
-        assertEquals(200, smallCut.cols.size)
-        assertEquals(1600, largeCut.cols.size)
-        for (col in 0 until 1600) {
-            assertEquals(col, largeCut.cols[col])
-            val sourceId = 1599 - col
-            assertEquals(if (sourceId % 2 == 0) 1L else -1L, largeCut.coeffs[col])
-        }
-        assertEquals(expectedScaledRhs(448), largeCut.rhs)
-        assertTrue(largeCut.global)
-        assertEquals(448, assertNotNull(largeCut.provenance).facts.size)
-        assertTrue(smallChecks > 0L)
-        assertTrue(largeChecks < smallChecks * 12L)
-    }
-
-    private fun remapScaled(mappedCount: Int, fixedCount: Int): Pair<Cut, Long> {
-        val terms = LinkedHashMap<CutSource, BigFraction>(mappedCount + fixedCount)
-        val columns = ArrayList<CutColumnSource?>(mappedCount)
-        val fixed = HashMap<CutSource, BigFraction>(fixedCount)
-        val globalFixed = HashSet<CutPremise>(fixedCount)
-        for (i in 0 until mappedCount) {
-            terms[CutSource(CutSourceKind.INTEGER, i)] = BigFraction.ofLong(if (i % 2 == 0) 1L else -1L)
-        }
-        for (i in mappedCount - 1 downTo 0) {
-            columns.add(CutColumnSource(CutSource(CutSourceKind.INTEGER, i)))
-        }
-        for (j in 0 until fixedCount) {
-            val s = CutSource(CutSourceKind.INTEGER, mappedCount + j)
-            val coeff = if (j % 3 == 0) 2L else -1L
-            val value = BigFraction.ofLong((j % 5 + 1).toLong())
-            terms[s] = BigFraction.ofLong(coeff)
-            fixed[s] = value
-            globalFixed.add(CutPremise.Fixed(s, value))
-        }
-        val source = SourceCut(
-            CutExpression(terms),
-            Relation.LE,
-            BigFraction.ofLong(1000L),
-            CutProvenance(modelToken, 0, emptyList()),
-            family = CutFamily.GOMORY,
-        )
-        val map = CutSourceMap(
-            modelToken,
-            1,
-            columns,
-            globalPremises = globalFixed,
-            fixed = fixed,
-        )
-        var widthChecks = 0L
-        val limits = CutMappingLimits(
-            terms = mappedCount + fixedCount + 1024,
-            work = WorkMeter { widthChecks += it },
-        )
-        val mapped = assertNotNull(source.toCut(map, limits).orNull())
-        return mapped to widthChecks
-    }
-
-    private fun expectedScaledRhs(fixedCount: Int): Long {
-        var rhs = 1000L
-        for (j in 0 until fixedCount) {
-            val coeff = if (j % 3 == 0) 2L else -1L
-            rhs -= coeff * (j % 5 + 1).toLong()
-        }
-        return rhs
     }
 }

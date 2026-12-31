@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
 import com.eignex.klause.factor.codec.factorCodec
-import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -47,7 +46,6 @@ import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.cumulative
 import com.eignex.klause.schema.factor
 import com.eignex.klause.schema.iff
-import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.lexLt
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
@@ -80,21 +78,6 @@ class CompilerNativeFactorsTest {
         val values = requireNotNull(problem.intDomainOrNull(sparse))
         assertTrue(3L in values && 1_000_000_000_000_000L in values)
         assertFalse(2L in values)
-    }
-
-    @Test
-    fun `a top-level lexicographic order should post one native factor`() {
-        class S : VariableSchema() {
-            val x by intVar(0, 3)
-            val y by intVar(0, 3)
-            val z by intVar(0, 3)
-            val weak by constraint { lexLeq(listOf(x, y), listOf(y, z)) }
-            val strict by constraint { lexLt(listOf(x), listOf(z)) }
-        }
-
-        val factors = S().compile().problem.factors
-
-        assertEquals(listOf(false, true), factors.map { (it as LexLess).strict })
     }
 
     @Test

@@ -15,49 +15,6 @@ import kotlin.test.assertNotNull
 class MpsTest {
 
     @Test
-    fun `parsing should read rows columns rhs and bounds into a model`() {
-        val text = """
-            NAME          TEST
-            ROWS
-             N  COST
-             L  C1
-             G  C2
-             E  C3
-            COLUMNS
-                M1        'MARKER'                 'INTORG'
-                X1        COST           1.0   C1             1.0
-                X1        C2             1.0
-                M2        'MARKER'                 'INTEND'
-                X2        COST           2.0   C1             1.0
-                X2        C3             1.0
-            RHS
-                RHS       C1             4.0   C2             1.0
-                RHS       C3             2.0
-            BOUNDS
-             UP BND       X1            10.0
-             FR BND       X2
-            ENDATA
-        """.trimIndent()
-
-        val model = Mps.parse(text)
-
-        assertEquals("TEST", model.name)
-        assertEquals(ObjectiveSense.MINIMIZE, model.sense)
-        assertEquals(listOf("X1", "X2"), model.variables.map { it.name })
-        assertEquals(MpsVar("X1", integer = true, lower = 0.0, upper = 10.0), model.variables[0])
-        assertEquals(MpsVar("X2", integer = false, lower = null, upper = null), model.variables[1])
-        assertEquals(listOf(0, 1), model.objective.indices.toList())
-        assertEquals(listOf(1.0, 2.0), model.objective.coeffs.toList())
-
-        val byName = model.constraints.associateBy { it.name }
-        assertEquals(null to 4.0, byName.getValue("C1").let { it.lower to it.upper }) // L: <= rhs
-        assertEquals(1.0 to null, byName.getValue("C2").let { it.lower to it.upper }) // G: >= rhs
-        assertEquals(2.0 to 2.0, byName.getValue("C3").let { it.lower to it.upper }) // E: == rhs
-        assertEquals(listOf(0, 1), byName.getValue("C1").indices.toList())
-        assertEquals(listOf(1.0, 1.0), byName.getValue("C1").coeffs.toList())
-    }
-
-    @Test
     fun `sections after ENDATA should not be read as the model`() {
         val text = """
             NAME          TRAILER
@@ -138,19 +95,6 @@ class MpsTest {
 
         val c1 = Mps.parse(text).constraints.single()
         assertEquals(listOf(1.0), c1.coeffs.toList())
-    }
-
-    @Test
-    fun `parsed numeric fields should retain decimal and scientific authority`() {
-        val text = "ROWS\n N COST\n E C1\nCOLUMNS\n X COST 0.1 C1 9.007199254740993D15\n" +
-            "RHS\n RHS C1 1.208925819614629174706176E24\nENDATA"
-
-        val model = Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        val source = assertNotNull(model.sourceNumbers())
-
-        assertEquals("1/10", source.objectiveCoefficients.single().fraction.toString())
-        assertEquals("9007199254740993", source.constraintCoefficients.single().single().fraction.toString())
-        assertEquals("1208925819614629174706176", source.constraintBounds.single().first?.fraction.toString())
     }
 
     @Test

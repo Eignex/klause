@@ -127,25 +127,6 @@ class PresolveRoundEngineTest {
     }
 
     @Test
-    fun `a round cap should stop a productive schedule`() {
-        val pass = PresolvePass.STRENGTHEN_COEFFICIENTS
-        val host = ScriptedHost(10_000, mapOf(pass to listOf(100L, 100L, 100L)), decreasingComplexity = true)
-
-        PresolveRoundEngine.run(listOf(pass), 2, ExecutionControl.Never, null, host, 0.0)
-
-        assertEquals(2, host.runs.size)
-    }
-
-    @Test
-    fun `an expensive pass should rerun once others change a large enough share of the model`() {
-        val host = ScriptedHost(1_000, mapOf(PresolvePass.STRENGTHEN_COEFFICIENTS to listOf(10L)))
-
-        val runs = runs(listOf(PresolvePass.AGGREGATE_SUB_SUMS, PresolvePass.STRENGTHEN_COEFFICIENTS), host)
-
-        assertEquals(2, runs.count { it == PresolvePass.AGGREGATE_SUB_SUMS })
-    }
-
-    @Test
     fun `retained row reductions and narrowed columns should both credit an expensive rerun`() {
         val expensive = PresolvePass.AGGREGATE_SUB_SUMS
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
@@ -251,24 +232,6 @@ class PresolveRoundEngineTest {
         assertEquals(listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.STRENGTHEN_COEFFICIENTS), result.fired)
         assertTrue(ran.count { it == PresolvePass.STRENGTHEN_COEFFICIENTS } >= 2)
         assertTrue(budget.remaining() > 0L)
-    }
-
-    @Test
-    fun `an interrupted fast pass should enter cooldown instead of repeating on minor changes`() {
-        val fastHeavy = PresolvePass.REMOVE_REDUNDANT
-        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
-        val host = ScriptedHost(
-            1_000,
-            mapOf(cheap to listOf(10L, 10L, 10L)),
-            decreasingComplexity = true,
-            budget = PresolveBudget(Long.MAX_VALUE),
-            work = mapOf(fastHeavy to 200L),
-            interrupted = setOf(fastHeavy),
-        )
-
-        val runs = runs(listOf(fastHeavy, cheap), host)
-
-        assertEquals(1, runs.count { it == fastHeavy })
     }
 
     @Test

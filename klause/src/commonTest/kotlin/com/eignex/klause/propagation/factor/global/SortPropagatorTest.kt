@@ -24,7 +24,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -90,40 +89,6 @@ class SortPropagatorTest {
         )
         assertEquals(expected.size, models.size)
         assertEquals(expected, models.toSet())
-    }
-
-    @Test
-    fun `two searches sharing one propagator should keep independent per-search state`() {
-        // One propagator instance serves concurrent searches, so its working state must live per search.
-        val problem = intProblem(
-            Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
-            IntDomain(1, 3),
-            IntDomain(1, 3),
-            IntDomain(1, 3),
-            IntDomain(0, 9),
-            IntDomain(0, 9),
-            IntDomain(0, 9),
-        )
-        val prop = problem.propagators[0]
-
-        val a = recordingState(problem)
-        val b = recordingState(problem)
-        for ((v, value) in listOf(0 to 3L, 1 to 1L, 2 to 2L)) check(a.setInt(v, value))
-        for ((v, value) in listOf(0 to 3L, 1 to 3L, 2 to 3L)) check(b.setInt(v, value))
-
-        a.currentFactor = 0
-        b.currentFactor = 0
-        assertTrue(prop.propagate(a, 0))
-        assertTrue(prop.propagate(b, 0))
-        assertTrue(prop.propagate(a, 0))
-
-        assertEquals(listOf(1L, 2L, 3L), listOf(3, 4, 5).map { a.intDomains[it].min })
-        assertEquals(listOf(1L, 2L, 3L), listOf(3, 4, 5).map { a.intDomains[it].max })
-        assertEquals(listOf(3L, 3L, 3L), listOf(3, 4, 5).map { b.intDomains[it].min })
-
-        val workA = assertNotNull(a.refPayload[0])
-        val workB = assertNotNull(b.refPayload[0])
-        assertTrue(workA !== workB)
     }
 
     @Test

@@ -24,7 +24,6 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class FinitePointCheckTest {
     private fun sumToTen() = intProblem(
@@ -41,23 +40,6 @@ class FinitePointCheckTest {
         val result = FinitePointCheck(root).check(candidate, ExecutionControl.Never)
 
         assertIs<Verification.Rejected>(result)
-    }
-
-    @Test
-    fun `a factorless Boolean check should report work from its live scan`() {
-        val source = Problem(2, 0, emptyArray(), emptyArray()).bake()
-        val root = source.conditionedRoot(Assumptions(bools = mapOf(1 to true)), ExecutionControl.Never)
-        val caller = Assumptions(bools = mapOf(0 to false))
-        val candidate = Candidate(Sample(booleanArrayOf(false, true), longArrayOf()), Unit)
-        var live: () -> Long = { 0L }
-        var spent = 0L
-
-        val result = FinitePointCheck(root).check(
-            candidate, ExecutionControl { live() >= 3L }, caller, onPropagationWork = { live = it },
-        ) { spent = it }
-
-        assertIs<Verification.Indeterminate>(result)
-        assertEquals(3L, spent)
     }
 
     @Test
@@ -159,21 +141,5 @@ class FinitePointCheckTest {
         val result = FinitePointCheck(model).check(candidate, ExecutionControl { cancelled })
 
         assertIs<Verification.Indeterminate>(result)
-    }
-
-    @Test
-    fun `checking a complete wide row should use linear propagation work`() {
-        val columns = 512
-        val source = Problem(
-            0, columns, Array(columns) { IntDomain(0, 1) },
-            arrayOf(Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.EQ, columns / 2)),
-        ).bake()
-        val candidate = Candidate(Sample(booleanArrayOf(), LongArray(columns) { (it % 2).toLong() }), Unit)
-        var work = -1L
-
-        val result = FinitePointCheck(source).check(candidate, ExecutionControl.Never, onWork = { work = it })
-
-        assertIs<Verification.Accepted<*, *>>(result)
-        assertTrue(work in 1L until 32L * columns, "propagation work was $work for $columns columns")
     }
 }

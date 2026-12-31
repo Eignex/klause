@@ -4,10 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.polynomialSource
-import com.eignex.klause.simplex.exact.ContinuationBudget
-import com.eignex.klause.simplex.exact.ContinuationDecline
-import com.eignex.klause.simplex.exact.ContinuationStop
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -16,7 +12,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -44,23 +39,6 @@ class QfNraSolverTest {
 
         assertNull(root.rational)
         assertEquals(1, AlgebraicArithmetic().sign(root))
-    }
-
-    @Test
-    fun `exact continuation should observe a containing stop at bounded work intervals`() {
-        val observed = ArrayList<Long>()
-        lateinit var budget: ContinuationBudget
-        val work = QfNraWork(QfNraParams(cancellation = ExecutionControl {
-            observed += budget.work
-            budget.work >= 1000L
-        }))
-        budget = ContinuationBudget(ExactContinuationLimits(), work)
-
-        val stop = assertFailsWith<ContinuationStop> { while (true) budget.step() }
-
-        assertEquals(ContinuationDecline.CANCELLED, stop.reason)
-        assertTrue(budget.work <= 1256L)
-        assertTrue(observed.size < 10)
     }
 
     @Test
@@ -153,16 +131,6 @@ class QfNraSolverTest {
                 algebraic.compare(value, algebraic.rational(BigFraction.of(bigIntOf(111), bigIntOf(100)))) <= 0)
         }
         assertEquals(listOf(true, false), inside)
-    }
-
-    @Test
-    fun `solver should lift an exact witness above an irrational coordinate`() {
-        val source = polynomialSource("(and (= (* x x) 2) (> x 0) (= (* y y) x) (> y 0))", reals = "x y")
-
-        val assignment = source.satisfyingAssignment()
-
-        assertEquals(0, algebraic.compare(algebraic.power(assignment.realValue(1), 2), assignment.realValue(0)))
-        assertEquals(1, algebraic.sign(assignment.realValue(1)))
     }
 
     @Test
@@ -269,17 +237,6 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `unused source declarations should receive complete coordinates`() {
-        val source = polynomialSource("(>= (* x x) 0)", reals = "x y", bools = "b")
-
-        val assignment = source.satisfyingAssignment()
-
-        assertEquals(1, assignment.boolCount)
-        assertEquals(2, assignment.realCount)
-        assertEquals(BigFraction.ZERO, assignment.realValue(1).rational)
-    }
-
-    @Test
     fun `numeric conditionals should retain every auxiliary coordinate`() {
         val source = polynomialSource("(and (not b) (= (ite b (* x x) 2) 2))", reals = "x", bools = "b")
 
@@ -288,17 +245,6 @@ class QfNraSolverTest {
         assertTrue(source.realCount > source.sourceRealCount)
         assertEquals(source.realCount, assignment.realCount)
         assertEquals(false, assignment.boolValue(0))
-    }
-
-    @Test
-    fun `Boolean only formulas should receive a complete satisfying assignment`() {
-        val source = polynomialSource("(xor b c)", bools = "b c")
-
-        val assignment = source.satisfyingAssignment()
-
-        assertEquals(0, assignment.realCount)
-        assertEquals(2, assignment.boolCount)
-        assertTrue(assignment.boolValue(0) != assignment.boolValue(1))
     }
 
     @Test

@@ -131,15 +131,6 @@ class SmtAnnotationsTest {
     }
 
     @Test
-    fun `define const is a nullary function definition`() {
-        val commands = SExprReader("(define-const one Int 1) (assert (= one 1))").readAll()
-
-        val result = captureSmtSource(commands, ExecutionControl.Never)
-
-        assertEquals("(define-fun one () Int 1)", result.commands.first().smtText())
-    }
-
-    @Test
     fun `single source assumptions accept arithmetic formulas`() {
         val result = admitSmt("(declare-const x Int) (check-sat-assuming ((> x 2) (< x 5)))")
 

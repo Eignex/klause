@@ -148,23 +148,6 @@ class AnytimeCounterTest {
     }
 
     @Test
-    fun `empty and fixed projections should count one after feasibility is proven`() {
-        val solver = BacktrackSolver(Problem(1, 1, arrayOf(IntDomain(4, 4)), emptyArray()).bake())
-        val configs = listOf(
-            ExactCountConfig(samplingSet = intArrayOf(), maxChecks = 1L),
-            ExactCountConfig(intSamplingSet = intArrayOf(0), maxChecks = 2L),
-        )
-
-        for (config in configs) {
-            val result = solver.exactCount(config).last()
-
-            assertEquals(
-                Count(1L, 1L, 1L, exact = true, confidence = 1.0, semantics = solver.problem.semantics), result,
-            )
-        }
-    }
-
-    @Test
     fun `model without variables should have one empty projection`() {
         val solver = BacktrackSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
 

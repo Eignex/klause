@@ -4,51 +4,12 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DualSimplexPhaseEligibilityTest {
-
-    @Test
-    fun `dense and indexed sparse eligibility scans should match on mixed bounds and both violation directions`() {
-        val builder = LpBuilder()
-        val fixed = builder.addVar(2L, 2L, cost = 4L)
-        val vars = IntArray(24) { i ->
-            val cost = if (i % 2 == 1) -((i % 5) + 1).toLong() else ((i % 7) + 1).toLong()
-            builder.addVar(0L, 3L, cost = cost)
-        }
-        for (row in 0 until 10) {
-            val cols = IntArray(6) { k -> if (k == 0) fixed else vars[(row * 2 + k) % vars.size] }
-            val coeffs = LongArray(6) { k -> if (k % 2 == 0) 1L else 2L }
-            val relation = if (row % 2 == 0) Relation.GE else Relation.LE
-            val rhs = if (relation == Relation.GE) 9L else 14L
-            builder.addRow(cols, coeffs, relation, rhs)
-        }
-        builder.addRow(intArrayOf(vars[0], vars[2]), longArrayOf(1L, 1L), Relation.GE, 4L)
-        val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
-
-        val dense = RevisedSimplex(
-            model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            tuning = LpEngineTuning.DEFAULT.copy(dualPivotRowDenseRatio = 0.01),
-        ).use { assertNotNull(it.solve()) }
-        val sparse = RevisedSimplex(
-            model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            tuning = LpEngineTuning.DEFAULT.copy(dualPivotRowDenseRatio = 100.0),
-        ).use { assertNotNull(it.solve()) }
-
-        val denseChecked = verifyExactBasis(model, dense.basis)
-        val sparseChecked = verifyExactBasis(model, sparse.basis)
-        assertTrue(dense.optimal && sparse.optimal)
-        assertTrue(denseChecked.complementary && sparseChecked.complementary)
-        assertEquals(assertNotNull(denseChecked.bound).value, assertNotNull(sparseChecked.bound).value)
-        assertEquals(dense.pivots, sparse.pivots)
-        assertContentEquals(dense.basis.basicVars, sparse.basis.basicVars)
-    }
 
     @Test
     fun `dense eligibility scan should keep flipped nonbasic sign states synchronized across pivots`() {

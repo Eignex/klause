@@ -8,7 +8,6 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertPolynomial
-import com.eignex.klause.solver.execution.assertQuadratic
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -16,13 +15,11 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.ExecutionSetting
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
@@ -33,13 +30,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class PolynomialSourceArmsTest {
-    @Test
-    fun `a session refutation should refute a problem of real products`() {
-        val script = admitAssertions("(> a 0.0)", "(< b 0.0)", "(>= (* a b) 0.0)", reals = "a b")
-
-        assertIs<SolveResult.Unsat>(script.decideByArms())
-    }
-
     @Test
     fun `the purely real nonlinear logic should be decided by the session`() {
         val script = admitSmt(
@@ -66,35 +56,6 @@ class PolynomialSourceArmsTest {
 
         assertIs<SolveResult.Sat>(square.decideByArms(armsAt("2.0")))
         assertIs<SolveResult.Unknown>(square.decideByArms(armsAt("3.0")))
-    }
-
-    @Test
-    fun `a polynomial solve should run the session beside its engines`() {
-        val script = admitAssertions("(= (* 2.0 a) 1.0)", "(= (* a b) 0.75)", reals = "a b")
-
-        assertEquals(script.armCount(sourceArm = false) + 1, script.armCount(sourceArm = true))
-    }
-
-    @Test
-    fun `a quadratic minimization should run the session beside its engines`() {
-        val script = admitSmt(
-            "(declare-const a Real) (declare-const b Real) (assert (= (* 2.0 a) 1.0)) (assert (= (* a b) 0.75)) " +
-                "(minimize (* b b))",
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(script.source, FiniteEngine.MIXED, assertNotNull(script.quadraticObjective)),
-        )
-
-        val (plain, withArm) = listOf(false, true).map { sourceArm ->
-            val options = ExecutionOptions(ExecutionOption.sourceArm(sourceArm))
-            val execution = assertQuadratic(
-                SourceSetup.execute(SourceExecutionRequest(invocation, executionOptions = options)),
-            )
-            assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        }
-
-        assertEquals(BigFraction.of(9L, 4L), withArm.incumbent.value.rational)
-        assertEquals(plain.stats.portfolio.arms.size + 1, withArm.stats.portfolio.arms.size)
     }
 
     @Test

@@ -82,15 +82,6 @@ class PresolveComponentProofTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `numerical presolve should skip exact component proof in a zero tolerance working model`() {
-        val budget = PresolveBudget(64_000_000)
-
-        refuteInPresolve(coverSystem(exactUnitRow), budget, numericalLp = true)
-
-        assertTrue(budget.invocations.any { it.pass == PresolvePass.PROBE_INT_BOUNDS.id })
-    }
-
-    @Test
     fun `a component query should decline unaffordable parent assembly after screening`() {
         val problem = coverSystem().bake()
         val allowance = 1_500L

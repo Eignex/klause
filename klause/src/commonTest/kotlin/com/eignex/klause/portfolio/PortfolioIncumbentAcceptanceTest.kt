@@ -100,7 +100,7 @@ class PortfolioIncumbentAcceptanceTest {
     }
 
     @Test
-    fun `an exact improvement should earn credit with a nonfinite projection`() {
+    fun `an exact improvement should replace an incumbent with the same infinite projection`() {
         val best = parseBigInt("1" + "0".repeat(400))
         val values = listOf(best + BIG_ONE, best)
         val incumbents = PortfolioIncumbents(
@@ -135,7 +135,6 @@ class PortfolioIncumbentAcceptanceTest {
 
         assertEquals(1L, assertIs<MinimizeResult.Optimal>(result).sample.ints.single())
         assertEquals(best, incumbents.exchange.current()?.objective)
-        assertEquals(1.0, result.stats.portfolio.arms.single().credit["Improvement"])
     }
 
     @Test

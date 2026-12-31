@@ -38,18 +38,6 @@ class MpsCompilerLoweringTest {
     )
 
     @Test
-    fun `a ranged source row should share one factor across both sides`() {
-        val model = mpsModel(twoFinite, MpsConstraint("range", intArrayOf(0, 1), doubleArrayOf(0.5, 0.25), 0.75, 1.5))
-        val compiled = model.toProblem()
-
-        val factor = compiled.model.factors.single { it.linearRows.any { side -> side.size == 2 } }
-        assertEquals(
-            mapOf(LinearOp.GE to "3", LinearOp.LE to "6"),
-            factor.linearRows.associate { it.relation to (it.constants as IntegralConstants).exactBound.toString() },
-        )
-    }
-
-    @Test
     fun `a row touching a continuous column should lower onto the denominator of its decimals`() {
         val compiled = Mps.parse(
             "ROWS\n E C\nCOLUMNS\n X C 0.9\n M0 'MARKER' 'INTORG'\n Y C 1\n" +

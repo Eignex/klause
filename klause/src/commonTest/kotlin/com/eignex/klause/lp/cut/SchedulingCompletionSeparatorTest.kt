@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.cut
 
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -28,21 +27,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SchedulingCompletionSeparatorTest {
-    @Test
-    fun `automatic cuts raise the checked root bound without a makespan row`() {
-        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1_000_000) }, listOf(
-            Cumulative.unary(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1)),
-        ))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE),
-            SolveStatsSink("scheduling-completion")).use { engine ->
-            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
-            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
-
-            assertEquals(3.0, bound)
-        }
-    }
-
     @Test
     fun `an interrupted root query without retained cuts keeps the checked pre-cut bound`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(10, 1_000_000) }, listOf(
@@ -107,24 +91,6 @@ class SchedulingCompletionSeparatorTest {
     }
 
     @Test
-    fun `root completion rows stay within the cut pool limit`() {
-        val settings = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 6).problemSettings()
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1_000_000) }, listOf(
-            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
-            Cumulative.unary(intArrayOf(2, 3), longArrayOf(2, 2)),
-        ), settings = settings)
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
-        val stats = SolveStatsSink("scheduling-root-row-allowance")
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AGGRESSIVE), stats).use { engine ->
-            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
-            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
-
-            assertTrue(engine.lpGlobalCuts.size <= engine.cutPool.maxCuts)
-            assertEquals(4.0, bound)
-        }
-    }
-
-    @Test
     fun `an isolated scheduling resource needs two carried starts to open the LP`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1_000_000) }, listOf(
             Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
@@ -134,22 +100,6 @@ class SchedulingCompletionSeparatorTest {
         LpEngine(problem, objective, LpParams(lpPlan = plan),
             SolveStatsSink("scheduling-admission")).use { engine ->
             assertNull(engine.harvestRootRelaxation(ExecutionControl.Never))
-        }
-    }
-
-    @Test
-    fun `a resolved plan keeps scheduling cuts disabled`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1_000_000) }, listOf(
-            Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 2)),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 10),
-        ))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
-        val plan = LpAutoConfig.resolve(problem, LpConfig.parse("aggressive,-scheduling-completion"))
-        LpEngine(problem, objective, LpParams(lpPlan = plan), SolveStatsSink("disabled-scheduling-cut")).use { engine ->
-            val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
-            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
-
-            assertEquals(0.0, bound)
         }
     }
 

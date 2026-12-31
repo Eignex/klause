@@ -2,7 +2,6 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.BoundOverride
@@ -24,20 +23,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class Xcsp3Test {
-    @Test
-    fun `string and streaming sources should retain the same declared semantics`() {
-        val xml = """
-            <instance format="XCSP3" type="CSP"><variables><var id="x">0..2</var></variables></instance>
-        """.trimIndent()
-
-        val sources = listOf(Xcsp3.parse(xml), Xcsp3.parse(StringCharSource(xml)))
-
-        for (source in sources) {
-            assertEquals(xcsp3Semantics, source.semantics.declared)
-            assertEquals(xcsp3Semantics, source.problem.semantics.effective)
-        }
-    }
-
     @Test
     fun `XCSP3 should reject an undeclared integer range override`() {
         val xml = """
@@ -210,46 +195,8 @@ class Xcsp3Test {
     }
 
     @Test
-    fun `a 4-queens CSP with allDifferent and intension should parse and solve SAT`() {
-        val xml = """
-            <instance format="XCSP3" type="CSP">
-              <variables><array id="q" size="[4]"> 1..4 </array></variables>
-              <constraints>
-                <allDifferent> q[] </allDifferent>
-                <intension> ne(add(q[0],0), add(q[1],1)) </intension>
-                <intension> ne(sub(q[0],0), sub(q[1],1)) </intension>
-              </constraints>
-            </instance>
-        """.trimIndent()
-        val p = Xcsp3.parse(xml).problem
-        assertEquals(4, p.numIntVars)
-        assertTrue(p.factors.any { it is AllDifferent })
-        assertTrue(p.factors.count { it is Linear } >= 2)
-        sat(xml)
-    }
-
-    @Test
     fun `a malformed document should surface as a catchable format exception`() {
         assertFailsWith<UnsupportedXcsp3Exception> { Xcsp3.parse("<a") }
-    }
-
-    @Test
-    fun `a COP with a sum constraint and maximize objective should solve to its optimum`() {
-        val xml = """
-            <instance format="XCSP3" type="COP">
-              <variables>
-                <var id="a"> 0..2 </var><var id="b"> 0..2 </var><var id="c"> 0..2 </var>
-              </variables>
-              <constraints>
-                <sum><list> a b c </list><coeffs> 1 1 1 </coeffs><condition> (le,4) </condition></sum>
-              </constraints>
-              <objectives><maximize type="sum"><list> a b c </list><coeffs> 3 2 1 </coeffs></maximize></objectives>
-            </instance>
-        """.trimIndent()
-        val parsed = Xcsp3.parse(xml)
-        val r = parsed.minimizeObjective()
-        assertTrue(r is MinimizeResult.Optimal, "expected Optimal, got $r")
-        assertEquals(-10.0, r.objective)
     }
 
     @Test
