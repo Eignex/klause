@@ -7,10 +7,12 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linear.ExactWitness
 import com.eignex.klause.ir.linear.asFraction
+import com.eignex.klause.lp.BranchOptimum
 import com.eignex.klause.lp.DescendingDirection
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.objectiveUnboundedBelow
+import com.eignex.klause.lp.optimizeContinuousBranch
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
@@ -21,6 +23,7 @@ import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -32,6 +35,7 @@ import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.SourceCoordinateWitness
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.minimizingWitnessExchange
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ComponentPlan
@@ -43,14 +47,10 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -66,71 +66,44 @@ internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveSta
  *
  * Each round asks the model's own theory route to decide the model plus one row stating that the
  * objective beats the incumbent. A satisfying answer tightens the row; a refutation proves the incumbent
- * optimal, so the descent needs no optimizing simplex.
+ * optimal.
  *
- * Every witness is also asked for a ray ([objectiveUnboundedBelow]): a direction of its own branch along
- * which the objective strictly decreases states [OpenTheoryOptimum.Unbounded], where the descent would
- * otherwise improve until a budget fired.
+ * Every witness is also asked about its own branch: a ray along which the objective strictly decreases
+ * states [OpenTheoryOptimum.Unbounded], where the descent would otherwise improve until a budget fired, and
+ * an objective over continuous columns moves straight to the branch's optimum, since it has no next value
+ * below the incumbent to step to.
  */
 internal class OpenTheoryMinimizer(
-    model: Problem,
+    private val source: Problem,
     private val objective: LinearObjective,
     private val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
     private val solutionSetSensitive: Boolean = false,
     private val presolveCancellation: ExecutionControl = ExecutionControl.Never,
     private val presolveBudget: PresolveBudget? = null,
     private val projections: PreparedFactorProjections? = null,
-    private val gapTolerance: OptimalityTolerance? = model.semantics.effective.optimalityTolerance,
+    private val gapTolerance: OptimalityTolerance? = source.semantics.effective.optimalityTolerance,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
-    private val terms: IntArray
-    private val coefficients: LongArray
-    private val source: Problem
+    private val terms = objective.intCoefficientValues.indices
+        .filter { objective.intCoefficientValues[it] != 0L }.toIntArray()
+    private val coefficients = LongArray(terms.size) { objective.intCoefficientValues[terms[it]] }
+    private val weighsBooleans = objective.boolWeightValues.any { it != 0L }
 
-    // May fall outside every complete open theory once the objective row is added.
-    private val plannedRoute: ProblemPipeline by lazy {
+    // Every value of the objective is an integer.
+    private val integral = objective.realCoefficientValues.none { it != 0.0 }
+    private val isConstant = terms.isEmpty() && !weighsBooleans && integral
+
+    // The descent on a cost with real or Boolean terms reaches better solutions on the source as stated: with
+    // presolve it ended 50 times worse on neos-3046615-murg, and worse on three more of 17 MIPLIB models.
+    private val preparation = if (integral && !weighsBooleans) presolveConfig else PresolveConfig.NONE
+
+    // The route of the model under an objective row. Read from the untransformed model: it is the contract a
+    // caller can check up front, and the route the descent runs is selected again from what preparation produced.
+    val theoryPipeline: ProblemPipeline by lazy {
         val planning = source.boundedForPlanning()
         (projections?.forEngineView(planning)?.let { planning.componentPlan(it) }
             ?: planning.componentPlan()).theoryPipeline
     }
-
-    private val route: ProblemPipeline by lazy {
-        // A row at PLANNING_RHS carries no potential, so a model whose rows were all differences leaves
-        // that fragment by being optimized at all. Fail here rather than at the first round's engine build.
-        require(decidesEveryRound) { "objective row leaves the model outside every complete open theory" }
-        plannedRoute
-    }
-
-    internal val decidesEveryRound: Boolean
-        get() = plannedRoute != ProblemPipeline.UNSUPPORTED_OPEN && plannedRoute != ProblemPipeline.FINITE_CP
-
-    // Set once the certificate has refused a ray over a model that puts every witness in one branch, so
-    // the rounds after it read the refusal rather than rebuilding the same cone system.
-    private var rayRefusedForEveryWitness = false
-
-    init {
-        // A continuous column may exist — a mixed model keeps its reals — but the descent steps by one,
-        // which only bounds an objective whose value is integral. A continuous term has no next value
-        // below the incumbent, and its greatest lower bound need not be attained at all.
-        require(objective.realCoefficientValues.none { it != 0.0 }) {
-            "the integral descent cannot minimize an objective weighting a continuous column"
-        }
-        require(objective.boolWeightValues.all { it == 0L }) {
-            "an open integer route cannot minimize an objective weighting Boolean columns"
-        }
-        val present = objective.intCoefficientValues.indices.filter { objective.intCoefficientValues[it] != 0L }
-        terms = present.toIntArray()
-        coefficients = LongArray(present.size) { objective.intCoefficientValues[present[it]] }
-        source = model
-    }
-
-    /**
-     * The route the source model declares, so a caller can decline before starting.
-     *
-     * Read from the untransformed model: it is the contract a caller can check up front. The route the
-     * descent actually runs is selected again from what preparation produced.
-     */
-    val theoryPipeline: ProblemPipeline get() = route
 
     /** Minimizes the objective, tightening the bound until a round refutes it. */
     fun minimize(params: TheoryParams = TheoryParams()): OpenTheoryOptimum = descent(params).use { descent ->
@@ -143,14 +116,12 @@ internal class OpenTheoryMinimizer(
     // refutes the better of it and the descent's own incumbent. Refuting an external bound proves only that
     // nothing beats that arm's value, reported as `OpenTheoryOptimum.Bounded` by
     // `TerminationReason.SearchExhausted`.
-    internal fun descent(params: TheoryParams, externalBound: () -> BigInt? = { null }): Descent =
+    internal fun descent(params: TheoryParams, externalBound: () -> BigFraction? = { null }): Descent =
         Descent(params, externalBound)
-
-    internal fun valueOf(assignment: OpenTheoryAssignment): BigInt = objective.valueOf(assignment)
 
     // Preparation and each round's setup run whole in the slice that reaches them; a slice ends only inside a
     // round's search, or between rounds once its share is spent.
-    internal inner class Descent(private val params: TheoryParams, private val externalBound: () -> BigInt?) :
+    internal inner class Descent(private val params: TheoryParams, private val externalBound: () -> BigFraction?) :
         AutoCloseable {
         private val sink = SolveStatsSink(backend = "")
         private val state = OpenTheorySolveState(params)
@@ -167,6 +138,19 @@ internal class OpenTheoryMinimizer(
         private var roundGapBound: BigFraction? = null
         private var verdict: OpenTheoryOptimum? = null
 
+        // An infimum that the branch of some witness does not attain. A round asks for a value at it or below.
+        private var limit: BigFraction? = null
+        private var roundLimit: BigFraction? = null
+        private var rayRefusedForEveryWitness = false
+
+        // The least value any solution can approach, once a round proved that none attains it.
+        var provedLimit: BigFraction? = null
+            private set
+
+        // The value below which nothing lies, when the descent ended within the declared gap of its bound.
+        var provedGapBound: BigFraction? = null
+            private set
+
         val isDone: Boolean get() = verdict != null
 
         // In `openWork` units.
@@ -180,7 +164,7 @@ internal class OpenTheoryMinimizer(
             global: ExecutionControl,
             sliceMillis: Long,
             sliceWork: Long,
-            onIncumbent: (OpenTheoryAssignment, BigInt) -> Unit,
+            onIncumbent: (OpenTheoryAssignment, BigFraction) -> Unit,
         ): OpenTheoryOptimum? {
             verdict?.let { return it }
             val endWork = if (sliceWork >= 0L) state.work.spent + sliceWork else -1L
@@ -192,15 +176,21 @@ internal class OpenTheoryMinimizer(
                 val spent = (endWork >= 0L && state.work.spent >= endWork) || end?.hasPassedNow() == true
                 if (!first && spent) return null
                 first = false
+                if (round == null && (!state.work.hasAllowance() || remainingChecks() == 0L)) {
+                    return decide(standing(TerminationReason.BudgetExhausted, finish(state.stats(null))))
+                }
                 val current = round ?: startRound(opened, global).also { round = it }
                 val remainingWork = if (endWork < 0L) -1L else (endWork - state.work.spent).coerceAtLeast(0L)
                 val remainingMillis = end?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
                     ?.coerceAtLeast(0L) ?: Long.MAX_VALUE
                 val result = current.runSlice(global, remainingMillis, remainingWork) ?: return null
                 round = null
-                endRound(opened, result, onIncumbent)?.let { return decide(it) }
+                endRound(result, global, onIncumbent)?.let { return decide(it) }
             }
         }
+
+        private fun remainingChecks(): Long =
+            (params.maxLeaves - state.work.snapshot().openTheoryChecks).coerceAtLeast(0L)
 
         // Prepare the source and close its open sides once for the whole descent; null with the verdict set when
         // that alone decides the model.
@@ -215,11 +205,16 @@ internal class OpenTheoryMinimizer(
                     sink.snapshot())
                 return null
             }
-            sink.backend = route.backendName()
+            if (theoryPipeline == ProblemPipeline.UNSUPPORTED_OPEN || theoryPipeline == ProblemPipeline.FINITE_CP) {
+                sink.stop()
+                verdict = standing(TerminationReason.Unsupported, sink.snapshot())
+                return null
+            }
+            sink.backend = theoryPipeline.backendName()
             val mark = TimeSource.Monotonic.markNow()
             val prepared = PresolvePipeline.prepareSource(
                 source,
-                presolveConfig,
+                preparation,
                 objective,
                 solutionSetSensitive,
                 stop,
@@ -287,19 +282,15 @@ internal class OpenTheoryMinimizer(
         // the model itself while there is neither.
         private fun startRound(opened: Opening, global: ExecutionControl): ResumableOpenTheory {
             val own = incumbents.current()?.objective
-            val external = externalBound()?.takeIf { terms.isNotEmpty() && (own == null || it < own) }
+            val external = externalBound()?.takeIf { !isConstant && (own == null || it < own) }
             roundBoundExternal = external != null
-            val bound = external ?: own
-            val gapFloor = if (external == null && own != null) gapTolerance
-                ?.takeUnless { it.isExact }?.let { OptimalityGap(it).floor(own.asFraction()) } else null
-            val cutoff = gapFloor?.ceilInteger() ?: bound
-            roundGapBound = cutoff?.takeIf { own != null && it < own }?.asFraction()
+            val best = external ?: own
             // The opening round decides the model itself, so the row leaves plan and spec together until a
             // witness gives it a bound to state.
             val (spec, plan) = when {
-                terms.isEmpty() -> opened.base to opened.boundedPlan.forObjectiveRound(opened.base, appended = false)
-                bound == null -> opened.base to opened.boundedPlan.withoutAppendedFactor(opened.base)
-                else -> opened.base.boundedBy(requireNotNull(cutoff) - BIG_ONE).let { spec ->
+                isConstant -> opened.base to opened.boundedPlan.forObjectiveRound(opened.base, appended = false)
+                best == null -> opened.base to opened.boundedPlan.withoutAppendedFactor(opened.base)
+                else -> opened.base.withAppendedFactors(listOf(rowBelow(best))).let { spec ->
                     spec to opened.boundedPlan.forObjectiveRound(spec, appended = true,
                         cancellation = presolveCancellation or params.cancellation or params.timeout or global)
                 }
@@ -311,70 +302,118 @@ internal class OpenTheoryMinimizer(
                 declaredRoute = opened.boundedPlan.theoryPipeline,
                 lpTuning = lpTuning,
             )
-            return ResumableOpenTheory(engine, params, state)
+            return ResumableOpenTheory(engine, params.copy(maxLeaves = remainingChecks()), state)
+        }
+
+        // The row of a round that has to beat `best` by more than the declared gap.
+        private fun rowBelow(best: BigFraction): Factor {
+            val floor = gapTolerance?.takeUnless { it.isExact }?.let { OptimalityGap(it).floor(best) } ?: best
+            val cutoff = if (integral) floor.ceilInteger().asFraction() else floor
+            roundLimit = limit?.takeIf { it < cutoff }
+            roundGapBound = cutoff.takeIf { roundLimit == null && it < best }
+            return roundLimit?.let(objective::atMost)
+                ?: if (integral) rowAtMost(cutoff - BigFraction.ONE) else objective.below(cutoff)
         }
 
         // Read a finished round: the descent's verdict when it ends here, else null to go on to the next round.
         private fun endRound(
-            opened: Opening,
             result: OpenTheoryResult,
-            onIncumbent: (OpenTheoryAssignment, BigInt) -> Unit,
+            global: ExecutionControl,
+            onIncumbent: (OpenTheoryAssignment, BigFraction) -> Unit,
         ): OpenTheoryOptimum? = when (result) {
             is OpenTheoryResult.Sat -> {
                 val value = objective.valueOf(result.assignment)
-                when (val published = incumbents.offer(result.assignment, value)) {
-                    is Publication.Installed -> {
-                        val installed = published.incumbent
-                        onIncumbent(installed.assignment, installed.objective)
-                        when {
-                            // A constant objective has no row to tighten: its first witness is
-                            // already optimal, and a bound below the constant would exclude every
-                            // assignment rather than a worse one.
-                            terms.isEmpty() -> proven(finish(result.stats))
-
-                            // A bound row states that nothing feasible sits at the incumbent or
-                            // above it, and a model with a ray has a witness below every such row:
-                            // the descent would improve forever, so it states the verdict instead.
-                            else -> rayFrom(opened.prepared.problem, installed.assignment, params, state)?.let { ray ->
-                                OpenTheoryOptimum.Unbounded(
-                                    installed.assignment,
-                                    installed.objective.asFraction(),
-                                    finish(result.stats),
-                                    direction = ray,
-                                )
-                            }
-                        }
-                    }
-
-                    // A round carrying the row decided the model *plus* the objective held below the
-                    // incumbent, so a witness the gate declines is one that row excluded; the opening
-                    // round has no incumbent for the gate to decline against. Either way a declined
-                    // witness refutes no bound, which is what an optimum would take.
-                    Publication.NotImproving -> error("witness at $value does not improve its own bound")
-
-                    // The exchange trusts the route's certificate, so nothing here judges a witness.
-                    // Either outcome means a verifier reached this descent without its proofs being
-                    // revisited, and neither says anything about the model.
-                    is Publication.Rejected -> error("a trusted witness was refuted: ${published.reason}")
-
-                    is Publication.Indeterminate ->
-                        error("a trusted witness was left undecided: ${published.reason}")
+                install(result.assignment, value, onIncumbent)
+                // A constant objective has no row to tighten: its first witness is already optimal, and a bound
+                // below the constant would exclude every assignment rather than a worse one.
+                if (isConstant) proven(finish(result.stats))
+                else refineBranch(result.assignment, value, global, onIncumbent)?.let { ray ->
+                    OpenTheoryOptimum.Unbounded(result.assignment, value, finish(result.stats), direction = ray)
                 }
             }
 
-            // Nothing beats another arm's value, which proves that arm's witness optimal rather than this one's.
-            is OpenTheoryResult.Unsat -> if (roundBoundExternal) {
-                standing(TerminationReason.SearchExhausted, finish(result.stats))
-            } else {
-                proven(finish(result.stats))
+            is OpenTheoryResult.Unsat -> {
+                provedLimit = roundLimit
+                provedGapBound = roundGapBound
+                when {
+                    roundLimit != null -> standing(TerminationReason.Unsupported, finish(result.stats))
+
+                    // Nothing beats another arm's value, which proves that arm's witness optimal, not this one's.
+                    roundBoundExternal -> standing(TerminationReason.SearchExhausted, finish(result.stats))
+
+                    else -> proven(finish(result.stats))
+                }
             }
 
             is OpenTheoryResult.Unknown -> standing(result.reason, finish(result.stats))
         }
 
+        // Every round carries a row below the incumbent, so each witness it finds improves on it.
+        private fun install(
+            assignment: OpenTheoryAssignment,
+            value: BigFraction,
+            onIncumbent: (OpenTheoryAssignment, BigFraction) -> Unit,
+        ) {
+            check(incumbents.offer(assignment, value) is Publication.Installed) {
+                "witness at $value does not improve its own bound"
+            }
+            onIncumbent(assignment, value)
+        }
+
+        // Improves on `witness` within its own branch, or returns a direction along which the objective descends
+        // through that branch without limit.
+        //
+        // Asked of the model without the descent's own row. The row states that nothing feasible sits at the
+        // incumbent or above it, which is a fact about where the descent has reached rather than one about the
+        // model, and the ray the certificate looks for is the model's own.
+        //
+        // A model whose witnesses all lie in one branch refuses a ray once for all of them. Only a refusal is
+        // remembered: a run the stop cut short decided nothing.
+        private fun refineBranch(
+            witness: OpenTheoryAssignment,
+            value: BigFraction,
+            global: ExecutionControl,
+            onIncumbent: (OpenTheoryAssignment, BigFraction) -> Unit,
+        ): List<BigFraction>? {
+            if (rayRefusedForEveryWitness) return null
+            val point = witness.exactWitness(source.numRealVars) ?: return null
+            val stop = (global or params.timeout.withAccounting(params.cancellation) or params.cancellation)
+                .shorten(OPEN_BRANCH_REFINEMENT_TIME_SHARE)
+            if (integral) {
+                val ray = source.objectiveUnboundedBelow(objective, point, stop, state.smt::observeSourceLp, lpTuning)
+                rayRefusedForEveryWitness = ray == DescendingDirection.None && source.statesOneBranch()
+                return (ray as? DescendingDirection.Found)?.direction
+            }
+            when (
+                val branch =
+                    source.optimizeContinuousBranch(objective, point, stop, state.smt::observeSourceLp, lpTuning)
+            ) {
+                is BranchOptimum.Unbounded -> return branch.direction
+
+                is BranchOptimum.Attained -> if (branch.objective < value) {
+                    install(witness.movedTo(branch.point), branch.objective, onIncumbent)
+                }
+
+                is BranchOptimum.Limit -> if (branch.bound < value && limit.let { it == null || branch.bound < it }) {
+                    limit = branch.bound
+                }
+
+                BranchOptimum.Undecided -> Unit
+            }
+            return null
+        }
+
+        // The Booleans of this witness with the numeric columns of `point`, real columns first.
+        private fun OpenTheoryAssignment.movedTo(point: List<BigFraction>): OpenTheoryAssignment =
+            OpenTheoryAssignment.Sampled(rationalSample(
+                BooleanArray(source.numBoolVars, ::boolValue),
+                point.drop(source.numRealVars).map { it.num },
+                point.take(source.numRealVars),
+            ))
+
         private fun standing(reason: TerminationReason, stats: SolveStats): OpenTheoryOptimum {
             val standing = incumbents.current()
-            return OpenTheoryOptimum.Bounded(standing?.assignment, standing?.objective?.asFraction(), reason, stats)
+            return OpenTheoryOptimum.Bounded(standing?.assignment, standing?.objective, reason, stats)
         }
 
         // What the standing incumbent proves once the descent has nothing left to refute: it is optimal, or —
@@ -385,8 +424,7 @@ internal class OpenTheoryMinimizer(
         // incumbent bounds the optimum instead of naming it.
         private fun proven(stats: SolveStats): OpenTheoryOptimum {
             val standing = incumbents.current() ?: return OpenTheoryOptimum.Infeasible(stats)
-            return OpenTheoryOptimum.Optimal(standing.assignment, standing.objective.asFraction(), stats,
-                gapBound = roundGapBound)
+            return OpenTheoryOptimum.Optimal(standing.assignment, standing.objective, stats, gapBound = provedGapBound)
         }
 
         private fun finish(round: SolveStats): SolveStats {
@@ -409,109 +447,45 @@ internal class OpenTheoryMinimizer(
     // What the descent prepares once: the prepared source, its closed model, and the plan selected with the row.
     private class Opening(val prepared: PreparedSource, val base: Problem, val boundedPlan: ComponentPlan)
 
-    // A direction along which the objective descends without limit through the branch `witness` lies in.
-    //
-    // Asked of the model without the descent's own row. The row states that nothing feasible sits at the
-    // incumbent or above it, which is a fact about where the descent has reached rather than one about the
-    // model, and the ray the certificate looks for is the model's own.
-    //
-    // A model whose witnesses all lie in one branch answers this once: the cone system it builds is the
-    // same every round, and rebuilding it per improvement would cost an exact rational run to reach the
-    // refusal already on hand. Only a refusal is remembered — a run the stop cut short decided nothing,
-    // and reading it as a refusal would retire the certificate over a question never asked.
-    private fun rayFrom(
-        model: Problem,
-        witness: OpenTheoryAssignment,
-        params: TheoryParams,
-        state: OpenTheorySolveState,
-    ): List<BigFraction>? {
-        if (rayRefusedForEveryWitness) return null
-        val point = witness.exactWitness(model.numRealVars) ?: return null
-        val ray = model.objectiveUnboundedBelow(
-            terms,
-            coefficients,
-            point,
-            (params.timeout.withAccounting(params.cancellation) or params.cancellation)
-                .shorten(OPEN_BRANCH_REFINEMENT_TIME_SHARE),
-            state.smt::observeSourceLp,
-            lpTuning,
-        )
-        rayRefusedForEveryWitness = ray == DescendingDirection.None && model.statesOneBranch()
-        return (ray as? DescendingDirection.Found)?.direction
-    }
-
-    // The row `Σ c(i)·x(i) ≤ bound − constant`.
+    // The row that holds the objective at `bound` or below.
     //
     // Widened only when the right-hand side leaves 64 bits, which the descent can reach because it
     // subtracts one per improvement without knowing how far it will go. Widening unconditionally would
     // be sound and is not free: a wide row routes the exact core through its digit-chain encoder, which
     // on a model with thousands of rows costs more than deciding it.
-    private fun boundRow(bound: BigInt): Factor {
-        val rhs = bound - bigIntOf(objective.constant)
-        if (rhs >= LONG_MIN && rhs <= LONG_MAX) {
-            return Linear(coefficients.copyOf(), terms.copyOf(), LinearOp.LE, rhs.toLongExact())
-        }
-        val wideCoeffs = Array(coefficients.size) { bigIntOf(coefficients[it]) }
-        return Linear(terms, wideCoeffs, LinearOp.LE, rhs)
+    private fun rowAtMost(bound: BigFraction): Factor {
+        if (weighsBooleans || !integral) return objective.atMost(bound)
+        val rhs = bound.num - bigIntOf(objective.constant)
+        if (rhs.fitsLong()) return Linear(coefficients.copyOf(), terms.copyOf(), LinearOp.LE, rhs.toLongExact())
+        return Linear(terms, Array(coefficients.size) { bigIntOf(coefficients[it]) }, LinearOp.LE, rhs)
     }
 
-    // This model plus the row in the shape ownership is selected from.
+    // This model plus the row in the shape ownership is selected from, or itself under a constant objective, which
+    // has nothing to descend and no row to bound it by.
     //
     // The right-hand side, not the bound, is what the route reads, so the widest one a 64-bit row can
-    // state is what is planned under: an objective bound would shift it by `LinearObjective.constant`,
-    // and a shifted-light row would offer the difference fragment — the one route that could not hold a
-    // row the descent later widens — a selection the descent goes on to invalidate.
-    private fun Problem.boundedForPlanning(): Problem =
-        withObjectiveRow { Linear(coefficients.copyOf(), terms.copyOf(), LinearOp.LE, PLANNING_RHS) }
+    // state is what is planned under: an edge this heavy carries no potential, so the difference fragment is
+    // declined here rather than left to be invalidated by a row the descent later widens.
+    private fun Problem.boundedForPlanning(): Problem {
+        if (isConstant) return this
+        val widest = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ofLong(objective.constant)
+        return withAppendedFactors(listOf(rowAtMost(widest)))
+    }
 
-    private fun Problem.boundedBy(bound: BigInt): Problem = withObjectiveRow { boundRow(bound) }
-
-    // This model plus `row`, or itself when the objective weights no column.
-    //
-    // A constant objective has nothing to descend and no row to bound it by: the model is decided as it
-    // stands and every feasible assignment is optimal. That is also the one case where a plan selected
-    // here indexes the same factors as the model it came from, which is what decides whether the
-    // appended owner has to come back off the plan for a round that drops the row.
-    private fun Problem.withObjectiveRow(row: () -> Factor): Problem =
-        if (terms.isEmpty()) this else withAppendedFactors(listOf(row()))
-
-    private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt = when (assignment) {
-        is SourceCoordinateWitness -> weighted { assignment.integer(it) }
-
-        is OpenTheoryAssignment.Sampled -> weighted { assignment.sample.exactIntValue(it) }
-
-        is TranscendentalAssignment -> weighted { assignment.sample.exactIntValue(it) }
-
-        // A real-only route has no integer column to read, which only a constant objective may ask of
-        // it: every weighted term names one.
-        is OpenTheoryAssignment.ExactNra -> weighted {
-            error("a route with no integer column cannot value an objective weighting one")
+    private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigFraction {
+        var total = BigFraction.ofLong(constant)
+        for (id in boolWeightValues.indices) {
+            val weight = boolWeightValues[id]
+            if (weight != 0L && assignment.boolValue(id)) total += BigFraction.ofLong(weight)
         }
-
-        // A rebuild that recovered integer columns is the only place their values exist; one that
-        // recovered none leaves them to the witness underneath, at that route's own width.
-        is OpenTheoryAssignment.Rebuilt ->
-            assignment.ints?.let { recovered -> weighted { recovered[it] } } ?: valueOf(assignment.base)
-
-        is NativeSessionAssignment -> valueOf(assignment.base)
-    }
-
-    private inline fun LinearObjective.weighted(value: (Int) -> BigInt): BigInt {
-        var total = bigIntOf(constant)
-        for (i in terms.indices) total += bigIntOf(coefficients[i]) * value(terms[i])
+        for (i in terms.indices) {
+            total += BigFraction.ofLong(coefficients[i]) * exactRational(assignment.intValue(terms[i]))
+        }
+        for (id in realCoefficientValues.indices) {
+            if (realCoefficientValues[id] == 0.0) continue
+            total += realCoefficientValues[id].asFraction() * exactRational(assignment.realValue(id))
+        }
         return total
-    }
-
-    private companion object {
-        // The right-hand side ownership is selected under: the widest a 64-bit row can state.
-        //
-        // No round asserts it. It is the shape the plan reads, and reading it at the widest right-hand
-        // side is what keeps one selection valid for every bound the descent tightens to: an edge this
-        // heavy carries no potential, so the difference fragment is declined here rather than left to be
-        // invalidated mid-descent.
-        const val PLANNING_RHS: Long = Long.MAX_VALUE
-        val LONG_MIN: BigInt = bigIntOf(Long.MIN_VALUE)
-        val LONG_MAX: BigInt = bigIntOf(Long.MAX_VALUE)
     }
 }
 

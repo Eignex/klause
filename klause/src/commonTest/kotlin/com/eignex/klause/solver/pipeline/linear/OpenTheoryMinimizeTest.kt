@@ -13,7 +13,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -126,7 +125,7 @@ class OpenTheoryMinimizeTest {
         val objective = parsed.weighting("x", 1L)
         val minimizer = OpenTheoryMinimizer(parsed.model, objective)
 
-        val result = minimizer.descent(TheoryParams()) { BIG_ZERO }.use { descent ->
+        val result = minimizer.descent(TheoryParams()) { BigFraction.ZERO }.use { descent ->
             descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork = -1L) { _, _ -> }
         }
 

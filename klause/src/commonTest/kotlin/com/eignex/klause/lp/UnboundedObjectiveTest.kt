@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linear.ExactWitness
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -35,12 +36,9 @@ class UnboundedObjectiveTest {
             openIntLo = BooleanArray(count) { true },
             openIntHi = BooleanArray(count) { true },
         )
-        val terms = IntArray(count) { it }
-        val coefficients = LongArray(count) { 1L }
 
         val unbounded = problem.objectiveUnboundedBelow(
-            terms = terms,
-            coefficients = coefficients,
+            LinearObjective(intCoefficients = LongArray(count) { 1L }),
             witness = zeroWitness(),
             cancellation = ExecutionControl.Never,
             onWork = {},
@@ -64,8 +62,7 @@ class UnboundedObjectiveTest {
         )
 
         val unbounded = problem.objectiveUnboundedBelow(
-            terms = intArrayOf(0),
-            coefficients = longArrayOf(1L),
+            LinearObjective(intCoefficients = longArrayOf(1L)),
             witness = zeroWitness(),
             cancellation = ExecutionControl.Never,
             onWork = {},
@@ -90,8 +87,7 @@ class UnboundedObjectiveTest {
         )
 
         val unbounded = problem.objectiveUnboundedBelow(
-            terms = IntArray(count) { it },
-            coefficients = LongArray(count) { 1L },
+            LinearObjective(intCoefficients = LongArray(count) { 1L }),
             witness = zeroWitness(),
             cancellation = ExecutionControl.Never,
             onWork = {},
@@ -117,8 +113,7 @@ class UnboundedObjectiveTest {
         var polls = 0
 
         val unbounded = problem.objectiveUnboundedBelow(
-            terms = IntArray(count) { it },
-            coefficients = LongArray(count) { 1L },
+            LinearObjective(intCoefficients = LongArray(count) { 1L }),
             witness = zeroWitness(),
             cancellation = ExecutionControl { ++polls > 4 },
             onWork = {},
