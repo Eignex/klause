@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.ExternalCollections
@@ -52,13 +53,7 @@ class CorpusFeaturesTest {
 
     @Test
     fun `declared features resolve deterministic indexed and vendored sources offline`() {
-        val mps = ProblemRef(
-            name = "fiber",
-            format = Format.MPS,
-            source = ProblemSource.External(ExternalCollections.miplib2003, "fiber.mps.zst"),
-            category = Category.OPTIMIZATION,
-            expected = Expected.Unknown,
-        )
+        val mps = Catalog.named("miplib2003", listOf("fiber")).single()
         val dimacs = ProblemRef(
             name = "ais8",
             format = Format.DIMACS,
@@ -66,16 +61,7 @@ class CorpusFeaturesTest {
             category = Category.SAT,
             expected = Expected.Sat,
         )
-        val xcsp = ProblemRef(
-            name = "Coloring-csp-lei450-05b_c23",
-            format = Format.XCSP3,
-            source = ProblemSource.External(
-                ExternalCollections.xcsp3Csp,
-                "CSP22to25/Coloring-csp-lei450-05b_c23.xml.zst",
-            ),
-            category = Category.CSP,
-            expected = Expected.Unknown,
-        )
+        val xcsp = Catalog.named("xcsp3-csp", listOf("Coloring-csp-lei450-05b_c23")).single()
         val vendoredSmt = ProblemRef(
             name = "algebraic/cubic-positive",
             format = Format.SMTLIB,
