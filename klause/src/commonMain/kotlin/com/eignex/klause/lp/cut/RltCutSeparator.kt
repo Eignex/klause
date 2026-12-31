@@ -17,7 +17,6 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.collections.sortedKeys
@@ -74,37 +73,32 @@ internal class RltCut(
 internal class RltSystem(
     val numColumns: Int,
     val rows: List<RltLinearRow>,
-    products: List<RltProductRep>,
+    products: Collection<RltProductRep>,
 ) {
-    val isEmpty: Boolean get() = rows.isEmpty() || productCount == 0
+    val isEmpty: Boolean get() = rows.isEmpty() || productMap.isEmpty()
 
     private val productMap = MutableLongObjectMap<RltProductRep>(products.size.coerceAtLeast(8))
     private val productNeighbors: Array<IntArray>
-    private val productCount: Int
 
     init {
         val adj = Array(numColumns) { IntArrayList() }
-        val seenNbrs = Array(numColumns) { IntHashSet() }
-        var count = 0
         for (p in products) {
             val a = minOf(p.colA, p.colB)
             val b = maxOf(p.colA, p.colB)
             if (a !in 0 until numColumns || b !in 0 until numColumns || p.wCol !in 0 until numColumns) continue
-            val key = rltPairKey(a, b)
+            val key = orderedPairKey(a, b)
             if (!productMap.containsKey(key)) {
                 val rep = if (p.colA <= p.colB) p else RltProductRep(a, b, p.wCol, p.sign, p.cb, p.ca, p.c0)
                 productMap.put(key, rep)
-                count++
-                if (seenNbrs[a].add(b)) adj[a].add(b)
-                if (a != b && seenNbrs[b].add(a)) adj[b].add(a)
+                adj[a].add(b)
+                if (a != b) adj[b].add(a)
             }
         }
-        productCount = count
         productNeighbors = Array(numColumns) { adj[it].toIntArray() }
     }
 
     fun lookupProduct(k: Int, j: Int): RltProductRep? =
-        productMap[rltPairKey(minOf(k, j), maxOf(k, j))]
+        productMap[orderedPairKey(minOf(k, j), maxOf(k, j))]
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "LongParameterList")
     fun separate(
@@ -260,7 +254,7 @@ internal class RltCutSeparator : CutSeparator {
         relaxation: LpRelaxation,
     ): FiniteRltState? {
         val extracted = extractFiniteQuadraticProducts(problem, relaxation)
-        if (extracted.productMap.isEmpty()) return null
+        if (extracted.products.isEmpty()) return null
         val n = relaxation.model.n
         val canonical = extracted.canonicalCol
         val hasLo = BooleanArray(n)
@@ -368,11 +362,8 @@ internal class RltCutSeparator : CutSeparator {
             }
         }
         if (rows.isEmpty()) return null
-        val products = extracted.productMap.values.map { e ->
-            RltProductRep(e.colA, e.colB, e.wCol, e.sign, e.ca, e.cb, e.c0)
-        }
         return FiniteRltState(
-            system = RltSystem(n, rows, products),
+            system = RltSystem(n, rows, extracted.products),
             hasLower = hasLo,
             lowerBounds = lo,
             hasUpper = hasHi,
@@ -382,7 +373,7 @@ internal class RltCutSeparator : CutSeparator {
     }
 }
 
-private fun rltPairKey(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFF_FFFFL)
+internal fun orderedPairKey(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFF_FFFFL)
 
 private fun rltCutCosine(a: RltCut, b: RltCut): Double =
     sparseCosine(a.columns, b.columns, { a.coefficients[it] }, { b.coefficients[it] })
