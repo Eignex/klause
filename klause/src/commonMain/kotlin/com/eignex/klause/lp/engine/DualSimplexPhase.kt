@@ -155,18 +155,10 @@ internal class DualSimplexPhase(
                 valueDrift = 0.0
             }
             useCached = false
-            when (operations.refactorAtSafePoint()) {
-                null -> Unit
-
-                SimplexBasisRefactor.UNCHANGED -> {
-                    reducedPricing.clear()
-                    progress.dualIterations--
-                    continue
-                }
-
-                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
-
-                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
+            val valueRefactor = operations.refactorAtSafePoint()
+            if (valueRefactor != null) {
+                afterRefactor(valueRefactor, progress)?.let { return it }
+                continue
             }
             haveBeta = true
             betaCurrent = true
@@ -272,18 +264,10 @@ internal class DualSimplexPhase(
                 }
             }
             if (!feasibilityOnly) reducedPricing.prepare(carryPricing)
-            when (operations.refactorAtSafePoint()) {
-                null -> Unit
-
-                SimplexBasisRefactor.UNCHANGED -> {
-                    reducedPricing.clear()
-                    progress.dualIterations--
-                    continue
-                }
-
-                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
-
-                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
+            val pricingRefactor = operations.refactorAtSafePoint()
+            if (pricingRefactor != null) {
+                afterRefactor(pricingRefactor, progress)?.let { return it }
+                continue
             }
             val touchedCount = formPivotRow(
                 epoch + 1, pivotRow, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz, model.numVars, feasibilityOnly,
@@ -294,8 +278,7 @@ internal class DualSimplexPhase(
                 )
             ) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
-                reducedPricing.clear()
-                progress.dualIterations--
+                retryPricing(progress)
                 continue
             }
             val entering = if (eligibleCount == 0) {
@@ -324,8 +307,7 @@ internal class DualSimplexPhase(
             val choice = entering as EnteringChoice.Selected
             val q = choice.column
             if ((valueUpdates > 0 || reducedPricing.carried) && q == null) {
-                reducedPricing.clear()
-                progress.dualIterations--
+                retryPricing(progress)
                 continue
             }
             if (q == null) {
@@ -336,36 +318,19 @@ internal class DualSimplexPhase(
                     (worst <= recoveryViolationLimit || !operations.pivotalRowResidualAcceptable(r))
                 if (needsRecovery) {
                     tryNumericalRecovery(model, progress)?.let { return it }
-                    reducedPricing.clear()
-                    progress.dualIterations-- // recovery is not a pivot and consumes no iteration allowance
                     continue
                 }
                 if (artificialBounds.active) {
                     // The ray proves only the boxed LP infeasible: an artificial seat or range may be what
                     // blocks every entering column. With no artificial seat the basis is dual feasible for the
                     // real bounds, so the iteration is re-derived on them; otherwise the primal decides.
-                    if (artificialBounds.seats() > 0) {
-                        if (artificialBounds.releaseDegenerate(
-                                model, numerical, costPerturbation, operations, tolerance,
-                            ) > 0
-                        ) {
-                            invalidateColumnEligibility()
-                            continue
-                        }
-                        return DualPhaseResult.PRIMAL_HANDOFF
-                    }
-                    artificialBounds.drop(model, finiteLower, finiteUpper)
-                    reducedPricing.clear()
-                    progress.dualIterations--
+                    retryBoxedPricing(model, numerical, finiteLower, finiteUpper, progress)?.let { return it }
                     continue
                 }
                 // A coefficient can be unsafe to pivot on yet still repair the violation.
                 if (smallPivotSeen && smallPivotCanRepair(model, numerical, elig, eligibleCount, worst)) {
                     if (operations.updateCount > 0) {
-                        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
                         tryNumericalRecovery(model, progress)?.let { return it }
-                        reducedPricing.clear()
-                        progress.dualIterations--
                         continue
                     }
                     when (verifySmallPivotRepair(
@@ -387,31 +352,15 @@ internal class DualSimplexPhase(
             if (smallPivotSeen && !feasibilityOnly) {
                 if (dualStep > smallPivotDualStepCeiling) {
                     if (valueUpdates > 0 || reducedPricing.carried) {
-                        reducedPricing.clear()
-                        progress.dualIterations--
+                        retryPricing(progress)
                         continue
                     }
                     if (artificialBounds.active) {
-                        if (artificialBounds.seats() > 0) {
-                            if (artificialBounds.releaseDegenerate(
-                                    model, numerical, costPerturbation, operations, tolerance,
-                                ) > 0
-                            ) {
-                                invalidateColumnEligibility()
-                                continue
-                            }
-                            return DualPhaseResult.PRIMAL_HANDOFF
-                        }
-                        artificialBounds.drop(model, finiteLower, finiteUpper)
-                        reducedPricing.clear()
-                        progress.dualIterations--
+                        retryBoxedPricing(model, numerical, finiteLower, finiteUpper, progress)?.let { return it }
                         continue
                     }
                     if (operations.updateCount > 0) {
-                        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
                         tryNumericalRecovery(model, progress)?.let { return it }
-                        reducedPricing.clear()
-                        progress.dualIterations--
                         continue
                     }
                     when (verifySmallPivotDualStep(numerical, pivotRow, pivotRowNorm, rowMaxAbs, r, dualStep)) {
@@ -432,8 +381,7 @@ internal class DualSimplexPhase(
             val spikePivot = spike[r]
             if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
                 if (valueUpdates > 0 || reducedPricing.carried) {
-                    reducedPricing.clear()
-                    progress.dualIterations--
+                    retryPricing(progress)
                     continue
                 }
                 // Numerically singular pivot. Counted before giving up: a solve lost here leaves no
@@ -1006,8 +954,32 @@ internal class DualSimplexPhase(
         return count + 1
     }
 
+    private fun retryPricing(progress: SolveProgress) {
+        reducedPricing.clear()
+        progress.dualIterations-- // Repricing without a pivot consumes no iteration allowance.
+    }
+
+    private fun retryBoxedPricing(
+        model: LpModel,
+        numerical: LpScalingView,
+        finiteLower: BooleanArray?,
+        finiteUpper: BooleanArray?,
+        progress: SolveProgress,
+    ): DualPhaseResult? {
+        if (artificialBounds.seats() == 0) {
+            artificialBounds.drop(model, finiteLower, finiteUpper)
+            retryPricing(progress)
+        } else if (artificialBounds.releaseDegenerate(model, numerical, costPerturbation, operations, tolerance) > 0) {
+            invalidateColumnEligibility()
+        } else {
+            return DualPhaseResult.PRIMAL_HANDOFF
+        }
+        return null
+    }
+
     @Suppress("ReturnCount")
     private fun tryNumericalRecovery(model: LpModel, progress: SolveProgress): DualPhaseResult? {
+        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
         progress.dualNumericalRecoveryTried = true
         if (cancellation()) {
             return stop(
@@ -1018,12 +990,18 @@ internal class DualSimplexPhase(
         if (control.workExhausted()) {
             return stop(LpFloatTermination.WORK, true)
         }
-        return when (operations.recoverNumerically()) {
-            SimplexBasisRefactor.UNCHANGED -> null
+        return afterRefactor(operations.recoverNumerically(), progress)
+    }
+
+    private fun afterRefactor(refactor: SimplexBasisRefactor, progress: SolveProgress): DualPhaseResult? =
+        when (refactor) {
+            SimplexBasisRefactor.UNCHANGED -> {
+                retryPricing(progress)
+                null
+            }
             SimplexBasisRefactor.BASIS_CHANGED -> DualPhaseResult.RESTART
             SimplexBasisRefactor.FAILED -> DualPhaseResult.FAILED
         }
-    }
 
     // Returns the verified small-pivot magnitude for `a = ρ·A_j` on fresh LU factors, or `0.0` when both BTRAN and
     // an independent FTRAN `(B⁻¹A_j)[r]` fall within the BTRAN/cancellation noise floor and either disagree on sign
