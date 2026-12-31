@@ -90,8 +90,8 @@ class CongruenceClosureComponent : SearchComponent {
     private val pendingPropB = IntArrayList()
     private var nextPropagation = 0
     private val pendingBool = IntLevelQueue(width = 2)
-    // Only the first delivery can have visited part of its watch bucket.
-    private var nextBoolWatch = 0
+
+    private var nextBoolWatch = 0 // Only the first delivery can have visited part of its watch bucket.
     private var pendingConflict: SearchExplanation? = null
     private var rootDistinctConflict: SearchExplanation? = null
 
