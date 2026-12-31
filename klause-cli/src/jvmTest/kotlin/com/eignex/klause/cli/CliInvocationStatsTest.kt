@@ -58,7 +58,7 @@ class CliInvocationStatsTest {
             context,
             { "" },
         )
-        val invocation = requireNotNull(solvable.sourceInvocation)
+        val invocation = solvable.invocation
         assertEquals(TerminationReason.Timeout, invocation.declineReason)
 
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
@@ -91,7 +91,7 @@ class CliInvocationStatsTest {
         var polls = 0
         val context = RunContext(CliOptions(engine = "cp"), deadline = Cancellation { ++polls > 5 })
         val solvable = sourceSolvable(model, null, false, context, { "" }, { "" })
-        val invocation = requireNotNull(solvable.sourceInvocation)
+        val invocation = solvable.invocation
         assertEquals(TerminationReason.BudgetExhausted, invocation.declineReason)
 
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))

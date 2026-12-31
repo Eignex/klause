@@ -98,7 +98,7 @@ class MiniZincModeExactGlobalsTest(
         )
         val session = MiniZincMode.newSession()
         val solvable = session.load(source.absolutePath, context)
-        val invocation = assertNotNull(solvable.sourceInvocation)
+        val invocation = solvable.invocation
         assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
         val original = invocation.source.originalSource as Problem
         global.third?.let { type -> assertTrue(original.factors.any { it::class.simpleName == type }, type) }

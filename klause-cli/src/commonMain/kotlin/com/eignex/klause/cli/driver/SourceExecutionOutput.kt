@@ -6,26 +6,39 @@ import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.output.boundDirection
+import com.eignex.klause.cli.output.formatNumber
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.LinearSourceOutcome
 import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.process.printErrorLine
 import kotlin.time.Duration
 
-internal fun solveCapturedSource(
-    solvable: Solvable,
-    rendering: SourceRendering.ExactSource,
+internal fun SourceReport.solveCapturedSource(
+    solvable: Solvable.ExactSource,
     context: RunContext,
-    output: OutputProtocol,
-    publication: ArithmeticPublication,
     controls: SourceExecutionRequest,
 ) {
     if (controls.prepareOnly) {
@@ -46,20 +59,16 @@ internal fun solveCapturedSource(
         SourceExecutionCallbacks(onLinearIncumbent = { accepted ->
             if (solvable.optimize) {
                 publication.publish(accepted.value, accepted.version) {
-                    rendering.render(OpenTheoryAssignment.Sampled(accepted.sample))
+                    solvable.render(OpenTheoryAssignment.Sampled(accepted.sample))
                 }
             }
         }, onQuadraticIncumbent = { accepted ->
             publication.publish(SourceValue.Algebraic(accepted.incumbent.value), accepted.version) {
-                rendering.render(OpenTheoryAssignment.Sampled(accepted.incumbent.sample))
+                solvable.render(OpenTheoryAssignment.Sampled(accepted.incumbent.sample))
             }
         }),
     )
-    val statement = exactSourceStatement(result, rendering.render)
-    reportResult(
-        statement, output, publication, context.clock, context.statistics, solvable.routingLpStats,
-        context::budgetSpent,
-    )
+    exact(result, solvable.render)
     logPreparationWork(context, controls.presolveBudget)
 }
 
@@ -70,54 +79,139 @@ internal fun logPreparationWork(context: RunContext, budget: PresolveBudget?) {
     }
 }
 
-// Reports how a run ended, after the points it streamed: its last point, its verdict and its statistics.
-internal fun reportResult(
-    statement: ResultStatement,
-    output: OutputProtocol,
-    publication: ArithmeticPublication,
-    clock: RunClock,
-    statistics: Boolean = false,
-    routingLpStats: LpStats = LpStats(),
-    budgetSpent: (timedOut: Boolean) -> Boolean = { it },
+// The same publication tracks streamed and terminal points, including a refused last point.
+internal class SourceReport(
+    val output: OutputProtocol,
+    private val clock: RunClock,
+    private val statistics: Boolean = false,
+    private val routingLpStats: LpStats = LpStats(),
+    val publication: ArithmeticPublication = ArithmeticPublication(output),
+    private val budgetSpent: (Boolean) -> Boolean = { it },
 ) {
-    sendVerdictContext(statement, output, budgetSpent)
-    val published = statement.publishLastPoint?.invoke(publication)
-    statement.linearSourceResult?.let(output::onLinearSourceResult)
-    if (published != false) {
-        statement.linearOptimum?.let(output::onLinearResult)
-        statement.quadraticOptimum?.let(output::onQuadraticResult)
+    fun exact(result: SourceExecutionResult, render: (OpenTheoryAssignment) -> String) {
+        val evidence = result.evidence
+        val open = (evidence as? NativeEvidence.Open)?.execution
+        val quadratic = (evidence as? NativeEvidence.Quadratic)?.execution
+        val optimization = open as? OpenTheoryExecution.Optimize
+        val linear = optimization?.result?.linearResult?.takeIf { result.work == null }
+        val stats = linear?.stats ?: result.stats
+        context(stats, result.reason, result.completeSearchAdmitted)
+        val published = when (evidence) {
+            is NativeEvidence.Open -> when (val execution = evidence.execution) {
+                is OpenTheoryExecution.Satisfy -> (result.answer as? SourceAnswer.Satisfied)?.let {
+                    publication.publishWitness(render(it.point))
+                    true
+                }
+                is OpenTheoryExecution.Optimize -> publishOptimum(execution, linear, result.answer, render)
+            }
+            is NativeEvidence.Quadratic -> evidence.execution.publishLast(render)
+            is NativeEvidence.Finite -> error("finite source execution requires its finite renderer")
+            is NativeEvidence.Preparation -> error("preparation diagnostics require their diagnostic renderer")
+            null -> null
+        }
+        if (published != false) {
+            linear?.let(output::onLinearResult)
+            quadratic?.let { output.onQuadraticResult(it.result) }
+        }
+        val solutions = complete(result.answer, optimization != null || quadratic != null, published)
+        if (statistics) {
+            val counters = quadratic?.counters() ?: if (open != null) result.work?.counters() else null
+            reportStatistics(stats, solutions, counters.orEmpty(), result.preparationStats)
+        }
     }
-    val solutions = statement.finite?.solutions
-        ?: if (statement.optimizes) publication.solutions else publication.witnesses
-    output.onComplete(statement.verdict(published, solutions))
-    if (!statistics) return
-    // A structured output writes its record with the common statistics, so counters sent later would be lost.
-    output.onAllowanceStatistics(statement.counters)
-    reportStatistics(statement, output, routingLpStats, clock, solutions)
-}
 
-private fun sendVerdictContext(
-    statement: ResultStatement,
-    output: OutputProtocol,
-    budgetSpent: (timedOut: Boolean) -> Boolean,
-) {
-    output.onVerdictContext(
-        VerdictContext(
-            budgetExhausted = budgetSpent(statement.stats.run.timedOut),
-            terminationReason = statement.reason,
-            completePool = statement.completePool,
-        ),
-    )
+    private fun publishOptimum(
+        execution: OpenTheoryExecution.Optimize,
+        linear: LinearOptimizationResult?,
+        answer: SourceAnswer,
+        render: (OpenTheoryAssignment) -> String,
+    ): Boolean? {
+        val receipt = execution.acceptedIncumbent
+        return when {
+            receipt != null -> publication.publish(receipt.value, receipt.version) {
+                render(OpenTheoryAssignment.Sampled(receipt.sample))
+            }
+            linear == null -> publishAnswer(answer, render)
+            // A limit or ray can rest on a point that was never accepted as an incumbent.
+            else -> linear.incumbent?.let { sample ->
+                val value = linear.value ?: return false
+                publication.publish(SourceValue.Rational(value)) { render(OpenTheoryAssignment.Sampled(sample)) }
+            }
+        }
+    }
+
+    private fun QuadraticOptimizationExecution.publishLast(render: (OpenTheoryAssignment) -> String): Boolean? {
+        val receipt = acceptedIncumbent
+        val point = receipt?.incumbent
+            ?: (result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent ?: return null
+        return publication.publish(SourceValue.Algebraic(point.value), receipt?.version) {
+            render(OpenTheoryAssignment.Sampled(point.sample))
+        }
+    }
+
+    private fun publishAnswer(
+        answer: SourceAnswer,
+        render: (OpenTheoryAssignment) -> String,
+    ): Boolean? = when (answer) {
+        is SourceAnswer.Optimal -> publication.publish(answer.value) { render(answer.point) }
+        is SourceAnswer.Limit -> publication.publish(answer.value) { render(answer.point) }
+        is SourceAnswer.Unbounded -> publication.publish(answer.value) { render(answer.point) }
+        is SourceAnswer.Incumbent -> publication.publish(answer.value) { render(answer.point) }
+        is SourceAnswer.Satisfied -> false
+        is SourceAnswer.Scored, SourceAnswer.Prepared, SourceAnswer.Infeasible, is SourceAnswer.Undecided -> null
+    }
+
+    fun linearSource(result: SourceExecutionResult, optimizes: Boolean, numerical: Boolean,
+        publish: (LinearSourceWitness) -> Boolean) {
+        val source = result.linearSource
+        context(result.stats, result.reason, result.completeSearchAdmitted)
+        val published = source?.incumbent?.let(publish)
+        output.onLinearSourceResult(result)
+        val solutions = complete(result.answer, source != null && optimizes, published)
+        if (statistics) {
+            reportStatistics(result.stats, solutions, source?.counters(numerical).orEmpty(), result.preparationStats,
+                source?.let { it.incumbent?.objective?.toDouble() ?: Double.NaN })
+        }
+    }
+
+    fun finite(result: SourceExecutionResult, outcome: FiniteSolveOutcome.Completed, stats: SolveStats,
+        incumbentObjective: Double?) {
+        context(stats, result.reason, result.completeSearchAdmitted)
+        output.onComplete(outcome.verdict.toCliVerdict())
+        reportStatistics(stats, outcome.solutions, incumbentObjective = incumbentObjective)
+    }
+
+    fun context(stats: SolveStats, reason: TerminationReason?, completePool: Boolean?) {
+        output.onVerdictContext(VerdictContext(budgetSpent(stats.run.timedOut), reason, completePool))
+    }
+
+    fun complete(answer: SourceAnswer, optimizes: Boolean = false, published: Boolean? = null): Long {
+        val solutions = if (optimizes) publication.solutions else publication.witnesses
+        output.onComplete(answer.verdict(optimizes, published, solutions))
+        return solutions
+    }
+
+    fun reportStatistics(engine: SolveStats, solutions: Long, counters: List<Pair<String, String>> = emptyList(),
+        preparation: PresolveStats? = null, incumbentObjective: Double? = null) {
+        if (!statistics) return
+        // Structured output writes its record with the common statistics, so counters sent later would be lost.
+        output.onAllowanceStatistics(counters)
+        val stats = engine.copy(
+            ls = incumbentObjective?.let { engine.ls.copy(incumbentObjective = it) } ?: engine.ls,
+            lp = engine.lp.mergedWith(routingLpStats),
+            presolve = preparation ?: engine.presolve,
+        )
+        output.onStatistics(stats, clock.times(), solutions)
+    }
 }
 
 // `published` is absent when the run ended without a point of its own. A refused point leaves only what the run
 // streamed before it.
-private fun ResultStatement.verdict(published: Boolean?, solutions: Long): Verdict {
-    finite?.let { return it.verdict }
+private fun SourceAnswer.verdict(optimizes: Boolean, published: Boolean?, solutions: Long): Verdict {
     val feasible = if (optimizes) Verdict.BEST_FOUND else Verdict.SATISFIABLE
     val streamed = if (solutions > 0L) feasible else Verdict.UNKNOWN
     val claims = published == true
-    return when (answer) {
+    return when (this) {
         SourceAnswer.Infeasible -> Verdict.UNSATISFIABLE
 
         is SourceAnswer.Optimal -> if (claims) Verdict.OPTIMAL else streamed
@@ -134,18 +228,57 @@ private fun ResultStatement.verdict(published: Boolean?, solutions: Long): Verdi
     }
 }
 
-private fun reportStatistics(
-    statement: ResultStatement,
-    output: OutputProtocol,
-    routingLpStats: LpStats,
-    clock: RunClock,
-    solutions: Long,
-) {
-    val engine = statement.stats
-    val stats = engine.copy(
-        ls = statement.incumbentObjective?.let { engine.ls.copy(incumbentObjective = it) } ?: engine.ls,
-        lp = engine.lp.mergedWith(routingLpStats),
-        presolve = statement.preparation ?: engine.presolve,
+private fun RouteWork.counters(): List<Pair<String, String>> = when (this) {
+    is RouteWork.Polynomial ->
+        stats.workCounters() + stats.dyadicCounters() + resourceCounter("nraResource", resource?.name)
+
+    is RouteWork.Transcendental -> listOf("transcendentalWork" to workSpent.toString()) +
+        resourceCounter("transcendentalResource", "RepresentationLimit".takeIf { representationDeclined })
+}
+
+private fun QuadraticOptimizationExecution.counters(): List<Pair<String, String>> =
+    polynomialStats.workCounters() + listOf(
+        "quadraticNumericalWork" to numericalWork.toString(),
+        "quadraticNativeWork" to nativeWork.toString(),
+    ) + polynomialStats.dyadicCounters() + resourceCounter("quadraticResource", resource?.name)
+
+private fun PolynomialTheoryStats.workCounters(): List<Pair<String, String>> = listOf(
+    "nraWork" to workSpent.toString(),
+    "nraProjectedPolynomials" to projectedPolynomials.toString(),
+    "nraLiftedCells" to liftedCells.toString(),
+)
+
+private fun PolynomialTheoryStats.dyadicCounters(): List<Pair<String, String>> = listOfNotNull(
+    dyadicAttempts?.let { "nraDyadicAttempts" to it.toString() },
+    dyadicBases?.let { "nraDyadicBases" to it.toString() },
+    coupledWorkDeclines?.let { "nraCoupledWorkDeclines" to it.toString() },
+    dyadicPreExtractionDeclines?.let { "nraDyadicPreExtractionDeclines" to it.toString() },
+)
+
+private fun resourceCounter(key: String, resource: String?): List<Pair<String, String>> =
+    listOfNotNull(resource?.let { key to it })
+
+private fun LinearSourceOutcome.counters(numerical: Boolean): List<Pair<String, String>> =
+    nativeObjectiveBound?.let { bound ->
+        listOf(
+            "nativeObjectiveBound" to
+                if (numerical) formatNumber(bound.value, numerical = true) else bound.value.toString(),
+            "nativeObjectiveBoundDirection" to bound.sense.boundDirection,
+            "nativeObjectiveBoundStrict" to bound.strict.toString(),
+            "nativeObjectiveBoundScope" to if (bound.toleranceEnvelope) "absolute-tolerance-envelope" else "source",
+        )
+    }.orEmpty() + listOf(
+        "sourceConclusion" to conclusion.name.lowercase(),
+        "nativeConclusion" to nativeConclusion.name.lowercase(),
+        "nativeClaimsUnrestricted" to nativeClaimsUnrestricted.toString(),
+        "sourceObjectiveScale" to objectiveScale.toString(),
     )
-    output.onStatistics(stats, clock.times(), solutions)
+
+private fun FiniteSolveVerdict.toCliVerdict(): Verdict = when (this) {
+    FiniteSolveVerdict.SAT -> Verdict.SATISFIABLE
+    FiniteSolveVerdict.UNSAT -> Verdict.UNSATISFIABLE
+    FiniteSolveVerdict.UNKNOWN -> Verdict.UNKNOWN
+    FiniteSolveVerdict.OPTIMAL -> Verdict.OPTIMAL
+    FiniteSolveVerdict.BEST_FOUND -> Verdict.BEST_FOUND
+    FiniteSolveVerdict.UNBOUNDED -> Verdict.UNBOUNDED
 }

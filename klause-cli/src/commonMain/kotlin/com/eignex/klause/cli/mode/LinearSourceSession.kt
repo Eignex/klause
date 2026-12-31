@@ -3,7 +3,6 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
-import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.routeLinearSource
 import com.eignex.klause.cli.output.BufferedBestOutput
@@ -81,16 +80,10 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         val original = invocation.source.originalSource
         if (original is LinearSourceProblem || original is QuadraticSourceProblem) {
             val output = state
-            return Solvable(
-                render = { error("linear source publication requires its checked original coordinates") },
-                objectiveValue = null,
-                rendering = SourceRendering.LinearSource(invocation) { witness ->
-                    output.witness = witness
-                    renderLinearSourceWitness(witness, output.numerical)
-                },
-                routingLpStats = lpStats,
-                sourceInvocation = invocation,
-            )
+            return Solvable.LinearSource(invocation, lpStats) { witness ->
+                output.witness = witness
+                renderLinearSourceWitness(witness, output.numerical)
+            }
         }
         val functionColumns = metadata?.functionColumnNames
         val namedMaps = when (original) {

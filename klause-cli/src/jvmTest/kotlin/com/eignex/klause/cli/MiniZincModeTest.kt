@@ -98,7 +98,7 @@ class MiniZincModeTest(private val direction: String) {
             val context = RunContext(CliOptions(engine = engine, parallel = 1))
             val session = MiniZincMode.newSession()
             val solvable = session.load(source.absolutePath, context)
-            val invocation = assertNotNull(solvable.sourceInvocation)
+            val invocation = solvable.invocation
             assertTrue(ExecutionStrategy.COMPLETE in assertNotNull(invocation.admission).arms)
             val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
             assertTrue("x = 0.25;" in output, output)
@@ -123,7 +123,7 @@ class MiniZincModeTest(private val direction: String) {
         )
         val session = MiniZincMode.newSession()
         val solvable = session.load(source.absolutePath, context)
-        val invocation = assertNotNull(solvable.sourceInvocation)
+        val invocation = solvable.invocation
         assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
         val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 

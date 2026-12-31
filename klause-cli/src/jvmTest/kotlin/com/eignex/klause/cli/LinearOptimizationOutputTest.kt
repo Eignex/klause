@@ -1,11 +1,9 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.SourceRendering
-import com.eignex.klause.cli.driver.exactSourceStatement
-import com.eignex.klause.cli.driver.reportResult
+import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SourceReport
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.result.LinearOptimizationResult
@@ -47,7 +45,7 @@ class LinearOptimizationOutputTest(
             val source = sourceFile(".smt2", "(declare-const x Real) $assertions (minimize x)")
             val context = RunContext(CliOptions(engine = "cp", parallel = 1, presolve = "off"))
             val solvable = SmtLibMode.newSession().load(source.absolutePath, context)
-            val invocation = assertIs<SourceRendering.ExactSource>(solvable.rendering).invocation
+            val invocation = assertIs<Solvable.ExactSource>(solvable).invocation
             return SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
         }
     }
@@ -63,10 +61,7 @@ class LinearOptimizationOutputTest(
             }
         }
 
-        reportResult(
-            exactSourceStatement(execution) { "point" }, output, ArithmeticPublication(output),
-            clock = RunClock(TestTimeSource()),
-        ) { exhausted }
+        SourceReport(output, RunClock(TestTimeSource())) { exhausted }.exact(execution) { "point" }
 
         assertEquals(expected, output.verdict?.name)
         assertSame(linear, retained)

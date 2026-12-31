@@ -6,33 +6,34 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 
-// A parsed instance lowered to what the solve driver needs, independent of the mode.
-internal class Solvable(
-    val render: (Sample) -> String,
-    // Sign-corrected, in source-model units.
-    val objectiveValue: ((Sample) -> Long)?,
-    val continuousObjectiveValue: ((Sample) -> Double)? = null,
-    val rendering: SourceRendering = SourceRendering.FiniteCp,
-    val routingLpStats: LpStats = LpStats(),
-    val sourceInvocation: PreparedSourceInvocation?,
-    val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
-) {
-    val optimize: Boolean get() = sourceInvocation?.operation == ExecutionOperation.OPTIMIZE
-    val maximize: Boolean get() = sourceInvocation?.maximizeSourceObjective == true
-    val finiteProblem: Problem get() = requireNotNull(sourceInvocation).finiteProblem
-}
+// Each prepared source carries only the renderer for its route.
+internal sealed class Solvable(val invocation: PreparedSourceInvocation, val routingLpStats: LpStats) {
+    val optimize: Boolean get() = invocation.operation == ExecutionOperation.OPTIMIZE
+    val maximize: Boolean get() = invocation.maximizeSourceObjective
+    val finiteProblem: Problem get() = invocation.finiteProblem
 
-internal sealed interface SourceRendering {
-    data class LinearSource(
-        val invocation: PreparedSourceInvocation,
-        val render: (com.eignex.klause.solver.validation.LinearSourceWitness) -> String,
-    ) : SourceRendering
+    class LinearSource(
+        invocation: PreparedSourceInvocation,
+        stats: LpStats,
+        val render: (LinearSourceWitness) -> String,
+    ) : Solvable(invocation, stats)
 
-    data class ExactSource(val invocation: PreparedSourceInvocation, val render: (OpenTheoryAssignment) -> String) :
-        SourceRendering
+    class ExactSource(
+        invocation: PreparedSourceInvocation,
+        stats: LpStats,
+        val render: (OpenTheoryAssignment) -> String,
+    ) : Solvable(invocation, stats)
 
-    data object FiniteCp : SourceRendering
+    class Finite(
+        invocation: PreparedSourceInvocation,
+        stats: LpStats,
+        val render: (Sample) -> String,
+        // Sign-corrected, in source-model units.
+        val exactObjectiveValue: ((Sample) -> BigFraction)?,
+        val continuousObjectiveValue: ((Sample) -> Double)?,
+    ) : Solvable(invocation, stats)
 }

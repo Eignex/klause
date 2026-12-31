@@ -1,8 +1,6 @@
 package com.eignex.klause.cli.driver
 
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.stats.printPresolveDiagnostics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
@@ -15,13 +13,10 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.process.printErrorLine
 
-internal fun solveLinearSource(
-    solvable: Solvable,
-    rendering: SourceRendering.LinearSource,
+internal fun SourceReport.solveLinearSource(
+    solvable: Solvable.LinearSource,
     controls: SourceExecutionRequest,
     context: RunContext,
-    output: OutputProtocol,
-    publication: ArithmeticPublication,
 ) {
     output.begin(solvable.optimize, solvable.maximize)
     var lastPoint: LinearSourceWitness? = null
@@ -31,9 +26,9 @@ internal fun solveLinearSource(
         lastPoint = point
         val value = point.checkedObjective
         lastAccepted = if (value != null) {
-            publication.publish(rendering.render(point), value)
+            publication.publish(solvable.render(point), value)
         } else {
-            publication.publishWitness(rendering.render(point))
+            publication.publishWitness(solvable.render(point))
             true
         }
         return lastAccepted
@@ -68,10 +63,7 @@ internal fun solveLinearSource(
             is FiniteSolveOutcome.Completed -> Unit
         }
     }
-    reportResult(
-        linearSourceStatement(result, solvable.optimize, context.numerical, ::publish),
-        output, publication, context.clock, context.statistics, solvable.routingLpStats, context::budgetSpent,
-    )
+    linearSource(result, solvable.optimize, context.numerical, ::publish)
     logPreparationWork(context, controls.presolveBudget)
 }
 
