@@ -276,59 +276,52 @@ private class ReginRows(state: PropagationState, val vars: IntArray) {
     private var row = 0
     private var edge = 0
     private var source = 0L
-    private var filling = false
+    private val ready = BooleanArray(vars.size)
 
     fun holds(state: PropagationState, current: IntArray): Boolean =
         (vars === current || vars.contentEquals(current)) &&
             vars.indices.all { domains[it] === state.intDomains[vars[it]] }
 
     fun refresh(state: PropagationState) {
-        if (filling) values[row] = emptyIntArray()
         for (i in vars.indices) {
             val current = state.intDomains[vars[i]]
             if (domains[i] === current) continue
             domains[i] = current
-            values[i] = emptyIntArray()
+            ready[i] = false
         }
         row = 0
         edge = 0
-        filling = false
     }
 
     fun advance(state: PropagationState, cache: ReginCache): Array<IntArray> {
         val unlimited = state.workLimit == Long.MAX_VALUE
         while (row < vars.size) {
-            val domain = domains[row]
-            if (values[row].isEmpty()) {
-                val span = domain.values
-                if (unlimited && span.size <= Long.SIZE_BITS) {
-                    val count = span.size
-                    state.finiteWork.check(count)
-                    val ids = IntArray(count)
-                    var idx = 0
-                    val r = row
-                    span.forEachValue { v -> ids[idx++] = cache.idFor(r, v) }
-                    state.work += count.toLong()
-                    values[r] = ids
-                    row = r + 1
-                    continue
-                }
-                values[row] = IntArray(span.size)
-                source = domain.min
-                filling = true
-            } else if (!filling) {
+            val r = row
+            if (ready[r]) {
                 row++
                 continue
             }
-            val ids = values[row]
-            while (edge < ids.size) {
-                state.checkFiniteWork()
-                ids[edge++] = cache.idFor(row, source)
-                if (edge < ids.size) source = domain.higher(source)
+            val domain = domains[r]
+            val span = domain.values
+            val count = span.size
+            if (values[r].size != count) values[r] = IntArray(count)
+            val ids = values[r]
+            if (unlimited && edge == 0 && count <= Long.SIZE_BITS) {
+                state.finiteWork.check(count)
+                var idx = 0
+                span.forEachValue { v -> ids[idx++] = cache.idFor(r, v) }
+                state.work += count.toLong()
+            } else {
+                if (edge == 0) source = domain.min
+                while (edge < count) {
+                    state.checkFiniteWork()
+                    ids[edge++] = cache.idFor(r, source)
+                    if (edge < count) source = domain.higher(source)
+                }
+                edge = 0
             }
+            ready[r] = true
             row++
-            filling = false
-            edge = 0
         }
         return values
     }
