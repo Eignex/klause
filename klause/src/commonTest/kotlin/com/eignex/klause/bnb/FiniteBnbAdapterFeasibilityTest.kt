@@ -238,7 +238,7 @@ class FiniteBnbAdapterFeasibilityTest {
                 parent = root,
                 depth = 1,
                 boundChanges = listOf(
-                    BnbBoundChange(0, upper = false, com.eignex.klause.lp.engine.ExactLpNumber.of(1L)),
+                    BnbBoundChange(0, upper = false, 1L),
                 ),
                 localRows = emptyList(),
                 dualBound = lp.certifiedBound,

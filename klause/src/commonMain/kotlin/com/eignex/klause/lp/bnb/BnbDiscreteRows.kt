@@ -1,4 +1,4 @@
-package com.eignex.klause.bnb
+package com.eignex.klause.lp.bnb
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.ExactColumnValues

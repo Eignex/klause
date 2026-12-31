@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.presolve.PresolveBudget
@@ -107,7 +108,7 @@ class SpatialQuadraticCutsTest {
 
         val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true), checker))
         adapter.use {
-            val engine = BnbEngine(it, BnbConfig(rootCutRounds = true))
+            val engine = BnbEngine(it, BnbConfig(rootCutRounds = true).withLpTolerances())
             engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
             assertEquals(0, engine.tree.openCount)
             val opt = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))

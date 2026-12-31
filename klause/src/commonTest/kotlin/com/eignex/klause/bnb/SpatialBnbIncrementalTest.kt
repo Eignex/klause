@@ -5,7 +5,7 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
@@ -106,7 +106,7 @@ class SpatialBnbIncrementalTest {
         )
         adapter.use {
             val opt = assertIs<BnbTerminal.Optimal>(
-                BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-6, tuning = config.tuning))
+                BnbEngine(it, BnbConfig(tuning = config.tuning).withLpTolerances().copy(boundPruningTolerance = 1e-6))
                     .run(ExecutionControl.Never),
             )
             assertTrue(abs(opt.objective - 2.0) <= 1e-4)
@@ -181,7 +181,7 @@ class SpatialBnbIncrementalTest {
 
             val left = BnbNode(
                 id = 1L, parent = root, depth = 1,
-                boundChanges = listOf(BnbBoundChange(2, upper = true, ExactLpNumber.of(0L))),
+                boundChanges = listOf(BnbBoundChange(2, upper = true, 0L)),
                 localRows = emptyList(), dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
                 warmBasis = null, branchColumn = 2, branchUpper = true, branchFraction = 0.5,
                 parentLpObjective = lpRoot.objective, estimate = lpRoot.objective,
@@ -193,7 +193,7 @@ class SpatialBnbIncrementalTest {
 
             val right = BnbNode(
                 id = 2L, parent = root, depth = 1,
-                boundChanges = listOf(BnbBoundChange(2, upper = false, ExactLpNumber.of(1L))),
+                boundChanges = listOf(BnbBoundChange(2, upper = false, 1L)),
                 localRows = emptyList(), dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
                 warmBasis = null, branchColumn = 2, branchUpper = false, branchFraction = 0.5,
                 parentLpObjective = lpRoot.objective, estimate = lpRoot.objective,
@@ -345,7 +345,10 @@ class SpatialBnbIncrementalTest {
             ),
         )
         adapter.use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-5, tuning = config.tuning))
+            val engine = BnbEngine(
+                it,
+                BnbConfig(tuning = config.tuning).withLpTolerances().copy(boundPruningTolerance = 1e-5),
+            )
             val term = engine.run(ExecutionControl.Never)
             val opt = assertIs<BnbTerminal.Optimal>(term)
             assertTrue(abs(opt.objective) <= 1e-3)
@@ -595,7 +598,10 @@ class SpatialBnbIncrementalTest {
             ),
         )
         adapter.use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-6, tuning = config.tuning))
+            val engine = BnbEngine(
+                it,
+                BnbConfig(tuning = config.tuning).withLpTolerances().copy(boundPruningTolerance = 1e-6),
+            )
             engine.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L)
             assertTrue(engine.incumbentObjective.isFinite())
             assertTrue(engine.incumbentObjective <= 1.1 + 1e-4)
@@ -658,6 +664,7 @@ class SpatialBnbIncrementalTest {
                 BnbEngine(
                     it,
                     BnbConfig(
+                        integralityTolerance = config.integralityTolerance,
                         boundPruningTolerance = 1e-6,
                         preIncumbentPlungeLimit = config.tuning.spatialPreIncumbentPlungeLimit,
                         dfsTieBreak = true,

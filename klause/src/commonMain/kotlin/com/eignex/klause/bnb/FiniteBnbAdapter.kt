@@ -11,6 +11,28 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bnb.BnbConditionalRows
+import com.eignex.klause.lp.bnb.BnbDepthCadence
+import com.eignex.klause.lp.bnb.BnbDiscreteRows
+import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
+import com.eignex.klause.lp.bnb.BnbNodeCutSchedule
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.BnbPrimalLpScope
+import com.eignex.klause.lp.bnb.BnbRootCutDriver
+import com.eignex.klause.lp.bnb.NodeLpSolveOutcome
+import com.eignex.klause.lp.bnb.ReducedCostFixing
+import com.eignex.klause.lp.bnb.RootLpSettlement
+import com.eignex.klause.lp.bnb.bnbBoundPruningTolerance
+import com.eignex.klause.lp.bnb.bnbObjectiveClosureTolerance
+import com.eignex.klause.lp.bnb.bnbRowTolerance
+import com.eignex.klause.lp.bnb.computeProbeSideWorkLimit
+import com.eignex.klause.lp.bnb.confirmInfeasibleLp
+import com.eignex.klause.lp.bnb.cutEfficacyAt
+import com.eignex.klause.lp.bnb.cutToScopedRow
+import com.eignex.klause.lp.bnb.interpretFloatNodeLp
+import com.eignex.klause.lp.bnb.lpBasis
+import com.eignex.klause.lp.bnb.separateLocalNodeModelCuts
+import com.eignex.klause.lp.bnb.settleRootFloatLp
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpNodeOverhead
@@ -39,9 +61,7 @@ import com.eignex.klause.lp.cut.SourceCut
 import com.eignex.klause.lp.cut.minCutEfficacy
 import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.Cut
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpLayoutRemap
@@ -466,21 +486,22 @@ internal class FiniteBnbAdapter(
             min = domain.min
             max = domain.max
         }
-        if (min > lower) out.add(BnbBoundChange(col, upper = false, ExactLpNumber.of(min)))
-        if (max < upper) out.add(BnbBoundChange(col, upper = true, ExactLpNumber.of(max)))
+        if (min > lower) out.add(BnbBoundChange(col, upper = false, min))
+        if (max < upper) out.add(BnbBoundChange(col, upper = true, max))
     }
 
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult =
+    override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult =
         solveNodeLp(node, warm, stop) { false }
 
     override fun solveNodeLp(
         node: BnbNode,
-        warm: Basis?,
+        warm: Any?,
         stop: ExecutionControl,
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult {
         if (node.depth == 0) rootCuts.clearPendingResult()
-        val effectiveWarm = if (node.depth == 0 && warm == null) rootCuts.lastRootBasis else warm
+        val warmBasis = warm as? Basis
+        val effectiveWarm = if (node.depth == 0 && warmBasis == null) rootCuts.lastRootBasis else warmBasis
         if (!driver.hasPendingFloat(node)) sink.lp.observeNodePass()
         val outcome = driver.solveNodeFloat(node, effectiveWarm, stop, sink.lp, shouldPause)
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
@@ -715,7 +736,8 @@ internal class FiniteBnbAdapter(
             }
         }
         if (newCuts.isNotEmpty() && !globalUnsat && !stop()) {
-            val restamped = newCuts.map { row ->
+            val restamped = newCuts.map { item ->
+                val row = item as LpScopedRow
                 LpScopedRow(takeCutRowId(), row.terms, row.rhs, row.logical, row.metadata, row.cost)
             }
             if (driver.appendGlobalRows(restamped, stop)) {
@@ -1134,7 +1156,7 @@ internal class FiniteBnbAdapter(
             }
             is RootLpSettlement.Optimal -> {
                 rootLpSolved = true
-                settled.result.basis?.let { rootCuts.lastRootBasis = it }
+                settled.result.lpBasis?.let { rootCuts.lastRootBasis = it }
                 recordRestartDualBound(settled.result.certifiedBound, settled.result.exactBound)
                 settled.result
             }
@@ -1173,7 +1195,7 @@ internal class FiniteBnbAdapter(
             driver = driver,
             session = session,
             primal = rootLp.primal,
-            basis = rootLp.basis,
+            basis = rootLp.lpBasis,
             colVarId = relaxation.colVarId,
             colIsBool = relaxation.colIsBool,
             colRealId = relaxation.colRealId,
@@ -1284,7 +1306,7 @@ internal class FiniteBnbAdapter(
             }
             true -> {
                 for (change in tightened) {
-                    val bound = change.bound.value.floorLongOrNull() ?: continue
+                    val bound = change.bound.floorLongOrNull() ?: continue
                     if (change.upper) rootLpHi[change.column] = minOf(rootLpHi[change.column], bound)
                     else rootLpLo[change.column] = maxOf(rootLpLo[change.column], bound)
                 }
@@ -1486,7 +1508,7 @@ internal class FiniteBnbAdapter(
     ): BnbProbeResult? = driver.probeColumnFloat(
         column,
         floorValue,
-        result.basis,
+        result.lpBasis,
         iterationLimit,
         stop,
         workLimit = probeSideWorkLimit,
@@ -1793,7 +1815,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
         search: LpPrimalScope<BnbIncumbentCheck.Feasible>.(BnbPrimalLpScope) -> BnbIncumbentCheck.Feasible?,
     ): BnbIncumbentCheck.Feasible? = inPoppedProbe(stop) {
-        driver.withPrimalScope(result.basis, stop) { lpScope ->
+        driver.withPrimalScope(result.lpBasis, stop) { lpScope ->
             LpPrimalScope<BnbIncumbentCheck.Feasible>(
                 problem = problem,
                 session = session,
@@ -2072,7 +2094,7 @@ internal class FiniteBnbAdapter(
         val children = listOf(false, true).map { value ->
             BnbBranchChild(
                 boundChanges = if (col < 0) emptyList()
-                else listOf(BnbBoundChange(col, upper = !value, ExactLpNumber.of(if (value) 1L else 0L))),
+                else listOf(BnbBoundChange(col, upper = !value, if (value) 1L else 0L)),
                 decision = SearchDecision.Bool(Lit.make(id, value)),
                 preferred = value == preferred,
             )
@@ -2093,7 +2115,7 @@ internal class FiniteBnbAdapter(
                     val bound = if (upper) mid else mid + 1L
                     return BnbBranchChild(
                         boundChanges = if (col < 0) emptyList()
-                        else listOf(BnbBoundChange(col, upper, ExactLpNumber.of(bound))),
+                        else listOf(BnbBoundChange(col, upper, bound)),
                         decision = if (upper) SearchDecision.IntAtMost(i, bound)
                         else SearchDecision.IntAtLeast(i, bound),
                         preferred = upper,
