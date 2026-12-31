@@ -718,8 +718,8 @@ class SmtTermSession internal constructor(
         }
     }
 
-    /** Asserts a root-level Boolean parity relation over [terms]. */
-    fun assertRootXor(terms: List<SmtTerm>, targetParity: Int) {
+    // Asserts a root-level Boolean parity relation over [terms].
+    internal fun assertRootXor(terms: List<SmtTerm>, targetParity: Int) {
         checkOpen()
         require(terms.isNotEmpty()) { "xor requires at least one operand" }
         for (term in terms) require(term.sort == SmtTermSort.Bool) { "xor expects Bool" }

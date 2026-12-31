@@ -5,13 +5,19 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.WideAffineInt
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -32,8 +38,10 @@ import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,10 +52,16 @@ import kotlin.test.assertTrue
 class AbsEncodingTest {
     @Test
     fun `scalar absolute value source checks should preserve a wide exact output magnitude`() {
-        val source = admitSmt(
-            "(declare-const x Int) (assert (= x (- 9223372036854775808))) " +
-                "(assert (= (abs x) 9223372036854775808))",
-        ).model
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            declaredIntDomains = openIntDomains(2),
+            factors = arrayOf(
+                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, bigIntOf(Long.MIN_VALUE)),
+                Linear(intArrayOf(1), arrayOf(BIG_ONE), LinearOp.EQ, parseBigInt("9223372036854775808")),
+                Abs(0, 1),
+            ),
+        )
         val relation = source.factors.filterIsInstance<Abs>().single()
         val invocation = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
 
@@ -77,10 +91,17 @@ class AbsEncodingTest {
 
     @Test
     fun `absolute value should install a complete linear relation beyond its relaxation`() {
-        val source = admitSmt(
-            "(declare-const x Int) (assert (= (abs x) 2)) " +
-                "(assert (distinct x (- 2))) (assert (distinct x 2))",
-        ).model
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            declaredIntDomains = openIntDomains(2),
+            factors = arrayOf(
+                Abs(0, 1),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, -2),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 2),
+            ),
+        )
         val relation = source.factors.filterIsInstance<Abs>().single()
 
         val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
@@ -219,11 +240,17 @@ class AbsEncodingTest {
 
     @Test
     fun `wide absolute value should reject a joint conflict admitted by its implied inequalities`() {
-        val source = admitSmt(
-            "(declare-const x Int) " +
-                "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808)) " +
-                "(assert (distinct x (- 1))) (assert (distinct x 1))",
-        ).model
+        val scale = parseBigInt("9223372036854775808")
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            declaredIntDomains = openIntDomains(1),
+            factors = arrayOf(
+                Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(emptyMap(), scale)),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, -1),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
+            ),
+        )
         val relation = source.factors.filterIsInstance<Abs>().single { it.isAffine }
 
         val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
@@ -234,12 +261,17 @@ class AbsEncodingTest {
 
     @Test
     fun `wide absolute value conditions should retract across refutation cancellation and feasible siblings`() {
-        val input = admitSmt(
-            "(declare-const b Bool) (declare-const x Int) " +
-                "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808)) " +
-                "(assert (or b (= x 0)))",
+        val scale = parseBigInt("9223372036854775808")
+        val source = Problem(
+            numBoolVars = 2,
+            numIntVars = 1,
+            declaredIntDomains = openIntDomains(1),
+            factors = arrayOf(
+                Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(emptyMap(), scale)),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            ),
         )
-        val source = input.model
         val prepared = source.prepareExecutionPlan()
         val binding = EngineInvocation(prepared, ModelIdentity.of(source))
         val context = assertNotNull(source.absSourceWitnessContext(LinearObjective(), ExecutionControl.Never))
@@ -252,7 +284,7 @@ class AbsEncodingTest {
             val sample = assertIs<NeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
 
             assertTrue(sample.boolValue(0))
-            assertTrue(sample.exactIntValue(input.intVarNames.getValue("x")).toString() in setOf("-1", "1"))
+            assertTrue(sample.exactIntValue(0).toString() in setOf("-1", "1"))
             assertTrue(source.factors.filterIsInstance<Abs>().single { it.isAffine }.isSatisfied(sample::exactIntValue))
             assertEquals(SourceEvidenceCheck.Checked, binding.checkWitness(sample, ExecutionControl.Never))
             val rejected = sample.copy(bools = sample.bools.also { values -> values[0] = false })
@@ -296,4 +328,15 @@ class AbsEncodingTest {
             }
         }
     }
+
+    private fun openIntDomains(count: Int): SourceIntDomains = SourceIntDomains.ofBounds(
+        IntBounds.fromFiniteBounds(
+            LongArray(count),
+            LongArray(count),
+            openLo = BooleanArray(count) { true },
+            openHi = BooleanArray(count) { true },
+            packedOpenLo = null,
+            packedOpenHi = null,
+        ),
+    )
 }
