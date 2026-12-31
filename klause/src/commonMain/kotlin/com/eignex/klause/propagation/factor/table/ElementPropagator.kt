@@ -342,14 +342,14 @@ internal class ElementPropagator(
         v: Int,
         lower: Boolean,
         bound: Long,
-        payload: () -> IntArray,
+        payload: (Long) -> IntArray,
     ): Boolean {
         val d = state.intDomains[v]
         if (if (lower) bound <= d.min else bound >= d.max) return true
         val past = if (lower) bound - 1 else bound + 1
         return deduce(
             state,
-            payload,
+            payload = { payload(bound) },
             own = { add(state.boundLiteral(v, !lower, past, state.undo.size, state.currentLevel)) },
         ) { ant -> if (lower) state.tightenIntMin(v, bound, ant) else state.tightenIntMax(v, bound, ant) }
     }
@@ -412,10 +412,10 @@ internal class ElementPropagator(
         }
 
         // Tighten result bounds first using O(|liveCells|) bound literals before any per-value hole scan.
-        if (!deduceBound(state, result, lower = true, minCellMin) {
-                packedLongs(REASON_RESULT_MIN, 1) { minCellMin }
-            } || !deduceBound(state, result, lower = false, maxCellMax) {
-                packedLongs(REASON_RESULT_MAX, 1) { maxCellMax }
+        if (!deduceBound(state, result, lower = true, minCellMin) { bound ->
+                packedLongs(REASON_RESULT_MIN, 1) { bound }
+            } || !deduceBound(state, result, lower = false, maxCellMax) { bound ->
+                packedLongs(REASON_RESULT_MAX, 1) { bound }
             }
         ) {
             return false
@@ -537,10 +537,10 @@ internal class ElementPropagator(
     ): Boolean {
         val resD = state.intDomains[result]
         val tightened =
-            deduceBound(state, sel, lower = true, resD.min) {
-                packedLongs(REASON_SEL_MIN, 2) { if (it == 0) idxVal else resD.min }
-            } && deduceBound(state, sel, lower = false, resD.max) {
-                packedLongs(REASON_SEL_MAX, 2) { if (it == 0) idxVal else resD.max }
+            deduceBound(state, sel, lower = true, resD.min) { bound ->
+                packedLongs(REASON_SEL_MIN, 2) { if (it == 0) idxVal else bound }
+            } && deduceBound(state, sel, lower = false, resD.max) { bound ->
+                packedLongs(REASON_SEL_MAX, 2) { if (it == 0) idxVal else bound }
             }
         if (!tightened) return false
         if (resD.holeCount == 0L) return true
