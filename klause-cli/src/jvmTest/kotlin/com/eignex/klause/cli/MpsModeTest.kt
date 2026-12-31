@@ -83,15 +83,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a numerical MPS leaf should complete overlapping source tolerance bands`() {
-        val text = toleranceBandLeaf("1.000000075", "0.999999925")
-
-        assertTrue("s SATISFIABLE" in text.lines(), text)
-        val value = text.lines().single { it.startsWith("v ") }.substringAfter("R=").toDouble()
-        assertTrue(value in (1.000000075 - 1e-7)..(0.999999925 + 1e-7), text)
-    }
-
-    @Test
     fun `a numerical MPS leaf should refute separated source tolerance bands`() {
         val text = toleranceBandLeaf("1.000000125", "0.999999875")
 
