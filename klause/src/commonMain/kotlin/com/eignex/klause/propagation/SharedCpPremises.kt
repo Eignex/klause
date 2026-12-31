@@ -37,15 +37,15 @@ internal class CpPublicationPremises(
     private val context: SearchContext,
     private val rootLevel: Int,
 ) {
-    // Publication builds no proof: a bound above the root is a handle that a reader expands from the native journal.
+    // Queued assertions leave the native journal fixed for this publication. Shared prefixes advance per bound.
+    private var origin: PropagationSession.PremiseOrigin? = null
+
     fun bound(variable: Int, upper: Boolean): SearchAtomPremise {
-        val session = owner.session
-        val state = session.explanationState
+        val state = owner.session.explanationState
         if (state.runCancelled) return SearchAtomPremise.Unavailable
         val level = state.endpointLevel(variable, upper)
         if (level <= rootLevel) return SearchAtomPremise.All(emptyList())
-        val domain = state.intDomains[variable]
-        val value = if (upper) domain.max else domain.min
+        val value = with(state.intDomains[variable]) { if (upper) max else min }
         val rawAnt = if (upper) state.intMaxAntecedents[variable] else state.intMinAntecedents[variable]
         if (rawAnt == null) {
             val source = owner.sourceIntId(variable)
@@ -56,11 +56,11 @@ internal class CpPublicationPremises(
         if (state.bindingLearnedFloor >= 0 && state.isObjectiveCutoffLazyReason(rawAnt)) {
             return SearchAtomPremise.Unavailable
         }
-        val shared = context as? SearchSession ?: return SearchAtomPremise.Unavailable
-        val origin = session.premiseOrigin(rootLevel) ?: return SearchAtomPremise.Unavailable
-        val prefix = shared.premisePrefix()
+        val point = origin ?: owner.session.premiseOrigin(rootLevel)?.also { origin = it }
+            ?: return SearchAtomPremise.Unavailable
+        val prefix = (context as? SearchSession)?.premisePrefix() ?: return SearchAtomPremise.Unavailable
         return SearchAtomPremise.All(prefix) { active, budget ->
-            replayPublicationBound(active, owner, origin, variable, upper, value, level, budget)
+            replayPublicationBound(active, owner, point, variable, upper, value, level, budget)
         }
     }
 }
