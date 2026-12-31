@@ -24,68 +24,37 @@ internal class BveResume : ClauseSweepResume() {
 // replacing every clause on `v` with the non-tautological resolvents of its two polarities, only when
 // neither the clause count nor the literal volume grows; a monotone `v`'s clauses simply drop. Only
 // objective-free variables occurring solely in clean all-Boolean clauses qualify. The eliminated `v` is
-// left unconstrained, so this is not solution-set preserving; `asRebuilds` recovers its value.
+// left unconstrained, so this is not solution-set preserving; `SatisfyClauses` recovers its value.
 // N. Eén, A. Biere, "Effective preprocessing in SAT through variable and clause elimination", SAT 2005,
 // https://doi.org/10.1007/11499107_5.
 internal object BoundedVariableElimination {
 
-    // Bounded variable elimination directly on PresolveMatrix + MatrixOccurrenceIndex + MatrixChangeCursor.
-    // Verifies each candidate Boolean variable appears only in live clean Clause slots (and is not pinned
-    // without a covering unit clause), tombstones resolved clauses, adds resolvents (folding 1-lit via
-    // matrix.pinBool and 0-lit via matrix.markInfeasible), and pushes RebuildStep.SatisfyClauses in
-    // reverse elimination order.
     fun eliminateOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
         resume: BveResume = BveResume(),
-    ): MatrixPassResult {
-        matrix.resultWithoutPass(
-            cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = resume.hasPending,
-        )?.let { return it }
-
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control, resume.columns)
-        if (scope.interrupted) return MatrixPassResult(changed = scope.changed, interrupted = true)
-        val sweep = resume.begin(matrix, bools = true) {
-            candidateOrderOnMatrix(matrix, scope.eligible, control, resume.candidateOrder)
-                ?: run {
-                    resume.columns.acknowledgeOwnEdits(matrix)
-                    return MatrixPassResult(changed = scope.changed, interrupted = true)
-                }
-        }
-        if (scope.changed) sweep.markChanged()
-
-        val eliminations = ArrayList<VarElim>()
-        val marks = GenerationMarks(2 * matrix.numBoolVars)
-        var refuted = false
-        val completed = sweep.visitAll { v ->
+    ): MatrixPassResult = resume.eliminate(matrix, cursor, objectiveBoolVars, control, {
+        candidateOrderOnMatrix(matrix, it.eligible, control, resume.candidateOrder)
+    }) { sweep, eligible, marks, eliminations ->
+        sweep.visitAll { v ->
             if (control()) return@visitAll false
-            if (v >= scope.eligible.size || !scope.eligible[v]) return@visitAll true
+            if (v >= eligible.size || !eligible[v]) return@visitAll true
             when (eliminateVarOnMatrix(v, matrix, eliminations, marks, control)) {
                 Outcome.KEPT -> true
                 Outcome.ELIMINATED -> {
-                    resume.columns.markIneligible(v)
+                    eligible[v] = false
                     sweep.markChanged()
                     true
                 }
                 Outcome.STOPPED -> false
                 Outcome.REFUTED -> {
-                    refuted = true
+                    matrix.markInfeasible()
                     false
                 }
             }
         }
-        if (refuted) matrix.markInfeasible()
-        if (eliminations.isNotEmpty()) matrix.pushRebuild(eliminations.asRebuilds())
-        if (refuted) {
-            resume.clear()
-            matrix.syncCursor(cursor)
-            return MatrixPassResult.REFUTED
-        }
-        val result = resume.end(matrix, cursor, sweep, completed && !control())
-        if (result.interrupted) resume.columns.acknowledgeOwnEdits(matrix)
-        return result
     }
 
     private fun candidateOrderOnMatrix(
@@ -162,7 +131,7 @@ internal object BoundedVariableElimination {
     private fun eliminateVarOnMatrix(
         v: Int,
         matrix: PresolveMatrix,
-        eliminations: ArrayList<VarElim>,
+        eliminations: ArrayList<RebuildStep>,
         marks: GenerationMarks,
         control: ExecutionControl,
     ): Outcome {
@@ -195,13 +164,9 @@ internal object BoundedVariableElimination {
         }
         if (posLits.isEmpty() && negLits.isEmpty()) return Outcome.KEPT
 
-        val clauses = ArrayList<IntArray>(posLits.size + negLits.size)
-        clauses.addAll(posLits)
-        clauses.addAll(negLits)
-
-        val resolvents: List<IntArray>
-        if (posLits.isEmpty() || negLits.isEmpty()) {
-            resolvents = emptyList()
+        val clauses = posLits + negLits
+        val resolvents = if (posLits.isEmpty() || negLits.isEmpty()) {
+            emptyList()
         } else {
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
@@ -224,7 +189,7 @@ internal object BoundedVariableElimination {
                     if (out.size > clauses.size) return Outcome.KEPT
                 }
             }
-            resolvents = out
+            out
         }
 
         if (control()) return Outcome.STOPPED
@@ -239,7 +204,7 @@ internal object BoundedVariableElimination {
             matrix.addFactor(Clause(r), implied = false, control = control)
         }
         matrix.markBoolEliminated(v)
-        eliminations.add(VarElim(v, clauses))
+        eliminations.add(RebuildStep.SatisfyClauses(v, clauses))
         return Outcome.ELIMINATED
     }
 
@@ -274,12 +239,4 @@ internal object BoundedVariableElimination {
         override fun hashCode(): Int = hash
         override fun equals(other: Any?): Boolean = other is ClauseKey && literals.contentEquals(other.literals)
     }
-
-    private class VarElim(val v: Int, val clauses: List<IntArray>)
-
-    // Latest first, so a variable whose clauses mention a later-eliminated one reads its recovered value.
-    // Each recovered variable satisfies its clauses; resolution guarantees no two clauses force opposite
-    // polarities.
-    private fun List<VarElim>.asRebuilds(): SourceRebuilds =
-        SourceRebuilds(asReversed().map { RebuildStep.SatisfyClauses(it.v, it.clauses) })
 }

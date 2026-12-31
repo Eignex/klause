@@ -15,9 +15,6 @@ import com.eignex.util.collections.IntArrayList
 // https://doi.org/10.1007/978-3-642-12002-2_10.
 internal object BlockedClauseElimination {
 
-    // Blocked-clause elimination directly on PresolveMatrix + MatrixOccurrenceIndex + MatrixChangeCursor.
-    // Tombstones blocked Clause slots over pure-SAT Boolean variables and pushes RebuildStep.RepairClause
-    // in reverse elimination order.
     fun eliminateOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -26,44 +23,33 @@ internal object BlockedClauseElimination {
         resume: ClauseSweepResume = ClauseSweepResume(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult.UNCHANGED
-        matrix.resultWithoutPass(
-            cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = resume.hasPending,
-        )?.let { return it }
-
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control, resume.columns)
-        if (scope.interrupted) return MatrixPassResult(changed = scope.changed, interrupted = true)
-        val sweep = resume.begin(matrix, bools = true) { scope.clauseSlots }
-        if (scope.changed) sweep.markChanged()
-
-        val removed = ArrayList<Blocked>()
-        val marks = GenerationMarks(2 * matrix.numBoolVars)
-        val work = ClauseWork(control, pollEveryMeteredVisit = true)
-        val batch = MatrixReadBatch(matrix)
-        val completed = sweep.visitRanges { start, end ->
-            batch.scan<Blocked>(
-                start, end, slotAt = { sweep.order[it] },
-                canStart = { !control() },
-                stopped = { work.stopped },
-                analyze = { slot ->
-                    val literals = clauseLiterals(slot) ?: return@scan null
-                    // The coordinator prepares only postings actually requested, in literal order.
-                    val blocking = blockingLiteral(slot, literals, scope.eligible, marks, work) { variable ->
-                        matrix.liveBoolSlots(variable, control)
-                    }
-                    if (blocking != null && work.canCommit()) Blocked(literals, blocking) else null
-                },
-                commit = { slot, blocked ->
-                    matrix.tombstone(slot, control)
-                    if (blocked.clause.size == 1) matrix.markBoolEliminated(Lit.variable(blocked.blockingLit))
-                    removed.add(blocked)
-                    sweep.markChanged()
-                },
-            )
+        return resume.eliminate(
+            matrix, cursor, objectiveBoolVars, control, { it.clauseSlots },
+        ) { sweep, eligible, marks, removed ->
+            val work = ClauseWork(control, pollEveryMeteredVisit = true)
+            val batch = MatrixReadBatch(matrix)
+            sweep.visitRanges { start, end ->
+                batch.scan<RebuildStep.RepairClause>(
+                    start, end, slotAt = { sweep.order[it] },
+                    canStart = { !control() },
+                    stopped = { work.stopped },
+                    analyze = { slot ->
+                        val literals = clauseLiterals(slot) ?: return@scan null
+                        // The coordinator prepares only postings actually requested, in literal order.
+                        val blocking = blockingLiteral(slot, literals, eligible, marks, work) { variable ->
+                            matrix.liveBoolSlots(variable, control)
+                        }
+                        if (blocking != null && work.canCommit()) RebuildStep.RepairClause(literals, blocking) else null
+                    },
+                    commit = { slot, blocked ->
+                        matrix.tombstone(slot, control)
+                        if (blocked.clause.size == 1) matrix.markBoolEliminated(Lit.variable(blocked.literal))
+                        removed.add(blocked)
+                        sweep.markChanged()
+                    },
+                )
+            }
         }
-        if (removed.isNotEmpty()) matrix.pushRebuild(removed.asRebuilds())
-        val result = resume.end(matrix, cursor, sweep, completed && !control())
-        if (result.interrupted) resume.columns.acknowledgeOwnEdits(matrix)
-        return result
     }
 
     private inline fun MatrixReadBatch.blockingLiteral(
@@ -115,14 +101,7 @@ internal object BlockedClauseElimination {
             if (!work.visit()) return false
             if (slot == selfSlot) continue
             val lits = clauseLiterals(slot) ?: return false
-            var hasNeg = false
-            for (dl in lits) {
-                if (dl == negL) {
-                    hasNeg = true
-                    break
-                }
-            }
-            if (hasNeg) opposite.add(lits)
+            if (negL in lits) opposite.add(lits)
         }
         if (opposite.isEmpty()) return true
         marks.clear()
@@ -150,10 +129,4 @@ internal object BlockedClauseElimination {
         }
         return false
     }
-
-    private class Blocked(val clause: IntArray, val blockingLit: Int)
-
-    // Latest first: each repair forces the blocking literal of a clause the assignment leaves unsatisfied.
-    private fun List<Blocked>.asRebuilds(): SourceRebuilds =
-        SourceRebuilds(asReversed().map { RebuildStep.RepairClause(it.clause, it.blockingLit) })
 }

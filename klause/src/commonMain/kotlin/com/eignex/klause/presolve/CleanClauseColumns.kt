@@ -6,129 +6,102 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.WorkCursor
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 // The Booleans clause elimination may remove: objective-free, occurring only in clean all-Boolean clauses, and not
 // pinned without a covering unit clause. Collecting them tombstones every tautological clean clause.
-internal class CleanClauseColumns(
-    val eligible: BooleanArray,
-    val clauseSlots: IntArray,
-    val changed: Boolean,
-    val interrupted: Boolean,
-)
+internal class CleanClauseColumns(val eligible: BooleanArray, val clauseSlots: IntArray)
 
-// Resumable eligibility scan shared by blocked-clause elimination and bounded variable elimination.
-internal class CleanClauseScanState {
-    private val work = ResumablePassWork<Pair<BooleanArray, IntArray>>()
-    private var objectiveBoolVars: Set<Int> = emptySet()
-    private var cachedEligible: BooleanArray = BooleanArray(0)
-    private var cachedClauseSlots: IntArray = EMPTY_SLOTS
-    private var done: Boolean = false
-    internal var sliceChanged: Boolean = false
-
-    val hasPending: Boolean get() = work.hasPending
-
-    fun matches(matrix: PresolveMatrix, protectedBools: Set<Int>): Boolean =
-        objectiveBoolVars == protectedBools && work.unchangedSinceStop(matrix, bools = true)
-
-    fun cachedIfReady(matrix: PresolveMatrix, protectedBools: Set<Int>): CleanClauseColumns? =
-        if (done && matches(matrix, protectedBools)) {
-            CleanClauseColumns(cachedEligible, cachedClauseSlots, changed = false, interrupted = false)
-        } else null
-
-    fun advance(
-        matrix: PresolveMatrix,
-        protectedBools: Set<Int>,
-        control: ExecutionControl,
-        operation: suspend WorkCursor<Pair<BooleanArray, IntArray>>.(
-            () -> ExecutionControl,
-        ) -> Pair<BooleanArray, IntArray>,
-    ): Pair<BooleanArray, IntArray>? {
-        if (!matches(matrix, protectedBools)) {
-            clear()
-            objectiveBoolVars = if (protectedBools.isEmpty()) emptySet() else protectedBools.toSet()
-        }
-        sliceChanged = false
-        val result = work.advance(matrix, control, bools = true, operation = operation) ?: return null
-        cachedEligible = result.first
-        cachedClauseSlots = result.second
-        done = true
-        return result
-    }
-
-    fun acknowledgeOwnEdits(matrix: PresolveMatrix) {
-        if (done) work.sync(matrix)
-    }
-
-    fun markIneligible(v: Int) {
-        if (v in cachedEligible.indices) cachedEligible[v] = false
-    }
-
-    fun clear() {
-        work.clear()
-        objectiveBoolVars = emptySet()
-        cachedEligible = BooleanArray(0)
-        cachedClauseSlots = EMPTY_SLOTS
-        done = false
-        sliceChanged = false
-    }
-
-    companion object {
-        internal val EMPTY_SLOTS = IntArray(0)
-    }
-}
-
-// Sweep resume state carrying the persistent clean-clause eligibility scan across short grants.
+// Keep a suspended scan and its finished columns on the same sweep. Its own edits are already reflected in eligibility.
 internal open class ClauseSweepResume : SweepResume() {
-    val columns = CleanClauseScanState()
+    private val scan = ResumablePassWork<CleanClauseColumns>()
+    private var protectedBools: Set<Int> = emptySet()
+    private var cached: CleanClauseColumns? = null
+    private var sliceChanged = false
 
-    override val hasPending: Boolean
-        get() = super.hasPending || columns.hasPending
+    override val hasPending: Boolean get() = super.hasPending || scan.hasPending
 
     override fun clear() {
         super.clear()
-        columns.clear()
+        scan.clear()
+        protectedBools = emptySet()
+        cached = null
     }
-}
 
-internal fun PresolveMatrix.cleanClauseColumns(
-    objectiveBoolVars: Set<Int>,
-    workWeight: Long,
-    control: ExecutionControl,
-    state: CleanClauseScanState = CleanClauseScanState(),
-): CleanClauseColumns {
-    state.cachedIfReady(this, objectiveBoolVars)?.let { return it }
-    val result = state.advance(this, objectiveBoolVars, control) { currentControl ->
-        val nb = numBoolVars
-        val eligible = BooleanArray(nb) { v -> v !in objectiveBoolVars && occurrences.boolDegree(v) > 0 }
-        val clauseSlots = IntArrayList()
-        var processed = 0
-        for (slot in 0 until slotCount) {
-            val active = currentControl()
-            active.charge(workWeight)
-            if (isLive(slot) && visitClauseScopeSlot(slot, nb, eligible, clauseSlots, active)) {
-                state.sliceChanged = true
-            }
-            processed++
-            val pollDue = (processed and CLAUSE_SCAN_POLL_MASK) == 0 || active.accounting != null
-            if (pollDue && active()) {
-                processed = 0
-                pauseAt(0L)
+    inline fun eliminate(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        objectiveBoolVars: Set<Int>,
+        control: ExecutionControl,
+        order: (CleanClauseColumns) -> IntArray?,
+        visit: (CandidateSweep, BooleanArray, GenerationMarks, ArrayList<RebuildStep>) -> Boolean,
+    ): MatrixPassResult {
+        matrix.resultWithoutPass(
+            cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = hasPending,
+        )?.let { return it }
+
+        val columns = columns(matrix, objectiveBoolVars, control)
+            ?: return MatrixPassResult(changed = sliceChanged, interrupted = true)
+        val sweep = begin(matrix, bools = true) {
+            order(columns) ?: run {
+                scan.sync(matrix)
+                return MatrixPassResult(changed = sliceChanged, interrupted = true)
             }
         }
-        if (processed > 0 && currentControl()()) pauseAt(0L)
-        verifyPinnedUnitClauses(this@cleanClauseColumns, nb, eligible, currentControl)
-        eligible to clauseSlots.toIntArray()
+        if (sliceChanged) sweep.markChanged()
+
+        val steps = ArrayList<RebuildStep>()
+        val completed = visit(sweep, columns.eligible, GenerationMarks(2 * matrix.numBoolVars), steps)
+        // Each recovery may read a variable eliminated later in the same sweep.
+        if (steps.isNotEmpty()) matrix.pushRebuild(SourceRebuilds(steps.asReversed()))
+        if (matrix.infeasible) {
+            clear()
+            matrix.syncCursor(cursor)
+            return MatrixPassResult.REFUTED
+        }
+        val result = end(matrix, cursor, sweep, completed && !control())
+        if (result.interrupted) scan.sync(matrix)
+        return result
     }
-    if (result == null || control()) {
-        return CleanClauseColumns(
-            BooleanArray(0),
-            CleanClauseScanState.EMPTY_SLOTS,
-            state.sliceChanged,
-            interrupted = true,
-        )
+
+    private fun columns(
+        matrix: PresolveMatrix,
+        objectiveBoolVars: Set<Int>,
+        control: ExecutionControl,
+    ): CleanClauseColumns? {
+        sliceChanged = false
+        if (protectedBools != objectiveBoolVars || !scan.unchangedSinceStop(matrix, bools = true)) {
+            scan.clear()
+            protectedBools = objectiveBoolVars.toSet()
+            cached = null
+        }
+        cached?.let { return it }
+        val result = scan.advance(matrix, control, bools = true) { currentControl ->
+            val nb = matrix.numBoolVars
+            val eligible = BooleanArray(nb) { v -> v !in objectiveBoolVars && matrix.occurrences.boolDegree(v) > 0 }
+            val clauseSlots = IntArrayList()
+            var processed = 0
+            for (slot in 0 until matrix.slotCount) {
+                val active = currentControl()
+                active.charge(DEFAULT_PASS_WORK_WEIGHT)
+                if (matrix.isLive(slot) && matrix.visitClauseScopeSlot(slot, nb, eligible, clauseSlots, active)) {
+                    sliceChanged = true
+                }
+                processed++
+                val pollDue = (processed and CLAUSE_SCAN_POLL_MASK) == 0 || active.accounting != null
+                if (pollDue && active()) {
+                    processed = 0
+                    pauseAt(0L)
+                }
+            }
+            if (processed > 0 && currentControl()()) pauseAt(0L)
+            verifyPinnedUnitClauses(matrix, nb, eligible, currentControl)
+            CleanClauseColumns(eligible, clauseSlots.toIntArray())
+        } ?: return null
+        cached = result
+        return if (control()) null else result
     }
-    return CleanClauseColumns(result.first, result.second, state.sliceChanged, interrupted = false)
 }
 
 private fun PresolveMatrix.visitClauseScopeSlot(
