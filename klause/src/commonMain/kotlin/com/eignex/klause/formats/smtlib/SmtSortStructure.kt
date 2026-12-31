@@ -16,15 +16,27 @@ internal fun SmtSort.checkpointStructure(control: ExecutionControl) {
 }
 
 internal fun SmtSort.checkpointStructure(checkpoint: () -> Unit) {
-    if (children().isEmpty()) {
-        checkpoint()
-        return
+    forEachPart { checkpoint() }
+}
+
+internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean {
+    if (names.isEmpty()) return false
+    root.forEachPart {
+        step()
+        if (it is SmtSort.Uninterpreted && smtSymbol(it.name) in names) return true
     }
-    val work = ArrayDeque<SmtSort>()
-    work.addLast(this)
+    return false
+}
+
+private inline fun SmtSort.forEachPart(visit: (SmtSort) -> Unit) {
+    visit(this)
+    val parts = children()
+    if (parts.isEmpty()) return
+    val work = ArrayDeque(parts)
     while (work.isNotEmpty()) {
-        checkpoint()
-        work.addAll(work.removeLast().children())
+        val sort = work.removeLast()
+        visit(sort)
+        work.addAll(sort.children())
     }
 }
 
