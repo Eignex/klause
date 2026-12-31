@@ -92,11 +92,11 @@ abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is IntDomain) return false
-        if (min != other.min || max != other.max || valueCount != other.valueCount || holeCount != other.holeCount) {
-            return false
-        }
-        if (holeCount == 0L) return true
+        if (other !is IntDomain || min != other.min || max != other.max) return false
+        val holes = holeCount
+        if (holes != other.holeCount) return false
+        if (holes == 0L) return true
+        if (holes == Long.MAX_VALUE && valueCount != other.valueCount) return false
         if (other is AbstractIntDomain) return sameRunsAs(other)
         val span = spanOrNull()
         if (span == null) {
