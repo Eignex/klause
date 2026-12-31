@@ -5,9 +5,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
-import com.eignex.kumulant.core.StatState
-import com.eignex.kumulant.core.StateList
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -15,61 +12,76 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PortfolioAuxiliaryTrialTest {
-    @Test
-    fun `auxiliary trial should complete preparation after admitting every sibling`() {
+    private fun runTimedTrial(slices: Int, preparationPending: Boolean): List<Int> {
+        val clock = TestTimeSource()
         val reached = ArrayList<Int>()
-        var slices = 0
-        val spend = { _: Long ->
-            reached += 1
-            slices++
-            5_000L
-        }
-        val search = object : ChargedSearch(spend) {
-            override val preparationPending: Boolean get() = slices < 3
-        }
+        val probe = TrackingResumableSearch(
+            null, onRun = {
+                reached += 1
+                clock += 3_000.milliseconds
+            }, preparationPending = preparationPending,
+        )
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
-            trackingWorker("probe", 1, search),
-            trackingWorker("sibling", 2, ScriptedSearch({ false }) { reached += 2 }),
+            trackingWorker("probe", 1, probe),
         )
-
-        Portfolio.thompson(workers, maxSliceWork = 5_000L, reseedStaleThreshold = 0).use {
+        Portfolio.thompson(workers, reseedStaleThreshold = 0).also {
             it.incumbentProbeArms = setOf(1)
-            it.minimize(ExecutionControl { reached.size >= 20 })
-        }
-
-        assertEquals(listOf(0, 0, 1, 1, 2), reached.take(5))
-        assertEquals(2 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
+            it.runTimeSource = clock
+        }.use { it.minimize(ExecutionControl { reached.size >= slices }) }
+        return reached
     }
 
     @Test
-    fun `auxiliary trial should retain search through plateau reseeding`() {
+    fun `auxiliary trial should finish preparation after siblings and retain search through reseeding`() {
+        val reached = ArrayList<Int>()
+        var prepSlices = 0
+        val prepSearch = object : ChargedSearch({
+            reached += 1
+            prepSlices++
+            5_000L
+        }) {
+            override val preparationPending: Boolean get() = prepSlices < 3
+        }
+        Portfolio.thompson(
+            listOf(
+                trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
+                trackingWorker("probe", 1, prepSearch),
+                trackingWorker("sibling", 2, ScriptedSearch({ false }) { reached += 2 }),
+            ),
+            maxSliceWork = 5_000L, reseedStaleThreshold = 0,
+        ).use {
+            it.incumbentProbeArms = setOf(1)
+            it.minimize(ExecutionControl { reached.size >= 20 })
+        }
+        assertEquals(listOf(0, 0, 1, 1, 2), reached.take(5))
+        assertEquals(2 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
+
         var calls = 0
-        var slices = 0
+        var reseedSlices = 0
         var closed = false
-        val spend = { sliceNodes: Long ->
+        val reseedSearch = object : ChargedSearch({ n ->
             check(!closed)
             calls++
-            slices++
-            sliceNodes
-        }
-        val search = object : ChargedSearch(spend) {
+            reseedSlices++
+            n
+        }) {
             override fun close() {
                 closed = true
             }
         }
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { calls++ }),
-            trackingWorker("probe", 1, search).also { it.family = ArmFamily.LocalSearch },
-        )
-
-        Portfolio.thompson(workers, maxSliceWork = 5_000L, reseedStaleThreshold = 1).use {
+        Portfolio.thompson(
+            listOf(
+                trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { calls++ }),
+                trackingWorker("probe", 1, reseedSearch).also { it.family = ArmFamily.LocalSearch },
+            ),
+            maxSliceWork = 5_000L, reseedStaleThreshold = 1,
+        ).use {
             it.incumbentProbeArms = setOf(1)
             it.minimize(ExecutionControl { calls >= 15 })
         }
-
-        assertEquals(AUXILIARY_SEARCH_WORK_ALLOWANCES * 5_000L, search.work)
-        assertTrue(slices > 1)
+        assertEquals(AUXILIARY_SEARCH_WORK_ALLOWANCES * 5_000L, reseedSearch.work)
+        assertTrue(reseedSlices > 1)
     }
 
     @Test
@@ -80,52 +92,28 @@ class PortfolioAuxiliaryTrialTest {
             Triple(Long.MAX_VALUE, Long.MAX_VALUE, 1),
         )) {
             val reached = ArrayList<Int>()
-            val search = ChargedSearch {
-                reached += 1
-                charge
-            }
             val workers = listOf(
                 trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
-                trackingWorker("probe", 1, search),
+                trackingWorker("probe", 1, ChargedSearch {
+                    reached += 1
+                    charge
+                }),
             )
-
             Portfolio.thompson(workers, baseSliceWork = 7, maxSliceWork = maximum, reseedStaleThreshold = 0).use {
                 it.incumbentProbeArms = setOf(1)
                 it.minimize(ExecutionControl { reached.size >= expectedSlices + 4 })
             }
-
             assertEquals(expectedSlices, reached.count { it == 1 })
             assertEquals(listOf(0, 0), reached.takeLast(2))
         }
     }
 
-    // The arms reached in `slices` slices beside a probe that takes three seconds a slice and charges no work.
-    private fun runTimedTrial(slices: Int, preparationPending: Boolean): List<Int> {
-        val clock = TestTimeSource()
-        val reached = ArrayList<Int>()
-        val probe = TrackingResumableSearch(null, onRun = {
-            reached += 1
-            clock += 3_000.milliseconds
-        }, preparationPending = preparationPending)
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
-            trackingWorker("probe", 1, probe),
-        )
-        val portfolio = Portfolio.thompson(workers, reseedStaleThreshold = 0).also {
-            it.incumbentProbeArms = setOf(1)
-            it.runTimeSource = clock
-        }
-
-        portfolio.use { it.minimize(ExecutionControl { reached.size >= slices }) }
-
-        return reached
-    }
-
     @Test
-    fun `auxiliary search without charged work should have a bounded time trial`() {
-        val reached = runTimedTrial(slices = 7, preparationPending = false)
-
-        assertEquals(listOf(0, 0, 1, 1, 1, 0, 0), reached)
+    fun `auxiliary search and preparation without charged work should have bounded time trials`() {
+        assertEquals(listOf(0, 0, 1, 1, 1, 0, 0), runTimedTrial(slices = 7, preparationPending = false))
+        val prep = runTimedTrial(slices = 12, preparationPending = true)
+        assertEquals(8, prep.count { it == 1 })
+        assertEquals(listOf(0, 0), prep.takeLast(2))
     }
 
     @Test
@@ -133,34 +121,23 @@ class PortfolioAuxiliaryTrialTest {
         for (preparing in listOf(false, true)) {
             val reached = ArrayList<Int>()
             var slices = 0
-            val spend = { sliceNodes: Long ->
+            val search = object : ChargedSearch({ n ->
                 reached += 1
-                if (slices++ >= 15) sliceNodes else 0L
-            }
-            val search = object : ChargedSearch(spend) {
+                if (slices++ >= 15) n else 0L
+            }) {
                 override val preparationPending: Boolean get() = preparing && slices < 15
             }
             val workers = listOf(
                 trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
                 trackingWorker("probe", 1, search),
             )
-
             Portfolio.thompson(workers, maxSliceWork = 5_000L, reseedStaleThreshold = 0).use {
                 it.incumbentProbeArms = setOf(1)
                 it.minimize(ExecutionControl { reached.size >= 31 })
             }
-
             assertEquals(AUXILIARY_SEARCH_WORK_ALLOWANCES * 5_000L, search.work)
             assertEquals(listOf(0, 0), reached.takeLast(2))
         }
-    }
-
-    @Test
-    fun `auxiliary trial should bound preparation that cannot enter search`() {
-        val reached = runTimedTrial(slices = 12, preparationPending = true)
-
-        assertEquals(8, reached.count { it == 1 })
-        assertEquals(listOf(0, 0), reached.takeLast(2))
     }
 
     @Test
@@ -170,116 +147,81 @@ class PortfolioAuxiliaryTrialTest {
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
             trackingWorker("idle", 1, ScriptedSearch({ false }) { reached += 1 }).also {
-                it.family = ArmFamily.LocalSearch
+                it.family =
+                    ArmFamily.LocalSearch
             },
             trackingWorker("probe", 2, ScriptedSearch({ false }) { reached += 2 }),
         )
-        val bandit = object : UnivariateBandit {
-            override val nbrArms = 3
-            override val random = Random(0)
-            override fun choose() = 0
+        val base = fixedBandit(3, 0)
+        val bandit = object : UnivariateBandit by base {
             override fun update(armIndex: Int, value: Double, weight: Double) {
                 updates += armIndex
             }
-            override fun reset() = Unit
-            override fun exportState(): StatState = StateList(emptyList())
-            override fun validateState(state: StatState) = Unit
-            override fun restoreState(state: StatState) = Unit
         }
-
         Portfolio(workers, bandit, maxSliceWork = 5_000L, reseedStaleThreshold = 0).use {
             it.incumbentProbeArms = setOf(2)
             it.minimize(ExecutionControl { reached.count { arm -> arm < 2 } >= 30 })
         }
-
         assertEquals(reached.filter { it < 2 }, updates)
     }
 
     @Test
-    fun `auxiliary trial should preserve subsequent retained policy choices`() {
+    fun `auxiliary trial should preserve subsequent retained policy choices and ordinary family allowances`() {
         fun choices(continueTrial: Boolean, admittedBeforeIncumbent: Boolean, withProof: Boolean): List<Int> {
             val reached = ArrayList<Int>()
             var finderVisited = false
-            val probe = ScriptedSearch({ false }) {}
-            val trial = ObservedSearch(probe) {
-                if (continueTrial || !finderVisited) {
-                    null
-                } else {
-                    MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-                }
+            val trial = ObservedSearch(ScriptedSearch({ false }) {}) {
+                if (continueTrial || !finderVisited) null else MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
             }
-            val finder = trackingWorker(
-                "finder",
-                0,
-                ScriptedSearch({ it == 0 }) {
-                    reached += 0
-                    finderVisited = true
-                },
-            ).also { it.family = ArmFamily.LocalSearch }
+            val finder = trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) {
+                reached += 0
+                finderVisited = true
+            })
+                .also { it.family = ArmFamily.LocalSearch }
             val retained = trackingWorker("retained", 1, ScriptedSearch({ false }) { reached += 1 })
             val auxiliary = trackingWorker("probe", 2, trial)
-            val workers = if (admittedBeforeIncumbent) {
-                mutableListOf(auxiliary, finder, retained)
-            } else {
-                mutableListOf(finder, retained, auxiliary)
-            }
+            val workers = if (admittedBeforeIncumbent) mutableListOf(auxiliary, finder, retained)
+            else mutableListOf(finder, retained, auxiliary)
             if (withProof) {
                 var proofVisits = 0
-                val proofBase = ScriptedSearch({ false }) { proofVisits++ }
-                val proof = ObservedSearch(proofBase) {
+                val proof = ObservedSearch(ScriptedSearch({ false }) { proofVisits++ }) {
                     if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
                 }
-                workers.add(
-                    proofWorker("proof", 3, proof),
-                )
+                workers.add(proofWorker("proof", 3, proof))
             }
-
-            Portfolio.thompson(workers, seed = 0, maxSliceWork = 5_000L, reseedStaleThreshold = 0).also {
-                it.runTimeSource = TestTimeSource()
-            }.use {
-                it.incumbentProbeArms = setOf(if (admittedBeforeIncumbent) 0 else 2)
-                it.minimize(ExecutionControl { reached.size >= 16 })
-            }
+            Portfolio.thompson(workers, seed = 0, maxSliceWork = 5_000L, reseedStaleThreshold = 0)
+                .also { it.runTimeSource = TestTimeSource() }
+                .use {
+                    it.incumbentProbeArms = setOf(if (admittedBeforeIncumbent) 0 else 2)
+                    it.minimize(ExecutionControl { reached.size >= 16 })
+                }
             return reached
         }
-
-        for (admittedBeforeIncumbent in listOf(false, true)) {
+        for (before in listOf(false, true)) {
             for (withProof in listOf(false, true)) {
-                assertEquals(
-                    choices(false, admittedBeforeIncumbent, withProof),
-                    choices(true, admittedBeforeIncumbent, withProof),
-                )
+                assertEquals(choices(false, before, withProof), choices(true, before, withProof))
             }
         }
-    }
 
-    @Test
-    fun `auxiliary continuations should preserve ordinary family allowances`() {
         for (charged in listOf(false, true)) {
             val clock = TestTimeSource()
             val allowances = ArrayList<Long>()
-            val finder = ScriptedSearch({ it == 0 }) {}
-            val observedFinder = ObservedSearch(finder, onOffer = { _, sliceNodes -> allowances += sliceNodes })
             val probe = ScriptedSearch({ false }) { clock += 1_000.milliseconds }
             val observedProbe = object : ResumableSearch by probe {
                 override val work: Long get() = if (charged) probe.work else 0L
             }
             val workers = listOf(
-                trackingWorker("finder", 0, observedFinder),
+                trackingWorker(
+                    "finder",
+                    0,
+                    ObservedSearch(ScriptedSearch({ it == 0 }) {}, { _, n -> allowances += n }),
+                ),
                 trackingWorker("probe", 1, observedProbe),
             )
-            val portfolio = Portfolio.thompson(
-                workers,
-                baseSliceWork = 7,
-                maxSliceWork = 21,
-                reseedStaleThreshold = 0,
-            ).also {
+            Portfolio.thompson(workers, baseSliceWork = 7, maxSliceWork = 21, reseedStaleThreshold = 0).also {
                 it.incumbentProbeArms = setOf(1)
                 it.runTimeSource = clock
-            }
-
-            portfolio.use { it.minimize(ExecutionControl { allowances.size >= 2 }) }
-
+            }.use { it.minimize(ExecutionControl { allowances.size >= 2 }) }
             assertEquals(listOf(7L, 7L), allowances)
         }
     }

@@ -26,136 +26,82 @@ class PortfolioOptimalityGapTest {
     )
 
     @Test
-    fun `a published exact floor should close its accepted incumbent without a positive gap`() {
-        val bounds = SharedObjectiveBound()
-        val arm = GapScript(listOf(2.0), null, Double.POSITIVE_INFINITY) { bounds.publish(2.0) }
-
-        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, LinearObjective(constant = 2L), null)
-
-        assertIs<MinimizeResult.Optimal>(result)
-    }
-
-    @Test
-    fun `a rounded down incumbent should not meet a lower exact source floor`() {
-        val bounds = SharedObjectiveBound()
-        val arm = GapScript(listOf(9_007_199_254_740_992.0), null, Double.POSITIVE_INFINITY) {
-            bounds.publish(9_007_199_254_740_992.0)
+    fun `exact floor should close only when exact objective matches without gap scoping`() {
+        val cases = listOf(
+            Triple(2.0, LinearObjective(constant = 2L), Double.POSITIVE_INFINITY) to true,
+            Triple(
+                9_007_199_254_740_992.0,
+                LinearObjective(constant = 9_007_199_254_740_993L),
+                Double.POSITIVE_INFINITY,
+            ) to
+                false,
+            Triple(2.0, null, Double.POSITIVE_INFINITY) to false,
+            Triple(2.0, LinearObjective(constant = 2L), 1.0) to false,
+        )
+        for ((spec, closes) in cases) {
+            val (value, objective, floor) = spec
+            val bounds = SharedObjectiveBound()
+            val arm = GapScript(listOf(value), null, floor) { bounds.publish(value) }
+            val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, objective, null)
+            if (closes) assertIs<MinimizeResult.Optimal>(result) else assertIs<MinimizeResult.BestFound>(result)
         }
-
-        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds,
-            LinearObjective(constant = 9_007_199_254_740_993L), null)
-
-        assertIs<MinimizeResult.BestFound>(result)
     }
 
     @Test
-    fun `a scalar match without exact objective capture should not close the source`() {
-        val bounds = SharedObjectiveBound()
-        val arm = GapScript(listOf(2.0), null, Double.POSITIVE_INFINITY) { bounds.publish(2.0) }
-
-        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, tolerance = null)
-
-        assertIs<MinimizeResult.BestFound>(result)
-    }
-
-    @Test
-    fun `gap scoped facts should not establish an exact source closure`() {
-        val bounds = SharedObjectiveBound()
-        val arm = GapScript(listOf(2.0), null, 1.0) { bounds.publish(2.0) }
-
-        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, LinearObjective(constant = 2L), null)
-
-        assertIs<MinimizeResult.BestFound>(result)
-    }
-
-    @Test
-    fun `an arm ahead of the pool should be credited only the bound its own search proved`() {
-        // The pool reads 1,000,100 while the arm prunes under the gap cutoff of its own 1,000,050.
-        val arm = GapScript(listOf(1_000_100.0), MinimizeResult.BestFound(EMPTY, 1_000_050.0,
-            TerminationReason.SearchExhausted), gap.cutoff(1_000_050.0))
-
-        val result = assertIs<MinimizeResult.Optimal>(run(arm, ExecutionControl.Never))
-
-        assertEquals(1_000_050.0, result.objective)
-        assertEquals(999_950.0, result.gapBound)
-    }
-
-    @Test
-    fun `a published bound within the gap of the pooled incumbent should end the run with that bound`() {
-        val bounds = SharedObjectiveBound()
-        val arm = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY) { bounds.publish(999_990.0) }
-
-        val result = assertIs<MinimizeResult.Optimal>(run(arm, ExecutionControl.Never, bounds))
-
-        assertEquals(999_990.0, result.gapBound)
-    }
-
-    @Test
-    fun `an unpublished bound should never end the run`() {
-        val arm = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY)
-
-        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, SharedObjectiveBound())
-
-        assertIs<MinimizeResult.BestFound>(result)
-    }
-
-    @Test
-    fun `a renumbered arm should preserve its gap floor in a directly built portfolio`() {
-        val bounds = SharedObjectiveBound()
-        val scope = NumberedBooleanScope(
-            checkNotNull(BooleanSourceLayout.Builder(2).apply { include(1) }.build()),
-            Assumptions.None,
+    fun `published bounds within gap and own search cutoffs should close with the proven bound`() {
+        val ahead = GapScript(
+            listOf(1_000_100.0),
+            MinimizeResult.BestFound(EMPTY, 1_000_050.0, TerminationReason.SearchExhausted),
+            gap.cutoff(1_000_050.0),
         )
-        val inner = GapScript(
-            listOf(2.0),
-            null,
-            1.0,
-            sample = Sample(BooleanArray(1), LongArray(0)),
-        ) { bounds.publish(2.0) }
+        val aheadResult = assertIs<MinimizeResult.Optimal>(run(ahead, ExecutionControl.Never))
+        assertEquals(1_000_050.0, aheadResult.objective)
+        assertEquals(999_950.0, aheadResult.gapBound)
 
-        val result = run(
-            inner.inSourceOrder(scope),
-            ExecutionControl { inner.sliceCount >= 4 },
-            bounds,
-            LinearObjective(constant = 2L),
-            null,
+        val bounds = SharedObjectiveBound()
+        val within = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY) { bounds.publish(999_990.0) }
+        assertEquals(999_990.0, assertIs<MinimizeResult.Optimal>(run(within, ExecutionControl.Never, bounds)).gapBound)
+
+        val unpublished = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY)
+        assertIs<MinimizeResult.BestFound>(
+            run(unpublished, ExecutionControl { unpublished.sliceCount >= 4 }, SharedObjectiveBound()),
         )
-
-        assertIs<MinimizeResult.BestFound>(result)
     }
 
     @Test
-    fun `a renumbered arm gap floor should cap a peer arm exhaustion bound in a directly built portfolio`() {
+    fun `a renumbered arm should preserve its gap floor and cap a peer arm exhaustion bound`() {
         val scope = NumberedBooleanScope(
             checkNotNull(BooleanSourceLayout.Builder(2).apply { include(1) }.build()),
             Assumptions.None,
         )
         val compact = Sample(BooleanArray(1), LongArray(0))
-        val renumbered = GapScript(
-            listOf(1_000_080.0),
-            null,
-            gap.cutoff(1_000_080.0),
-            sample = compact,
+        val bounds = SharedObjectiveBound()
+        val inner = GapScript(listOf(2.0), null, 1.0, sample = compact) { bounds.publish(2.0) }
+        assertIs<MinimizeResult.BestFound>(
+            run(
+                inner.inSourceOrder(scope),
+                ExecutionControl { inner.sliceCount >= 4 },
+                bounds,
+                LinearObjective(constant = 2L),
+                null,
+            ),
         )
+
+        val renumbered = GapScript(listOf(1_000_080.0), null, gap.cutoff(1_000_080.0), sample = compact)
+        val peerSample = Sample(BooleanArray(2), LongArray(0))
         val peer = GapScript(
             listOf(1_000_050.0),
-            MinimizeResult.BestFound(Sample(BooleanArray(2), LongArray(0)), 1_000_050.0,
-                TerminationReason.SearchExhausted),
-            Double.POSITIVE_INFINITY,
-            sample = Sample(BooleanArray(2), LongArray(0)),
-            exhaustion = 1_000_050.0,
+            MinimizeResult.BestFound(peerSample, 1_000_050.0, TerminationReason.SearchExhausted),
+            Double.POSITIVE_INFINITY, sample = peerSample, exhaustion = 1_000_050.0,
         )
         val workers = listOf(
             trackingWorker("renumbered", 0, renumbered.inSourceOrder(scope)).also { it.optimalityGap = gap },
             trackingWorker("peer", 1, peer).also { it.optimalityGap = gap },
         )
-
         val result = assertIs<MinimizeResult.Optimal>(
-            Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).also {
-                it.runTimeSource = TestTimeSource()
-            }.use { it.minimize(ExecutionControl.Never) },
+            Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0)
+                .also { it.runTimeSource = TestTimeSource() }.use { it.minimize() },
         )
-
         assertEquals(1_000_050.0, result.objective)
         assertEquals(999_980.0, result.gapBound)
     }
@@ -177,7 +123,6 @@ class PortfolioOptimalityGapTest {
         }.use { it.minimize(stop) }
     }
 
-    // Publishes each scripted incumbent on its own slice, then ends with the terminal, if any.
     private class GapScript(
         private val incumbents: List<Double>,
         private val terminal: MinimizeResult?,
