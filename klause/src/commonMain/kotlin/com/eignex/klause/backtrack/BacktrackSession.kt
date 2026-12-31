@@ -7,8 +7,6 @@ import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
 import com.eignex.klause.count.ExactCountConfig
-import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.scopedApproximateCount
 import com.eignex.klause.count.scopedCount
 import com.eignex.klause.count.scopedExactCount
@@ -19,7 +17,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
@@ -57,9 +54,6 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
 
     internal override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
         solver.problem.scopedCount(assumptions, config, solver.relaxation)
-
-    internal override fun accurateSamplesScoped(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> =
-        solver.problem.accurateSamples(assumptions, config, solver.relaxation)
 
     internal override val isRootUnsat: Boolean
         get() = solver.problem.baked is PropagationResult.Unsat || retained?.traversal?.isBaseRootUnsat == true

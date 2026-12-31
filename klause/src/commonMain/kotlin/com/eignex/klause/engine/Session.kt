@@ -6,11 +6,9 @@ import com.eignex.klause.count.CountConfig
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.scopedApproximateCount
 import com.eignex.klause.count.scopedCount
 import com.eignex.klause.count.scopedExactCount
-import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -269,10 +267,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
 
     private fun qualitySamples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samplesScoped(params)
-        SampleQuality.ACCURATE -> accurateSamplesScoped(
-            params.assumptions,
-            config.withEffectiveCancellation(params.cancellation),
-        )
+        SampleQuality.ACCURATE -> solver.samples(config, params)
     }
 
     override fun approximateCount(config: ApproxCountConfig): Count {
@@ -332,8 +327,6 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         solver.problem.scopedExactCount(assumptions, config)
     internal open fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
         solver.problem.scopedCount(assumptions, config)
-    internal open fun accurateSamplesScoped(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> =
-        solver.problem.accurateSamples(assumptions, config)
     internal open fun resumableSolveScoped(params: P): ResumableSolve? =
         (solver as? ResumableSolver<P>)?.resumableSolve(params)
     internal open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =

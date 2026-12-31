@@ -2,6 +2,8 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.count.SampleQuality
+import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.cut.CutExchange
@@ -78,5 +80,39 @@ class LpBacktrackConfigTest {
         val config = LpBacktrackConfig(cutExchange = exchange)
 
         assertNull(config.withoutExternalState())
+    }
+
+    @Test
+    fun `accurate session sampling should use LP relaxation configured on params`() {
+        val problem = realProblem(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
+        val params = BacktrackParams(randomSeed = 0L).withLp(lpConfig = LpConfig.AUTO)
+
+        val sample = BacktrackSolver(problem.bake()).session().use { session ->
+            session.samples(config, params).first()
+        }
+
+        assertTrue(sample.reals[0] >= 1.0)
+    }
+
+    @Test
+    fun `open accurate session sampling should use LP relaxation configured on params`() {
+        val problem = realProblem(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
+        val params = BacktrackParams(randomSeed = 0L).withLp(lpConfig = LpConfig.AUTO)
+
+        val sample = BacktrackSolver(problem.bake()).session().use { session ->
+            session.openSamples(config, params).use { it.next() }
+        }
+
+        assertTrue(sample.reals[0] >= 1.0)
     }
 }
