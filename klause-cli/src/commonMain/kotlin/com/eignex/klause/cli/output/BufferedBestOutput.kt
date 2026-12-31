@@ -1,7 +1,8 @@
 package com.eignex.klause.cli.output
 
+import com.eignex.klause.cli.stats.LpBoundStat
 import com.eignex.klause.cli.stats.RunTimes
-import com.eignex.klause.cli.stats.lpStatPairs
+import com.eignex.klause.cli.stats.StatFormat
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.stats.SolveStats
@@ -13,6 +14,7 @@ internal open class BufferedBestOutput(
     private val streamEnumeratedWitness: Boolean,
     private val supportsOptimization: Boolean = false,
     private val streamFiniteWitness: Boolean = false,
+    private val statFormat: StatFormat = StatFormat.STANDARD,
 ) : OutputProtocol {
     protected var best: String? = null
         private set
@@ -30,8 +32,7 @@ internal open class BufferedBestOutput(
     protected open fun witnessPreamble(): List<String> = emptyList()
     protected open fun formatContinuousObjective(objective: Double): String = objective.toString()
     protected open fun formatExactObjective(objective: BigFraction): String = objective.toString()
-    protected open fun keepStat(key: String): Boolean = true
-    protected open fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> = lpStatPairs(stats)
+    protected open fun lpBoundStat(): LpBoundStat? = null
 
     protected open fun verdictReason(verdict: Verdict): String? =
         if (verdict == Verdict.UNKNOWN) context.softVerdictCause() else null
@@ -81,6 +82,5 @@ internal open class BufferedBestOutput(
     final override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) = printStatPairs("c", pairs)
 
     final override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) =
-        onAllowanceStatistics(solveStatPairs(stats, times, solutions, keepStat = ::keepStat,
-            lpStatistics = ::lpStatisticPairs))
+        onAllowanceStatistics(solveStatPairs(stats, times, solutions, format = statFormat, bound = lpBoundStat()))
 }

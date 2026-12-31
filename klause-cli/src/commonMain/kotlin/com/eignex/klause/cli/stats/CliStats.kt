@@ -2,106 +2,128 @@ package com.eignex.klause.cli.stats
 
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.AlnsStats
-import com.eignex.klause.stats.LpContinuationStats
+import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import kotlin.math.round
+
+internal typealias StatPairs = MutableList<Pair<String, String>>
+
+internal enum class StatFormat { STANDARD, COMPETITION, SMT, MINIZINC }
+
+internal data class LpBoundStat(val name: String, val scale: String)
 
 internal fun solveStatPairs(
     stats: SolveStats,
     times: RunTimes,
     solutions: Long,
     allowances: List<Pair<String, String>> = emptyList(),
-    includeSearch: Boolean = stats.run.backend.isNotEmpty(),
-    keepStat: (String) -> Boolean = { true },
-    lpStatistics: (SolveStats) -> List<Pair<String, String>> = ::lpStatPairs,
+    format: StatFormat = StatFormat.STANDARD,
+    bound: LpBoundStat? = null,
 ): List<Pair<String, String>> = buildList {
     addAll(timeStatPairs(times))
     add("solutions" to solutions.toString())
     addAll(allowances)
-    // Presolve and LP work can precede backend selection.
-    addAll(presolveStatPairs(stats))
-    if (includeSearch) {
-        searchStatPairs(stats).filterTo(this) { (key, _) -> keepStat(key) }
-        addAll(caStatPairs(stats))
-        openTheoryStatPairs(stats, times.solveMs).filterTo(this) { (key, _) -> keepStat(key) }
+    addPresolveStats(stats.presolve)
+    val miniZinc = format == StatFormat.MINIZINC
+    if (stats.run.backend.isNotEmpty() || format == StatFormat.SMT) {
+        // MiniZinc omits complete-search counters for a pure local search.
+        if (!miniZinc || stats.search.nodes.sum > 0.0 || stats.search.propagations.sum > 0.0 ||
+            stats.run.backend == "backtrack"
+        ) {
+            addSearchStats(stats, format != StatFormat.COMPETITION)
+        }
+        addOpenTheoryStats(stats, times.solveMs)
+        if (miniZinc) addLocalSearchStats(stats, times.solveMs)
     }
-    addAll(lpStatistics(stats))
-    addAll(lsStatPairs(stats, times.solveMs))
-    addAll(portfolioStatPairs(stats))
+    addLpStats(stats, bound)
+    if (!miniZinc) addLocalSearchStats(stats, times.solveMs)
+    addPortfolioStats(stats)
 }
 
-// Modes that emit a subset filter by key at the call site, so the group order lives in one place.
-internal fun searchStatPairs(stats: SolveStats): List<Pair<String, String>> {
-    val out = ArrayList<Pair<String, String>>()
-    out += "nodes" to "${stats.search.nodes.sum.toLong()}"
-    out += "failures" to "${stats.search.fails.sum.toLong()}"
-    out += "restarts" to "${stats.search.restarts.sum.toLong()}"
-    out += "propagations" to "${stats.search.propagations.sum.toLong()}"
-    out += "propagationWork" to "${stats.search.propagationWork.sum.toLong()}"
-    out += "rootPropagationWork" to "${stats.search.rootPropagationWork.sum.toLong()}"
-    out += "propagationMs" to "${stats.search.propagationNanos.sum.toLong() / 1_000_000L}"
-    out += "rootPropagationMs" to "${stats.search.rootPropagationNanos.sum.toLong() / 1_000_000L}"
+internal fun StatPairs.addCount(key: String, value: Double) {
+    add(key to value.toLong().toString())
+}
+
+internal fun StatPairs.addPropagationStats(search: SearchStats, native: Boolean = false) {
+    val prefix = if (native) "nativeCpPropagation" else "propagation"
+    val root = if (native) "nativeCpRootPropagation" else "rootPropagation"
+    addCount("${prefix}Work", search.propagationWork.sum)
+    addCount("${root}Work", search.rootPropagationWork.sum)
+    this += "${prefix}Ms" to "${search.propagationNanos.sum.toLong() / NANOS_PER_MS}"
+    this += "${root}Ms" to "${search.rootPropagationNanos.sum.toLong() / NANOS_PER_MS}"
+}
+
+internal fun StatPairs.addSorted(prefix: String, values: Map<String, *>) {
+    for ((key, value) in values.entries.sortedBy { it.key }) this += prefix + key to value.toString()
+}
+
+private fun StatPairs.addSearchStats(stats: SolveStats, includeLearned: Boolean) {
+    addCount("nodes", stats.search.nodes.sum)
+    addCount("failures", stats.search.fails.sum)
+    addCount("restarts", stats.search.restarts.sum)
+    addCount("propagations", stats.search.propagations.sum)
+    addPropagationStats(stats.search)
     val ordering = stats.search.valueOrdering
     if (ordering.supportOrders > 0L || ordering.probeOrders > 0L) {
-        out += "valueSupportOrders" to "${ordering.supportOrders}"
-        out += "valueProbeOrders" to "${ordering.probeOrders}"
-        out += "valueProbes" to "${ordering.probes}"
-        out += "valueProbeRefutations" to "${ordering.refutations}"
-        out += "valueProbeWork" to "${ordering.probeWork}"
-        out += "valueProbeCappedOrders" to "${ordering.cappedOrders}"
+        this += "valueSupportOrders" to "${ordering.supportOrders}"
+        this += "valueProbeOrders" to "${ordering.probeOrders}"
+        this += "valueProbes" to "${ordering.probes}"
+        this += "valueProbeRefutations" to "${ordering.refutations}"
+        this += "valueProbeWork" to "${ordering.probeWork}"
+        this += "valueProbeCappedOrders" to "${ordering.cappedOrders}"
     }
-    for ((key, value) in stats.search.learning) out += "native" + key.replaceFirstChar { it.uppercase() } to "$value"
+    for ((key, value) in stats.search.learning) this += "native" + key.replaceFirstChar { it.uppercase() } to "$value"
     val learned = stats.search.learnedClauses.sum
-    out += "learned" to "${learned.toLong()}"
+    if (includeLearned) addCount("learned", learned)
     if (learned > 0.0) {
-        out += "learnedMeanSize" to round4(stats.search.learnedLiterals.sum / learned)
-        out += "learnedMeanLbd" to round4(stats.search.learnedLbd.sum / learned)
+        this += "learnedMeanSize" to round4(stats.search.learnedLiterals.sum / learned)
+        this += "learnedMeanLbd" to round4(stats.search.learnedLbd.sum / learned)
     }
-    out += "relearned" to "${stats.search.relearned.sum.toLong()}"
-    if (stats.search.peakDepth.max.isFinite()) out += "peakDepth" to "${stats.search.peakDepth.max.toLong()}"
-    if (stats.search.rootFixed.max.isFinite()) out += "rootFixed" to "${stats.search.rootFixed.max.toLong()}"
-    stats.search.inprocessProbes.sum.toLong().takeIf { it > 0L }?.let { out += "inprocessProbes" to "$it" }
-    stats.search.inprocessVisits.sum.toLong().takeIf { it > 0L }?.let { out += "inprocessVisits" to "$it" }
-    stats.search.glueClauses.sum.toLong().takeIf { it > 0L }?.let { out += "glueClauses" to "$it" }
+    if (includeLearned) addCount("relearned", stats.search.relearned.sum)
+    if (stats.search.peakDepth.max.isFinite()) addCount("peakDepth", stats.search.peakDepth.max)
+    if (stats.search.rootFixed.max.isFinite()) addCount("rootFixed", stats.search.rootFixed.max)
+    stats.search.inprocessProbes.sum.toLong().takeIf { it > 0L }?.let { this += "inprocessProbes" to "$it" }
+    stats.search.inprocessVisits.sum.toLong().takeIf { it > 0L }?.let { this += "inprocessVisits" to "$it" }
+    stats.search.glueClauses.sum.toLong().takeIf { it > 0L }?.let { this += "glueClauses" to "$it" }
     stats.coreGuided.lowerBound?.let {
-        out += "coreGuidedLowerBound" to it.toString()
-        out += "coreGuidedCores" to "${stats.coreGuided.cores}"
-        out += "coreGuidedLargestCore" to "${stats.coreGuided.largestCore}"
-        stats.coreGuided.workLimit?.let { limit -> out += "coreGuidedWorkLimit" to "$limit" }
-        stats.coreGuided.activeMillisLimit?.let { limit -> out += "coreGuidedActiveMillisLimit" to "$limit" }
-        out += "coreGuidedContinuationGrants" to "${stats.coreGuided.continuationGrants}"
+        this += "coreGuidedLowerBound" to it.toString()
+        this += "coreGuidedCores" to "${stats.coreGuided.cores}"
+        this += "coreGuidedLargestCore" to "${stats.coreGuided.largestCore}"
+        stats.coreGuided.workLimit?.let { limit -> this += "coreGuidedWorkLimit" to "$limit" }
+        stats.coreGuided.activeMillisLimit?.let { limit -> this += "coreGuidedActiveMillisLimit" to "$limit" }
+        this += "coreGuidedContinuationGrants" to "${stats.coreGuided.continuationGrants}"
     }
     if (stats.search.clausalPrimalStarts.sum > 0.0) {
-        out += "clausalPrimalStarts" to "${stats.search.clausalPrimalStarts.sum.toLong()}"
-        out += "clausalPrimalTrials" to "${stats.search.clausalPrimalTrials.sum.toLong()}"
-        out += "clausalPrimalModels" to "${stats.search.clausalPrimalModels.sum.toLong()}"
-        out += "clausalPrimalProposals" to "${stats.search.clausalPrimalProposals.sum.toLong()}"
-        out += "clausalPrimalAccepted" to "${stats.search.clausalPrimalAccepted.sum.toLong()}"
-        out += "clausalPrimalRejected" to "${stats.search.clausalPrimalRejected.sum.toLong()}"
-        out += "clausalPrimalInfeasible" to "${stats.search.clausalPrimalInfeasible.sum.toLong()}"
-        out += "clausalPrimalIncomplete" to "${stats.search.clausalPrimalIncomplete.sum.toLong()}"
+        addCount("clausalPrimalStarts", stats.search.clausalPrimalStarts.sum)
+        addCount("clausalPrimalTrials", stats.search.clausalPrimalTrials.sum)
+        addCount("clausalPrimalModels", stats.search.clausalPrimalModels.sum)
+        addCount("clausalPrimalProposals", stats.search.clausalPrimalProposals.sum)
+        addCount("clausalPrimalAccepted", stats.search.clausalPrimalAccepted.sum)
+        addCount("clausalPrimalRejected", stats.search.clausalPrimalRejected.sum)
+        addCount("clausalPrimalInfeasible", stats.search.clausalPrimalInfeasible.sum)
+        addCount("clausalPrimalIncomplete", stats.search.clausalPrimalIncomplete.sum)
     }
-    return out
+    addCount("caNotApplicable", stats.ca.notApplicable.sum)
+    addCount("caNonAsserting", stats.ca.nonAsserting.sum)
 }
 
-// Empty outside a sequential portfolio.
-internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
-    val profile = stats.portfolio.profile?.let {
-        "profile" to "${it.problemClass} optimizing=${it.optimizing} wide=${it.wide} scheduling=${it.scheduling}"
+private fun StatPairs.addPortfolioStats(stats: SolveStats) {
+    val portfolio = stats.portfolio
+    portfolio.profile?.let {
+        this += "profile" to
+            "${it.problemClass} optimizing=${it.optimizing} wide=${it.wide} scheduling=${it.scheduling}"
     }
-    val reseeding = stats.portfolio.reseedStaleThreshold?.let { "portfolioReseedStaleThreshold" to "$it" }
-    val slices = listOfNotNull(
-        "portfolioInvocationNs" to "${stats.portfolio.invocationNanos}",
-        stats.portfolio.baseSliceWork?.let { "portfolioBaseSliceWork" to "$it" },
-        stats.portfolio.maxSliceWork?.let { "portfolioMaxSliceWork" to "$it" },
-        stats.portfolio.sliceGrowth?.let { "portfolioSliceGrowth" to "$it" },
-    )
-    val schedule = stats.portfolio.arms.map { arm ->
+    portfolio.reseedStaleThreshold?.let { this += "portfolioReseedStaleThreshold" to "$it" }
+    this += "portfolioInvocationNs" to "${portfolio.invocationNanos}"
+    portfolio.baseSliceWork?.let { this += "portfolioBaseSliceWork" to "$it" }
+    portfolio.maxSliceWork?.let { this += "portfolioMaxSliceWork" to "$it" }
+    portfolio.sliceGrowth?.let { this += "portfolioSliceGrowth" to "$it" }
+    for (arm in portfolio.arms) {
         val credit = arm.credit.entries.joinToString("") { (signal, amount) -> " $signal=${round4(amount)}" }
         val sharing = arm.sharing.channels.entries.joinToString("") { (channel, t) ->
             " share$channel=us:${t.nanos / NANOS_PER_MICRO},out:${t.exported},in:${t.imported},dup:${t.duplicates}"
         }
-        "arm.${arm.label}" to
+        this += "arm.${arm.label}" to
             arm.role?.let { "role=$it " }.orEmpty() +
             "segments=${arm.segments} work=${arm.work} ms=${arm.millis} reward=${round4(arm.meanReward)} " +
             "failures=${arm.failures} faults=${arm.faults} maxMs=${arm.maxMillis} " +
@@ -111,17 +133,9 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
                 " clause" + it.key.replaceFirstChar { c -> c.uppercaseChar() } + "=" + it.value
             }
     }
-    val failures = stats.portfolio.arms.mapNotNull { arm ->
-        arm.failure?.let {
-            "armFailure.${arm.label}" to
-                """{"armId":${it.armId},"phase":${diagnosticString(it.phase)},"segment":${it.segment},""" +
-                """"work":${it.work},"type":${diagnosticString(it.type)},""" +
-                """"message":${it.message?.let(::diagnosticString) ?: "null"},"trace":${diagnosticString(it.trace)}}"""
-        }
-    }
-    val phases = stats.portfolio.arms.flatMap { arm ->
-        arm.phases.map { phase ->
-            "armPhase.${arm.label}.${phase.phase}" to
+    for (arm in portfolio.arms) {
+        for (phase in arm.phases) {
+            this += "armPhase.${arm.label}.${phase.phase}" to
                 "segments=${phase.segments} work=${phase.work} ns=${phase.nanos} " +
                 "checks=${phase.checks} checkNs=${phase.checkingNanos} incumbents=${phase.incumbents} " +
                 "closures=${phase.closures} initNs=${phase.initializationNanos} initWork=${phase.initializationWork} " +
@@ -130,9 +144,9 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
                 }
         }
     }
-    val lifecycle = stats.portfolio.arms.map { arm ->
+    for (arm in portfolio.arms) {
         val life = arm.lifecycle
-        "armLifecycle.${arm.label}" to
+        this += "armLifecycle.${arm.label}" to
             "createdNs=${life.createdNanos} constructionNs=${life.constructionNanos} " +
             "firstQueryNs=${life.firstQueryNanos} availableNs=${life.incumbentAvailableNanos} " +
             "readNs=${life.incumbentReadNanos} importedNs=${life.incumbentImportedNanos} " +
@@ -140,19 +154,24 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
             "retirementNs=${life.retirementNanos} activeNs=${life.activeNanos} reads=${life.incumbentReads} " +
             "imports=${life.incumbentImports} uses=${life.incumbentUses}"
     }
+    for (arm in portfolio.arms) {
+        arm.failure?.let {
+            this += "armFailure.${arm.label}" to
+                """{"armId":${it.armId},"phase":${diagnosticString(it.phase)},"segment":${it.segment},""" +
+                """"work":${it.work},"type":${diagnosticString(it.type)},""" +
+                """"message":${it.message?.let(::diagnosticString) ?: "null"},"trace":${diagnosticString(it.trace)}}"""
+        }
+    }
     val alns = stats.alns
-    val inner = if (alns == AlnsStats()) emptyList() else listOf(
-        "alnsBootstrapCpNodes" to "${alns.bootstrapCpNodes}",
-        "alnsBootstrapLsMoves" to "${alns.bootstrapLsMoves}",
-        "alnsRepairCpNodes" to "${alns.repairCpNodes}",
-        "alnsRepairLsMoves" to "${alns.repairLsMoves}",
-        "alnsOuterAllowance" to "${alns.outerAllowance}",
-        "alnsBootstrapCpMillis" to "${alns.bootstrapCpMillis}",
-        "alnsBootstrapLsMillis" to "${alns.bootstrapLsMillis}",
-        "alnsRepairMillis" to "${alns.repairMillis}",
-    )
-    return listOfNotNull(profile, reseeding) + slices + schedule + phases + lifecycle +
-        failures + inner
+    if (alns == AlnsStats()) return
+    this += "alnsBootstrapCpNodes" to "${alns.bootstrapCpNodes}"
+    this += "alnsBootstrapLsMoves" to "${alns.bootstrapLsMoves}"
+    this += "alnsRepairCpNodes" to "${alns.repairCpNodes}"
+    this += "alnsRepairLsMoves" to "${alns.repairLsMoves}"
+    this += "alnsOuterAllowance" to "${alns.outerAllowance}"
+    this += "alnsBootstrapCpMillis" to "${alns.bootstrapCpMillis}"
+    this += "alnsBootstrapLsMillis" to "${alns.bootstrapLsMillis}"
+    this += "alnsRepairMillis" to "${alns.repairMillis}"
 }
 
 private fun diagnosticString(value: String): String = buildString {
@@ -174,12 +193,8 @@ private fun diagnosticString(value: String): String = buildString {
     append('"')
 }
 
+private const val NANOS_PER_MS = 1_000_000L
 private const val NANOS_PER_MICRO = 1_000L
-
-internal fun caStatPairs(stats: SolveStats): List<Pair<String, String>> = listOf(
-    "caNotApplicable" to "${stats.ca.notApplicable.sum.toLong()}",
-    "caNonAsserting" to "${stats.ca.nonAsserting.sum.toLong()}",
-)
 
 internal fun printStatPairs(prefix: String, pairs: List<Pair<String, String>>) {
     for ((k, v) in pairs) println("$prefix $k=$v")
@@ -188,30 +203,6 @@ internal fun printStatPairs(prefix: String, pairs: List<Pair<String, String>>) {
 internal fun round4(x: Double): String {
     val r = round(x * 10000.0) / 10000.0
     return if (r == r.toLong().toDouble()) "${r.toLong()}" else "$r"
-}
-
-internal fun continuationStatPairs(prefix: String, stats: LpContinuationStats): List<Pair<String, String>> {
-    if (stats.calls == 0L) return emptyList()
-    return buildList {
-        val key = "${prefix}Continuation"
-        add("${key}Calls" to "${stats.calls}")
-        add("${key}Eligible" to "${stats.eligible}")
-        add("${key}Successes" to "${stats.successes}")
-        add("${key}Builds" to "${stats.builds}")
-        add("${key}Imports" to "${stats.imports}")
-        add("${key}Pivots" to "${stats.pivots}")
-        add("${key}Repairs" to "${stats.repairs}")
-        add("${key}Restarts" to "${stats.restarts}")
-        add("${key}Resumes" to "${stats.resumes}")
-        add("${key}Invalidations" to "${stats.invalidations}")
-        add("${key}Checks" to "${stats.checks}")
-        add("${key}Work" to "${stats.work.values.sum()}")
-        add("${key}Allocation" to "${stats.allocation.values.sum()}")
-        add("${key}Ns" to "${stats.elapsedNs}")
-        for ((phase, value) in stats.work) add("${key}Work_$phase" to "$value")
-        for ((phase, value) in stats.allocation) add("${key}Allocation_$phase" to "$value")
-        for ((terminal, value) in stats.declines) add("${key}Decline_$terminal" to "$value")
-    }
 }
 
 internal fun nodeBudgetStatPairs(budget: NodeBudget?): List<Pair<String, String>> {

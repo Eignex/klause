@@ -9,6 +9,7 @@ import com.eignex.klause.cli.output.softVerdictCause
 import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.stats.RunTimes
+import com.eignex.klause.cli.stats.StatFormat
 import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SmtSessionModel
@@ -104,7 +105,7 @@ internal class SmtSessionOutput(
     }
 
     override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
-        onAllowanceStatistics(solveStatPairs(stats, times, solutions, includeSearch = true))
+        onAllowanceStatistics(solveStatPairs(stats, times, solutions, format = StatFormat.SMT))
     }
     override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
         statistics += pairs

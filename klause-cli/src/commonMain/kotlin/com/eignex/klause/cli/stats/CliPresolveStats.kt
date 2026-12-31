@@ -3,51 +3,49 @@ package com.eignex.klause.cli.stats
 import com.eignex.klause.stats.PresolveEffortStats
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.stats.PresolveStats
-import com.eignex.klause.stats.SolveStats
 import com.eignex.util.process.printErrorLine
 
-internal fun presolveStatPairs(stats: SolveStats): List<Pair<String, String>> {
-    val p = stats.presolve ?: return emptyList()
+internal fun StatPairs.addPresolveStats(p: PresolveStats?) {
+    if (p == null) return
     if (p.passes.isEmpty() && p.constraintsRemoved == 0 && !p.infeasible && p.effort == null &&
         p.modelSignature == null && p.components == null
-    ) return emptyList()
-    val out = ArrayList<Pair<String, String>>()
+    ) return
     p.components?.let { components ->
-        components.blocks?.let { out += "presolveComponentCount" to "$it" }
-        out += "presolveComponentDetectionWork" to "${components.detectionWork}"
+        components.blocks?.let { this += "presolveComponentCount" to "$it" }
+        this += "presolveComponentDetectionWork" to "${components.detectionWork}"
         if (components.outcomes.isNotEmpty()) {
-            out += "componentOutcomes" to components.outcomes.joinToString(",")
+            this += "componentOutcomes" to components.outcomes.joinToString(",")
         }
     }
     p.effort?.let { e ->
-        out += "presolveEmphasis" to e.emphasis
-        out += "presolveAbortFraction" to "${e.abortFraction}"
-        out += "presolveMaxRounds" to "${e.maxRounds}"
-        out += "presolveProbeBudgetPerVar" to "${e.probeBudgetPerVar}"
-        out += "presolveProbeTotalBudget" to "${e.probeTotalBudget}"
-        out += "presolvePreparationMs" to "${e.elapsed.inWholeMilliseconds}"
-        e.work?.let { out += "presolveWork" to "$it" }
-        e.allowance?.let { out += "presolveWorkAllowance" to "$it" }
-        e.rounds?.let { out += "presolveRoundEntries" to "$it" }
-        e.probeCalls?.let { out += "presolveProbeCalls" to "$it" }
-        e.rootConstructionEntries?.let { out += "presolveRootConstructionEntries" to "$it" }
-        e.rootPropagationWork?.let { out += "presolveRootPropagationWork" to "$it" }
-        out += presolveLedgerStatPairs(e)
-        for ((id, calls) in e.passCalls.entries.sortedBy { it.key }) out += "presolveCalls_$id" to "$calls"
+        this += "presolveEmphasis" to e.emphasis
+        this += "presolveAbortFraction" to "${e.abortFraction}"
+        this += "presolveMaxRounds" to "${e.maxRounds}"
+        this += "presolveProbeBudgetPerVar" to "${e.probeBudgetPerVar}"
+        this += "presolveProbeTotalBudget" to "${e.probeTotalBudget}"
+        this += "presolvePreparationMs" to "${e.elapsed.inWholeMilliseconds}"
+        e.work?.let { this += "presolveWork" to "$it" }
+        e.allowance?.let { this += "presolveWorkAllowance" to "$it" }
+        e.rounds?.let { this += "presolveRoundEntries" to "$it" }
+        e.probeCalls?.let { this += "presolveProbeCalls" to "$it" }
+        e.rootConstructionEntries?.let { this += "presolveRootConstructionEntries" to "$it" }
+        e.rootPropagationWork?.let { this += "presolveRootPropagationWork" to "$it" }
+        addLedger(e)
+        addSorted("presolveCalls_", e.passCalls)
     }
-    if (p.passes.isNotEmpty()) out += "presolvePasses" to p.passes.joinToString(",")
-    if (p.constraintsRemoved != 0) out += "presolveConstraintsRemoved" to "${p.constraintsRemoved}"
-    if (p.infeasible) out += "presolveInfeasible" to "true"
-    if (p.componentProofRefuted) out += "presolveComponentProofRefuted" to "true"
+    if (p.passes.isNotEmpty()) this += "presolvePasses" to p.passes.joinToString(",")
+    if (p.constraintsRemoved != 0) this += "presolveConstraintsRemoved" to "${p.constraintsRemoved}"
+    if (p.infeasible) this += "presolveInfeasible" to "true"
+    if (p.componentProofRefuted) this += "presolveComponentProofRefuted" to "true"
     // Broken out so the LP harvest reads apart from the net counts above.
     p.lpHarvest?.let { lp ->
-        if (lp.skipped) out += "lpHarvestSkipped" to "true"
-        if (lp.rootInfeasible) out += "lpHarvestRootInfeasible" to "true"
-        if (lp.boundsShaved != 0) out += "lpHarvestBoundsShaved" to "${lp.boundsShaved}"
-        if (lp.objectiveLbRaised) out += "lpHarvestObjectiveLb" to "true"
-        if (lp.constraintsRemoved != 0) out += "lpHarvestConstraintsRemoved" to "${lp.constraintsRemoved}"
-        if (lp.equalitiesAdded != 0) out += "lpHarvestEqualitiesAdded" to "${lp.equalitiesAdded}"
-        if (lp.relaxationNnz != 0) out += "lpHarvestRelaxationNnz" to "${lp.relaxationNnz}"
+        if (lp.skipped) this += "lpHarvestSkipped" to "true"
+        if (lp.rootInfeasible) this += "lpHarvestRootInfeasible" to "true"
+        if (lp.boundsShaved != 0) this += "lpHarvestBoundsShaved" to "${lp.boundsShaved}"
+        if (lp.objectiveLbRaised) this += "lpHarvestObjectiveLb" to "true"
+        if (lp.constraintsRemoved != 0) this += "lpHarvestConstraintsRemoved" to "${lp.constraintsRemoved}"
+        if (lp.equalitiesAdded != 0) this += "lpHarvestEqualitiesAdded" to "${lp.equalitiesAdded}"
+        if (lp.relaxationNnz != 0) this += "lpHarvestRelaxationNnz" to "${lp.relaxationNnz}"
     }
     for ((component, digest) in p.componentSignatures()) {
         val statKey = when {
@@ -60,12 +58,11 @@ internal fun presolveStatPairs(stats: SolveStats): List<Pair<String, String>> {
                 "presolveStageSignature_${component.removePrefix("presolve.stage.")}"
             else -> continue
         }
-        out += statKey to digest
+        this += statKey to digest
     }
-    return out
 }
 
-private fun presolveLedgerStatPairs(effort: PresolveEffortStats): List<Pair<String, String>> = buildList {
+private fun StatPairs.addLedger(effort: PresolveEffortStats) {
     add("presolveInvocationWork" to "${effort.invocations.sumOf { it.work }}")
     add("presolveStageWork" to "${effort.preparationStages.sumOf { it.work }}")
     effort.unattributedWork?.let { add("presolveUnattributedWork" to "$it") }
@@ -83,8 +80,8 @@ private fun presolveLedgerStatPairs(effort: PresolveEffortStats): List<Pair<Stri
         add(prefix + "NarrowedColumns" to "${calls.sumOf { it.narrowedColumns.toLong() }}")
         add(prefix + "FixedColumns" to "${calls.sumOf { it.fixedColumns.toLong() }}")
         add(prefix + "RowVisits" to "${calls.sumOf { it.rowVisits }}")
-        addAll(presolveSizeStatPairs(prefix + "Input", calls.map { it.input }))
-        addAll(presolveSizeStatPairs(prefix + "Output", calls.map { it.output }))
+        addSizes(prefix + "Input", calls.map { it.input })
+        addSizes(prefix + "Output", calls.map { it.output })
     }
     val stages = effort.preparationStages.groupBy { "${it.lane}_${it.stage}_${it.outcome}" }.entries.sortedBy { it.key }
     for ((key, calls) in stages) {
@@ -93,15 +90,12 @@ private fun presolveLedgerStatPairs(effort: PresolveEffortStats): List<Pair<Stri
         add(prefix + "Ns" to "${calls.sumOf { it.elapsed.inWholeNanoseconds }}")
         add(prefix + "Work" to "${calls.sumOf { it.work }}")
         add(prefix + "NativeWork" to "${calls.sumOf { it.nativeWork }}")
-        addAll(presolveSizeStatPairs(prefix + "Input", calls.map { it.input }))
-        addAll(presolveSizeStatPairs(prefix + "Output", calls.map { it.output }))
+        addSizes(prefix + "Input", calls.map { it.input })
+        addSizes(prefix + "Output", calls.map { it.output })
     }
 }
 
-private fun presolveSizeStatPairs(
-    prefix: String,
-    sizes: List<PresolveSizeStats>,
-): List<Pair<String, String>> = buildList {
+private fun StatPairs.addSizes(prefix: String, sizes: List<PresolveSizeStats>) {
     add(prefix + "Factors" to "${sizes.sumOf { it.factors.toLong() }}")
     add(prefix + "Booleans" to "${sizes.sumOf { it.booleans.toLong() }}")
     add(prefix + "Integers" to "${sizes.sumOf { it.integers.toLong() }}")
@@ -112,5 +106,6 @@ private fun presolveSizeStatPairs(
 }
 
 internal fun printPresolveDiagnostics(stats: PresolveStats?, emit: (String) -> Unit = ::printErrorLine) {
-    for ((key, value) in presolveStatPairs(SolveStats(presolve = stats))) emit("  $key=$value")
+    val pairs = buildList { addPresolveStats(stats) }
+    for ((key, value) in pairs) emit("  $key=$value")
 }
