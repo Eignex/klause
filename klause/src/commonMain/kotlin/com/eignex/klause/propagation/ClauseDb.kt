@@ -22,7 +22,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
 // Binary clauses never relocate a watch, so the watcher index lists every binary clause on `lit`.
-internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
+internal inline fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
     nativeEngine?.let {
         it.forEachBinaryPartner(lit, action)
         return

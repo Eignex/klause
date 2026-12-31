@@ -717,7 +717,7 @@ internal class NativeSatState(
 
     fun variableOf(i: Int, k: Int): Int = Lit.variable(litOf(baseCount + i, k))
 
-    fun forEachBinaryPartner(lit: Int, action: (Int) -> Unit) {
+    inline fun forEachBinaryPartner(lit: Int, action: (Int) -> Unit) {
         for (i in 0 until watches.size(lit)) {
             state.work++
             val entry = watches[lit, i]

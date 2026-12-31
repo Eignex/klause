@@ -166,7 +166,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         return antecedentsExceptVar(reasonSlice.data, reasonSlice.start, reasonSlice.end - reasonSlice.start, forcedVar)
     }
 
-    fun forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
+    inline fun forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
         val learned = state.learned
         watches.forEachBinaryPartner(
             lit = lit,
