@@ -1,23 +1,12 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.bound.BOUND_WORK_PER_CHECK
-import com.eignex.klause.bound.BoundWorkFunding
-import com.eignex.klause.bound.CumulativeEnergeticBound
-import com.eignex.klause.bound.CumulativeFlowBound
-import com.eignex.klause.bound.LagrangianBound
-import com.eignex.klause.bound.LagrangianDualBound
-import com.eignex.klause.bound.SchedulingFeasibilityBound
 import com.eignex.klause.bound.StripEnergyFloor
 import com.eignex.klause.bound.StripEnergyMakespanBound
-import com.eignex.klause.bound.linearBoundDominates
-import com.eignex.klause.bound.linearLowerBound
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.factor.scheduling.SchedulingView
-import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
@@ -110,11 +99,9 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
-import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
@@ -124,7 +111,6 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.saturatedAdd
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.time.TimeSource
 
@@ -713,9 +699,6 @@ internal class LpEngine(
             cutPool.retainMostActive()
         }
     }
-    private var lagBound: LagrangianBound? = null
-    private var energeticBound: CumulativeEnergeticBound? = null
-    private var cumulativeFlowBound: CumulativeFlowBound? = null
     private var stripEnergyBound: StripEnergyMakespanBound? = null
 
     internal fun stripEnergyFloor(
@@ -1590,193 +1573,105 @@ internal class LpEngine(
         nodeLearned = null
         nodeConflictClause = null
         lastPruneBound = effectiveBound
-        for (b in bounds) {
-            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
-        }
-        return false
+        val bounds = combinatorialBounds ?: return false
+        return bounds.prune(session, effectiveBound) || pruneWithSimplex(
+            session, effectiveBound, objectiveVar, objectiveAscending,
+        )
     }
 
-    private inner class LinearBound(override val applicable: Boolean) : RelaxationBound {
-
-        override fun prune(
-            session: PropagationSession,
-            effectiveBound: Double,
-            objectiveVar: Int,
-            objectiveAscending: Boolean,
-        ): Boolean {
-            if (effectiveBound >= heldObjectiveCutoff) return false
-            if (!effectiveBound.isFinite() || abs(effectiveBound) >= MAX_EXACT_INTEGER_DOUBLE) {
-                return linearBoundDominates(objective, session, effectiveBound)
-            }
-            val lower = linearLowerBound(objective, session)
-            if (lower == Long.MIN_VALUE || lower < effectiveBound) return false
-            // A Long this small converts exactly; a larger one keeps the cutoff as its recorded bound.
-            if (abs(lower.toDouble()) < MAX_EXACT_INTEGER_DOUBLE) lastPruneBound = lower.toDouble()
-            return true
+    private fun pruneWithSimplex(
+        session: PropagationSession,
+        effectiveBound: Double,
+        objectiveVar: Int,
+        objectiveAscending: Boolean,
+    ): Boolean {
+        val lpRelaxerL = lpRelaxer ?: return false
+        if (scopedNodeAllowance() == 0L) return false
+        if (lpEffortGovernor.allowanceSpent) return false
+        if (rootBoundHandedOff && session.decisionLevel == 0) return false
+        lpEffortGovernor.observeNode()
+        val usesNodeCredit = !params.lpPlan.realResidual
+        if (usesNodeCredit) {
+            nodeQueryFunding.observeWork(totalSolveWork())
+            nodeQueryFunding.observeNode()
+            if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
         }
-    }
-
-    private inner class SchedulingFeasibilityArm(
-        private val bound: SchedulingFeasibilityBound,
-        private val checkEvery: Int,
-    ) : RelaxationBound {
-        private var checkCounter = 0
-        private val funding = BoundWorkFunding(BOUND_WORK_PER_CHECK)
-        override val applicable: Boolean get() = true
-
-        override fun prune(
-            session: PropagationSession,
-            effectiveBound: Double,
-            objectiveVar: Int,
-            objectiveAscending: Boolean,
-        ): Boolean {
-            val budget = funding.observeCheck()
-            if (checkCounter++ % checkEvery != 0 || budget <= 0L) return false
-            val outcome = bound.check(session, params.cancellation, budget)
-            funding.recordOutcome(outcome.workSpent, outcome.completed)
-            if (!outcome.infeasible) return false
-            lastPruneBound = Double.POSITIVE_INFINITY
-            sink.scheduling.observeEnergeticPrune()
-            lpNogoods?.let { pool -> outcome.explanation?.invoke()?.let { pool.add(it) } }
-            return true
+        val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
+        if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
+        if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
+            sink.lp.observeComponentQueryFundingRestored()
         }
-    }
-
-    private inner class LagrangianArm(private val bound: LagrangianDualBound) : RelaxationBound {
-        private var multipliers = LongArray(bound.multiplierCount)
-        private val funding = BoundWorkFunding(BOUND_WORK_PER_CHECK)
-        override val applicable: Boolean get() = true
-
-        override fun prune(
-            session: PropagationSession,
-            effectiveBound: Double,
-            objectiveVar: Int,
-            objectiveAscending: Boolean,
-        ): Boolean {
-            val budget = funding.observeCheck()
-            if (budget <= 0L) return false
-            val outcome = bound.evaluateBound(
-                session = session,
-                incumbent = effectiveBound,
-                startMultipliers = multipliers,
-                iterations = params.lpPlan.lagrangianIterations,
-                cancellation = params.cancellation,
-                workBudget = budget,
-            )
-            funding.recordOutcome(outcome.workSpent, outcome.completed)
-            val res = outcome.result ?: return false
-            multipliers = res.multipliers
-            if (res.prune) {
-                if (res.infeasible) {
-                    lastPruneBound = Double.POSITIVE_INFINITY
-                } else {
-                    val lower = ceilDivLong(res.boundNumerator, res.denominator)
-                    // A Long this small converts exactly; a larger one keeps the cutoff as its recorded bound.
-                    if (abs(lower.toDouble()) < MAX_EXACT_INTEGER_DOUBLE) lastPruneBound = lower.toDouble()
-                }
-                sink.scheduling.observeLagrangianPrune()
-            }
-            return res.prune
-        }
-    }
-
-    private inner class LpSimplexBound : RelaxationBound {
-        override val applicable: Boolean get() = lpRelaxer != null
-
-        override fun prune(
-            session: PropagationSession,
-            effectiveBound: Double,
-            objectiveVar: Int,
-            objectiveAscending: Boolean,
-        ): Boolean {
-            val lpRelaxerL = lpRelaxer ?: return false
-            if (scopedNodeAllowance() == 0L) return false
-            if (lpEffortGovernor.allowanceSpent) return false
-            if (rootBoundHandedOff && session.decisionLevel == 0) return false
-            lpEffortGovernor.observeNode()
-            val usesNodeCredit = !params.lpPlan.realResidual
-            if (usesNodeCredit) {
-                nodeQueryFunding.observeWork(totalSolveWork())
-                nodeQueryFunding.observeNode()
-                if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
-            }
-            val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
-            if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
-            if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
-                sink.lp.observeComponentQueryFundingRestored()
-            }
-            // Preserve root offers, resumable preparation and retained solves. Only cold optional
-            // assemblies compete for a retry.
-            val cold = usesNodeCredit && !scopedSearch && !rootCredit && session.decisionLevel > 0 &&
-                propagator.componentOwnerIdentity == null && lpBasisByDepth.isEmpty()
-            if (!params.lpPlan.realResidual && (
-                    session.decisionLevel > params.lpPlan.boundMaxDepth ||
-                        ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(rootCredit && componentStartupCreditAvailable())) ||
-                        !shouldRunComponentNode(session, effectiveBound) ||
-                        (cold && !nodeQueryFunding.admitPreparation()) ||
-                        !lpLadder.shouldRun()
-                    )
-            ) {
-                return false
-            }
-            val cutsAllowed = lpLadder.cutsEnabled
-            val depth = session.decisionLevel
-            // Tightening a child's bounds keeps the parent's optimal basis dual-feasible; a sibling or root
-            // query with no shallower basis reuses the retained basis at its own depth.
-            val warm = if (params.lpPlan.warmStart) {
-                lpBasisByDepth.getOrNull(depth - 1) ?: lpBasisByDepth.getOrNull(depth)
-            } else {
-                null
-            }
-            nodeWorkStoppedAfterProgress = false
-            nodeWorkFunding = nodeQueryFunding
-            chargeUnfinishedRootDebt = false
-            chargeLateStartup = false
-            nodeQueryStartWork = totalSolveOps
-            val outcome = try {
-                lpBoundAndFix(
-                    lpRelaxerL,
-                    session,
-                    effectiveBound,
-                    sink,
-                    objectiveVar = objectiveVar,
-                    objectiveAscending = objectiveAscending,
-                    cancellation = params.cancellation,
-                    hints = lpHints,
-                    learn = params.lpPlan.learn,
-                    warm = warm,
-                    cutsAllowed = cutsAllowed,
+        // Preserve root offers, resumable preparation and retained solves. Only cold optional
+        // assemblies compete for a retry.
+        val cold = usesNodeCredit && !scopedSearch && !rootCredit && session.decisionLevel > 0 &&
+            propagator.componentOwnerIdentity == null && lpBasisByDepth.isEmpty()
+        if (!params.lpPlan.realResidual && (
+                session.decisionLevel > params.lpPlan.boundMaxDepth ||
+                    ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
+                    (usesNodeCredit && !nodeQueryFunding.available &&
+                        !(rootCredit && componentStartupCreditAvailable())) ||
+                    !shouldRunComponentNode(session, effectiveBound) ||
+                    (cold && !nodeQueryFunding.admitPreparation()) ||
+                    !lpLadder.shouldRun()
                 )
-            } finally {
-                if (usesNodeCredit) {
-                    nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
-                    if (chargeLateStartup) chargeLateStartupWork(workSinceNodeQueryStart())
-                }
-                chargeLateStartup = false
-            }
-            if (cold || !outcome.preparationMiss) {
-                nodeQueryFunding.recordPreparation(outcome.preparationMiss, workSinceNodeQueryStart())
-            }
-            if (outcome.queryDeferred) {
-                pendingSolveOps = 0L
-                return false
-            }
-            recordInitialNodeConsultation(depth, outcome)
-            lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
-                nodeWorkStoppedAfterProgress && outcome.basis == null)
-            componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
-            pendingSolveOps = 0L
-            if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
-            if (outcome.basis != null) {
-                while (lpBasisByDepth.size <= depth) lpBasisByDepth.add(null)
-                lpBasisByDepth[depth] = outcome.basis
-            }
-            if (outcome.prune) observeConsequence(session, outcome)
-            lpLadder.record(outcome.prune)
-            return outcome.prune
+        ) {
+            return false
         }
+        val cutsAllowed = lpLadder.cutsEnabled
+        val depth = session.decisionLevel
+        // Tightening a child's bounds keeps the parent's optimal basis dual-feasible; a sibling or root
+        // query with no shallower basis reuses the retained basis at its own depth.
+        val warm = if (params.lpPlan.warmStart) {
+            lpBasisByDepth.getOrNull(depth - 1) ?: lpBasisByDepth.getOrNull(depth)
+        } else {
+            null
+        }
+        nodeWorkStoppedAfterProgress = false
+        nodeWorkFunding = nodeQueryFunding
+        chargeUnfinishedRootDebt = false
+        chargeLateStartup = false
+        nodeQueryStartWork = totalSolveOps
+        val outcome = try {
+            lpBoundAndFix(
+                lpRelaxerL,
+                session,
+                effectiveBound,
+                sink,
+                objectiveVar = objectiveVar,
+                objectiveAscending = objectiveAscending,
+                cancellation = params.cancellation,
+                hints = lpHints,
+                learn = params.lpPlan.learn,
+                warm = warm,
+                cutsAllowed = cutsAllowed,
+            )
+        } finally {
+            if (usesNodeCredit) {
+                nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
+                if (chargeLateStartup) chargeLateStartupWork(workSinceNodeQueryStart())
+            }
+            chargeLateStartup = false
+        }
+        if (cold || !outcome.preparationMiss) {
+            nodeQueryFunding.recordPreparation(outcome.preparationMiss, workSinceNodeQueryStart())
+        }
+        if (outcome.queryDeferred) {
+            pendingSolveOps = 0L
+            return false
+        }
+        recordInitialNodeConsultation(depth, outcome)
+        lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
+            nodeWorkStoppedAfterProgress && outcome.basis == null)
+        componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
+        pendingSolveOps = 0L
+        if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
+        if (outcome.basis != null) {
+            while (lpBasisByDepth.size <= depth) lpBasisByDepth.add(null)
+            lpBasisByDepth[depth] = outcome.basis
+        }
+        if (outcome.prune) observeConsequence(session, outcome)
+        lpLadder.record(outcome.prune)
+        return outcome.prune
     }
 
     // Only an asserting consequence backjumps; a non-asserting one leaves the prune to step back one level, and a
@@ -1804,11 +1699,8 @@ internal class LpEngine(
         }
     }
 
-    // Short-circuit order: cheap lower bound, scheduling feasibility, Lagrangian bounds, LP relaxation.
-    private var bounds: List<RelaxationBound> = emptyList()
+    private var combinatorialBounds: LpCombinatorialBounds? = null
 
-    // Drops each hull group whose removal leaves the root LP optimum unchanged, then rebuilds the relaxer
-    // once. Per-factor hulls go by group (Element properties sharing an index together); driver-emitted
     init {
         if (!deferred) preparation().forEach { }
     }
@@ -1907,44 +1799,9 @@ internal class LpEngine(
             owner.preparation().forEach { yield(Unit) }
             stripEnergyBound = owner.takeIf { it.applicable }
         }
-        if (params.lpPlan.lagrangian) {
-            val owner = LagrangianBound(problem, objective, deferred = true)
-            owner.preparation().forEach { yield(Unit) }
-            lagBound = owner.takeIf { it.applicable }
-        }
-        if (params.lpPlan.energeticReasoning) {
-            val factors = ArrayList<Cumulative>()
-            for (fid in problem.factors.indices) {
-                val factor = problem.factors[fid]
-                if (factor is Cumulative) factors.add(factor)
-                if ((fid + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            }
-            energeticBound = CumulativeEnergeticBound(problem, factors).takeIf { it.applicable }
-        }
-        if (params.lpPlan.cumulativeFlow) {
-            val views = prepareSchedulingViews(problem)
-            val bounded = ArrayList<SchedulingView>()
-            for (i in views.indices) {
-                if (views[i].starts.size >= 2) bounded.add(views[i])
-                if ((i + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            }
-            cumulativeFlowBound = CumulativeFlowBound(problem, bounded).takeIf { it.applicable }
-        }
-        var linearApplicable = true
-        for (v in objective.realCoefficientValues.indices) {
-            if (objective.realCoefficientValues[v] != 0.0) {
-                linearApplicable = false
-                break
-            }
-            if ((v + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-        }
-        bounds = listOfNotNull(
-            LinearBound(linearApplicable),
-            energeticBound?.let { SchedulingFeasibilityArm(it, params.lpPlan.energeticEvery) },
-            cumulativeFlowBound?.let { SchedulingFeasibilityArm(it, params.lpPlan.cumulativeFlowEvery) },
-            lagBound?.let { LagrangianArm(it) },
-            LpSimplexBound(),
-        )
+        val bounds = LpCombinatorialBounds(this@LpEngine)
+        bounds.preparation().forEach { yield(Unit) }
+        combinatorialBounds = bounds
     }.iterator()
 }
 

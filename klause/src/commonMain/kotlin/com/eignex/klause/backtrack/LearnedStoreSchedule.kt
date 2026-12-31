@@ -3,6 +3,9 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.LearnedSweep
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.pbRowsOverCap
+import com.eignex.klause.propagation.reducePbRows
+import com.eignex.klause.propagation.sweepRetiredLearned
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedAdd
 

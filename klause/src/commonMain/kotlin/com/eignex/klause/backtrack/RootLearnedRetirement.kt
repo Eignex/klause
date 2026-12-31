@@ -3,6 +3,11 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.LearnedRetirementHandle
 import com.eignex.klause.propagation.LearnedRetirementStatus
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.acknowledgeLearnedRetirement
+import com.eignex.klause.propagation.advanceLearnedRetirements
+import com.eignex.klause.propagation.authorizeLearnedRetirement
+import com.eignex.klause.propagation.cancelLearnedRetirement
+import com.eignex.klause.propagation.queueLearnedRetirement
 
 internal class RootLearnedRetirement {
     private var captured: LearnedRetirementHandle? = null
