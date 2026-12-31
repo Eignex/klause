@@ -345,4 +345,110 @@ class NativeWatchListsTest {
         assertEquals(0L, watches.trimAfterFalseSweep(2, Long.MAX_VALUE))
         assertContentEquals(entries.copyOf(10), LongArray(watches.size(2)) { watches[2, it] })
     }
+
+    @Test
+    fun `first tail on a holder page should charge setup work until the page empties`() {
+        val watches = NativeWatchLists(emptyArray(), 130)
+
+        val firstPageWork = watches.append(64, packNativeWatch(0, 0))
+        val siblingWork = watches.append(65, packNativeWatch(1, 0))
+        watches.removeLast(64)
+        val whileOccupiedWork = watches.append(66, packNativeWatch(2, 0))
+        watches.removeLast(65)
+        watches.removeLast(66)
+        val afterEmptyWork = watches.append(64, packNativeWatch(3, 0))
+
+        assertTrue(firstPageWork > siblingWork)
+        assertEquals(siblingWork, whileOccupiedWork)
+        assertEquals(firstPageWork, afterEmptyWork)
+    }
+
+    @Test
+    fun `overflow append work should charge expansion once without oscillating on shrinks`() {
+        val watches = NativeWatchLists(emptyArray(), 8)
+        for (i in 0 until NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE) {
+            watches.append(0, packNativeWatch(i, 2))
+        }
+
+        val expandWork = watches.append(0, packNativeWatch(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, 2))
+        val interiorWork = watches.append(0, packNativeWatch(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE + 1, 2))
+        watches.removeLast(0)
+        watches.removeLast(0)
+        val regrowWork = watches.append(0, packNativeWatch(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, 2))
+
+        assertTrue(expandWork > interiorWork)
+        assertEquals(interiorWork, regrowWork)
+    }
+
+    @Test
+    fun `removal work should distinguish plain prefix learned prefix and overflow boundaries`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 130)
+        val basePrefixWork = watches.removalWork(0)
+
+        watches.removeLast(0)
+        watches.append(0, packNativeWatch(2, 4))
+        val learnedPrefixWork = watches.removalWork(0)
+
+        watches.append(0, packNativeWatch(3, 4))
+        val lastOverflowWork = watches.removalWork(0)
+
+        watches.append(0, packNativeWatch(4, 4))
+        val interiorOverflowWork = watches.removalWork(0)
+
+        assertTrue(learnedPrefixWork > basePrefixWork)
+        assertTrue(interiorOverflowWork > basePrefixWork)
+        assertTrue(lastOverflowWork > interiorOverflowWork)
+    }
+
+    @Test
+    fun `truncation work should grow with released overflow blocks and stay minimal for plain prefixes`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 130)
+        val plainWork = watches.truncationWork(0, 1)
+
+        for (i in 0 until 40) watches.append(0, packNativeWatch(i + 2, 6))
+        val partialBlockWork = watches.truncationWork(0, 20)
+        val fullReleaseWork = watches.truncationWork(0, 2)
+
+        assertTrue(partialBlockWork > plainWork)
+        assertTrue(fullReleaseWork > partialBlockWork)
+    }
+
+    @Test
+    fun `holder page tracking should stay consistent across literal growth and direct prefix writes`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 32)
+        watches.append(0, packNativeWatch(1, 2))
+        watches.growLiterals(130)
+
+        val siblingOnFirstPage = watches.append(1, packNativeWatch(2, 2))
+        val firstOnSecondPage = watches.append(64, packNativeWatch(3, 2))
+        assertTrue(firstOnSecondPage > siblingOnFirstPage)
+
+        watches.truncateTo(64, 0)
+        watches[0, 0] = packNativeWatch(4, 2)
+        watches.removeLast(0)
+        watches.removeLast(0)
+        watches.removeLast(1)
+
+        val reopenedFirstPage = watches.append(3, packNativeWatch(5, 2))
+        assertEquals(firstOnSecondPage, reopenedFirstPage)
+    }
+
+    @Test
+    fun `logical directory growth should charge at unaligned block boundaries once per tail lifetime`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 8)
+        for (i in 0 until 14) watches.append(0, packNativeWatch(i + 2, 6))
+
+        // With source capacity 2, overflow index 14 opens logical page 1 while the flat array stays size 16.
+        val firstSecondBlockWork = watches.append(0, packNativeWatch(16, 6))
+        watches.removeLast(0)
+        val reopenedSecondBlockWork = watches.append(0, packNativeWatch(17, 6))
+
+        assertTrue(firstSecondBlockWork > reopenedSecondBlockWork)
+
+        watches.truncateTo(0, 2)
+        for (i in 0 until 14) watches.append(0, packNativeWatch(i + 18, 6))
+        val afterTailResetWork = watches.append(0, packNativeWatch(32, 6))
+
+        assertEquals(firstSecondBlockWork, afterTailResetWork)
+    }
 }

@@ -175,6 +175,7 @@ class LocalSearchState private constructor(
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null
+    internal var evalCheckpoint: LocalSearchCheckpoint? = null
     internal var chargeFactorRefreshes: Boolean = false
     internal var repairWork: WorkMeter? = null
 
@@ -656,23 +657,38 @@ class LocalSearchState private constructor(
     }
 
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.boolOccurrences[v]) {
-            checkScoringWork()
-            action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
+        val occurrences = projection.boolOccurrences[v]
+        try {
+            for (factorId in occurrences) {
+                checkScoringWork()
+                action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
+            }
+        } finally {
+            probe.recordPickWork(occurrences.size)
         }
     }
 
     internal inline fun forEachIntFactorDelta(v: Int, newValue: Long, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.intOccurrences[v]) {
-            checkScoringWork()
-            action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
+        val occurrences = projection.intOccurrences[v]
+        try {
+            for (factorId in occurrences) {
+                checkScoringWork()
+                action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
+            }
+        } finally {
+            probe.recordPickWork(occurrences.size)
         }
     }
 
     internal inline fun forEachRealFactorDelta(v: Int, newValue: Double, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.realOccurrences[v]) {
-            checkScoringWork()
-            action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
+        val occurrences = projection.realOccurrences[v]
+        try {
+            for (factorId in occurrences) {
+                checkScoringWork()
+                action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
+            }
+        } finally {
+            probe.recordPickWork(occurrences.size)
         }
     }
 

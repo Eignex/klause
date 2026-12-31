@@ -186,8 +186,7 @@ internal fun checkExactRealRelation(
         else Verification.Rejected("real factor $id refutes the assignment")
     }
     if (factor is Element && factor.isReal) {
-        val index = sample.exactIntValue(factor.idx)
-        val position = (if (index.fitsLong()) factor.position(index.toLongExact()) else null)
+        val position = factor.positionAt(sample)
             ?: return Verification.Rejected("real factor $id has an invalid index")
         val selected = if (factor.arrIsVars) reals[factor.realEntries[position]]
         else checkNotNull(BigFraction.ofDouble(factor.realConstants[position]))
@@ -195,6 +194,11 @@ internal fun checkExactRealRelation(
         else Verification.Rejected("real factor $id refutes the assignment")
     }
     return checkExactRealRows(id, factor, point, cancellation)
+}
+
+internal fun Element.positionAt(sample: Sample): Int? {
+    val index = sample.exactIntValue(idx)
+    return if (index.fitsLong()) position(index.toLongExact()) else null
 }
 
 // Whether sample satisfies a clause, cardinality or parity factor. Null for every other kind.
@@ -208,22 +212,34 @@ internal fun Factor.booleanTruth(sample: Sample): Boolean? {
     }
 }
 
+internal inline fun checkFactorLinearRows(
+    factor: Factor,
+    truth: (Int) -> Boolean,
+    impliedRows: (Linear) -> List<LinearRow>,
+    conjunctionRows: (Factor, LinearForm.Conjunction) -> List<LinearRow> = { _, form -> form.rows },
+    holds: (index: Int, row: LinearRow) -> Boolean,
+): Boolean? = if (factor is Linear && factor.isImplied) {
+    val lit = factor.activatorLit
+    !Lit.evaluate(lit, truth(Lit.variable(lit))) ||
+        impliedRows(factor).withIndex().all { (index, row) -> holds(index, row) }
+} else when (val form = factor.linearForm) {
+    is LinearForm.Conjunction ->
+        conjunctionRows(factor, form).withIndex().all { (index, row) -> holds(index, row) }
+    is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(index, row) }
+    is LinearForm.Relaxation, null -> null
+}
+
 internal fun checkExactRealRows(
     id: Int,
     factor: Factor,
     point: ExactRealPoint,
     cancellation: ExecutionControl,
 ): Verification<Nothing, Nothing>? {
-    val valid = if (factor is Linear && factor.isImplied) {
-        val lit = factor.activatorLit
-        !Lit.evaluate(lit, point.truth(Lit.variable(lit))) ||
-            checkNotNull(factor.guardedForm).rows.all { point.holdsExactly(it, cancellation) }
-    } else when (val form = factor.linearForm) {
-        is LinearForm.Conjunction -> form.rows.all { point.holdsExactly(it, cancellation) }
-        is LinearForm.Disjunction -> form.rows.any { point.holdsExactly(it, cancellation) }
-        is LinearForm.Relaxation, null ->
-            return Verification.Indeterminate("real factor $id has no complete witness checker")
-    }
+    val valid = checkFactorLinearRows(
+        factor, point::truth,
+        impliedRows = { checkNotNull(it.guardedForm).rows },
+    ) { _, row -> point.holdsExactly(row, cancellation) }
+        ?: return Verification.Indeterminate("real factor $id has no complete witness checker")
     if (cancellation()) return Verification.Indeterminate("source row check cancelled")
     return if (valid) null else Verification.Rejected("real factor $id refutes the assignment")
 }

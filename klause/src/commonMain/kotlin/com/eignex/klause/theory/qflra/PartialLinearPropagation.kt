@@ -169,7 +169,10 @@ internal class PartialLinearPropagation(
                     unchanged++
                     continue
                 }
-                val affine = if (incrementalAffine && comparison.ordered.size > 1) {
+                val hasAffineSides = inputs == null ||
+                    (inputs.sides.size >= 2 &&
+                        (inputs.sides[inputs.sides.size - 2] != null || inputs.sides[inputs.sides.size - 1] != null))
+                val affine = if (incrementalAffine && comparison.ordered.size > 1 && hasAffineSides) {
                     affineProbes++
                     core.affineImplication(comparison, operationStop)
                 } else {

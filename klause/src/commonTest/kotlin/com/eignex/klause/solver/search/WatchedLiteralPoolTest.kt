@@ -453,4 +453,36 @@ class WatchedLiteralPoolTest {
             assertEquals(listOf(clause[0]), verifyHost.impliedLiterals)
         }
     }
+
+    @Test
+    fun `learned watch propagation should refresh cached truth words when implication grows dense array`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val host = TrailWatchHost(assignImplied = true)
+        val farLit = 200
+        val first = store.add(intArrayOf(0, farLit), lbd = 1)
+        val second = store.add(intArrayOf(0, farLit xor 1), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(first, host))
+        assertIs<ComponentResult.Consistent>(store.attach(second, host))
+
+        host.assignLiteral(1)
+        val result = store.propagate(0, host, host.trail)
+        assertIs<ComponentResult.Conflict>(result)
+        assertEquals(listOf(farLit), host.impliedLiterals)
+    }
+
+    @Test
+    fun `learned watch propagation should refresh cached truth words when implication spills to sparse trail`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val host = TrailWatchHost(assignImplied = true)
+        val sparseLit = TRAIL_DENSE_BOOL_LIMIT shl 1
+        val first = store.add(intArrayOf(0, sparseLit), lbd = 1)
+        val second = store.add(intArrayOf(0, sparseLit xor 1), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(first, host))
+        assertIs<ComponentResult.Consistent>(store.attach(second, host))
+
+        host.assignLiteral(1)
+        val result = store.propagate(0, host, host.trail)
+        assertIs<ComponentResult.Conflict>(result)
+        assertEquals(listOf(sparseLit), host.impliedLiterals)
+    }
 }

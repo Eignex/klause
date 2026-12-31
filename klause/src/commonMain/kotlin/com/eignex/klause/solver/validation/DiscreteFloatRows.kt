@@ -1,17 +1,11 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.ExactColumnValues
-import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.authoredSize
-import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.BigFraction
 
 // The rows of `problem` with binary64 constants over integers and Booleans alone. They have no propagator, and an LP
 // states a strict one as its closure, so each point an engine completes is checked against them.
@@ -37,37 +31,24 @@ internal class DiscreteFloatRows(private val problem: Problem) {
             val rowScale = problem.toleranceRowScale(cancellation) ?: return null
             MeasuredToleranceWitness(sample, emptyList(), policy, cancellation, rowScale)
         }
+        val exact = if (measured == null) ExactRealPoint(sample, emptyList()) else null
         val violated = IntArrayList()
         var undecided = false
         for (id in factorIds) {
             if (cancellation()) return null
             if (id in enforced) continue
             val factor = problem.factors[id] as Linear
-            if (measured == null) {
-                if (!factor.holdsExactly(sample, cancellation)) violated.add(id)
-            } else when (measured.rows(id, factor, exact = false)) {
+            val verdict = if (measured == null) {
+                checkExactRealRows(id, factor, checkNotNull(exact), cancellation)
+            } else {
+                measured.rows(id, factor, exact = false)
+            }
+            when (verdict) {
                 null, is Verification.Accepted -> Unit
                 is Verification.Rejected -> violated.add(id)
                 is Verification.Indeterminate -> undecided = true
             }
         }
         return if (cancellation() || (undecided && violated.isEmpty())) null else violated.toIntArray()
-    }
-}
-
-private fun Linear.holdsExactly(sample: Sample, cancellation: ExecutionControl): Boolean {
-    val rows = if (isImplied) {
-        if (!Lit.evaluate(activatorLit, sample.boolValue(Lit.variable(activatorLit)))) return true
-        checkNotNull(guardedForm).rows
-    } else {
-        checkNotNull(linearForm).rows
-    }
-    val values = object : ExactColumnValues {
-        override fun at(column: Int): BigFraction = BigFraction.ofInteger(sample.exactIntValue(column))
-    }
-    return rows.all { row ->
-        cancellation.charge(row.authoredSize.toLong() + 1L)
-        val active = row.activator == LinearRow.ALWAYS || sample.boolValue(row.activator)
-        row.exactComparison(0, active, sample::boolValue).holdsAt(values)
     }
 }

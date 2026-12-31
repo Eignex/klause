@@ -3,6 +3,8 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.bnb.execute
+import com.eignex.klause.bnb.optimal
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
@@ -14,7 +16,9 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
@@ -32,6 +36,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class FlatZincSolutionWriterTest {
@@ -270,5 +275,35 @@ class FlatZincSolutionWriterTest {
         val sat = assertIs<SolveResult.Sat>(r)
         val output = writeFlatZincSolution(program, sat.assignment)
         assertTrue(output.contains("s = {1, 3};"), "got: $output")
+    }
+
+    @Test
+    fun `numerical nonlinear FlatZinc optimum should publish printable decimals`() {
+        val src = """
+            var int: x :: output_var;
+            var float: f :: output_var;
+            var float: t :: output_var;
+            var -4.0..4.0: y :: output_var;
+            var float: z :: output_var;
+            constraint int2float(x, f);
+            constraint float_times(f, f, t);
+            constraint float_times(y, y, z);
+            solve maximize z;
+        """.trimIndent()
+        val program = parseFlatZinc(src)
+        val maximizeObj = assertNotNull(program.linearObjective()).negated()
+
+        val optimum = execute(
+            SourceAttachment(program.problem),
+            ExecutionOperation.OPTIMIZE,
+            5_000L,
+            maximizeObj,
+            maximize = true,
+        ).optimal()
+        val output = writeFlatZincSolution(program, optimum.assignment, outputObjective = true)
+
+        assertEquals(BigFraction.ofLong(-16), optimum.value)
+        assertTrue(output.contains("z = 16.0;"), output)
+        assertTrue(output.endsWith("----------\n"), output)
     }
 }

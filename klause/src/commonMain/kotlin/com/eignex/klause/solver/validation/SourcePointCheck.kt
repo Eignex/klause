@@ -170,7 +170,21 @@ internal abstract class ResidualPointCheck<V : Any>(
     // The positive part of `miss` when `slack` covers it, or null when it does not.
     protected abstract fun covered(miss: V, slack: V): V?
 
+    protected abstract fun exceedsAbsolute(missed: V): Boolean
+
     protected abstract fun record(missed: V)
+
+    final override fun checkBand(
+        value: V,
+        lower: SemanticRational?,
+        upper: SemanticRational?,
+        magnitude: V,
+        floor: V,
+    ): Boolean {
+        val missed = bandMiss(value, lower?.let(::constant), upper?.let(::constant), magnitude, floor) ?: reject()
+        record(missed)
+        return exceedsAbsolute(missed)
+    }
 
     // The miss of an extension the point satisfies within its slack; rejects the point otherwise.
     fun extensionMiss(extension: LinearSourceExtension): V = violation(extension) ?: reject()
@@ -188,11 +202,9 @@ internal abstract class ResidualPointCheck<V : Any>(
     protected fun larger(left: V, right: V): V = if (compare(left, right) >= 0) left else right
 
     // The amount `value` lies outside its band, or null when the slack does not cover it.
-    protected fun bandMiss(value: V, lower: V?, upper: V?, magnitude: V, floor: V): V? {
-        val low = lower?.let { covered(subtract(it, value), slack(it, magnitude, floor)) ?: return null }
-        val high = upper?.let { covered(subtract(value, it), slack(it, magnitude, floor)) ?: return null }
-        return larger(low ?: zero, high ?: zero)
-    }
+    protected fun bandMiss(value: V, lower: V?, upper: V?, magnitude: V, floor: V): V? = bandViolation(
+        value, lower, upper, zero, ::larger, ::subtract,
+    ) { miss, bound -> covered(miss, slack(bound, magnitude, floor)) }
 
     protected fun slack(bound: V, magnitude: V, floor: V): V =
         if (!readsRelative) floor else larger(floor, multiply(relative, larger(magnitudeOf(bound), magnitude)))
@@ -254,8 +266,6 @@ internal abstract class ResidualPointCheck<V : Any>(
     }
 
     private fun complementarity(extension: LinearSourceExtension.Complementarity): V? {
-        val value = coordinates[extension.column]
-        val activity = coordinates[extension.body]
         val relativeCoversAll = compare(relative, constant(BigFraction.ONE)) >= 0
         fun branch(bound: V, endpoint: V, wrongSign: V): V? {
             val atBound = covered(endpoint, slack(bound, zero, absolute)) ?: return null
@@ -263,13 +273,17 @@ internal abstract class ResidualPointCheck<V : Any>(
             else covered(wrongSign, absolute) ?: return null
             return larger(atBound, signed)
         }
-        val lower = extension.lower?.let { constant(it) }
-        val upper = extension.upper?.let { constant(it) }
-        return smallest(listOfNotNull(
-            branch(zero, zero, magnitudeOf(activity)),
-            lower?.let { branch(it, subtract(value, it), negate(activity)) },
-            upper?.let { branch(it, subtract(it, value), activity) },
-        ))
+        return complementarityBranchMiss(
+            lower = extension.lower?.let(::constant),
+            upper = extension.upper?.let(::constant),
+            value = coordinates[extension.column],
+            activity = coordinates[extension.body],
+            order = order,
+            subtract = ::subtract,
+            negate = ::negate,
+            admitBodyZero = { activity -> branch(zero, zero, magnitudeOf(activity)) },
+            admitBound = ::branch,
+        )
     }
 
     private fun piecewise(extension: LinearSourceExtension.Piecewise): V? {

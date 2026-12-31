@@ -8,12 +8,13 @@ import com.eignex.util.numbers.BigFraction
 private class RayCheck(
     val base: List<BigFraction>,
     val direction: List<BigFraction>,
-    val absolute: BigFraction,
-    val relative: BigFraction,
+    val tolerance: RationalTolerance,
     val stopped: () -> Boolean,
 ) {
-    fun withinBound(bound: BigFraction?, miss: BigFraction): Boolean =
-        bound == null || miss <= absolute || miss <= relative * bound.abs()
+    val absolute: BigFraction get() = tolerance.absolute
+    val relative: BigFraction get() = tolerance.relative
+
+    fun withinBound(bound: BigFraction?, miss: BigFraction): Boolean = tolerance.withinBound(bound, miss)
 
     fun at(column: Int) = LinearRayValue(base[column], direction[column])
 
@@ -64,14 +65,13 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
     direction: List<BigFraction>,
     stop: ExecutionControl,
 ): Boolean {
-    val tolerance = semantics.effective.feasibilityTolerance
-    val zeroSlack = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
-    val relative = tolerance?.relative?.fraction() ?: BigFraction.ZERO
+    val tolerance = RationalTolerance.of(semantics.effective.feasibilityTolerance)
+    val zeroSlack = tolerance.absolute
     fun stopped(): Boolean {
         stop.charge(1L)
         return stop()
     }
-    val ray = RayCheck(base, direction, zeroSlack, relative, ::stopped)
+    val ray = RayCheck(base, direction, tolerance, ::stopped)
     return extensions.all { extension ->
         if (stopped()) return false
         when (extension) {

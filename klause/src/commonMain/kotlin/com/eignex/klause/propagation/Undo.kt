@@ -18,7 +18,6 @@ internal fun PropagationState.logBoolPin(v: Int) {
     undo.minAnt.add(null)
     undo.maxAnt.add(null)
     undo.holeHistLen.add(0)
-    undo.narrowingHistLen.add(0)
 }
 
 // Must be called before the mutation.
@@ -35,7 +34,6 @@ internal fun PropagationState.logIntChange(v: Int) {
     undo.minAnt.add(intMinAntecedents[v])
     undo.maxAnt.add(intMaxAntecedents[v])
     undo.holeHistLen.add(boundHistory.holeCount(v))
-    undo.narrowingHistLen.add(boundHistory.narrowingFactorCount(v))
 }
 
 // Replay re-inserts the carved value: restoring a retained domain snapshot would cost O(holes) per carve and make
@@ -53,7 +51,6 @@ internal fun PropagationState.logIntCarve(v: Int, value: Long) {
     undo.minAnt.add(null)
     undo.maxAnt.add(null)
     undo.holeHistLen.add(0)
-    undo.narrowingHistLen.add(boundHistory.narrowingFactorCount(v))
 }
 
 internal fun PropagationState.undoVarAt(i: Int): Int = undo.variableAt(i)
@@ -98,6 +95,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     pendingFiniteMutation = null
     replayVarUndo(mark.undoSize, mayRetractRoot = mark.ltdvSize == 0)
     undo.truncateTo(mark.undoSize)
+    boundHistory.unwindNarrowingFactors(mark.undoSize)
     restoreReversibleCells(mark.revSize)
     boolPinOrder.truncateTo(mark.pinOrderSize)
     levelToDecisionVar.truncateTo(mark.ltdvSize)
@@ -274,7 +272,6 @@ private fun PropagationState.replayIntChangeUndo(
     // Truncate the interior-hole carve history back to its pre-mutation length so
     // the (value, level, reason) records stay aligned with the restored domain.
     history.truncateHoles(v, undo.holeHistLen[i])
-    history.truncateNarrowingFactors(v, undo.narrowingHistLen[i])
 }
 
 private fun PropagationState.replayIntCarveUndo(
@@ -293,7 +290,6 @@ private fun PropagationState.replayIntCarveUndo(
     intMinLevel[v] = undo.minLvl[i]
     intMaxLevel[v] = undo.maxLvl[i]
     history.truncateHoles(v, undo.maxReason[i])
-    history.truncateNarrowingFactors(v, undo.narrowingHistLen[i])
 }
 
 private fun PropagationState.restoreReversibleCells(revSize: Int) {

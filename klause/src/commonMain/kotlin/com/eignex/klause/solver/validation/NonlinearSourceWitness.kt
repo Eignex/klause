@@ -11,7 +11,6 @@ import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
-import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -53,9 +52,11 @@ private class NonlinearSourcePoint(
 ) {
     override val zero = arithmetic.rational(BigFraction.ZERO)
     private val one = arithmetic.rational(BigFraction.ONE)
-    private val tolerance = checkNotNull(lifted.linearized.semantics.effective.feasibilityTolerance)
-    private val absoluteFraction = tolerance.absolute.fraction()
-    private val relativeFraction = tolerance.relative.fraction()
+    private val rationalTolerance = RationalTolerance.of(
+        checkNotNull(lifted.linearized.semantics.effective.feasibilityTolerance),
+    )
+    private val absoluteFraction get() = rationalTolerance.absolute
+    private val relativeFraction get() = rationalTolerance.relative
     override val absolute = arithmetic.rational(absoluteFraction)
     private val relative = arithmetic.rational(relativeFraction)
     private var violation = BigFraction.ZERO
@@ -76,7 +77,7 @@ private class NonlinearSourcePoint(
                 stop.charge(1L)
                 stop()
             }) { missed ->
-            violation = maximum(violation, missed)
+            violation = maxOf(violation, missed)
         }?.let { return it }
         val cost = source.objective?.let { affine(it.termValues, it.constant) }
         val algebraic = cost?.let(arithmetic::narrow)
@@ -155,7 +156,7 @@ private class NonlinearSourcePoint(
     }
 
     override fun rowSlack(exponent: Int): ExactRealValue =
-        arithmetic.rational(absoluteRowSlack(absoluteFraction, exponent))
+        arithmetic.rational(rationalTolerance.rowSlack(exponent))
 
     override fun checkExtension(extension: LinearSourceExtension) {
         when (extension) {
@@ -163,7 +164,7 @@ private class NonlinearSourcePoint(
             is LinearSourceExtension.Complementarity -> complementarity(extension)
             else -> {
                 if (extension !in lifted.affine.extensions) decline()
-                violation = maximum(violation, rational.extensionMiss(extension))
+                violation = maxOf(violation, rational.extensionMiss(extension))
             }
         }
     }
@@ -172,7 +173,6 @@ private class NonlinearSourcePoint(
         arithmetic.multiply(arithmetic.rational(term.coefficient.fraction()), coordinates[term.column])
 
     private fun evaluateElementary(function: SourceElementaryFunction, arg: ExactRealValue): ExactRealValue? {
-        val one = arithmetic.rational(BigFraction.ONE)
         val half = arithmetic.rational(BigFraction.of(1L, 2L))
         val two = arithmetic.rational(BigFraction.ofLong(2L))
         return when (function) {
@@ -238,16 +238,15 @@ private class NonlinearSourcePoint(
         magnitude: ExactRealValue,
         floor: ExactRealValue,
     ): Boolean {
-        val lowerBound = lower?.let { arithmetic.rational(it.fraction()) }
-        val upperBound = upper?.let { arithmetic.rational(it.fraction()) }
-        val lowMiss = lowerBound?.let {
-            checkedMiss(arithmetic.subtract(it, value), slack(it, magnitude, floor)) ?: reject()
-        } ?: BigFraction.ZERO
-        val highMiss = upperBound?.let {
-            checkedMiss(arithmetic.subtract(value, it), slack(it, magnitude, floor)) ?: reject()
-        } ?: BigFraction.ZERO
-        val missed = maximum(lowMiss, highMiss)
-        violation = maximum(violation, missed)
+        val missed = bandViolation(
+            value,
+            lower?.let { arithmetic.rational(it.fraction()) },
+            upper?.let { arithmetic.rational(it.fraction()) },
+            BigFraction.ZERO,
+            ::maxOf,
+            arithmetic::subtract,
+        ) { miss, bound -> checkedMiss(miss, slack(bound, magnitude, floor)) } ?: reject()
+        violation = maxOf(violation, missed)
         return missed > absoluteFraction
     }
 
@@ -260,49 +259,45 @@ private class NonlinearSourcePoint(
         val allowed = maximumLower(floor, arithmetic.multiply(relative, maximumLower(magnitudeLower(bound), magnitude)))
         // A checked allowance has a finite upper bound even when a tighter residual enclosure declines.
         if (allowed.algebraic != null) allowed
-        else arithmetic.rational(maximum(arithmetic.bounds(floor).lower, arithmetic.bounds(allowed).lower))
+        else arithmetic.rational(maxOf(arithmetic.bounds(floor).lower, arithmetic.bounds(allowed).lower))
     } catch (_: RealCertificationUnavailable) {
         floor
     }
 
     private fun complementarity(extension: LinearSourceExtension.Complementarity) {
-        val activity = coordinates[extension.body]
-        val point = coordinates[extension.column]
         val belowUnitRelative = arithmetic.compare(relative, one) < 0
-        var best: BigFraction? = null
-        fun admit(bound: ExactRealValue, endpoint: ExactRealValue, vararg signMisses: ExactRealValue) {
-            val endpointMiss = checkedMiss(endpoint, slack(bound, zero, absolute)) ?: return
-            if (belowUnitRelative && signMisses.any { (arithmetic.compareOrNull(it, absolute) ?: 1) > 0 }) return
+        fun admit(bound: ExactRealValue, endpoint: ExactRealValue, vararg signMisses: ExactRealValue): BigFraction? {
+            val endpointMiss = checkedMiss(endpoint, slack(bound, zero, absolute)) ?: return null
+            if (belowUnitRelative && signMisses.any { (arithmetic.compareOrNull(it, absolute) ?: 1) > 0 }) return null
             val signCap = absoluteFraction.takeIf { belowUnitRelative }
-            val miss = signMisses.fold(endpointMiss) { upper, sign ->
-                maximum(upper, nonnegativeUpper(sign, signCap))
+            return signMisses.fold(endpointMiss) { upper, sign ->
+                maxOf(upper, nonnegativeUpper(sign, signCap))
             }
-            if (best?.let { miss < it } != false) best = miss
         }
-        admit(zero, zero, activity, arithmetic.negate(activity))
-        extension.lower?.let {
-            val bound = arithmetic.rational(it.fraction())
-            admit(bound, arithmetic.subtract(point, bound), arithmetic.negate(activity))
-        }
-        extension.upper?.let {
-            val bound = arithmetic.rational(it.fraction())
-            admit(bound, arithmetic.subtract(bound, point), activity)
-        }
-        violation = maximum(violation, best ?: reject())
+        val best = complementarityBranchMiss(
+            lower = extension.lower?.let { arithmetic.rational(it.fraction()) },
+            upper = extension.upper?.let { arithmetic.rational(it.fraction()) },
+            value = coordinates[extension.column],
+            activity = coordinates[extension.body],
+            order = naturalOrder(),
+            subtract = arithmetic::subtract,
+            negate = arithmetic::negate,
+            admitBodyZero = { activity -> admit(zero, zero, activity, arithmetic.negate(activity)) },
+            admitBound = { bound, endpoint, wrongSign -> admit(bound, endpoint, wrongSign) },
+        ) ?: reject()
+        violation = maxOf(violation, best)
     }
-
-    private fun maximum(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right
 
     private fun maximumLower(left: ExactRealValue, right: ExactRealValue): ExactRealValue {
         val order = arithmetic.compareOrNull(left, right)
         if (order != null) return if (order >= 0) left else right
-        return arithmetic.rational(maximum(arithmetic.bounds(left).lower, arithmetic.bounds(right).lower))
+        return arithmetic.rational(maxOf(arithmetic.bounds(left).lower, arithmetic.bounds(right).lower))
     }
 
     private fun nonnegativeUpper(value: ExactRealValue, cap: BigFraction?): BigFraction {
         if (value.algebraic != null && arithmetic.sign(value) <= 0) return BigFraction.ZERO
         val upper = try {
-            maximum(BigFraction.ZERO, arithmetic.bounds(value).upper)
+            maxOf(BigFraction.ZERO, arithmetic.bounds(value).upper)
         } catch (failure: RealCertificationUnavailable) {
             return cap ?: throw failure
         } catch (failure: TranscendentalResourceLimit) {
@@ -315,6 +310,6 @@ private class NonlinearSourcePoint(
         val sign = arithmetic.compareOrNull(value, zero)
         if (sign != null) return if (sign < 0) arithmetic.negate(value) else value
         val bounds = arithmetic.bounds(value)
-        return arithmetic.rational(maximum(BigFraction.ZERO, maximum(bounds.lower, bounds.upper.negated())))
+        return arithmetic.rational(maxOf(BigFraction.ZERO, maxOf(bounds.lower, bounds.upper.negated())))
     }
 }

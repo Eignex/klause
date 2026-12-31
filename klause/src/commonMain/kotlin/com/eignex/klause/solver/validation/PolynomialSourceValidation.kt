@@ -17,8 +17,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.toLong
 
 internal fun SourcePolynomialFunction.valueBounds(
     values: List<BigFraction>,
@@ -53,14 +51,9 @@ internal fun exactWitnessPower(base: BigFraction, degree: BigInt, stop: Executio
     // Both sides of a reduced fraction stay coprime under powers; skip degrees whose exact result cannot fit Int bits.
     val minimumBits = base.maxBitLength() - 1
     if (minimumBits > 0 && degree > bigIntOf((Int.MAX_VALUE.toLong() - 1L) / minimumBits)) return null
-    return power(base, degree, BigFraction.ONE, stop) { left, right ->
+    return bigIntPower(base, degree, BigFraction.ONE, { stop.stoppedAfter() }) { left, right ->
         if (boundedWitnessOperands(left, right, stop)) left * right else null
     }
-}
-
-private fun boundedWitnessOperands(left: BigFraction, right: BigFraction, stop: ExecutionControl): Boolean {
-    val width = left.width() + right.width()
-    return !stop.stoppedAfter(width) && width <= Int.MAX_VALUE
 }
 
 internal fun SourcePolynomialFunction.permitsRecession(
@@ -123,33 +116,12 @@ private inline fun <T> SourcePolynomialFunction.evaluate(
         if (stop.stoppedAfter()) return null
         if (coefficient.isZero) continue
         val scale = scalar(coefficient) ?: return null
-        val power = power(base, degree, one, stop, multiply) ?: return null
+        val power = bigIntPower(base, degree, one, { stop.stoppedAfter() }, multiply) ?: return null
         val term = multiply(scale, power) ?: return null
         sum = add(sum, term) ?: return null
     }
     return sum
 }
-
-private inline fun <T> power(
-    base: T,
-    degree: BigInt,
-    one: T,
-    stop: ExecutionControl,
-    multiply: (T, T) -> T?,
-): T? {
-    var exponent = degree
-    var power = base
-    var value = one
-    while (!exponent.isZero()) {
-        if (stop.stoppedAfter()) return null
-        if ((exponent.toLong() and 1L) != 0L) value = multiply(value, power) ?: return null
-        exponent = exponent shr 1
-        if (!exponent.isZero()) power = multiply(power, power) ?: return null
-    }
-    return value
-}
-
-private fun BigFraction.width(): Long = numeratorBitLength().toLong() + denominatorBitLength()
 
 private val FLOAT_ZERO = FloatInterval(0.0, 0.0)
 private val FLOAT_ONE = FloatInterval(1.0, 1.0)

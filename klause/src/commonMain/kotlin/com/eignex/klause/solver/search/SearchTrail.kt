@@ -10,8 +10,10 @@ internal class SearchTrail {
     private val decisionLiterals = IntArrayList()
     private var nonBoolDecisions: ArrayList<SearchDecision?>? = null
 
-    // Packed as (trailOrdinal << 32) | (decisionLevel << 1) | value; negative marks unassigned.
-    private var denseBoolAssignments = EMPTY_LONG_ARRAY
+    // Packed as (decisionLevel << 1) | value; negative marks unassigned. Trail ordinals live in a parallel array
+    // that is never cleared on retract so watch scans and level lookups touch half as many bytes per variable.
+    private var denseBoolLevelAndValue = EMPTY_INT_ARRAY
+    private var denseBoolTrailPos = EMPTY_INT_ARRAY
     private var sparseBoolAssignments: MutableIntLongMap? = null
     private var boolReasons = MutableIntObjectMap<SearchExplanation>()
     private val publisherTable = ArrayList<SearchComponent>(4)
@@ -57,27 +59,34 @@ internal class SearchTrail {
             premiseLevelStamps[prefix.level] == prefix.stamp && boolTrail.size >= prefix.pins
 
     fun canCiteFrom(prefix: PremisePrefix, literal: Int): Boolean {
-        val packed = packedAssignment(literal ushr 1)
-        return packed >= 0L && (packed ushr 32).toInt() < prefix.pins
+        val pos = trailPosition(literal ushr 1)
+        return pos >= 0 && pos < prefix.pins
     }
 
     val rootFixedCount: Int get() = levelEnd(0)
     val booleanCount: Int get() = boolTrail.size
 
-    fun denseAssignmentsOrNull(): LongArray? =
-        if (sparseBoolAssignments == null) denseBoolAssignments else null
+    fun denseLevelAndValueOrNull(): IntArray? =
+        if (sparseBoolAssignments == null) denseBoolLevelAndValue else null
 
     // One entry per Boolean assignment and per integer variable whose facts changed at a level, the trail a
     // restart policy compares against its recent average.
     val size: Int get() = boolTrail.size + intFactEntries
 
     fun rawBoolValue(variable: Int): Int {
-        val packed = packedAssignment(variable)
+        if (variable in denseBoolLevelAndValue.indices) {
+            val lv = denseBoolLevelAndValue[variable]
+            return (lv and 1) or (lv shr 31)
+        }
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
         return if (packed < 0L) -1 else (packed and 1L).toInt()
     }
 
     fun trailPosition(variable: Int): Int {
-        val packed = packedAssignment(variable)
+        if (variable in denseBoolLevelAndValue.indices) {
+            return if (denseBoolLevelAndValue[variable] < 0) -1 else denseBoolTrailPos[variable]
+        }
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
         return if (packed < 0L) -1 else (packed ushr 32).toInt()
     }
 
@@ -86,7 +95,12 @@ internal class SearchTrail {
     fun levelEnd(level: Int): Int = if (level < decisionLevel) trailStartAtLevel[level + 1] else boolTrail.size
 
     fun literalTruth(literal: Int): Int {
-        val packed = packedAssignment(literal ushr 1)
+        val variable = literal ushr 1
+        if (variable < denseBoolLevelAndValue.size) {
+            val lv = denseBoolLevelAndValue[variable]
+            return ((lv xor literal) and 1) or (lv shr 31)
+        }
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
         return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
     }
 
@@ -95,7 +109,15 @@ internal class SearchTrail {
         return if (value < 0) null else value == 1
     }
 
-    fun isFalseLiteral(literal: Int): Boolean = rawBoolValue(literal ushr 1) == (literal and 1)
+    fun isFalseLiteral(literal: Int): Boolean {
+        val variable = literal ushr 1
+        if (variable < denseBoolLevelAndValue.size) {
+            val lv = denseBoolLevelAndValue[variable]
+            return (((lv xor literal) and 1) or (lv shr 31)) == 0
+        }
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
+        return packed >= 0L && ((packed.toInt() xor literal) and 1) == 0
+    }
 
     fun boolValue(variable: Int): Boolean? = when (rawBoolValue(variable)) {
         0 -> false
@@ -104,16 +126,24 @@ internal class SearchTrail {
     }
 
     fun levelOf(literal: Int): Int {
-        val packed = packedAssignment(literal ushr 1)
+        val variable = literal ushr 1
+        if (variable < denseBoolLevelAndValue.size) {
+            val lv = denseBoolLevelAndValue[variable]
+            return if (lv < 0) 0 else lv ushr 1
+        }
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
         return if (packed < 0L) 0 else packed.toInt() ushr 1
     }
 
     // Returns the decision level of [literal] when assigned true, or -1 when false or unassigned.
     fun trueLiteralLevel(literal: Int): Int {
-        val packed = packedAssignment(literal ushr 1)
-        if (packed < 0L) return -1
-        val low = packed.toInt()
-        return if (((low xor literal) and 1) == 1) low ushr 1 else -1
+        val variable = literal ushr 1
+        if (variable < denseBoolLevelAndValue.size) {
+            val lv = denseBoolLevelAndValue[variable]
+            return if (lv >= 0 && ((lv xor literal) and 1) == 1) lv ushr 1 else -1
+        }
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
+        return if (packed >= 0L && ((packed.toInt() xor literal) and 1) == 1) packed.toInt() ushr 1 else -1
     }
 
     fun levelStamp(level: Int): Long = premiseLevelStamps[level]
@@ -187,9 +217,7 @@ internal class SearchTrail {
     }
 
     fun assignBool(variable: Int, value: Int, source: SearchComponent?, atoms: SearchAtomRegistry?) {
-        // Pack trail ordinal, decision level, and truth so citations and conflict resolution avoid extra maps.
-        val packed = (boolTrail.size.toLong() shl 32) or (decisionLevel.toLong() shl 1) or value.toLong()
-        putPackedAssignment(variable, packed)
+        putPackedAssignment(variable, boolTrail.size, (decisionLevel shl 1) or value)
         val literal = (variable shl 1) or if (value == 1) 0 else 1
         boolTrail.add(literal)
         if (atoms != null && atoms.hasRegisteredTheoryAssertions) {
@@ -207,7 +235,7 @@ internal class SearchTrail {
             val literal = boolTrail[position]
             val variable = literal ushr 1
             clearPackedAssignment(variable)
-            boolReasons.remove(variable)
+            if (!boolReasons.isEmpty()) boolReasons.remove(variable)
             clearPublisher(variable)
             listener?.onUnassign(variable, (literal and 1) == 0)
         }
@@ -289,36 +317,33 @@ internal class SearchTrail {
         return ComponentResult.Consistent
     }
 
-    internal fun packedAssignment(variable: Int): Long {
-        if (variable in denseBoolAssignments.indices) return denseBoolAssignments[variable]
-        return sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
-    }
-
-    private fun putPackedAssignment(variable: Int, packed: Long) {
+    private fun putPackedAssignment(variable: Int, trailOrdinal: Int, levelAndValue: Int) {
         if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
             ensureDenseAssignments(variable)
-            denseBoolAssignments[variable] = packed
+            denseBoolLevelAndValue[variable] = levelAndValue
+            denseBoolTrailPos[variable] = trailOrdinal
             return
         }
         val sparse = sparseBoolAssignments ?: MutableIntLongMap().also { sparseBoolAssignments = it }
-        sparse.put(variable, packed)
+        sparse.put(variable, (trailOrdinal.toLong() shl 32) or (levelAndValue.toLong() and 0xFFFF_FFFFL))
     }
 
     private fun clearPackedAssignment(variable: Int) {
-        if (variable in denseBoolAssignments.indices) {
-            denseBoolAssignments[variable] = -1L
+        if (variable in denseBoolLevelAndValue.indices) {
+            denseBoolLevelAndValue[variable] = -1
         } else {
             sparseBoolAssignments?.remove(variable)
         }
     }
 
     private fun ensureDenseAssignments(variable: Int) {
-        val current = denseBoolAssignments
+        val current = denseBoolLevelAndValue
         if (variable < current.size) return
         val grown = nextDenseCapacity(current.size, variable + 1)
         val next = current.copyOf(grown)
-        next.fill(-1L, current.size, grown)
-        denseBoolAssignments = next
+        next.fill(-1, current.size, grown)
+        denseBoolLevelAndValue = next
+        denseBoolTrailPos = denseBoolTrailPos.copyOf(grown)
     }
 
     private fun ensureDensePublishers(variable: Int) {
@@ -362,10 +387,33 @@ internal class SearchTrail {
 
     private companion object {
         const val MAX_DENSE_PUBLISHERS = 127
-        val EMPTY_LONG_ARRAY = LongArray(0)
+        val EMPTY_INT_ARRAY = IntArray(0)
         val EMPTY_BYTE_ARRAY = ByteArray(0)
     }
 }
+
+internal inline fun denseBoolValue(levelAndValue: IntArray, variable: Int): Int {
+    if (variable < 0 || variable >= levelAndValue.size) return -1
+    val lv = levelAndValue[variable]
+    return (lv and 1) or (lv shr 31)
+}
+
+internal inline fun denseLiteralTruth(levelAndValue: IntArray, literal: Int): Int {
+    val variable = literal ushr 1
+    if (variable >= levelAndValue.size) return -1
+    val lv = levelAndValue[variable]
+    return ((lv xor literal) and 1) or (lv shr 31)
+}
+
+internal inline fun denseIsFalseLiteral(levelAndValue: IntArray, literal: Int): Boolean {
+    val variable = literal ushr 1
+    if (variable >= levelAndValue.size) return false
+    val lv = levelAndValue[variable]
+    return (((lv xor literal) and 1) or (lv shr 31)) == 0
+}
+
+internal inline fun denseIsAssigned(levelAndValue: IntArray, variable: Int): Boolean =
+    variable >= 0 && variable < levelAndValue.size && levelAndValue[variable] >= 0
 
 // Flat power-of-two ring buffer for pending assertions. A non-negative position stores a Boolean trail range
 // [position, end) with decisions[slot] == null; a negative position stores an explicit decision in decisions[slot].

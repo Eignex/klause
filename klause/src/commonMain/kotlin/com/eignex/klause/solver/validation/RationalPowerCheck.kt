@@ -47,10 +47,9 @@ internal fun SourceRationalPower.checkValue(
         return if (withinAbsolute == false) RationalPowerCheck.Rejected else null
     }
 
-    val plus = BigFraction.ONE + relative
-    val minus = BigFraction.ONE - relative
-    val lower = reported * minus * plus.reciprocal()
-    val upper = reported * plus * minus.reciprocal()
+    val band = RationalTolerance(absolute, relative).relativeValueBand(reported)
+    val lower = band.lower
+    val upper = band.upper
     return when (comparison.inBand(lower, upper)) {
         true -> RationalPowerCheck.Accepted(when (side) {
             -1 -> reported - lower

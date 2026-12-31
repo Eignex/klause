@@ -18,11 +18,9 @@ import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalInterval
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 /** Checked declaration-order coordinates and their original source objective value. */
@@ -93,9 +91,10 @@ internal class RationalSourcePoint(
     quadratic: QuadraticSourceProblem? = null,
 ) : ResidualPointCheck<BigFraction>(source, ArrayList(values), stop, quadratic) {
     private val tolerance = source.semantics.effective.feasibilityTolerance ?: SourceTolerance()
+    private val rationalTolerance = RationalTolerance.of(tolerance)
     override val zero: BigFraction get() = BigFraction.ZERO
-    override val absolute = tolerance.absolute.fraction()
-    override val relative = tolerance.relative.fraction()
+    override val absolute get() = rationalTolerance.absolute
+    override val relative get() = rationalTolerance.relative
     override val readsRelative = !relative.isZero
     private var violation = BigFraction.ZERO
 
@@ -125,9 +124,7 @@ internal class RationalSourcePoint(
     // Lifted products can grow without bound, so each is charged its width before it is formed.
     override fun product(left: BigFraction, right: BigFraction): BigFraction {
         if (left.isZero || right.isZero) return BigFraction.ZERO
-        val width = left.numeratorBitLength().toLong() + left.denominatorBitLength() +
-            right.numeratorBitLength() + right.denominatorBitLength()
-        if (stop.stoppedAfter(width) || width > Int.MAX_VALUE) decline()
+        if (!boundedWitnessOperands(left, right, stop)) decline()
         return left * right
     }
 
@@ -169,19 +166,9 @@ internal class RationalSourcePoint(
         return activity to magnitude
     }
 
-    override fun rowSlack(exponent: Int): BigFraction = absoluteRowSlack(absolute, exponent)
+    override fun rowSlack(exponent: Int): BigFraction = rationalTolerance.rowSlack(exponent)
 
-    override fun checkBand(
-        value: BigFraction,
-        lower: SemanticRational?,
-        upper: SemanticRational?,
-        magnitude: BigFraction,
-        floor: BigFraction,
-    ): Boolean {
-        val missed = bandMiss(value, lower?.fraction(), upper?.fraction(), magnitude, floor) ?: reject()
-        record(missed)
-        return missed > absolute
-    }
+    override fun exceedsAbsolute(missed: BigFraction): Boolean = missed > absolute
 
     override fun constant(value: BigFraction): BigFraction = value
     override fun constant(value: SemanticRational): BigFraction = value.fraction()
@@ -226,10 +213,11 @@ internal fun checkSourceFunctionWitnesses(
         band == null ||
             (expected.lower >= band.lower && expected.upper <= band.upper) ||
             expected.upper < band.lower || expected.lower > band.upper
+    val tolerance = RationalTolerance(absolute, relative)
     for (function in functions) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
         val reported = values[function.result]
-        val band = acceptanceBand(reported, absolute, relative)
+        val band = tolerance.acceptanceBand(reported)
         val expected = when (function) {
             is SourceEuclideanNorm -> {
                 val missed = function.violation(values, absolute, relative, stop) ?: return reject()
@@ -278,26 +266,4 @@ internal fun checkSourceFunctionWitnesses(
         recordViolation(farthest)
     }
     return null
-}
-
-// Exact acceptance interval `{x : |v - x| <= max(a, r * (|v| + |x|))}`; null when `r >= 1` accepts all reals.
-private fun acceptanceBand(
-    value: BigFraction,
-    absolute: BigFraction,
-    relative: BigFraction,
-): RationalInterval? {
-    if (relative >= BigFraction.ONE) return null
-    val absLower = value - absolute
-    val absUpper = value + absolute
-    if (relative.isZero || value.isZero) return RationalInterval(absLower, absUpper)
-    val plus = BigFraction.ONE + relative
-    val minus = BigFraction.ONE - relative
-    val first = value * minus * plus.reciprocal()
-    val second = value * plus * minus.reciprocal()
-    val relLower = if (first <= second) first else second
-    val relUpper = if (first >= second) first else second
-    return RationalInterval(
-        lower = if (absLower <= relLower) absLower else relLower,
-        upper = if (absUpper >= relUpper) absUpper else relUpper,
-    )
 }

@@ -1,6 +1,9 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import kotlin.test.Test
@@ -139,5 +142,40 @@ class BoundHistoryTest {
         assertFalse(Long.MAX_VALUE - 2L in history)
         assertTrue(Long.MAX_VALUE - 1L in history)
         assertTrue(Long.MAX_VALUE in history)
+    }
+
+    @Test
+    fun `disabled conflict factor collection should skip narrowing history and still unwind recorded entries`() {
+        val baseFactors = Array<Factor>(3) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0) }
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), baseFactors)
+        val state = recordingState(problem)
+        // Record one root narrowing factor before undo logging starts, then disable collection during search.
+        state.undoLogging = false
+        state.currentFactor = 0
+        state.boundHistory.recordNarrowingFactor(0, 0, state.undo.size, undoLogging = false)
+        state.undoLogging = true
+        val root = state.mark()
+
+        state.collectConflictFactors = false
+        state.currentLevel = 1
+        state.currentFactor = 1
+        assertTrue(state.tightenIntMin(0, 2))
+        assertTrue(state.excludeIntValue(0, 5))
+        assertEquals(1, state.boundHistory.narrowingFactorCount(0))
+        state.undoTo(root)
+
+        state.collectConflictFactors = true
+        state.currentFactor = 1
+        assertTrue(state.tightenIntMin(0, 2))
+        assertEquals(2, state.boundHistory.narrowingFactorCount(0))
+        val mid = state.mark()
+        state.currentFactor = 2
+        assertTrue(state.excludeIntValue(0, 5))
+        assertEquals(3, state.boundHistory.narrowingFactorCount(0))
+
+        state.undoTo(mid)
+        assertEquals(2, state.boundHistory.narrowingFactorCount(0))
+        state.undoTo(root)
+        assertEquals(1, state.boundHistory.narrowingFactorCount(0))
     }
 }
