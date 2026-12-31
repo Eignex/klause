@@ -263,4 +263,44 @@ class PreparedSearchRegistrationTest {
 
         assertEquals(BigFraction.ONE, published.valueOf(SearchExactRealValue(SourceRealId(0))))
     }
+
+    @Test
+    fun `unplanned registrations should reject overlapping and out-of-range ownership`() {
+        val source = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true))),
+        )
+        fun reg(name: String, factors: List<Int>, booleans: List<Int>) = booleanRegistration(
+            source,
+            name,
+            booleans = booleans,
+            factors = factors,
+        ) { listOf(ClauseSearchComponent(emptyList())) }
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSearchRegistrations(
+                source,
+                listOf(reg("a", listOf(0, 1), listOf(0, 1)), reg("b", listOf(1, 2), listOf(2))),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSearchRegistrations(
+                source,
+                listOf(reg("a", listOf(0, 2), listOf(0, 2)), reg("b", listOf(1), listOf(2))),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSearchRegistrations(
+                source,
+                listOf(reg("a", listOf(0, 3), listOf(0, 1, 2))),
+            )
+        }
+
+        PreparedSearchRegistrations(
+            source,
+            listOf(reg("a", listOf(0, 2), listOf(0, 1)), reg("b", listOf(1), listOf(2))),
+        )
+    }
 }

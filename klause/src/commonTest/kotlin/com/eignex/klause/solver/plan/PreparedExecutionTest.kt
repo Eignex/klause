@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class PreparedExecutionTest {
     private fun clauseProblem(factorCount: Int): Problem {
         val factors = Array<Factor>(factorCount) { index ->
-            Clause(intArrayOf(Lit.pos(0), Lit.neg(index + 1)))
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(index + 1, false)))
         }
         return Problem(
             numBoolVars = factorCount + 1,
