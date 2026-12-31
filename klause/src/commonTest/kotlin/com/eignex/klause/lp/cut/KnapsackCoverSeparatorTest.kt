@@ -79,18 +79,10 @@ class KnapsackCoverSeparatorTest {
 
         val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
 
-        assertTrue(cuts.isNotEmpty())
         val cut = cuts.first()
-        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
-        assertTrue(lpLhs > cut.rhs + 1e-6)
-        for (vals in listOf(
-            longArrayOf(1L, 0L, 1L),
-            longArrayOf(0L, 1L, 1L),
-            longArrayOf(0L, 0L, 0L),
-            longArrayOf(0L, 0L, 1L),
-        )) {
-            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
-            assertTrue(lhs <= cut.rhs)
+        assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] } > cut.rhs + 1e-6)
+        for (vals in listOf(longArrayOf(1, 0, 1), longArrayOf(0, 1, 1), longArrayOf(0, 0, 0), longArrayOf(0, 0, 1))) {
+            assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] } <= cut.rhs)
         }
     }
 
@@ -105,11 +97,7 @@ class KnapsackCoverSeparatorTest {
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1))).build(session)
-        val primal = DoubleArray(r.model.n)
-        primal[r.intColOf[0]] = 0.8
-        primal[r.intColOf[1]] = 0.8
-        primal[r.intColOf[2]] = 0.8
-        primal[r.intColOf[3]] = 0.8
+        val primal = DoubleArray(r.model.n).apply { for (i in 0..3) this[r.intColOf[i]] = 0.8 }
 
         val cut = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session)).first()
 
@@ -209,16 +197,11 @@ class KnapsackCoverSeparatorTest {
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1, 0))).build(session)
         val sol = requireNotNull(RevisedSimplex(r.model).solve())
 
-        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session))
-
-        assertTrue(cuts.isNotEmpty(), "expected lifted cover cut on large-capacity mixed binary/slack row")
-        val cut = cuts.first()
-        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
-        assertTrue(lpLhs > cut.rhs + 1e-6)
+        val cut = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session)).first()
+        assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] } > cut.rhs + 1e-6)
         assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
         for (point in listOf(longArrayOf(1, 1, 0, 0, 8_000), longArrayOf(0, 1, 0, 1, 7_500))) {
-            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
-            assertTrue(lhs <= cut.rhs, "cut violated at feasible ${point.contentToString()}: $lhs > ${cut.rhs}")
+            assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] } <= cut.rhs)
         }
     }
 
@@ -231,20 +214,15 @@ class KnapsackCoverSeparatorTest {
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))).build(session)
-        val primal = DoubleArray(r.model.n)
-        primal[r.intColOf[0]] = 0.5
-        primal[r.intColOf[1]] = 0.5
-        primal[r.intColOf[2]] = 0.5
+        val primal = DoubleArray(r.model.n).apply { for (i in 0..2) this[r.intColOf[i]] = 0.5 }
 
-        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
-
-        assertTrue(cuts.isNotEmpty())
-        val lifted = cuts.first { coverVarsOf(r, it) == setOf(0, 1, 2) }
-        val lpLhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * primal[lifted.cols[it]] }
-        assertTrue(lpLhs > lifted.rhs + 1e-6)
+        val lifted = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
+            .first { coverVarsOf(r, it) == setOf(0, 1, 2) }
+        assertTrue(lifted.cols.indices.sumOf { lifted.coeffs[it] * primal[lifted.cols[it]] } > lifted.rhs + 1e-6)
         for (point in listOf(longArrayOf(1, 0, 0), longArrayOf(0, 0, 1))) {
-            val lhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * point[r.colVarId[lifted.cols[it]]] }
-            assertTrue(lhs <= lifted.rhs, "cut violated at ${point.contentToString()}: $lhs > ${lifted.rhs}")
+            assertTrue(
+                lifted.cols.indices.sumOf { lifted.coeffs[it] * point[r.colVarId[lifted.cols[it]]] } <= lifted.rhs,
+            )
         }
     }
 
@@ -252,31 +230,24 @@ class KnapsackCoverSeparatorTest {
     fun `bounded non-binary integer knapsack row should separate sound generalized cover cut`() {
         // 7*y0 + 6*y1 + 5*y2 <= 15 with y_i ∈ [0, 2].
         val p = intProblem(
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
+            Array(3) { IntDomain(0, 2) },
             Linear(intArrayOf(7, 6, 5), intArrayOf(0, 1, 2), LinearOp.LE, 15),
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))).build(session)
-        val primal = DoubleArray(r.model.n)
-        primal[r.intColOf[0]] = 0.0
-        primal[r.intColOf[1]] = 5.0 / 6.0
-        primal[r.intColOf[2]] = 2.0
+        val primal = DoubleArray(r.model.n).apply {
+            this[r.intColOf[1]] = 5.0 / 6.0
+            this[r.intColOf[2]] = 2.0
+        }
 
         val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
 
-        assertTrue(cuts.isNotEmpty(), "expected generalized integer cover cut")
-        val representatives = listOf(
-            longArrayOf(2, 0, 0),
-            longArrayOf(1, 1, 0),
-            longArrayOf(0, 1, 1),
-            longArrayOf(0, 0, 2),
-        )
+        assertTrue(cuts.isNotEmpty())
+        val reps = listOf(longArrayOf(2, 0, 0), longArrayOf(1, 1, 0), longArrayOf(0, 1, 1), longArrayOf(0, 0, 2))
         for (cut in cuts) {
-            val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
-            assertTrue(lpLhs > cut.rhs + 1e-6, "cut not violated at primal: $lpLhs <= ${cut.rhs}")
-            for (point in representatives) {
-                val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
-                assertTrue(lhs <= cut.rhs, "cut violated at ${point.contentToString()}: $lhs > ${cut.rhs}")
+            assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] } > cut.rhs + 1e-6)
+            for (point in reps) {
+                assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] } <= cut.rhs)
             }
         }
     }
@@ -293,40 +264,26 @@ class KnapsackCoverSeparatorTest {
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))).build(session)
         val sol = requireNotNull(RevisedSimplex(r.model).solve())
 
-        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session))
-
-        assertTrue(cuts.isNotEmpty())
-        val cut = cuts.first()
-        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
-        assertTrue(lpLhs > cut.rhs + 1e-6)
+        val cut = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session)).first()
+        assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] } > cut.rhs + 1e-6)
         for (point in listOf(longArrayOf(2, 1, 1), longArrayOf(1, 1, 2))) {
-            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
-            assertTrue(lhs <= cut.rhs, "cut violated at ${point.contentToString()}: $lhs > ${cut.rhs}")
+            assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] } <= cut.rhs)
         }
     }
 
     @Test
     fun `generalized cover MIR should search beyond five distinct divisors when work allows`() {
         val weights = intArrayOf(17, 21, 14, 18, 39, 19)
-        val p = intProblem(
-            Array(6) { IntDomain(0, 10) },
-            Linear(weights, IntArray(6) { it }, LinearOp.LE, 1174),
-        )
+        val p = intProblem(Array(6) { IntDomain(0, 10) }, Linear(weights, IntArray(6) { it }, LinearOp.LE, 1174))
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = LongArray(6) { -1L })).build(session)
         val raw = doubleArrayOf(9.51, 8.005, 8.9, 9.01, 9.46, 9.91)
-        val primal = DoubleArray(r.model.n)
-        for (i in raw.indices) primal[r.intColOf[i]] = raw[i]
+        val primal = DoubleArray(r.model.n).apply { for (i in raw.indices) this[r.intColOf[i]] = raw[i] }
 
-        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
-
-        assertTrue(cuts.isNotEmpty(), "expected violated generalized MIR cut from sixth distinct divisor")
-        val cut = cuts.first()
-        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
-        assertTrue(lpLhs > cut.rhs + 1e-6, "cut not violated at primal: $lpLhs <= ${cut.rhs}")
+        val cut = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session)).first()
+        assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] } > cut.rhs + 1e-6)
         for (point in listOf(longArrayOf(10, 4, 10, 10, 10, 10), longArrayOf(8, 10, 10, 10, 8, 10))) {
-            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] }
-            assertTrue(lhs <= cut.rhs, "cut violated at feasible ${point.contentToString()}: $lhs > ${cut.rhs}")
+            assertTrue(cut.cols.indices.sumOf { cut.coeffs[it] * point[r.colVarId[cut.cols[it]]] } <= cut.rhs)
         }
     }
 
