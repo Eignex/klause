@@ -332,17 +332,11 @@ internal fun leafRealFeasibility(
                 acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
             )
         },
-        retryInfeasible = { fallbackFactors ->
-            toleranceCheck.openLeafToleranceSolve(
-                { sample }, cancellation, context, pricing, sink, fallbackFactors = fallbackFactors,
-            )?.let { return it.complete() }
-        },
         polish = { retryRefusedFloatLeaf(relaxation, problem, sample, it, cancellation, context, pricing, sink) },
     ).also { it.observeConsumption(sink) }
 }
 
-// Reads one leaf solve under the source acceptance. [retryInfeasible] leaves the caller when the source tolerance
-// decides a refutation, and [polish] re-solves for a point the given acceptance takes.
+// Reads one leaf solve under the source acceptance. [polish] re-solves for a point the given acceptance takes.
 @Suppress("LongParameterList")
 internal inline fun LpRelaxation.solveLeaf(
     problem: Problem,
@@ -355,7 +349,6 @@ internal inline fun LpRelaxation.solveLeaf(
     sink: LpStatsSink?,
     realPins: DoubleArray? = null,
     solve: (((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
-    retryInfeasible: (IntArray) -> Unit,
     polish: (FloatLeafRetry) -> LeafRealResult?,
 ): LeafRealResult {
     val accept = toleranceCheck.floatingOptimumAcceptance()
@@ -370,7 +363,6 @@ internal inline fun LpRelaxation.solveLeaf(
             }
         },
     )
-    if (certified.verdict == LpVerdict.INFEASIBLE) retryInfeasible(factorsOf(certified))
     val target = retryTargetForFloatLeaf(
         certified, this, problem, sample, accept, unscaled, refused, context.numericalDeductions, realPins,
     )
@@ -398,8 +390,7 @@ internal fun LpRelaxation.leafResult(
     }
     certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample, realPins) }
     if (certified.verdict == LpVerdict.INFEASIBLE) {
-        return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutingFactors = factorsOf(certified),
-            refutesWithinTolerance = certified.refutesWithinTolerance)
+        return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutingFactors = factorsOf(certified))
     }
     val exact = exactLeafResult(certified, problem, objective, sample, realPins)
     return if (exact.verdict in setOf(LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND)) {
@@ -544,16 +535,13 @@ internal class LeafRealResult(
     // The value of the real part of the objective that the leaf approaches but does not attain, when its search
     // proved that; no point of the leaf reaches it.
     val unattainedInfimum: BigFraction? = null,
-    // Whether an infeasibility refutation is the engine's numerical one, so no point within the source tolerance
-    // completes the leaf either.
-    val refutesWithinTolerance: Boolean = false,
     // Whether the reals are a float point that tolerance semantics accept rather than an exact completion.
     val toleranceCompletion: Boolean =
         verdict == LpVerdict.TOLERANCE_OPTIMUM || (verdict == LpVerdict.UNBOUNDED && exactReals == null),
 )
 
 internal fun Problem.emptyRealDomainLeaf(): LeafRealResult? = if (hasEmptyRealDomain()) {
-    LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
+    LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
 } else null
 
 internal fun LeafRealResult.checkedEncoding(

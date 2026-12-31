@@ -138,7 +138,7 @@ class NumericalJointRepairTest {
         val repair = NumericalJointRepair(nominal, LinearObjective(intCoefficients = longArrayOf(1)),
             TheoryParams(maxFlips = 1), accept = { sample, _ -> sample.approximateRealValue(0) == 1.0 },
             leafToleranceModel = {
-                LeafToleranceModel(bands, null, { it }, witnessOnly = false) { _, reals, _ -> reals }
+                LeafToleranceModel(bands, null, { it }) { _, reals, _ -> reals }
             }, external = { null })
 
         val sample = bestFound(repair)
