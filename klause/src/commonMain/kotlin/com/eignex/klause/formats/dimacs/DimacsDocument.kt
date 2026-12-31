@@ -22,7 +22,9 @@ data class CnfDocument(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
         boundCancellation: ExecutionControl,
-    ): DeferredSourceOutcome = lowerCnfDocument(this, settings, cancellation)
+    ): DeferredSourceOutcome = lowerDimacsDocument(
+        numBoolVars, clauses, triviallyUnsat, semantics, settings, cancellation,
+    )
 }
 
 /** A weighted DIMACS clause. */
@@ -54,5 +56,7 @@ data class WcnfDocument(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
         boundCancellation: ExecutionControl,
-    ): DeferredSourceOutcome = lowerWcnfDocument(this, settings, cancellation)
+    ): DeferredSourceOutcome = lowerDimacsDocument(
+        numOriginalBoolVars, hardClauses, triviallyUnsat, semantics, settings, cancellation, softClauses, fixedCost,
+    )
 }
