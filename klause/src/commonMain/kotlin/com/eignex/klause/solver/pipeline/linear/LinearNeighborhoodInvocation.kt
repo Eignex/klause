@@ -8,11 +8,11 @@ import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.forWorker
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.execution.within
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -25,6 +25,7 @@ import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.util.ExecutionControl
 
 internal fun linearNeighborhoodInvocation(
     model: Problem,
@@ -46,22 +47,7 @@ internal fun linearNeighborhoodInvocation(
     val binding = EngineInvocation(prepared, identity, objective,
         scope = context?.scope, condition = context?.scope?.condition)
     val factories = List(count) { index ->
-        PortfolioArmFactory(prepared, index, ArmFamily.Lns,
-            binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) }) { slot ->
-            val local = params.within(slot)
-            lateinit var worker: PortfolioWorker
-            val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared, lpTuning,
-                invocation = { worker.evidenceInvocation }))
-            worker = neighborhoodAlnsWorker("alns/exact-neighborhood",
-                index, ArmFamily.Lns,
-                objective, stop, timeout = params.timeout, exhausted = { adapter.exhausted },
-                declined = { adapter.declined },
-                open = {
-                    adapter.search(slot.seed, maximumImprovementMoves = params.alnsIterations.toLong())
-                })
-                .bindEvidence(identity, provesResults = false)
-            worker
-        }
+        binding.neighborhoodFactory(index, source, params, stop, lpTuning, afterIncumbent = false)
     }
     val portfolio = PortfolioInvocation(prepared, factories,
         PortfolioInvocationControls(parallelism = count, workerSeed = params.randomSeed, cancellation = stop,
@@ -83,5 +69,30 @@ internal fun linearNeighborhoodInvocation(
         })
         check(result !is MinimizeResult.Infeasible) { "a heuristic neighborhood cannot refute the source" }
         OpenTheoryExecution.Optimize(values.incomplete(result, incumbents))
+    }
+}
+
+internal fun EngineInvocation.neighborhoodFactory(
+    armId: Int,
+    source: Problem,
+    params: TheoryParams,
+    stop: ExecutionControl,
+    lpTuning: LpTuning,
+    afterIncumbent: Boolean,
+): PortfolioArmFactory {
+    val label = "alns/exact-neighborhood"
+    val descriptor = if (afterIncumbent) PortfolioWorkerDescriptor(
+        label, armId, ArmFamily.Lns, withInstructions = true, startAfterIncumbent = true,
+        permitsSourceProofs = false, evidenceModel = model,
+    ) else null
+    return PortfolioArmFactory(this, armId, ArmFamily.Lns, descriptor) { slot ->
+        val local = if (afterIncumbent) params.forWorker(slot) else params.within(slot)
+        val adapter = slot.own(OpenExactNeighborhood(source, local, linearObjective, preparedPlan, lpTuning,
+            invocation = { this }))
+        neighborhoodAlnsWorker(
+            label, armId, ArmFamily.Lns, linearObjective, stop, timeout = params.timeout,
+            exhausted = { adapter.exhausted }, declined = { adapter.declined },
+            open = { adapter.search(slot.seed, maximumImprovementMoves = params.alnsIterations.toLong()) },
+        ).bindEvidence(model, provesResults = false)
     }
 }

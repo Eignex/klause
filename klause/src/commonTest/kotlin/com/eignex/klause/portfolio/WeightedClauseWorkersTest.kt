@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -194,26 +193,8 @@ class WeightedClauseWorkersTest {
             onEvent = null,
             profile = problemProfileOf(baked, true),
             weightedSource = source,
-        ).map { factory ->
-            PortfolioArmFactory(
-                plan,
-                factory.armId,
-                factory.family,
-                binding = { worker ->
-                    SourceWorkerBinding(
-                        EngineInvocation(
-                            plan,
-                            identity,
-                            null,
-                            executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
-                        ),
-                        sharingInvocation = binding,
-                        provesResults = worker.permitsSourceProofs,
-                    )
-                },
-                descriptor = factory.descriptor,
-            ) { slot -> factory.materialize(slot.index, slot.seed, slot.nodeBudget) }
-        }
+            binding = binding,
+        )
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).bindInvocation(binding)
         var hasSharingMeter = false
         var hasSharing = false

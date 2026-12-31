@@ -5,7 +5,6 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -22,26 +21,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PhaseCeiling
 import com.eignex.util.numbers.BigFraction
 
-// A portfolio worker for a search the source brings itself. Each search opens a completion of its own, which can read
-// the invocation the portfolio binds the worker to only once the worker runs. Its turns do not count
-// against [presolve], which the engines beside it may still need.
-internal fun sourceArmWorker(
-    arm: SourceSolveArm,
-    armId: Int,
-    params: TheoryParams,
-    presolve: PhaseCeiling? = null,
-    completion: (invocation: () -> EngineInvocation?) -> SourcePointCompletion,
-): PortfolioWorker {
-    lateinit var worker: PortfolioWorker
-    fun search(): ResumableSolve = arm.open(params, completion { worker.evidenceInvocation }).outside(presolve)
-    worker = PortfolioWorker.ofSolve(arm.label, armId, resumable = ::search) { slice, _ ->
-        search().use {
-            it.runSlice(slice, Long.MAX_VALUE, -1L) ?: SolveResult.Unknown(TerminationReason.Cancelled, it.stats)
-        }
-    }.leadingWith(arm)
-    return worker
-}
-
+// These searches do not spend the presolve allowance that other workers may still need.
 private fun ResumableSolve.outside(phase: PhaseCeiling?): ResumableSolve {
     if (phase == null) return this
     val search = this
@@ -70,22 +50,6 @@ internal fun PortfolioWorker.leadingWith(arm: SourceSolveArm): PortfolioWorker =
     it.advance = arm.advance
 }
 
-// The same worker in a minimizing portfolio, whose incumbents [pool] reads for the search.
-internal fun minimizingSourceArmWorker(
-    arm: SourceSolveArm,
-    armId: Int,
-    params: TheoryParams,
-    pool: (IncumbentSource<Sample, *>) -> SourcePool,
-    presolve: PhaseCeiling? = null,
-    completion: (invocation: () -> EngineInvocation?) -> SourcePointCompletion,
-): PortfolioWorker {
-    lateinit var worker: PortfolioWorker
-    worker = PortfolioWorker.ofIncumbents(arm.label, armId) { incumbents ->
-        arm.minimize(params, completion { worker.evidenceInvocation }, pool(incumbents)).outside(presolve)
-    }.leadingWith(arm)
-    return worker
-}
-
 // Prices the assignments of a portfolio that minimizes [objective], whose values [costOf] takes to source costs.
 internal fun sourcePool(
     incumbents: IncumbentSource<Sample, *>,
@@ -106,17 +70,25 @@ internal fun sourceArmFactories(
     binding: EngineInvocation,
     params: (PortfolioWorkerSlot) -> TheoryParams,
     pool: ((IncumbentSource<Sample, *>) -> SourcePool)? = null,
+    presolve: PhaseCeiling? = null,
     completion: (PortfolioWorkerSlot, TheoryParams) -> SourcePointCompletion,
 ): List<PortfolioArmFactory> = arms.mapIndexed { index, arm ->
-    PortfolioArmFactory(binding.preparedPlan, firstArmId + index, ArmFamily.Backtrack, binding = {
-        SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
-    }) { slot ->
+    val armId = firstArmId + index
+    PortfolioArmFactory(binding, armId, ArmFamily.Backtrack) { slot ->
         val limits = params(slot)
         val worker = if (pool == null) {
-            sourceArmWorker(arm, firstArmId + index, limits) { completion(slot, limits) }
+            fun search() = arm.open(limits, completion(slot, limits)).outside(presolve)
+            PortfolioWorker.ofSolve(arm.label, armId, resumable = ::search) { slice, _ ->
+                search().use {
+                    it.runSlice(slice, Long.MAX_VALUE, -1L)
+                        ?: SolveResult.Unknown(TerminationReason.Cancelled, it.stats)
+                }
+            }
         } else {
-            minimizingSourceArmWorker(arm, firstArmId + index, limits, pool) { completion(slot, limits) }
+            PortfolioWorker.ofIncumbents(arm.label, armId) { incumbents ->
+                arm.minimize(limits, completion(slot, limits), pool(incumbents)).outside(presolve)
+            }
         }
-        worker.bindEvidence(binding.model)
+        worker.leadingWith(arm).bindEvidence(binding.model)
     }
 }

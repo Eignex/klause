@@ -51,6 +51,15 @@ internal class PortfolioArmFactory(
         require(armId >= 0)
     }
 
+    constructor(
+        invocation: EngineInvocation,
+        armId: Int,
+        family: ArmFamily,
+        descriptor: PortfolioWorkerDescriptor? = null,
+        create: (PortfolioWorkerSlot) -> PortfolioWorker,
+    ) : this(invocation.preparedPlan, armId, family,
+        { SourceWorkerBinding(invocation, provesResults = it.permitsSourceProofs) }, descriptor, create)
+
     fun checkPlan(plan: PreparedSourcePlan) {
         require(plan === preparedPlan) { "portfolio arm belongs to a different prepared invocation plan" }
     }
@@ -67,7 +76,7 @@ internal class PortfolioArmFactory(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    fun materialize(plan: PreparedSourcePlan, slot: PortfolioWorkerSlot): PortfolioWorker {
+    fun materialize(plan: PreparedSourcePlan = preparedPlan, slot: PortfolioWorkerSlot): PortfolioWorker {
         checkPlan(plan)
         val worker = create(slot)
         cleanupOnFailure({ worker.close() }) {
@@ -78,6 +87,17 @@ internal class PortfolioArmFactory(
             return worker
         }
     }
+}
+
+// Replicas cycle through the primary arms. Standby arms occupy one slot each after the replicas.
+internal fun List<PortfolioArmFactory>.forSlots(
+    parallelism: Int,
+    singleContinuous: Boolean = false,
+): List<PortfolioArmFactory> {
+    val (standby, primary) = partition { it.descriptor?.standbyForLp == true }
+    require(primary.isNotEmpty()) { "portfolio invocation requires non-standby arm factories" }
+    val count = if (singleContinuous && primary.size == 1) 1 else maxOf(primary.size, parallelism)
+    return List(count + standby.size) { i -> if (i < count) primary[i % primary.size] else standby[i - count] }
 }
 
 internal data class StrategyArmSpec(

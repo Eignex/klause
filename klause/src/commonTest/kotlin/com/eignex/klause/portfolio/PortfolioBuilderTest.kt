@@ -24,7 +24,6 @@ import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
@@ -58,10 +57,6 @@ class PortfolioBuilderTest {
         realUpper = doubleArrayOf(3.0),
     ).bake()
 
-    private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
-        PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false))
-            .single()
-
     @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
         val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
@@ -88,7 +83,8 @@ class PortfolioBuilderTest {
                 canonical.current()
             },
         ).single()
-        val first = factory.materialize(0, 0L, null).use {
+        val slot = PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, 1, emptySet())
+        val first = factory.materialize(slot = slot).use {
             it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).first()
         }
         assertTrue(reads > 0)
@@ -167,7 +163,8 @@ class PortfolioBuilderTest {
             },
         )
         assertEquals(0, deferredViews)
-        parallel.first { it.family != ArmFamily.Backtrack }.materialize(0, 0L, null).close()
+        val slot = PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, parallel.size, emptySet())
+        parallel.first { it.family != ArmFamily.Backtrack }.materialize(slot = slot).close()
         assertEquals(1, deferredViews)
     }
 
@@ -220,7 +217,7 @@ class PortfolioBuilderTest {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val exactWorker =
-                numericalFactory(problem, PortfolioScenario(1, 1, Kind.CSP, engine)).materialize(0, 3L, null)
+                PortfolioBuilder.build(problem, PortfolioScenario(1, 1, Kind.CSP, engine, seed = 3L)).single()
             exactWorker.use {
                 val result = it.solve(ExecutionControl.Never, maxInstructions = 10_000)
                 assertFalse("exact-neighborhood" in it.label)
@@ -234,10 +231,11 @@ class PortfolioBuilderTest {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val tolerantScenario = PortfolioScenario(
-                1, 1, Kind.CSP, engine, reportLsResiduals = true, reportLsPhaseTimes = true,
+                1, 1, Kind.CSP, engine, seed = 3L, nodeBudget = NodeBudget(10_000),
+                reportLsResiduals = true, reportLsPhaseTimes = true,
                 toleranceCheck = { s -> s.reals.size == 1 && s.reals[0] in 0.0..1.0 },
             )
-            val tolerantWorker = numericalFactory(problem, tolerantScenario).materialize(0, 3L, NodeBudget(10_000))
+            val tolerantWorker = PortfolioBuilder.build(problem, tolerantScenario).single()
             tolerantWorker.use {
                 val sample =
                     assertIs<SolveResult.Sat>(it.solve(ExecutionControl.Never, maxInstructions = 10_000)).assignment
@@ -251,11 +249,14 @@ class PortfolioBuilderTest {
     fun `numerical heuristic workers should honor exhausted budgets before checking tolerance`() {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         var checks = 0
-        val exhausted = PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH, toleranceCheck = {
-            checks++
-            true
-        })
-        numericalFactory(problem, exhausted).materialize(0, 3L, NodeBudget(0)).use {
+        val exhausted = PortfolioScenario(
+            1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH, seed = 3L, nodeBudget = NodeBudget(0),
+            toleranceCheck = {
+                checks++
+                true
+            },
+        )
+        PortfolioBuilder.build(problem, exhausted).single().use {
             assertIs<SolveResult.Unknown>(it.solve(ExecutionControl.Never, maxInstructions = 10_000))
             assertEquals(0, checks)
         }

@@ -26,7 +26,6 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.portfolio.ProblemFacts
-import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.automaticLocalSearch
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
@@ -34,7 +33,6 @@ import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -108,23 +106,9 @@ internal fun FinitePipeline.portfolioExecutor(
         localSearchTuning = tuning.localSearch,
         backtrackTuning = tuning.backtrack,
         lpTuning = tuning.lp,
-    ).map { factory ->
-        PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
-            SourceWorkerBinding(
-                EngineInvocation(
-                    preparedPlan,
-                    identity,
-                    minimized,
-                    executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
-                ),
-                sharingInvocation = binding,
-                provesResults = worker.permitsSourceProofs,
-            )
-        }, descriptor = factory.descriptor) { slot ->
-            // The leading numerical probe does not renumber the finite workers' seed positions.
-            factory.materialize(slot.index - companionArms.finiteSeedOffset, slot.baseSeed, slot.nodeBudget)
-        }
-    }
+        binding = binding,
+        seedOffset = companionArms.finiteSeedOffset,
+    )
     val roster = companionArms.arrange(preparedPlan, finiteFactories)
     // A continuous LP has one root and no branch for another copy of the same recipe to steal.
     val rootOnly = scenario.cores > 1 && profile.problemClass == ProblemClass.Continuous &&

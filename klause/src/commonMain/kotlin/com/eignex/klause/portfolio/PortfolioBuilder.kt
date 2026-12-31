@@ -28,7 +28,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.stats.ProblemClass
@@ -54,6 +53,7 @@ object PortfolioBuilder {
      * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
      * call [onEvent] concurrently, so it must be thread-safe and cheap.
      */
+    @Suppress("TooGenericExceptionCaught")
     fun build(
         problem: BakedProblem,
         scenario: PortfolioScenario,
@@ -64,24 +64,25 @@ object PortfolioBuilder {
         profile: ProblemProfile = problemProfileOf(problem, scenario.kind == Kind.COP),
     ): List<PortfolioWorker> {
         val scorer = scorerOf(objective, lsObjective, scenario.kind)
-        val binding = runtimeBinding(problem, scorer?.objective ?: objective)
         val factories = factories(
             problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
             scorer = scorer,
         )
-        val primary = factories.filter { it.descriptor?.standbyForLp != true }
-        val standby = if (scenario.cores > 1) {
-            factories.filter { it.descriptor?.standbyForLp == true }
-        } else {
-            emptyList()
-        }
-        val single = scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
-            primary.size == 1
-        val primaryCount = if (single) 1 else maxOf(primary.size, scenario.cores)
-        val totalCount = primaryCount + standby.size
-        return materializeBound(totalCount, binding) { index ->
-            val factory = if (index < primaryCount) primary[index % primary.size] else standby[index - primaryCount]
-            factory.materialize(index, scenario.seed, scenario.nodeBudget)
+        val roster = factories.forSlots(
+            scenario.cores, scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous,
+        )
+        val workers = ArrayList<PortfolioWorker>(roster.size)
+        try {
+            roster.forEachIndexed { index, factory ->
+                val slot = PortfolioWorkerSlot(
+                    index, scenario.seed, ExecutionControl.Never, scenario.nodeBudget, roster.size, emptySet(),
+                )
+                workers += factory.materialize(slot = slot)
+            }
+            return workers
+        } catch (failure: Throwable) {
+            for (worker in workers.asReversed()) failure.suppressing { worker.close() }
+            throw failure
         }
     }
 
@@ -121,7 +122,9 @@ object PortfolioBuilder {
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
         lpTuning: LpTuning = LpTuning.DEFAULT,
-    ): List<FinitePortfolioFactory> {
+        binding: EngineInvocation = runtimeBinding(problem, scorer?.objective ?: objective),
+        seedOffset: Int = 0,
+    ): List<PortfolioArmFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
@@ -183,7 +186,7 @@ object PortfolioBuilder {
             acceptedIncumbents = acceptedIncumbents,
             scorer = scorer,
         ) else null
-        val identity = weighted?.identity ?: ModelIdentity.of(problem, scorer?.objective ?: objective)
+        val identity = weighted?.identity ?: binding.model
         val allConfigs = configs + standbyConfigs
         val allSeats = plan.seats + List(standbyConfigs.size) { "standby/${ArmRole.LearningProof.label}" }
         return allConfigs.mapIndexed { armId, config ->
@@ -218,7 +221,11 @@ object PortfolioBuilder {
                 observe("portfolio", SearchEvent.WorkerAdmission(config.label, true,
                     requirements.toString(), emptyList(), selected = true, role = allSeats[armId]))
             }
-            FinitePortfolioFactory(armId, family, descriptor) { index, seed, budget ->
+            PortfolioArmFactory(binding.preparedPlan, armId, family, { binding.forWorker(it) }, descriptor) { slot ->
+                // A leading numerical probe does not renumber the finite workers' seed positions.
+                val index = slot.index - seedOffset
+                val seed = slot.baseSeed
+                val budget = slot.nodeBudget
                 val admitted = when {
                     config is CoreGuidedWorkerConfig && auxiliaryProof -> when {
                         scenario.diagnosticWorkLimit != null -> config.withWorkLimit(scenario.diagnosticWorkLimit)
@@ -260,7 +267,6 @@ object PortfolioBuilder {
                     else configured.materialize(site, objective, if (usesHints) selectedObjective() else lsObjective)
                 }
                 worker.bindEvidence(identity).also {
-                    if (weighted != null) it.family = family
                     it.role = allSeats[armId]
                     it.earlyCoreTrial = earlyCoreTrial
                     it.retainInitialProofCoverage = auxiliaryProof
@@ -278,38 +284,15 @@ object PortfolioBuilder {
         objective,
     )
 
-    internal fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
-        SourceWorkerBinding(
-            EngineInvocation(
-                binding.preparedPlan,
-                binding.model,
-                binding.executionObjective,
-                executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
-            ),
-            sharingInvocation = binding,
-            provesResults = worker.permitsSourceProofs,
-        ),
-    )
+    internal fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker =
+        worker.bindSource(binding.forWorker(worker))
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun materializeBound(
-        count: Int,
-        binding: EngineInvocation,
-        create: (Int) -> PortfolioWorker,
-    ): List<PortfolioWorker> {
-        val workers = ArrayList<PortfolioWorker>(count)
-        try {
-            repeat(count) { index ->
-                val worker = create(index)
-                workers += worker
-                bindRuntime(worker, binding)
-            }
-            return workers
-        } catch (failure: Throwable) {
-            for (worker in workers.asReversed()) failure.suppressing { worker.close() }
-            throw failure
-        }
-    }
+    private fun EngineInvocation.forWorker(worker: PortfolioWorker): SourceWorkerBinding = SourceWorkerBinding(
+        EngineInvocation(preparedPlan, model, executionObjective,
+            executionAssumptions = worker.executionAssumptions ?: Assumptions.None),
+        sharingInvocation = this,
+        provesResults = worker.permitsSourceProofs,
+    )
 
     // The lock is a no-op on one lane, where the clause pool is only cross-segment memory.
     private fun poolsFor(
@@ -438,12 +421,3 @@ private val WorkerConfig.strategy: ExecutionStrategy
         is LocalSearchWorkerConfig -> ExecutionStrategy.LOCAL_SEARCH
         is AlnsWorkerConfig -> ExecutionStrategy.ALNS
     }
-
-internal class FinitePortfolioFactory(
-    val armId: Int,
-    val family: ArmFamily,
-    val descriptor: PortfolioWorkerDescriptor? = null,
-    private val create: (Int, Long, NodeBudget?) -> PortfolioWorker,
-) {
-    fun materialize(index: Int, seed: Long, nodeBudget: NodeBudget?): PortfolioWorker = create(index, seed, nodeBudget)
-}
