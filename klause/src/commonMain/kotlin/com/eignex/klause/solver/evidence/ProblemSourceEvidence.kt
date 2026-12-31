@@ -19,7 +19,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample

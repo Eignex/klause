@@ -30,7 +30,6 @@ import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

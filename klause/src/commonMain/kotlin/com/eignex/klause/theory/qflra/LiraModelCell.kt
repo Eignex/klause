@@ -5,7 +5,6 @@ import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.exactColumnLower
 import com.eignex.klause.ir.exactColumnUpper
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction

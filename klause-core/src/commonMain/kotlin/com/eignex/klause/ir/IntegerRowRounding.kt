@@ -24,10 +24,8 @@ class IntegerRowRounding(terms: ExactOrderedTerms) {
     // `direction` is read only for a `≠`. An equality the factor does not divide leaves two crossed rows.
     fun rowsInto(rows: MutableList<ExactRationalInequality>, comparison: ExactComparison, direction: LinearOp?) {
         val bound = comparison.bound * scale
-        val disequality = comparison.op == LinearOp.NE
-        val op = if (disequality) requireNotNull(direction) { "integer disequality direction is missing" } else
-            comparison.op
-        val open = disequality || (comparison.strict && op != LinearOp.EQ)
+        val op = comparison.resolvedSide(direction)
+        val open = comparison.op == LinearOp.NE || (comparison.strict && op != LinearOp.EQ)
         if (op != LinearOp.GE) {
             rows += terms.row(bound.integerUpperBound(open), strict = false)
         }

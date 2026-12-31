@@ -31,9 +31,6 @@ fun ExecutionControl.withBoundedPolling(): ExecutionControl =
     if (this === ExecutionControl.Never) this else WorkerStopControl(unboundStopControl())
 
 @InternalKlauseApi
-fun ExecutionControl.ensureBoundedPolling(): ExecutionControl = if (stopPolling == null) withBoundedPolling() else this
-
-@InternalKlauseApi
 fun ExecutionControl.unboundStopControl(): ExecutionControl = if (this is WorkerStopControl) original else this
 
 private class WorkerStopControl(val original: ExecutionControl) : ExecutionControl(original) {

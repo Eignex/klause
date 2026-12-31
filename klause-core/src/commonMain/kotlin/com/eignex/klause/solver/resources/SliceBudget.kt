@@ -5,7 +5,6 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.ComparableTimeMark

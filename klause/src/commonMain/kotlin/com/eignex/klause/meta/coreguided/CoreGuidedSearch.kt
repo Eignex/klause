@@ -40,9 +40,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.lowerBoundDouble
-import com.eignex.klause.util.withLifetime
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

@@ -16,7 +16,6 @@ import com.eignex.klause.ir.add
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.exactRow
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.solution.Sample

@@ -26,7 +26,6 @@ import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.solver.source.resolveBtRecipes
 import com.eignex.klause.solver.source.resolveLocalSearchRecipes
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.asWorkScheduled
 
 /** Inputs for resolving a finite portfolio route into an execution or diagnostic plan. */
 internal class PortfolioPlanRequest(
@@ -145,7 +144,11 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
     val params = applyFixedBacktrackParams(
         base.copy(
             randomSeed = request.randomSeed ?: base.randomSeed,
-            cancellation = if (reproducible) request.cancellation.asWorkScheduled() else request.cancellation,
+            cancellation = if (reproducible) {
+                ExecutionControl.workScheduled(request.cancellation)
+            } else {
+                request.cancellation
+            },
             nodeBudget = request.nodeBudget,
             solveBudgetMillis = solveBudgetMillis,
             propagationCancelFloor = if (solveBudgetMillis != null) 0 else base.propagationCancelFloor,

@@ -51,7 +51,6 @@ import com.eignex.klause.stats.AlnsStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing

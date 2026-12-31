@@ -13,8 +13,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.lifetimeCancellation
-import com.eignex.klause.util.withLifetime
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 

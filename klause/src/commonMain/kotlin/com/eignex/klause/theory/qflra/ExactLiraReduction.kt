@@ -7,7 +7,6 @@ import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.exactColumnLower
 import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.ir.exactRow
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
 import com.eignex.klause.lp.LpTuning

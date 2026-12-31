@@ -45,7 +45,6 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.withPresolve
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeSource

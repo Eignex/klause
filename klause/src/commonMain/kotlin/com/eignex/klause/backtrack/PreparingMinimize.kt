@@ -17,7 +17,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.cleanupOnFailure
-import com.eignex.klause.util.lifetimeCancellation
 import kotlin.time.TimeSource
 
 @Suppress("TooGenericExceptionCaught") // cleanup must preserve arbitrary engine failures

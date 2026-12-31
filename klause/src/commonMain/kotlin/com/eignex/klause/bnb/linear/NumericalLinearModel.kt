@@ -23,7 +23,6 @@ import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.exactForm
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn

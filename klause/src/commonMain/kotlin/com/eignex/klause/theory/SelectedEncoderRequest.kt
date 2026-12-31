@@ -4,7 +4,6 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf

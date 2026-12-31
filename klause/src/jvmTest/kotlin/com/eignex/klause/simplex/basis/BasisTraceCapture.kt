@@ -14,7 +14,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry

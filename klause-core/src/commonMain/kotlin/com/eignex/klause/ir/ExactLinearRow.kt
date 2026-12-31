@@ -1,6 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.columnOrder
 import com.eignex.klause.util.mergeColumns
 import com.eignex.klause.util.sortedRowTerms
@@ -50,6 +51,33 @@ class ExactComparison(
     // Reading the side of a `≠` off a satisfying point keeps the row implied by the model rather than
     // strengthening it.
     fun directionAt(values: ExactColumnValues): LinearOp = if (activityAt(values) < bound) LinearOp.LE else LinearOp.GE
+
+    fun rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
+        rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
+
+    // Disequalities choose one side. Discrete activity advances by one, continuous activity excludes the endpoint.
+    fun rowsInto(
+        rows: MutableList<ExactRationalInequality>,
+        direction: LinearOp? = null,
+        retainConstant: Boolean = false,
+    ) {
+        if (ordered.isEmpty() && !retainConstant) {
+            if (!op.holds(-bound.signum(), strict)) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
+            return
+        }
+        val side = resolvedSide(direction)
+        val open = if (op == LinearOp.NE) hasReals else strict && op != LinearOp.EQ
+        fun endpoint(value: BigFraction) = if (op == LinearOp.NE && !hasReals) value - BigFraction.ONE else value
+        if (side != LinearOp.GE) rows += ordered.row(endpoint(bound), open)
+        if (side != LinearOp.LE) rows += ordered.negatedRow(endpoint(bound.negated()), open)
+    }
+
+    internal fun resolvedSide(direction: LinearOp?): LinearOp {
+        if (op != LinearOp.NE) return op
+        return requireNotNull(direction).also {
+            check(it == LinearOp.LE || it == LinearOp.GE) { "disequality requires an inequality direction" }
+        }
+    }
 
     // Integral terms take no value between a strict integer bound and its neighbour, so an LP over the tightened row
     // cannot rest on an endpoint the strict row excludes.

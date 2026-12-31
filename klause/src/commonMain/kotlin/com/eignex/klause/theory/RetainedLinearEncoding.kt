@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ensureBoundedPolling
 
 internal class RetainedLinearEncoding(
     private val mapping: RetainedFactors,

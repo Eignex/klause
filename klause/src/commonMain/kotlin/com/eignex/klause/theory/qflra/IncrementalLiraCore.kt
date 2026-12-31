@@ -13,7 +13,6 @@ import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.ir.exactRow
 import com.eignex.klause.ir.integerLowerBound
 import com.eignex.klause.ir.integerUpperBound
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget

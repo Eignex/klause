@@ -2,7 +2,6 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ensureBoundedPolling
 
 @InternalKlauseApi
 class RetainedFactors private constructor(

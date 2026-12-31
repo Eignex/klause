@@ -5,7 +5,6 @@ import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.lifetimeCancellation
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

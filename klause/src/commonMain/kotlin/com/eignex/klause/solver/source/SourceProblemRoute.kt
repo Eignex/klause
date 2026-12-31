@@ -38,7 +38,6 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
-import com.eignex.klause.util.withPreparationStop
 
 // What setup selected for a source. The route executors dispatch on it; callers outside the module read only the
 // reporting properties of `PreparedSourceInvocation`.

@@ -27,7 +27,6 @@ import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.plan.withAliases
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 

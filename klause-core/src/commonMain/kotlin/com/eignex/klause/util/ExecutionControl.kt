@@ -130,6 +130,48 @@ open class ExecutionControl(
         return this or other
     }
 
+    private val lifetimeScope: ScopedCancellation? get() = unboundStopControl() as? ScopedCancellation
+
+    @InternalKlauseApi
+    fun lifetimeCancellation(): ExecutionControl = lifetimeScope?.lifetime ?: Never
+
+    @InternalKlauseApi
+    fun forInvocation(invocation: ExecutionControl): ExecutionControl {
+        val scope = lifetimeScope ?: return invocation
+        val owner = if (invocation.accounting != null) invocation else scope.owner
+        return ScopedCancellation(invocation, scope.lifetime, owner)
+    }
+
+    @InternalKlauseApi
+    fun withLifetime(lifetime: ExecutionControl): ExecutionControl {
+        val scope = lifetimeScope
+        val invocation = scope?.invocation ?: this
+        val owner = if (accounting != null) scope?.owner ?: this else lifetime
+        val retained = (scope?.lifetime ?: Never).withAccounting(owner) or lifetime
+        return ScopedCancellation(invocation, retained, owner)
+    }
+
+    @InternalKlauseApi
+    fun ensureBoundedPolling(): ExecutionControl = if (stopPolling == null) withBoundedPolling() else this
+
+    @InternalKlauseApi
+    fun encodingPreparationScope(): ExecutionControl =
+        if (this is EncodingPreparationCancellation) this else EncodingPreparationCancellation(this)
+
+    // Polling the parent before its scope can consume a transient stop without latching it.
+    @InternalKlauseApi
+    fun withPreparationStop(stop: ExecutionControl): ExecutionControl =
+        if (this === stop || (stop is EncodingPreparationCancellation && this === stop.containingStop)) stop
+        else this or stop
+
+    // Count direct charges alone, or include settlements from admitted arithmetic work.
+    @InternalKlauseApi
+    fun counting(record: (Long) -> Unit): ExecutionControl = CountingControl(this, record, includeAdmitted = false)
+
+    @InternalKlauseApi
+    fun countingAdmitted(record: (Long) -> Unit): ExecutionControl =
+        CountingControl(this, record, includeAdmitted = true)
+
     /** Require both stop conditions, retaining this execution's accounting owner. */
     infix fun and(other: ExecutionControl): ExecutionControl {
         val owner = this
@@ -177,7 +219,14 @@ open class ExecutionControl(
          * Execution driven by charged work, keeping [emergencyStop] as an emergency stop while hiding
          * its deadline from worker policy.
          */
-        fun workScheduled(emergencyStop: ExecutionControl = Never): ExecutionControl = emergencyStop.asWorkScheduled()
+        fun workScheduled(emergencyStop: ExecutionControl = Never): ExecutionControl {
+            if (emergencyStop.workScheduled && emergencyStop.deadline() == null) return emergencyStop
+            return object : ExecutionControl(emergencyStop) {
+                override val workScheduled = true
+                override fun deadline(): ComparableTimeMark? = null
+                override val phaseCeiling: PhaseCeiling? get() = null
+            }
+        }
     }
 }
 
@@ -334,4 +383,15 @@ private class MonotonicDeadlineExecutionControl(end: ComparableTimeMark, private
 private class GenericDeadlineExecutionControl(end: ComparableTimeMark, private val predicate: Cancellation) :
     DeadlineExecutionControl(end) {
     override fun isCancelled(): Boolean = predicate.isCancelled()
+}
+
+private class ScopedCancellation(
+    val invocation: ExecutionControl,
+    val lifetime: ExecutionControl,
+    val owner: ExecutionControl,
+) : ExecutionControl(owner) {
+    override val stopPolling get() = invocation.stopPolling ?: lifetime.stopPolling
+    override val workScheduled: Boolean get() = invocation.workScheduled || lifetime.workScheduled
+    override fun isCancelled(): Boolean = lifetime() || invocation()
+    override fun deadline(): ComparableTimeMark? = earlierDeadline(lifetime.deadline(), invocation.deadline())
 }
