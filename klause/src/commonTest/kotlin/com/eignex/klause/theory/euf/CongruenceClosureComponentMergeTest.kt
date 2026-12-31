@@ -280,7 +280,7 @@ class CongruenceClosureComponentMergeTest {
     }
 
     @Test
-    fun `merging into an empty disequality survivor across levels should preserve late disequalities on partial and full undo`() {
+    fun `empty survivor merges across levels should preserve late disequalities on partial and full undo`() {
         val cc = CongruenceClosureComponent()
         val a = cc.addConstant()
         val b = cc.addConstant()
