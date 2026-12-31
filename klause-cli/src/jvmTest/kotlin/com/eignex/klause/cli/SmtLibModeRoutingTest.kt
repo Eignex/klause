@@ -190,19 +190,21 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `a numerical run should not judge a real constant within the tolerance`() {
+    fun `a numerical run should not judge a real relation that its tolerance leaves open`() {
         val answers = mapOf(
             "(= (- x x) 0.00000001)" to null,
             "(or false (not (= (- x x) 0.0000005)))" to null,
             "(< (- x x) 0.00000095)" to null,
             "(distinct (- x x) 0.0000005)" to null,
             "(or false (distinct x (+ x 1.0) (+ x 0.0000005)))" to null,
+            "(= (to_real n) 0.00000001)" to null,
+            "(= (to_real n) 0.5)" to "unsat",
             "(< (- x x) 0.5)" to "sat",
             "(= (- x x) 0.5)" to "unsat",
         )
 
         for ((formula, answer) in answers) {
-            val script = "(declare-const x Real) (assert $formula) (check-sat)"
+            val script = "(declare-const x Real) (declare-const n Int) (assert $formula) (check-sat)"
             val replies = solveSource(".smt2", script, "--numerical").trim().lines()
 
             assertEquals(answer, replies.find { it == "sat" || it == "unsat" }, formula)
