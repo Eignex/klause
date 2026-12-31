@@ -130,12 +130,10 @@ class SearchTrail {
     // Returns the decision level of [literal] when assigned true, or -1 when false or unassigned.
     fun trueLiteralLevel(literal: Int): Int {
         val variable = literal ushr 1
-        if (variable < denseBoolLevelAndValue.size) {
-            val lv = denseBoolLevelAndValue[variable]
-            return if (lv >= 0 && ((lv xor literal) and 1) == 1) lv ushr 1 else -1
-        }
-        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
-        return if (packed >= 0L && ((packed.toInt() xor literal) and 1) == 1) packed.toInt() ushr 1 else -1
+        val lv = if (variable < denseBoolLevelAndValue.size) denseBoolLevelAndValue[variable]
+        else (sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L).toInt()
+        // The signed shift preserves the unassigned sentinel -1 for either polarity.
+        return if (((lv xor literal) and 1) == 1) lv shr 1 else -1
     }
 
     fun levelStamp(level: Int): Long = premiseLevelStamps[level]
