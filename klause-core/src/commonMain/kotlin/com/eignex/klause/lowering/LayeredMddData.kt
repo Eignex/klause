@@ -48,7 +48,7 @@ class LayeredMddBuilder(
         if (singleTerminal) counts[nLayers] = 1
         for (node in layers.indices) {
             val layer = layers[node]
-            if (layer in 0 until nLayers || layer == nLayers && !singleTerminal) local[node] = counts[layer]++
+            if (layer in 0 until nLayers || (layer == nLayers && !singleTerminal)) local[node] = counts[layer]++
         }
     }
 
