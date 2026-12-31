@@ -3,11 +3,9 @@ package com.eignex.klause.solver.validation
 // Every tuning constant of witness validation that is not a float margin, in one place so that each can be read
 // against the others. The float margins are in `ValidationMargins.kt`.
 
-// Visits between cancellation polls: of a source point check, of a recession check, and of finite-point
-// restriction/root checks.
+// Visits between cancellation polls: of a source point check and of a recession check.
 internal const val SOURCE_POINT_POLL_BATCH: Int = 64
 internal const val RECESSION_POLL_BATCH: Int = 64
-internal const val FINITE_POINT_POLL_STRIDE: Int = 2048
 
 // Widest dyadic exponent, in bits, evaluated by repeated square roots; wider or non-dyadic exponents fall back to
 // the rational-power function table.

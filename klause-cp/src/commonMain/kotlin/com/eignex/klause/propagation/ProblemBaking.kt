@@ -7,6 +7,7 @@ import com.eignex.klause.count.LeafCandidateCompleter
 import com.eignex.klause.count.countingWith
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -15,6 +16,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solver.resources.RootWorkMeter
 import com.eignex.klause.solver.resources.rootConstructionEntries
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -28,6 +30,31 @@ object CpRootBakeSupport : RootBakeSupport {
 
     override fun usesCustomPropagation(selection: PreparedFactorProjections): Boolean =
         selection.providers.propagation !== BuiltInPropagationProjectionProvider
+
+    override fun propagate(
+        problem: BakedProblem,
+        assumptions: Assumptions,
+        cancellation: ExecutionControl,
+    ): PropagationResult = problem.propagate(assumptions, cancellation)
+
+    override fun isPropagationFactor(factor: Factor): Boolean = factor is Propagator
+
+    override fun openPointChecker(
+        problem: Problem,
+        selection: PreparedFactorProjections?,
+        cancellation: ExecutionControl,
+        bake: Boolean,
+    ): FinitePointChecker {
+        val checked = when {
+            selection != null -> problem.bake(selection.forEngineView(problem), cancellation)
+            bake -> problem.bake(cancellation)
+            else -> problem
+        }
+        val inner = FinitePointCheck(checked)
+        return FinitePointChecker { candidate, control, assumptions ->
+            inner.check(candidate, control, assumptions)
+        }
+    }
 }
 
 @InternalKlauseApi

@@ -28,6 +28,7 @@ plugins {
 val publishedLibraryModules = listOf(
     ":klause-core",
     ":klause-cp",
+    ":klause-localsearch",
     ":klause-simplex",
     ":klause-simplex-exact",
     ":klause",
