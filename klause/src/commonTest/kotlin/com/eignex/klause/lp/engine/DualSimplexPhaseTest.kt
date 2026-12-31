@@ -535,6 +535,19 @@ class DualSimplexPhaseTest {
     }
 
     @Test
+    fun `bound flips that leave exactly the tolerance should still find an entering column`() {
+        val model = LpBuilder().apply {
+            val columns = IntArray(3) { addRealVar(0.0, 2.0000001, cost = -1.0) }
+            addRealRow(columns, DoubleArray(3) { 1.0 }, Relation.EQ, 2.0)
+        }.build(Sense.MINIMIZE)
+
+        val result = solveUnscaled(model)
+
+        assertTrue(result.optimal)
+        assertEquals(-2.0, result.objective, 1e-6)
+    }
+
+    @Test
     fun `cached fixed column presence should track bound adoptions and pops`() {
         val base = LpBuilder().apply {
             val cheap = addVar(0L, 10L, cost = 1L)
