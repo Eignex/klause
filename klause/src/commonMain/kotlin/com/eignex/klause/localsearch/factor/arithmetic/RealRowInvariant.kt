@@ -248,21 +248,22 @@ internal class FloatLinearInvariant private constructor(
     private fun isActive(state: LocalSearchState): Boolean =
         activatorVar < 0 || state.assignment.boolValue(activatorVar) == activeTruth
 
-    private fun boolStep(state: LocalSearchState, boolVar: Int, alreadyFlipped: Boolean): Pair<Double, Double> {
-        if (boolLits.isEmpty()) return 0.0 to 0.0
-        val cur = state.assignment.boolValue(boolVar)
-        val before = if (alreadyFlipped) !cur else cur
-        val after = !before
+    private inline fun <T> boolStep(
+        state: LocalSearchState,
+        boolVar: Int,
+        flipped: Boolean,
+        use: (Double, Double) -> T,
+    ): T {
+        if (boolLits.isEmpty()) return use(0.0, 0.0)
+        val before = state.assignment.boolValue(boolVar) != flipped
         var removed = 0.0
         var added = 0.0
         for (k in boolLits.indices) {
             val lit = boolLits[k]
             if (Lit.variable(lit) != boolVar) continue
-            val c = boolCoeffs[k]
-            if (Lit.evaluate(lit, before)) removed += c
-            if (Lit.evaluate(lit, after)) added += c
+            if (Lit.evaluate(lit, before)) removed += boolCoeffs[k] else added += boolCoeffs[k]
         }
-        return removed to added
+        return use(removed, added)
     }
 
     private fun loadCandidate(
@@ -410,23 +411,22 @@ internal class FloatLinearInvariant private constructor(
         commitStep(state, factorId, sumOf(state, factorId), c * oldValue, newTerm)
     }
 
-    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val (removed, added) = boolStep(state, boolVar, alreadyFlipped = false)
-        if (boolVar != activatorVar && removed == added) return 0
-        val nextActive = if (boolVar == activatorVar) !isActive(state) else isActive(state)
-        val acc = sumOf(state, factorId)
-        return if (removed == added) {
-            degree(acc.sum, nextActive, state) - state.factorDegree[factorId]
-        } else {
-            loadCandidate(state, acc, removed, added, flippedBool = boolVar)
-            degree(acc.candidate, nextActive, state) - state.factorDegree[factorId]
+    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
+        boolStep(state, boolVar, flipped = false) { removed, added ->
+            if (boolVar != activatorVar && removed == added) return 0
+            val nextActive = isActive(state) != (boolVar == activatorVar)
+            val acc = sumOf(state, factorId)
+            val next = if (removed == added) acc.sum else {
+                loadCandidate(state, acc, removed, added, flippedBool = boolVar)
+                acc.candidate
+            }
+            degree(next, nextActive, state) - state.factorDegree[factorId]
         }
-    }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
-        val (removed, added) = boolStep(state, boolVar, alreadyFlipped = true)
-        if (removed != added) commitStep(state, factorId, sumOf(state, factorId), removed, added)
-    }
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) =
+        boolStep(state, boolVar, flipped = true) { removed, added ->
+            if (removed != added) commitStep(state, factorId, sumOf(state, factorId), removed, added)
+        }
 
     private fun commitStep(
         state: LocalSearchState,
