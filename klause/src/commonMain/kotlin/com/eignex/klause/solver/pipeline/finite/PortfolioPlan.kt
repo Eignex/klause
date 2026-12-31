@@ -3,9 +3,11 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.portfolio.BacktrackCatalog
@@ -14,62 +16,14 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.spending
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.BtResolution
 import com.eignex.klause.solver.source.ExecutionOption
-import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.LsResolution
 import com.eignex.klause.solver.source.applyFixedBacktrackParams
 import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.solver.source.resolveBtRecipes
 import com.eignex.klause.solver.source.resolveLocalSearchRecipes
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.asWorkScheduled
-
-/** Inputs for resolving a finite portfolio route into an execution or diagnostic plan. */
-internal class PortfolioPlanRequest(
-    val engine: FiniteEngine,
-    /** Whether the model carries a minimization objective. */
-    val optimize: Boolean,
-    val cores: Int,
-    val executionOptions: ExecutionOptions,
-    val randomSeed: Long?,
-    /** Default arm-pool size when the parameters do not override it. */
-    val defaultArms: Int,
-    /** Ceiling applied to LP-enabled backtrack arms. */
-    val lpCeiling: LpConfig,
-    /** One invocation-wide backtrack node allowance, if selected. */
-    val nodeBudget: NodeBudget?,
-    val annotationArm: BacktrackParams?,
-    /** Source tolerance semantics for every arm's continuous completion; see [BacktrackParams.toleranceCheck]. */
-    val toleranceCheck: ((Sample) -> Boolean)? = null,
-) {
-    constructor(
-        engine: FiniteEngine,
-        optimize: Boolean,
-        cores: Int,
-        engineParams: List<String>,
-        randomSeed: Long?,
-        defaultArms: Int,
-        lpCeiling: LpConfig,
-        nodeBudget: NodeBudget?,
-        annotationArm: BacktrackParams?,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
-    ) : this(
-        engine = engine,
-        optimize = optimize,
-        cores = cores,
-        executionOptions = ExecutionOptions.parse(engineParams),
-        randomSeed = randomSeed,
-        defaultArms = defaultArms,
-        lpCeiling = lpCeiling,
-        nodeBudget = nodeBudget,
-        annotationArm = annotationArm,
-        toleranceCheck = toleranceCheck,
-    )
-}
 
 /** A resolved finite portfolio route, before a problem is materialized into workers. */
 internal sealed class PortfolioPlan {
@@ -92,39 +46,25 @@ internal sealed class PortfolioPlan {
     ) : PortfolioPlan()
 }
 
-/** Inputs for resolving the single fixed backtrack route into solver parameters. */
-internal class FixedBacktrackPlanRequest(
-    val annotatedParams: BacktrackParams?,
-    val executionOptions: ExecutionOptions,
-    val randomSeed: Long?,
-    val cancellation: ExecutionControl,
-    /** One invocation-wide backtrack node allowance, if selected. */
-    val nodeBudget: NodeBudget?,
-    /** Advisory wall-clock budget for LP subcomponents. */
-    val solveBudgetMillis: Long?,
-    val lpConfig: LpConfig,
-    val onEvent: ((SearchEvent) -> Unit)?,
-    val costAwarePropagation: Boolean = false,
-) {
-    constructor(
-        annotatedParams: BacktrackParams?,
-        engineParams: List<String>,
-        randomSeed: Long?,
-        cancellation: ExecutionControl,
-        nodeBudget: NodeBudget?,
-        solveBudgetMillis: Long?,
-        lpConfig: LpConfig,
-        onEvent: ((SearchEvent) -> Unit)?,
-    ) : this(
-        annotatedParams = annotatedParams,
-        executionOptions = ExecutionOptions.parse(engineParams),
-        randomSeed = randomSeed,
-        cancellation = cancellation,
-        nodeBudget = nodeBudget,
-        solveBudgetMillis = solveBudgetMillis,
-        lpConfig = lpConfig,
-        onEvent = onEvent,
-    )
+// This route promises the annotation's own branching and value order, so it drops the guidance,
+// phase saving, and restarts that portfolio arms add.
+private fun FiniteExecutionRequest.fixedAnnotation(): BacktrackParams? =
+    searchHints?.copy(solutionGuided = false)
+        ?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
+        ?.copy(lubyRestartBase = null, phaseSaving = false)
+
+private fun Problem.fixedCumulativeScheduling(): Boolean {
+    if (numRealVars != 0) return false
+    var found = false
+    for (factor in factors) {
+        if (factor is Diffn) return false
+        if (factor !is Cumulative) continue
+        if (factor.presents.isNotEmpty() || factor.durationVars.isNotEmpty() ||
+            factor.resourceVars.isNotEmpty() || factor.capacityVar >= 0
+        ) return false
+        found = true
+    }
+    return found
 }
 
 /** Resolved parameters for the annotation-following finite backtrack route. */
@@ -135,8 +75,9 @@ internal class FixedBacktrackPlan(
 )
 
 /** Resolve fixed-route policy without constructing a problem-specific solver or rendering frontend output. */
-internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanRequest): FixedBacktrackPlan {
-    val annotation = request.annotatedParams
+internal fun FinitePipeline.planFixedBacktrack(request: FiniteExecutionRequest): FixedBacktrackPlan {
+    val annotation = request.fixedAnnotation()
+    val costAware = request.optimize && request.problem.fixedCumulativeScheduling()
     val base = annotation ?: BacktrackPresets.conflictDriven()
     val engineParams = request.executionOptions.reader()
     val dryRun = engineParams[ExecutionOption.dryRunSolver] ?: false
@@ -150,7 +91,7 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
             solveBudgetMillis = solveBudgetMillis,
             propagationCancelFloor = if (solveBudgetMillis != null) 0 else base.propagationCancelFloor,
             onEvent = request.onEvent,
-            costAwarePropagation = request.costAwarePropagation,
+            costAwarePropagation = costAware,
         ).withLp(lpConfig = request.lpConfig),
         engineParams,
         tuning = request.executionOptions.tuning.backtrack,
@@ -166,7 +107,8 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
 }
 
 /** Resolve portfolio policy without constructing a problem-specific engine or rendering frontend output. */
-internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): PortfolioPlan {
+internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): PortfolioPlan {
+    val annotation = request.searchHints?.toBacktrackParams(request.problem.numBoolVars, request.problem.numIntVars)
     val mix = portfolioMix(request.engine)
     val params = request.executionOptions.reader()
     val lsResolution = if (mix != EngineMix.BACKTRACK) resolveLocalSearchRecipes(params) else LsResolution(null, false)
@@ -180,9 +122,10 @@ internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): Portfo
     }
     if (mix == EngineMix.BACKTRACK && params[ExecutionOption.dryRunSolver] == true) {
         // The listing renders each arm as it would be built: the pinned or curated recipes, edited and budgeted.
-        val rebuilt = bt.edit != null || request.nodeBudget != null
+        val budget = request.nodeBudget
+        val rebuilt = bt.edit != null || budget != null
         val listed = bt.pool ?: if (rebuilt) BacktrackCatalog.factories(kind) else null
-        val pool = listed?.map { factory -> { factory().editing(bt.edit).spending(request.nodeBudget) } }
+        val pool = listed?.map { factory -> { factory().editing(bt.edit).spending(budget) } }
         return PortfolioPlan.BacktrackDryRun(pool, kind)
     }
 
@@ -194,12 +137,12 @@ internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): Portfo
             kind = kind,
             defaultEngine = mix,
             defaultArms = request.defaultArms,
-            lpCeiling = request.lpCeiling,
+            lpCeiling = request.lpConfig,
             lsPool = lsResolution.pool,
             btPool = bt.pool,
             btEdit = bt.edit,
             nodeBudget = request.nodeBudget,
-            annotationArm = request.annotationArm?.copy(nodeBudget = request.nodeBudget),
+            annotationArm = annotation?.copy(nodeBudget = request.nodeBudget),
             portfolioTuning = request.executionOptions.tuning.portfolio,
         ).copy(toleranceCheck = request.toleranceCheck),
     )
