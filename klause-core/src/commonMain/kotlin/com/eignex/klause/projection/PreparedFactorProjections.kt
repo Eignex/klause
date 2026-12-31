@@ -295,12 +295,3 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
         }
     }
 }
-
-@InternalKlauseApi
-interface FactorProjectionOwner {
-    val factorProjections: PreparedFactorProjections?
-}
-
-@InternalKlauseApi
-fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
-    (this as? FactorProjectionOwner)?.factorProjections

@@ -67,9 +67,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
 ): Boolean {
     val tolerance = RationalTolerance.of(semantics.effective.feasibilityTolerance)
     val zeroSlack = tolerance.absolute
-    fun stopped(): Boolean {
-        return stop.stoppedAfter()
-    }
+    fun stopped(): Boolean = stop.stoppedAfter()
     val ray = RayCheck(base, direction, tolerance, ::stopped)
     return extensions.all { extension ->
         if (stopped()) return false

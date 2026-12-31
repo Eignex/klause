@@ -20,14 +20,14 @@ import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWork
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encoder
 import com.eignex.klause.util.ExactRealFunction
+import org.junit.BeforeClass
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.junit.BeforeClass
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 
 @RunWith(Parameterized::class)
 class PreparedFactorSupportTest(

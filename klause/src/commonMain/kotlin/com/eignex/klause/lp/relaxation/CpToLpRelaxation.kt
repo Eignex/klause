@@ -49,7 +49,7 @@ import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE

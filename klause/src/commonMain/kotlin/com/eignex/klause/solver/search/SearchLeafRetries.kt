@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.search
 
-
 internal class SearchLeafRetries(
     private val session: SearchSession,
     private val root: () -> Int,

@@ -93,6 +93,10 @@ open class Problem @InternalKlauseApi constructor(
     @InternalKlauseApi
     open val isBakedFiniteProjection: Boolean get() = false
 
+    // Retains the public getter override on baked models. Solver code reads the typed selection directly.
+    @InternalKlauseApi
+    open val attachedProjections: Any? get() = null
+
     @InternalKlauseApi
     fun finiteIntDomain(v: Int): IntDomain = declaredIntDomains.finiteDomain(v).withStorage(settings.storage)
 

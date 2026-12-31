@@ -1665,10 +1665,9 @@ private class FiniteProbeLifter private constructor(
                 if (!implications.liftBinary(v, pCol, branchVal, oCol, zVal)) return false
             }
         }
-        fun lift(y: Int, newMin: Long?, newMax: Long?): Boolean {
-            return !control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT) &&
+        fun lift(y: Int, newMin: Long?, newMax: Long?): Boolean =
+            !control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT) &&
                 liftIntBounds(v, branchVal, y, newMin, newMax, domains[y], implied, matrix)
-        }
         for (i in implied.intKeys.indices) {
             val value = implied.intValues[i]
             if (!lift(implied.intKeys[i], value, value)) return false

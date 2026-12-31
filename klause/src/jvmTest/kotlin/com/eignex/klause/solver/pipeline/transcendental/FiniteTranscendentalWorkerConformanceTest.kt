@@ -23,12 +23,12 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 @RunWith(Parameterized::class)
 class FiniteTranscendentalWorkerConformanceTest(

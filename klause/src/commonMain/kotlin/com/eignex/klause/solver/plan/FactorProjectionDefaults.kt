@@ -13,11 +13,11 @@ import com.eignex.klause.lp.relaxationRoleBinding
 import com.eignex.klause.projection.FactorExecutionCapabilities
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionRole
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.propagationRoleBinding
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProjectionRole
