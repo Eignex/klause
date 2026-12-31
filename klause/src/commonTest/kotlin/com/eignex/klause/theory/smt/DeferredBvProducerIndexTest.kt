@@ -2,6 +2,8 @@ package com.eignex.klause.theory.smt
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DeferredBvProducerIndexTest {
 
@@ -26,6 +28,7 @@ class DeferredBvProducerIndexTest {
         assertEquals(-1, index.entryOf(0))
         assertEquals(-1, index.entryOf(18))
         assertEquals(-1, index.entryOf(182))
+        assertFalse(index.hasOverwrites)
         for (e in entries.indices) {
             val result = entries[e]
             for (bit in result.indices) {
@@ -110,7 +113,9 @@ class DeferredBvProducerIndexTest {
         val origBase = DeferredBvProducerIndex.contiguousBaseVar(original)
         val replBase = DeferredBvProducerIndex.contiguousBaseVar(replacement)
         index.record(0, original, origBase)
+        assertFalse(index.hasOverwrites)
         index.record(1, replacement, replBase)
+        assertTrue(index.hasOverwrites)
 
         assertEquals(0, index.entryOf(65))
         assertEquals(1, index.bitOf(0, origBase, 65))

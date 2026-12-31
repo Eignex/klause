@@ -774,13 +774,21 @@ internal class IncrementalBitVectorOpComponent(
         bits: IntArray,
     ) {
         val gen = checkGeneration
+        val canCacheRun = !producerIndex.hasOverwrites
+        var lastBase = 0
+        var lastLast = -1
         for (lit in bits) {
             if (trailLiteralTruth(context, dense, lit) >= 0) continue
-            val pIdx = producerIndex.entryOf(lit ushr 1)
-            if (pIdx >= 0) {
-                val p = entries[pIdx]
-                if (!p.blasted && p.evalStamp != gen) evalStack.add(pIdx)
+            val v = lit ushr 1
+            if (v in lastBase..lastLast) continue
+            val pIdx = producerIndex.entryOf(v)
+            if (pIdx < 0) continue
+            val p = entries[pIdx]
+            if (canCacheRun && p.resultBaseVar >= 0) {
+                lastBase = p.resultBaseVar
+                lastLast = lastBase + p.result.size - 1
             }
+            if (!p.blasted && p.evalStamp != gen) evalStack.add(pIdx)
         }
     }
 
@@ -926,13 +934,20 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun unassignedLeafTruth(lit: Int): Boolean {
         val variable = lit ushr 1
+        return unassignedBitTruth(lit, variable, evaluatedProducerOf(variable, checkGeneration))
+    }
+
+    private fun evaluatedProducerOf(variable: Int, gen: Int): LazyOpEntry? {
         val pIdx = producerIndex.entryOf(variable)
-        if (pIdx >= 0) {
-            val producer = entries[pIdx]
-            if (producer.evalStamp == checkGeneration) {
-                val bit = producerIndex.bitOf(pIdx, producer.resultBaseVar, variable)
-                return producer.cachedBit(bit) == Lit.isPositive(lit)
-            }
+        if (pIdx < 0) return null
+        val producer = entries[pIdx]
+        return if (producer.evalStamp == gen) producer else null
+    }
+
+    private fun unassignedBitTruth(lit: Int, variable: Int, producer: LazyOpEntry?): Boolean {
+        if (producer != null) {
+            val bit = producerIndex.bitOf(producer.index, producer.resultBaseVar, variable)
+            return producer.cachedBit(bit) == Lit.isPositive(lit)
         }
         val value = unassignedBoolValue?.invoke(variable) ?: false
         return value == Lit.isPositive(lit)
@@ -961,16 +976,43 @@ internal class IncrementalBitVectorOpComponent(
         start: Int,
         width: Int,
     ): Long {
+        if (dense == null) return packWordLeafSlow(context, bits, start, width)
         var word = 0L
-        if (dense != null) {
-            for (i in 0 until width) {
-                val lit = bits[start + i]
-                val truth = denseLiteralTruth(dense, lit)
-                val bit = if (truth >= 0) truth != 0 else unassignedLeafTruth(lit)
-                if (bit) word = word or (1L shl i)
+        val gen = checkGeneration
+        val canCacheRun = !producerIndex.hasOverwrites
+        var lastProducer: LazyOpEntry? = null
+        var lastBase = 0
+        var lastLast = -1
+        for (i in 0 until width) {
+            val lit = bits[start + i]
+            val truth = denseLiteralTruth(dense, lit)
+            val v = lit ushr 1
+            val cached = lastProducer
+            val bit = when {
+                truth >= 0 -> truth != 0
+                cached != null && v in lastBase..lastLast -> cached.cachedBit(v - lastBase) == Lit.isPositive(lit)
+                else -> {
+                    val producer = evaluatedProducerOf(v, gen)
+                    if (producer != null && canCacheRun && producer.resultBaseVar >= 0) {
+                        lastProducer = producer
+                        lastBase = producer.resultBaseVar
+                        lastLast = lastBase + producer.result.size - 1
+                    }
+                    unassignedBitTruth(lit, v, producer)
+                }
             }
-            return word
+            if (bit) word = word or (1L shl i)
         }
+        return word
+    }
+
+    private fun packWordLeafSlow(
+        context: SearchContext,
+        bits: IntArray,
+        start: Int,
+        width: Int,
+    ): Long {
+        var word = 0L
         for (i in 0 until width) {
             if (leafTruth(context, null, bits[start + i])) word = word or (1L shl i)
         }
