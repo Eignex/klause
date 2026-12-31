@@ -33,7 +33,8 @@ internal class SmtDistinct(
             return
         }
         if (recorder != null && recordedDatatypes.nodeOrNull(args[0]) != null) return assertRecordedDistinct(args)
-        if (recorder != null && args.all { termAffine[it.id] != null }) {
+        if (statesNumbers(args)) {
+            checkNotNull(recorder)
             val columns = plainColumns(args)
             if (columns != null) {
                 if (columns.distinct().size < columns.size) session.refuteRoot() else recorder.distinct(columns)
@@ -63,12 +64,17 @@ internal class SmtDistinct(
         if (neverDistinct(args)) return session.boolConst(false)
         if (args.size == 2) return session.not(session.eq(args[0], args[1]))
         val rec = recorder
-        if (rec != null && recordedDatatypes.nodeOrNull(args[0]) == null && args.all { termAffine[it.id] != null }) {
+        if (rec != null && recordedDatatypes.nodeOrNull(args[0]) == null && statesNumbers(args)) {
             val operands = affineDistinctOperandsOrNull(args) ?: return session.boolConst(false)
             return session.boolTerm(rec.reifiedAffineDistinct(operands))
         }
         return if (sort is SmtTermSort.BitVector) bitVectorDistinct(args, sort.width) else pairwiseDistinct(args)
     }
+
+    // Whether one constraint can state that [args] differ. Under a tolerance reals differ by a margin that only the
+    // rows of each pair hold.
+    private fun statesNumbers(args: List<SmtTerm>): Boolean = recorder != null &&
+        !(args[0].sort == SmtTermSort.Real && session.relaxesReals) && args.all { termAffine[it.id] != null }
 
     private fun pairwiseDistinct(args: List<SmtTerm>): SmtTerm {
         val pairs = ArrayList<SmtTerm>()
