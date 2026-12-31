@@ -2,14 +2,9 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.Cut
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.scopedRow
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
@@ -79,13 +74,7 @@ class BnbCutRoundsTest {
             basis = null,
             iterations = 2,
         )
-        val cutRow = LpScopedRow(
-            id = 100L,
-            terms = listOf(0 to ExactLpNumber.of(1L), 1 to ExactLpNumber.of(1L)),
-            rhs = ExactLpNumber.of(1L),
-            logical = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
-            metadata = ExactLpRow(global = false),
-        )
+        val cutRow = scopedRow(id = 100L, 0 to 1L, 1 to 1L, rhs = 1L)
         BnbNodeLpDriver.open(model, LpSolveContext.finite(true), ExecutionControl.Never).use { driver ->
             val rounds = BnbNodeCutRounds(driver, sink, initial, minPrimalSize = 4, numericalMode = true)
             val improved = BnbNodeLpResult.Optimal(
