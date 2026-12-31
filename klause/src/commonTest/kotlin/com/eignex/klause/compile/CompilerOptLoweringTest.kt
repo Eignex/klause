@@ -118,25 +118,30 @@ class CompilerOptLoweringTest {
         assertEquals(0.0, compiled.decode(s.f, firstFeasible(compiled)))
     }
 
-    @Test
-    fun `the float pin should reject a non-default real value only when enabled`() {
-        val s = object : VariableSchema() {
+    private fun solveAbsentFloatWithNonDefaultValue(pinAbsentOptionalValues: Boolean): SolveResult {
+        val compiled = object : VariableSchema() {
             val f by optFloatVar(min = -1.0, max = 1.0)
             init {
                 constraint(Not(f.present.toExpr()))
             }
-        }
-        for (pin in listOf(false, true)) {
-            val compiled = s.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = pin))
-            val restricted = compiled.problem.withFactors(
-                compiled.problem.factors + Linear(
-                    intArrayOf(), doubleArrayOf(), intArrayOf(compiled.realVarIdByName.getValue("f")),
-                    doubleArrayOf(1.0), LinearOp.EQ, 0.5,
-                ),
-            )
-            val result = BacktrackSolver.withLp(restricted.bake()).solve(BacktrackParams(randomSeed = 0L))
-            if (pin) assertIs<SolveResult.Unsat>(result) else assertIs<SolveResult.Sat>(result)
-        }
+        }.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = pinAbsentOptionalValues))
+        val restricted = compiled.problem.withFactors(
+            compiled.problem.factors + Linear(
+                intArrayOf(), doubleArrayOf(), intArrayOf(compiled.realVarIdByName.getValue("f")),
+                doubleArrayOf(1.0), LinearOp.EQ, 0.5,
+            ),
+        )
+        return BacktrackSolver.withLp(restricted.bake()).solve(BacktrackParams(randomSeed = 0L))
+    }
+
+    @Test
+    fun `the float pin should accept a non-default real value when disabled`() {
+        assertIs<SolveResult.Sat>(solveAbsentFloatWithNonDefaultValue(pinAbsentOptionalValues = false))
+    }
+
+    @Test
+    fun `the float pin should reject a non-default real value when enabled`() {
+        assertIs<SolveResult.Unsat>(solveAbsentFloatWithNonDefaultValue(pinAbsentOptionalValues = true))
     }
 
     @Test
@@ -320,24 +325,29 @@ class CompilerOptLoweringTest {
         )
     }
 
-    @Test
-    fun `tight presolve budget should keep reified global intact rather than dropping equivalence clauses`() {
+    private fun assertReifiedCumulativePresolveBudget(budget: Long, expectedReified: Int) {
         val problem = intProblem(
             arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
             Reified(0, Cumulative(intArrayOf(0, 1, 2), longArrayOf(2L, 2L, 2L), longArrayOf(2L, 2L, 2L), 3L)),
             numBoolVars = 1,
         )
         val overloaded = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
-        for ((budget, expectedReified) in listOf(150L to 1, 50_000L to 0)) {
-            val res = PresolvePipeline.run(
-                problem, null, PresolveConfig.parse("off,+structural"),
-                solutionSetSensitive = true, presolveBudget = PresolveBudget(budget),
-            )
-            assertEquals(expectedReified, res.problem.factors.filterIsInstance<Reified>().size)
-            assertIs<SolveResult.Unsat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to true)))
-            assertIs<SolveResult.Sat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to false)))
-        }
+        val res = PresolvePipeline.run(
+            problem, null, PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true, presolveBudget = PresolveBudget(budget),
+        )
+        assertEquals(expectedReified, res.problem.factors.filterIsInstance<Reified>().size)
+        assertIs<SolveResult.Unsat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to true)))
+        assertIs<SolveResult.Sat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to false)))
     }
+
+    @Test
+    fun `tight presolve budget should keep reified global intact rather than dropping equivalence clauses`() =
+        assertReifiedCumulativePresolveBudget(budget = 150L, expectedReified = 1)
+
+    @Test
+    fun `ample presolve budget should expand reified global while preserving equivalence`() =
+        assertReifiedCumulativePresolveBudget(budget = 50_000L, expectedReified = 0)
 
     @Test
     fun `pinned true reified cumulative with overflowing integrated overage should preserve overload scoring`() {
