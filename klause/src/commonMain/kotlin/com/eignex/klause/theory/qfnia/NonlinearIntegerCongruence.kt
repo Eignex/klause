@@ -49,7 +49,7 @@ private class IntRangeConstraint(
 private class ModTerm(val vars: IntArray, val exps: IntArray, val coeff: Int)
 
 private class ModConstraint(
-    val terms: List<ModTerm>,
+    val terms: Array<ModTerm>,
     val allowedMask: Long,
     val activeVars: IntArray,
     val soleUnivariateVars: IntArray,
@@ -411,7 +411,7 @@ private fun prepareModSystem(
             }
         }
         return ModConstraint(
-            terms = modTerms,
+            terms = modTerms.toTypedArray(),
             allowedMask = allowedMask,
             activeVars = eqVars.toIntArray(),
             soleUnivariateVars = soleVars.toIntArray(),
