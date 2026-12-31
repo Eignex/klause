@@ -449,111 +449,20 @@ internal class DifferenceEngine private constructor(
         return true
     }
 
-    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private fun resumeActiveStrongComponents(tarjan: StrongComponentScratch, stop: ExecutionControl): Boolean {
-        if (tarjan.activeTotal != numNodes) tarjan.reset(numNodes)
-        val index = tarjan.index
-        val lowlink = tarjan.lowlink
-        val tarjanStack = tarjan.tarjanStack
-        val callStack = tarjan.callStack
-        val iterStack = tarjan.iterStack
         val accounting = stop.accounting
-        var start = tarjan.start
-        var depth = tarjan.depth
-        var stackTop = tarjan.stackTop
-        var nextIndex = tarjan.nextIndex
-        var nextScc = tarjan.nextScc
-        var memberCount = tarjan.memberCount
-        var entered = -1
-        var budget = stop.unmeteredSteps()
-        var budgetStart = budget
-        while (true) {
-            if (depth < 0) {
-                while (start < numNodes && index[start] != -1) start++
-                if (start >= numNodes) {
-                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
-                    tarjan.clear()
-                    return true
-                }
-                if (budget > 0) {
-                    budget--
-                } else {
-                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
-                    if (stop()) {
-                        tarjan.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
-                        return false
-                    }
-                    budget = stop.unmeteredSteps()
-                    budgetStart = budget
-                }
-                accounting?.charge(1)
-                entered = start
-                start++
-            }
-            while (true) {
-                if (entered >= 0) {
-                    depth++
-                    callStack[depth] = entered
-                    iterStack[depth] = activeHead[entered]
-                    index[entered] = nextIndex
-                    lowlink[entered] = nextIndex
-                    nextIndex++
-                    tarjanStack[stackTop++] = entered
-                    entered = -1
-                }
-                val v = callStack[depth]
-                var cursor = iterStack[depth]
-                var low = lowlink[v]
-                while (cursor >= 0) {
-                    if (budget > 0) {
-                        budget--
-                    } else {
-                        if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
-                        if (stop()) {
-                            lowlink[v] = low
-                            iterStack[depth] = cursor
-                            tarjan.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
-                            return false
-                        }
-                        budget = stop.unmeteredSteps()
-                        budgetStart = budget
-                    }
-                    accounting?.charge(1)
-                    val edge = cursor
-                    cursor = activeNext[edge]
-                    val w = target[edge]
-                    val wIdx = index[w]
-                    if (wIdx >= low) continue
-                    if (!lane.isTight(edge, v, w, accounting)) continue
-                    if (wIdx == -1) {
-                        entered = w
-                        break
-                    }
-                    low = wIdx
-                }
-                lowlink[v] = low
-                if (entered >= 0) {
-                    iterStack[depth] = cursor
-                } else {
-                    if (low == index[v]) {
-                        val sccStartPos = memberCount
-                        while (true) {
-                            val member = tarjanStack[--stackTop]
-                            index[member] = index.size
-                            sccId[member] = nextScc
-                            sccNodes[memberCount++] = member
-                            if (member == v) break
-                        }
-                        sccStart[nextScc] = sccStartPos
-                        sccEnd[nextScc] = memberCount
-                        nextScc++
-                    }
-                    depth--
-                    if (depth < 0) break
-                    val parent = callStack[depth]
-                    if (low < lowlink[parent]) lowlink[parent] = low
-                }
-            }
+        return tarjan.resumeDifferenceComponents(
+            numNodes, activeHead, activeNext, stop,
+            target = { node, edge ->
+                val head = target[edge]
+                val relevant = tarjan.index[head] < tarjan.lowlink[node]
+                if (relevant && lane.isTight(edge, node, head, accounting)) head else -1
+            },
+        ) { member, root, order, first ->
+            if (first) sccStart[order] = tarjan.memberCount
+            sccId[member] = order
+            tarjan.appendMember(sccNodes, member)
+            if (member == root) sccEnd[order] = tarjan.memberCount
         }
     }
 
