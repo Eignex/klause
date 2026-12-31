@@ -3,12 +3,10 @@ package com.eignex.klause.engine
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
+import com.eignex.klause.count.Counting
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.scopedApproximateCount
-import com.eignex.klause.count.scopedCount
-import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -268,20 +266,20 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun approximateCount(config: ApproxCountConfig): Count {
         ensureAvailable()
         return if (stack.isEmpty()) solver.approximateCount(config)
-        else approximateCountScoped(mergedStack(), config)
+        else counting.approximate(config, mergedStack())
     }
 
-    override fun exactCount(config: ExactCountConfig): Sequence<Count> {
+    override fun exactCount(config: ExactCountConfig): Sequence<Count> = guarded(exactCountSequence(config))
+
+    private fun exactCountSequence(config: ExactCountConfig): Sequence<Count> {
         ensureAvailable()
-        val sequence = if (stack.isEmpty()) solver.exactCount(config)
-        else exactCountScoped(mergedStack(), config)
-        return guarded(sequence)
+        return if (stack.isEmpty()) solver.exactCount(config) else counting.exact(config, mergedStack())
     }
 
     override fun count(config: CountConfig): Count {
         ensureAvailable()
         return if (stack.isEmpty()) solver.count(config)
-        else countScoped(mergedStack(), config)
+        else counting.count(config, mergedStack())
     }
 
     override fun minimize(objective: Objective, params: P): MinimizeResult =
@@ -305,23 +303,14 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         return own(openQualitySamplesScoped(config, scoped)) { it.withSourceSemantics(solver.problem.semantics) }
     }
 
-    override fun openExactCount(config: ExactCountConfig): SearchStream<Count> {
-        ensureAvailable()
-        val sequence = if (stack.isEmpty()) solver.exactCount(config)
-        else exactCountScoped(mergedStack(), config)
-        return own(sequence.asSearchStream())
-    }
+    override fun openExactCount(config: ExactCountConfig): SearchStream<Count> =
+        own(exactCountSequence(config).asSearchStream())
 
     override fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
         own(openImprovementsScoped(objective, applyStack(params))) { it.withSourceSemantics(solver.problem.semantics) }
 
     internal open fun solveScoped(params: P): SolveResult = solver.solve(params)
-    internal open fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
-        solver.problem.scopedApproximateCount(assumptions, config)
-    internal open fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
-        solver.problem.scopedExactCount(assumptions, config)
-    internal open fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
-        solver.problem.scopedCount(assumptions, config)
+    internal open val counting: Counting get() = Counting(solver.problem)
     internal open fun resumableSolveScoped(params: P): ResumableSolve? =
         (solver as? ResumableSolver<P>)?.resumableSolve(params)
     internal open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =

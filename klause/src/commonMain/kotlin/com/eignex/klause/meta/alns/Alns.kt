@@ -6,11 +6,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
+import com.eignex.klause.count.Counting
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.scopedApproximateCountWithCompleter
-import com.eignex.klause.count.scopedCountWithCompleter
-import com.eignex.klause.count.scopedExactCountWithCompleter
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
@@ -145,18 +143,8 @@ internal class Alns(
     override fun exactCount(config: ExactCountConfig): Sequence<Count> = inner.exactCount(config)
     override fun count(config: CountConfig): Count = inner.count(config)
 
-    override fun session(): Session<LocalSearchParams> {
-        val completer = (inner as? LocalSearchSolver)?.countingCompleter
-        return object : StatelessSession<LocalSearchParams>(this) {
-            override fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
-                solver.problem.scopedApproximateCountWithCompleter(assumptions, config, completer)
-
-            override fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
-                solver.problem.scopedExactCountWithCompleter(assumptions, config, completer)
-
-            override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
-                solver.problem.scopedCountWithCompleter(assumptions, config, completer)
-        }
+    override fun session(): Session<LocalSearchParams> = object : StatelessSession<LocalSearchParams>(this) {
+        override val counting: Counting get() = (inner as? LocalSearchSolver)?.counting ?: super.counting
     }
 
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck

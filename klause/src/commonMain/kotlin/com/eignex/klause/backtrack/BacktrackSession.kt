@@ -3,13 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.configKey
-import com.eignex.klause.count.ApproxCountConfig
-import com.eignex.klause.count.Count
-import com.eignex.klause.count.CountConfig
-import com.eignex.klause.count.ExactCountConfig
-import com.eignex.klause.count.scopedApproximateCount
-import com.eignex.klause.count.scopedCount
-import com.eignex.klause.count.scopedExactCount
+import com.eignex.klause.count.Counting
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -46,14 +40,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
 
     override fun solve(params: BacktrackParams): SolveResult = super.solve(params)
 
-    internal override fun approximateCountScoped(assumptions: Assumptions, config: ApproxCountConfig): Count =
-        solver.problem.scopedApproximateCount(assumptions, config, solver.relaxation)
-
-    internal override fun exactCountScoped(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
-        solver.problem.scopedExactCount(assumptions, config, solver.relaxation)
-
-    internal override fun countScoped(assumptions: Assumptions, config: CountConfig): Count =
-        solver.problem.scopedCount(assumptions, config, solver.relaxation)
+    internal override val counting: Counting get() = solver.counting
 
     internal override val isRootUnsat: Boolean
         get() = solver.problem.baked is PropagationResult.Unsat || retained?.traversal?.isBaseRootUnsat == true

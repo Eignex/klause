@@ -2,14 +2,13 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
+import com.eignex.klause.count.Counting
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.LeafCandidateCompleter
 import com.eignex.klause.count.LeafCandidateDecision
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.accurateSamplesWithCompleter
-import com.eignex.klause.count.approximateCountWithCompleter
-import com.eignex.klause.count.exactCountWithCompleter
+import com.eignex.klause.count.countingWith
 import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.ResumableOptimizer
@@ -157,7 +156,7 @@ class LocalSearchSolver(
     override fun openEnumerate(params: LocalSearchParams): SearchStream<Sample> =
         openSamples(params, warm = null)
 
-    internal val countingCompleter: LeafCandidateCompleter? = completion?.let { completer ->
+    private val countingCompleter: LeafCandidateCompleter? = completion?.let { completer ->
         val refutesLeaf = (completer as? ResumableCandidateCompletion)?.refutesDiscreteLeaf == true
         LeafCandidateCompleter { candidate, cancellation ->
             when (val decision = completer.complete(candidate, cancellation)) {
@@ -169,18 +168,17 @@ class LocalSearchSolver(
         }
     }
 
-    override fun approximateCount(config: ApproxCountConfig): Count =
-        problem.approximateCountWithCompleter(config, countingCompleter)
+    internal val counting: Counting get() = problem.countingWith(countingCompleter)
 
-    override fun exactCount(config: ExactCountConfig): Sequence<Count> =
-        problem.exactCountWithCompleter(config, countingCompleter)
+    override fun approximateCount(config: ApproxCountConfig): Count = counting.approximate(config)
+
+    override fun exactCount(config: ExactCountConfig): Sequence<Count> = counting.exact(config)
 
     override fun samples(config: SamplingConfig, params: LocalSearchParams): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)
-        SampleQuality.ACCURATE -> problem.accurateSamplesWithCompleter(
+        SampleQuality.ACCURATE -> counting.accurateSamples(
             params.assumptions,
             config.withEffectiveCancellation(params.cancellation),
-            countingCompleter,
         )
     }
 
@@ -194,13 +192,7 @@ class LocalSearchSolver(
     ): SearchStream<Sample> =
         when (config.quality) {
             SampleQuality.CHEAP -> openSamples(params, warm)
-            SampleQuality.ACCURATE -> engine.openSamples {
-                problem.accurateSamplesWithCompleter(
-                    params.assumptions,
-                    config.withEffectiveCancellation(params.cancellation),
-                    countingCompleter,
-                )
-            }
+            SampleQuality.ACCURATE -> engine.openSamples { samples(config, params) }
         }
 
     override fun openImprovements(objective: Objective, params: LocalSearchParams): SearchStream<MinimizeResult> =
