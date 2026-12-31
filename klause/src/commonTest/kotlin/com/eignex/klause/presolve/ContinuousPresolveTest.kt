@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.executionScope
 import kotlin.test.Test
@@ -332,6 +333,25 @@ class ContinuousPresolveTest {
         assertTrue(budget.invocations.sumOf { it.work } <= budget.spent())
         assertTrue(budget.probeCalls > 0)
         for (v in 0..1) assertEquals(listOf(1L, 2L, 3L), (0L..3L).filter { it in result.rootIntDomain(v) })
+    }
+
+    @Test
+    fun `a binary rewrite should invalidate the old LP without cancelling reconstruction`() = executionScope(2) { scope ->
+        val model = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
+        ).bake()
+        val budget = PresolveBudget(100_000_000L)
+        val config = PresolveConfig.parse("off,+lp-harvest,+binary-columns").withPassLanes(2, scope)
+        val prepared = PresolvePipeline.prepareSource(model, config, presolveBudget = budget)
+        val result = PresolvePipeline.run(prepared, null, config, false)
+        assertFalse(scope.isCancelled)
+        assertFalse(result.stats.infeasible)
+        assertEquals(3, result.problem.numBoolVars)
+        val lifted = result.reconstruct(Sample(booleanArrayOf(true, false, false), LongArray(3)))
+        assertEquals(listOf(1L, 0L, 0L), lifted.ints.toList())
+        assertTrue(budget.invocations.any { it.pass == "lp-harvest" })
+        assertTrue(budget.spent() <= budget.allowance)
     }
 
     @Test

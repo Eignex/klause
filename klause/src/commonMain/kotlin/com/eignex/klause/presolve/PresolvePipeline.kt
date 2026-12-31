@@ -26,6 +26,7 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.AtomicCells
 import kotlin.time.TimeSource
 
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
@@ -439,18 +440,27 @@ object PresolvePipeline {
                 val deadline = cancellation.deadline()
                 val primary = presolveBudget.sliceWithoutStopObservation(available - share) or cancellation
                 var finite: Presolved? = null
+                val obsolete = AtomicCells.newLong()
                 var retain = false
                 try {
                     scope.forkJoin(2) { lane ->
-                        if (lane == 0) finite = finitePasses(primary)
-                        else {
-                            val stop = ExecutionControl { scope.isCancelled || deadline?.hasPassedNow() == true }
-                            speculative = harvestPass(current, currentObjective, child.orSpent(stop))
+                        if (lane == 0) {
+                            val result = finitePasses(primary)
+                            finite = result
+                            // A rebuild invalidates this LP. Stop only the speculative pass, including
+                            // when the submitting lane would otherwise start it during the join.
+                            if (result.infeasible || result.problem !== current ||
+                                (result.objective != null && result.objective !== currentObjective)
+                            ) obsolete.store(1)
+                        } else {
+                            val stop = ExecutionControl {
+                                obsolete.load() != 0L || scope.isCancelled || deadline?.hasPassedNow() == true
+                            }
+                            if (!stop()) speculative = harvestPass(current, currentObjective, child.orSpent(stop))
                         }
                     }
                     val result = checkNotNull(finite)
-                    retain = !result.infeasible && result.problem === current &&
-                        (result.objective == null || result.objective === currentObjective) && !cancellation()
+                    retain = obsolete.load() == 0L && !cancellation()
                     result
                 } finally {
                     if (!retain) speculative = null
