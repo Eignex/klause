@@ -75,7 +75,6 @@ class LpClaimTest {
 
             assertEquals(BigFraction.ZERO, first.lowerBound)
             assertEquals(first.lowerBound, repeated.lowerBound)
-            assertFalse(owner.checkedResultStorageDeclined)
             assertTrue(repeated.certificationReused)
             assertNull(repeated.witness)
         }

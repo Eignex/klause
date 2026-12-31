@@ -1,11 +1,8 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.evidence.premise
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.lp.bnb.withLpTolerances
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -106,98 +103,5 @@ class BnbEngineOpenModelTest {
         assertEquals(BigFraction.ofLong(10L), result.linearSource?.incumbent?.objective)
         assertEquals(0L, opt.stats.smt.sourceLp.boundCertificationWork)
         assertEquals(0L, opt.stats.smt.sourceLp.conflictCertificationWork)
-    }
-
-    private fun maximizedAffineTraversal(
-        onIncumbent: (Sample) -> Unit,
-        incumbent: () -> Pair<Sample, BigFraction>?,
-    ): com.eignex.klause.bnb.linear.LinearAuthorityTraversal {
-        val x = com.eignex.klause.evidence.SourceCoordinate(
-            com.eignex.klause.evidence.SourceCoordinate.Kind.Integer,
-            0,
-        )
-        val y = com.eignex.klause.evidence.SourceCoordinate(
-            com.eignex.klause.evidence.SourceCoordinate.Kind.Integer,
-            1,
-        )
-        val scope = com.eignex.klause.evidence.SourceScope(
-            com.eignex.klause.evidence.SourceRevision("bnb-max-probe", "exact-affine"),
-            objective = com.eignex.klause.evidence.SourceObjective(
-                "obj",
-                com.eignex.klause.ir.ObjectiveSense.MAXIMIZE,
-            ),
-        )
-        val source = com.eignex.klause.evidence.SourceProofContext(
-            scope,
-            setOf(x, y),
-            linkedMapOf(
-                "r1" to premise(4L, x to 2L, y to 1L),
-                "r2" to premise(4L, x to 1L, y to 2L),
-                "x0" to premise(0L, x to -1L),
-                "y0" to premise(0L, y to -1L),
-            ),
-            mapOf(x to BigFraction.ofLong(3L), y to BigFraction.ofLong(4L)),
-        )
-        return com.eignex.klause.bnb.linear.LinearAuthorityTraversal(
-            source = source,
-            budget = com.eignex.klause.lp.SourceLpBudget(),
-            cancellation = ExecutionControl.Never,
-            onIncumbent = onIncumbent,
-            incumbent = incumbent,
-            useGuidance = true,
-            inheritBounds = true,
-            useCuts = false,
-        )
-    }
-
-    @Test
-    fun `maximize open linear authority solves its node lp in minimized coordinates`() {
-        maximizedAffineTraversal(onIncumbent = {}, incumbent = { null }).use { adapter ->
-            val root = rootNode()
-            // The minimized LP objective is negative: -28/3.
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val lpRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
-            assertTrue(lpRes.objective < 0.0, "Minimized MAXIMIZE LP must be negative, got ${lpRes.objective}")
-        }
-    }
-
-    @Test
-    fun `maximize open linear authority probes both branches in minimized coordinates`() {
-        maximizedAffineTraversal(onIncumbent = {}, incumbent = { null }).use { adapter ->
-            val root = rootNode()
-            val stop = ExecutionControl.Never
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
-            val result = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
-            val probe = requireNotNull(adapter.probeColumn(root, result, 0, 1L, 50, stop))
-
-            assertEquals(-9.0, requireNotNull(probe.down.objective), 1e-6)
-            assertEquals(-6.0, requireNotNull(probe.up.objective), 1e-6)
-        }
-    }
-
-    @Test
-    fun `maximize open linear authority solves exact optimum`() {
-        var standing: Pair<Sample, BigFraction>? = null
-        lateinit var engine: BnbEngine
-        maximizedAffineTraversal(
-            onIncumbent = { s ->
-                val v = BigFraction.ofLong(3L * s.ints[0] + 4L * s.ints[1])
-                if (standing == null || v > standing!!.second) {
-                    standing = s to v
-                    val minV = v.negated()
-                    engine.acceptIncumbent(minV.toDouble(), minV, s)
-                }
-            },
-            incumbent = { standing },
-        ).use { adapter ->
-            engine = BnbEngine(
-                adapter,
-                BnbConfig(branchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST)
-                    .withLpTolerances(numericalMode = false),
-            )
-            val terminal = engine.run(ExecutionControl.Never)
-            assertIs<BnbTerminal.Optimal>(terminal)
-            assertEquals(BigFraction.ofLong(8L), standing?.second)
-        }
     }
 }

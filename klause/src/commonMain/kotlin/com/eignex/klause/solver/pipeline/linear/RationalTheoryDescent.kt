@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.BranchOptimum
 import com.eignex.klause.lp.DescendingDirection
 import com.eignex.klause.lp.objectiveUnboundedBelow
-import com.eignex.klause.lp.optimization.checkWitness
 import com.eignex.klause.lp.optimizeContinuousBranch
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.PresolveConfig

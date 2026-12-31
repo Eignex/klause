@@ -124,62 +124,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `promoting a pivot stopped query should preserve its paid numerical path`() {
-        val expected = LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            assertNotNull(owner.solveFloat()).second to owner.lastMetrics
-        }
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            val first = owner.advanceRootGuidance(100_000L, LpFloatAllowance(100_000L, 1), ReconstructionLimits())
-            val paid = owner.lastMetrics
-
-            assertFalse(first.paused)
-            assertTrue(owner.floatFundingStopped)
-            assertEquals(LpFloatTermination.PIVOTS, first.termination)
-            assertNull(first.primal)
-            assertNull(first.bound)
-            val resumed = assertNotNull(owner.advanceFloat(100_000L, LpFloatAllowance(200_000L, 100),
-                retainFundingStop = true)).second
-            val total = paid + owner.lastMetrics
-
-            assertEquals(assertNotNull(expected.first).objective, assertNotNull(resumed).objective)
-            assertEquals(expected.second.workOps, total.workOps)
-            assertEquals(expected.second.pivots, total.pivots)
-        }
-    }
-
-    @Test
-    fun `owner cancellation during root certification should discard guidance`() {
-        var cancelled = false
-        val observer = object : SilentCertificationObserver() {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                cancelled = true
-            }
-        }
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled }).use { owner ->
-            val guide = owner.advanceRootGuidance(100_000L, LpFloatAllowance(100_000L, 100), ReconstructionLimits(),
-                observer = observer)
-
-            assertNull(guide.primal)
-            assertNull(guide.bound)
-            assertEquals(LpRootGuidancePhase.CERTIFICATE, guide.phase)
-        }
-    }
-
-    @Test
-    fun `root guidance should retain heuristic coordinates when bound certification is exhausted`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            val guide = owner.advanceRootGuidance(100_000L, LpFloatAllowance(100_000L, 100),
-                ReconstructionLimits(maxWork = 0L))
-
-            assertEquals(1.0, assertNotNull(guide.primal).single())
-            assertNull(guide.bound)
-            assertEquals(LpRootGuidancePhase.CERTIFICATE, guide.phase)
-            assertEquals(ReconstructionDecline.WORK, guide.certificateMetrics?.decline)
-            assertNull(owner.lastResult)
-        }
-    }
-
-    @Test
     fun `fresh consultations resume the same cursor after the earlier query token expires`() {
         val state = LpExactState(scopedLowerBoundModel())
         val expected = LpScopedSolver(state).use { owner ->

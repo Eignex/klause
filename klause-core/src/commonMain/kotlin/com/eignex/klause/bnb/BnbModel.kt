@@ -336,13 +336,6 @@ fun BnbPropagationOutcome.toRejectedLp(
 }
 
 @InternalKlauseApi
-fun Double.isFractional(integralityTolerance: Double): Boolean {
-    if (!isFinite()) return false
-    val frac = this - floor(this)
-    return frac > integralityTolerance && frac < 1.0 - integralityTolerance
-}
-
-@InternalKlauseApi
 sealed interface BnbNodeLpResult {
     val iterations: Int
 

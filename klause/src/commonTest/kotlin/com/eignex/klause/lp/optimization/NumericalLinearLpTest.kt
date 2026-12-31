@@ -181,4 +181,12 @@ class NumericalLinearLpTest {
 
         assertIs<NumericalLinearLpResult.Optimal>(result)
     }
+
+    private fun exactRow(rhs: Long, vararg coefficients: Pair<Int, Long>, strict: Boolean = false) =
+        ExactRationalInequality(
+            IntArray(coefficients.size) { coefficients[it].first },
+            coefficients.map { (_, value) -> BigFraction.ofLong(value) },
+            BigFraction.ofLong(rhs),
+            strict,
+        )
 }

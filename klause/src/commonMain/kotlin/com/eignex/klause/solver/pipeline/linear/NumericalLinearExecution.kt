@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
+import com.eignex.klause.bnb.linear.NumericalLinearInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
 import com.eignex.klause.bnb.linear.NumericalRepairStep
@@ -581,21 +581,21 @@ private fun numericalLinearSearch(
         tuning = tuning.lp.engine,
     )
     return publication.execute {
-        LinearAuthorityInvocation(source.context, params, funding = funding,
-            gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
-            numerical = { budget, publish ->
+        NumericalLinearInvocation(source.context, params, funding, solveContext = { numericalContext },
+            createSearch = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, tuning.bnb)
-            }, bnbTuning = tuning.bnb, lpTuning = tuning.lp).use { search ->
-            val result = search.run { sample, workingValue ->
+            },
+            onIncumbent = { sample, workingValue ->
                 if (blockOptimize) {
                     val value = if (request.maximize) workingValue.negated() else workingValue
                     val original = linear?.let { value * it.view.objectiveScale.reciprocal() } ?: value
                     publication.accepted(originalSample(sample), SourceValue.Rational(original))
                 }
-            }
-            val numerical = checkNotNull(search.numericalSearch)
+            }, bnbTuning = tuning.bnb, lpTuning = tuning.lp).use { invocation ->
+            val result = invocation.run()
+            val numerical = invocation.search
             val complete = result.reason == TerminationReason.SearchExhausted
-            val stats = search.stats
+            val stats = invocation.stats
             val assignment = result.incumbent?.let {
                 OpenTheoryAssignment.Sampled(originalSample(it))
             }

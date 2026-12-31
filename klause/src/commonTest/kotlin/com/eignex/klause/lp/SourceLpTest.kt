@@ -64,41 +64,6 @@ class SourceLpTest {
     }
 
     @Test
-    fun `admission spending the caller allowance should skip source input preparation`() {
-        val funding = SourceLpFunding(1024L, 4096L).also { it.grant(1024L) }
-        val budget = SourceLpBudget(funding = funding)
-        var prepared = false
-
-        val result = budget.runPrepared(ExecutionControl.Never, prepare = {
-            prepared = true
-            null
-        }) { true }
-
-        assertNull(result)
-        assertFalse(prepared)
-        assertEquals(1024L, funding.spent)
-    }
-
-    @Test
-    fun `cancelled source input preparation should spend an operation without entering the solver`() {
-        val budget = SourceLpBudget()
-        var cancelled = false
-        var entered = false
-
-        val result = budget.runPrepared(ExecutionControl { cancelled }, prepare = {
-            cancelled = true
-            SourceLpInput(emptyList(), 0, emptyList())
-        }) {
-            entered = true
-            true
-        }
-
-        assertNull(result)
-        assertFalse(entered)
-        assertEquals(1, budget.operations)
-    }
-
-    @Test
     fun `operation token should use the caller deadline unless an active cap ends sooner`() {
         val rows = listOf(exactColumnUpper(0, BigFraction.ONE))
         val control = ExecutionControl.after(1.hours)

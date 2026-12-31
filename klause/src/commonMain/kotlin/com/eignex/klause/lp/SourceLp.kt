@@ -36,12 +36,6 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource.Monotonic
 
-internal data class SourceLpInput(
-    val rows: List<ExactRationalInequality>,
-    val variables: Int,
-    val rhs: List<BigFraction>,
-)
-
 internal class SourceLpSparseAdmission internal constructor(
     internal val budget: SourceLpBudget,
     val prepared: SparseSourceLp,
@@ -67,18 +61,7 @@ internal class SourceLpBudget(
     }
 
     val context: LpSolveContext get() = solveContext()
-    private var finishingExactQuery = false
-    val paused: Boolean get() = if (finishingExactQuery) funding?.exhausted == true else funding?.paused == true
-
-    fun <T> finishExactQuery(block: () -> T): T {
-        check(!finishingExactQuery)
-        finishingExactQuery = true
-        return try {
-            block()
-        } finally {
-            finishingExactQuery = false
-        }
-    }
+    val paused: Boolean get() = funding?.paused == true
 
     fun <T> withinHalfAllowance(block: () -> T): T {
         val granted = funding ?: return block()
@@ -190,12 +173,6 @@ internal class SourceLpBudget(
         block: (ExecutionControl) -> T?,
     ): T? = runAdmitted(rows, variables, cancellation, additional, block)
 
-    fun <T> runPrepared(
-        cancellation: ExecutionControl,
-        prepare: (ExecutionControl) -> SourceLpInput?,
-        block: (ExecutionControl) -> T?,
-    ): T? = runAdmitted(emptyList(), 0, cancellation, emptyList(), block, prepare)
-
     fun <T> runSparse(
         cancellation: ExecutionControl,
         prepare: (ExecutionControl) -> SparseSourceLpPreparation,
@@ -238,7 +215,6 @@ internal class SourceLpBudget(
         cancellation: ExecutionControl,
         additional: List<List<ExactRationalInequality>>,
         block: (ExecutionControl) -> T?,
-        prepare: ((ExecutionControl) -> SourceLpInput?)? = null,
         sparse: ((ExecutionControl) -> SparseSourceLpPreparation)? = null,
         resumed: SourceLpSparseAdmission? = null,
     ): T? {
@@ -278,16 +254,12 @@ internal class SourceLpBudget(
                 if (preparation.prepared == null || token() || funding?.exhausted == true) return null
                 return block(token).takeUnless { token() }
             }
-            val prepared = prepare?.invoke(token)
-            if (prepare != null && (prepared == null || token() || funding?.exhausted == true)) return null
-            val admittedVariables = prepared?.variables ?: variables
-            if (admittedVariables < 0) return null
-            val groups = listOf(prepared?.rows ?: rows) + additional
-            for (group in groups) {
+            if (variables < 0) return null
+            for (group in listOf(rows) + additional) {
                 for (row in group) {
                     if (token()) return null
                     token.charge(row.columns.size.toLong() + 1L)
-                    if (row.columns.any { it !in 0 until admittedVariables }) return null
+                    if (row.columns.any { it !in 0 until variables }) return null
                 }
             }
             if (token()) return null

@@ -5058,40 +5058,6 @@ final class com.eignex.klause.lp.bounding/LpPlan { // com.eignex.klause.lp.bound
 
 final class com.eignex.klause.lp.cut/SharedCut // com.eignex.klause.lp.cut/SharedCut|null[0]
 
-final class com.eignex.klause.lp.optimization/LinearApproach : com.eignex.klause.evidence/SourceDerivation.Extension { // com.eignex.klause.lp.optimization/LinearApproach|null[0]
-    constructor <init>(com.eignex.klause.solution/Sample, com.eignex.klause.evidence/SourceDerivation, com.eignex.klause.solution/Sample? = ...) // com.eignex.klause.lp.optimization/LinearApproach.<init>|<init>(com.eignex.klause.solution.Sample;com.eignex.klause.evidence.SourceDerivation;com.eignex.klause.solution.Sample?){}[0]
-
-    final val base // com.eignex.klause.lp.optimization/LinearApproach.base|{}base[0]
-        final fun <get-base>(): com.eignex.klause.solution/Sample? // com.eignex.klause.lp.optimization/LinearApproach.base.<get-base>|<get-base>(){}[0]
-    final val endpoint // com.eignex.klause.lp.optimization/LinearApproach.endpoint|{}endpoint[0]
-        final fun <get-endpoint>(): com.eignex.klause.solution/Sample // com.eignex.klause.lp.optimization/LinearApproach.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
-    final val strictBound // com.eignex.klause.lp.optimization/LinearApproach.strictBound|{}strictBound[0]
-        final fun <get-strictBound>(): com.eignex.klause.evidence/SourceDerivation // com.eignex.klause.lp.optimization/LinearApproach.strictBound.<get-strictBound>|<get-strictBound>(){}[0]
-}
-
-final class com.eignex.klause.lp.optimization/LinearAuthoritySemantics : com.eignex.klause.evidence/SourceSemanticsChecker { // com.eignex.klause.lp.optimization/LinearAuthoritySemantics|null[0]
-    constructor <init>(com.eignex.klause.evidence/SourceProofContext) // com.eignex.klause.lp.optimization/LinearAuthoritySemantics.<init>|<init>(com.eignex.klause.evidence.SourceProofContext){}[0]
-
-    final fun derivation(com.eignex.klause.evidence/SourceClaim, com.eignex.klause.evidence/SourceDerivation.Extension, com.eignex.klause.evidence/SourceScope, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.lp.optimization/LinearAuthoritySemantics.derivation|derivation(com.eignex.klause.evidence.SourceClaim;com.eignex.klause.evidence.SourceDerivation.Extension;com.eignex.klause.evidence.SourceScope;com.eignex.klause.util.ExecutionControl){}[0]
-    final fun objectiveEquals(com.eignex.klause.solution/Sample, com.eignex.klause.evidence/SourceValue, com.eignex.klause.evidence/SourceScope, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.lp.optimization/LinearAuthoritySemantics.objectiveEquals|objectiveEquals(com.eignex.klause.solution.Sample;com.eignex.klause.evidence.SourceValue;com.eignex.klause.evidence.SourceScope;com.eignex.klause.util.ExecutionControl){}[0]
-    final fun ray(com.eignex.klause.evidence/SourceClaim.Ray, com.eignex.klause.evidence/SourceScope, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.lp.optimization/LinearAuthoritySemantics.ray|ray(com.eignex.klause.evidence.SourceClaim.Ray;com.eignex.klause.evidence.SourceScope;com.eignex.klause.util.ExecutionControl){}[0]
-    final fun witness(com.eignex.klause.solution/Sample, com.eignex.klause.evidence/SourceScope, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.lp.optimization/LinearAuthoritySemantics.witness|witness(com.eignex.klause.solution.Sample;com.eignex.klause.evidence.SourceScope;com.eignex.klause.util.ExecutionControl){}[0]
-}
-
-final class com.eignex.klause.lp.optimization/LinearPinnedObjective : com.eignex.klause.evidence/SourceDerivation.Extension { // com.eignex.klause.lp.optimization/LinearPinnedObjective|null[0]
-    constructor <init>(com.eignex.klause.evidence/SourceDerivation) // com.eignex.klause.lp.optimization/LinearPinnedObjective.<init>|<init>(com.eignex.klause.evidence.SourceDerivation){}[0]
-
-    final val bound // com.eignex.klause.lp.optimization/LinearPinnedObjective.bound|{}bound[0]
-        final fun <get-bound>(): com.eignex.klause.evidence/SourceDerivation // com.eignex.klause.lp.optimization/LinearPinnedObjective.bound.<get-bound>|<get-bound>(){}[0]
-}
-
-final class com.eignex.klause.lp.optimization/LinearPinnedRefutation : com.eignex.klause.evidence/SourceDerivation.Extension { // com.eignex.klause.lp.optimization/LinearPinnedRefutation|null[0]
-    constructor <init>(com.eignex.klause.evidence/SourceDerivation) // com.eignex.klause.lp.optimization/LinearPinnedRefutation.<init>|<init>(com.eignex.klause.evidence.SourceDerivation){}[0]
-
-    final val conflict // com.eignex.klause.lp.optimization/LinearPinnedRefutation.conflict|{}conflict[0]
-        final fun <get-conflict>(): com.eignex.klause.evidence/SourceDerivation // com.eignex.klause.lp.optimization/LinearPinnedRefutation.conflict.<get-conflict>|<get-conflict>(){}[0]
-}
-
 final class com.eignex.klause.lp/HullFlags { // com.eignex.klause.lp/HullFlags|null[0]
     constructor <init>(kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean) // com.eignex.klause.lp/HullFlags.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
@@ -10064,7 +10030,6 @@ final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.kla
 final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.compile.CompiledSchema){}[0]
 final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.ir/Problem): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.ir.Problem){}[0]
 final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.schema/VariableSchema): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.schema.VariableSchema){}[0]
-final fun (com.eignex.klause.evidence/SourceProofContext).com.eignex.klause.lp.optimization/withLinearAuthority(): com.eignex.klause.evidence/SourceProofContext // com.eignex.klause.lp.optimization/withLinearAuthority|withLinearAuthority@com.eignex.klause.evidence.SourceProofContext(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/linearObjective(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.formats.flatzinc/linearObjective|linearObjective@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.source/SourceSetupRequest): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.source.SourceSetupRequest){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.source/SourceSetupRequest, kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.source.SourceSetupRequest;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>){}[0]

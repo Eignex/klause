@@ -22,57 +22,6 @@ import kotlin.test.assertTrue
 
 class SparseSourceLpTest {
     @Test
-    fun `inactive source rows should map through compacted equalities`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ONE }, BigFraction.ONE),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-            ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO),
-        )
-        val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            List(2) { exactColumn() }, List(2) { BigFraction.ZERO }, BigFraction.ZERO, limits,
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
-        for ((inactive, expected) in listOf(setOf(2) to setOf(1), setOf(0, 1) to setOf(0),
-            setOf(0, 1, 2) to setOf(0, 1))) {
-            val mapped = prepared.emittedInactiveRows(inactive, ExecutionControl.Never) { _, _ -> true }
-
-            assertEquals(expected, mapped)
-        }
-    }
-
-    @Test
-    fun `partial equality deactivation should decline a compacted row mapping`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
-        )
-        val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            listOf(exactColumn()), listOf(BigFraction.ZERO), BigFraction.ZERO, limits,
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
-        for (inactive in listOf(setOf(0), setOf(1))) {
-            val mapped = prepared.emittedInactiveRows(inactive, ExecutionControl.Never) { _, _ -> true }
-
-            assertNull(mapped)
-        }
-    }
-
-    @Test
-    fun `stopped row mapping should withhold a partial inactive mask`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
-        )
-        val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            listOf(exactColumn()), listOf(BigFraction.ZERO), BigFraction.ZERO, limits,
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
-        var charges = 0
-
-        val mapped = prepared.emittedInactiveRows(setOf(0, 1), ExecutionControl.Never) { _, _ -> ++charges < 2 }
-
-        assertNull(mapped)
-        assertEquals(2, charges)
-    }
-
-    @Test
     fun `unconditional equality compaction should retain both sides of the source equality`() {
         val rows = listOf(
             ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, BigFraction.ONE), BigFraction.ONE),
@@ -98,33 +47,6 @@ class SparseSourceLpTest {
     }
 
     @Test
-    fun `compacted equality bounds should lift either multiplier sign to original source rows`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, BigFraction.ONE), BigFraction.ONE),
-            ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE),
-        )
-        for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
-            val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-                List(2) { exactColumn() }, List(2) { sign }, BigFraction.ZERO, limits,
-                rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
-            val model = assertNotNull(LpExactState(prepared.model).toWorkingModel())
-
-            val bound = assertNotNull(certifyLpBoundOnly(model, doubleArrayOf(sign.toDouble()),
-                ReconstructionLimits()).bound)
-            val weights = assertNotNull(prepared.sourceRowWeights(
-                assertNotNull(bound.dualMultipliers).map { it.negated() }))
-
-            assertEquals(sign, bound.value)
-            val selected = if (sign == BigFraction.ONE) 1 else 0
-            assertEquals(BigFraction.ONE, weights[selected])
-            assertEquals(BigFraction.ZERO, weights[1 - selected])
-            assertEquals(bound.value.negated(), rows[selected].rhs)
-            assertEquals(sign.negated(), rows[selected].coefficients.first())
-        }
-    }
-
-    @Test
     fun `equality compaction should require an explicit policy and closed opposing rows`() {
         val upper = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE)
         val lower = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)
@@ -140,7 +62,6 @@ class SparseSourceLpTest {
                 listOf(BigFraction.ZERO), BigFraction.ZERO, limits, rowPolicy = policy).prepared)
 
             assertEquals(2, prepared.emittedRowCount)
-            assertNull(prepared.sourceRowWeights(listOf(BigFraction.MINUS_ONE, BigFraction.ZERO)))
         }
     }
 
@@ -184,12 +105,10 @@ class SparseSourceLpTest {
 
         val admitted = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ZERO),
             BigFraction.ZERO, policy, ExecutionControl.Never)
-        val prepared = assertNotNull(admitted.prepared)
-        val weights = assertNotNull(prepared.sourceRowWeights(listOf(wide)))
         val tightlyFunded = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ZERO),
             BigFraction.ZERO, policy, ExecutionControl.Never, funding = SourceLpFunding(10L, Long.MAX_VALUE))
 
-        assertEquals(listOf(wide), weights)
+        assertEquals(wide, assertNotNull(admitted.prepared).model.rhs(0).value)
         assertNull(tightlyFunded.prepared)
         assertEquals(SparseSourceLpDecline.WORK, tightlyFunded.decline)
     }
