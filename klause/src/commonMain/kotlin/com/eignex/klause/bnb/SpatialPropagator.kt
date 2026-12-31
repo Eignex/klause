@@ -491,7 +491,7 @@ internal object SpatialPropagator {
         !isRelaxed(effAbs) || strictUpper -> upper
         slackIsUnbounded(magFinite) -> Double.POSITIVE_INFINITY
         !upper.isFinite() -> upper
-        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedUpperDouble(upper, effAbs, rowRelTol)
+        rowRelTol > 0.0 && !magFinite -> -singleTermRelaxedLowerDouble(-upper, effAbs, rowRelTol)
         else -> outwardAddUpper(upper, slackAt(effAbs, upper, maxMag))
     }
 
@@ -501,23 +501,8 @@ internal object SpatialPropagator {
     private fun singleTermRelaxedLowerDouble(lo: Double, absTol: Double, relTol: Double): Double {
         val byAbs = outwardAddLower(lo, -absTol)
         val byRelBound = outwardAddLower(lo, -(relTol * abs(lo)).nextUp())
-        val byRelVal = if (lo >= 0.0) {
-            (lo / (1.0 + relTol).nextUp()).nextDown()
-        } else {
-            (lo / (1.0 - relTol).nextDown()).nextDown()
-        }
-        return minOf(byAbs, byRelBound, byRelVal)
-    }
-
-    private fun singleTermRelaxedUpperDouble(hi: Double, absTol: Double, relTol: Double): Double {
-        val byAbs = outwardAddUpper(hi, absTol)
-        val byRelBound = outwardAddUpper(hi, (relTol * abs(hi)).nextUp())
-        val byRelVal = if (hi >= 0.0) {
-            (hi / (1.0 - relTol).nextDown()).nextUp()
-        } else {
-            (hi / (1.0 + relTol).nextUp()).nextUp()
-        }
-        return maxOf(byAbs, byRelBound, byRelVal)
+        val denom = if (lo >= 0.0) (1.0 + relTol).nextUp() else (1.0 - relTol).nextDown()
+        return minOf(byAbs, byRelBound, (lo / denom).nextDown())
     }
 
     private fun relaxImageBox(box: RealBox, absTol: Double, relTol: Double): RealBox {

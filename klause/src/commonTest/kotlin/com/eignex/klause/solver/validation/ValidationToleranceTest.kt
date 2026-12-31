@@ -14,47 +14,29 @@ import kotlin.test.assertTrue
 
 class ValidationToleranceTest {
     @Test
-    fun `rational tolerance checkBand should accept an enclosure within slack`() {
+    fun `rational tolerance checkBand should classify enclosures within straddling and beyond slack`() {
         val tol = RationalTolerance.of(0.1, 0.0)
-
-        val result = tol.checkBand(
-            BigFraction.of(99L, 10L),
-            BigFraction.of(1005L, 100L),
-            lower = null,
-            upper = BigFraction.ofLong(10L),
+        val upper = BigFraction.ofLong(10L)
+        val cases = listOf(
+            Triple(
+                BigFraction.of(99L, 10L),
+                BigFraction.of(1005L, 100L),
+                EnclosureBandCheck.Accepted(BigFraction.of(5L, 100L)),
+            ),
+            Triple(
+                BigFraction.of(1005L, 100L),
+                BigFraction.of(102L, 10L),
+                EnclosureBandCheck.Indeterminate(BandSide.UPPER, upper),
+            ),
+            Triple(
+                BigFraction.of(102L, 10L),
+                BigFraction.of(105L, 10L),
+                EnclosureBandCheck.Rejected(BandSide.UPPER, upper, BigFraction.of(2L, 10L)),
+            ),
         )
-
-        assertEquals(BigFraction.of(5L, 100L), assertIs<EnclosureBandCheck.Accepted>(result).maxViolation)
-    }
-
-    @Test
-    fun `rational tolerance checkBand should mark an enclosure straddling slack as indeterminate`() {
-        val tol = RationalTolerance.of(0.1, 0.0)
-
-        val result = tol.checkBand(
-            BigFraction.of(1005L, 100L),
-            BigFraction.of(102L, 10L),
-            lower = null,
-            upper = BigFraction.ofLong(10L),
-        )
-
-        assertEquals(BandSide.UPPER, assertIs<EnclosureBandCheck.Indeterminate>(result).side)
-    }
-
-    @Test
-    fun `rational tolerance checkBand should reject an enclosure beyond slack with its least miss`() {
-        val tol = RationalTolerance.of(0.1, 0.0)
-
-        val result = tol.checkBand(
-            BigFraction.of(102L, 10L),
-            BigFraction.of(105L, 10L),
-            lower = null,
-            upper = BigFraction.ofLong(10L),
-        )
-
-        val rejected = assertIs<EnclosureBandCheck.Rejected>(result)
-        assertEquals(BandSide.UPPER, rejected.side)
-        assertEquals(BigFraction.of(2L, 10L), rejected.leastViolation)
+        for ((least, greatest, expected) in cases) {
+            assertEquals(expected, tol.checkBand(least, greatest, lower = null, upper = upper))
+        }
     }
 
     @Test
@@ -98,24 +80,15 @@ class ValidationToleranceTest {
     }
 
     @Test
-    fun `measured distinct should accept separated values`() {
-        val values = listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(3.0), MeasuredReal.exact(2.0))
-
-        assertEquals(true, measuredDistinct(values))
-    }
-
-    @Test
-    fun `measured distinct should reject duplicate values`() {
-        val values = listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(2.0), MeasuredReal.exact(1.0))
-
-        assertEquals(false, measuredDistinct(values))
-    }
-
-    @Test
-    fun `measured distinct should leave overlapping intervals undecided`() {
-        val values = listOf(MeasuredReal.within(1.0, 2.0), MeasuredReal.within(1.5, 2.5))
-
-        assertNull(measuredDistinct(values))
+    fun `measured distinct should classify separated duplicate and overlapping values`() {
+        val cases = listOf(
+            listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(3.0), MeasuredReal.exact(2.0)) to true,
+            listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(2.0), MeasuredReal.exact(1.0)) to false,
+            listOf(MeasuredReal.within(1.0, 2.0), MeasuredReal.within(1.5, 2.5)) to null,
+        )
+        for ((values, expected) in cases) {
+            assertEquals(expected, measuredDistinct(values))
+        }
     }
 
     @Test
