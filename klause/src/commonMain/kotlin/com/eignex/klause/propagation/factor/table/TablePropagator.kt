@@ -961,59 +961,76 @@ internal class TablePropagator(
         }
     }
 
-    private fun propagateBitset(state: PropagationState, s: TableStr2State): Boolean = runBitset(
-        state = state,
-        s = s,
-        delta = s.beginSweep(),
+    private fun propagateBitset(state: PropagationState, s: TableStr2State): Boolean {
+        val delta = s.beginSweep()
+        val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
+        state.tableBitsetScratch = null
+        val status = sweepBitsetSupportsDirect(state, s, scratch, delta)
+        val ok = when (status) {
+            SWEEP_CONFLICT -> false
+            SWEEP_ALL_SUPPORTED -> true
+            else -> pruneBitsetColumnsDirect(state, scratch)
+        }
+        if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
+            state.tableBitsetScratch = scratch
+        }
+        return ok
+    }
+
+    // Separate non-inline direct stages keep HotSpot C2 compilation independent for sweep and prune loops.
+    private fun sweepBitsetSupportsDirect(
+        state: PropagationState,
+        s: TableStr2State,
+        scratch: BitsetScratch,
+        delta: Boolean,
+    ): Int = sweepBitsetSupports(
+        state, s, scratch, delta,
         poll = { state.checkFiniteWork() },
         charge = { chargeTableWork(state, it) },
         rebuildLive = { s.rebuildLive() },
-        coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
-        tightenBounds = { col, minSup, maxSup, sharedReason ->
-            tightenColumnBounds(state, col, minSup, maxSup, sharedReason)
-        },
-        exclude = { col, values, sharedReason -> excludeUnsupported(state, col, values, sharedReason) },
     )
+
+    private fun pruneBitsetColumnsDirect(state: PropagationState, scratch: BitsetScratch): Boolean =
+        pruneBitsetColumns(
+            state, scratch,
+            poll = { state.checkFiniteWork() },
+            charge = { chargeTableWork(state, it) },
+            coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
+            tightenBounds = { col, minSup, maxSup, sharedReason ->
+                tightenColumnBounds(state, col, minSup, maxSup, sharedReason)
+            },
+            exclude = { col, values, sharedReason -> excludeUnsupported(state, col, values, sharedReason) },
+        )
 
     private suspend fun SequenceScope<Boolean?>.propagateBitsetFunded(
         state: PropagationState,
         s: TableStr2State,
         paused: TablePausedSweep,
-    ): Boolean = runBitset(
-        state = state,
-        s = s,
-        delta = s.run { beginSweepFunded() },
-        poll = { funded { state.checkFiniteWork() } },
-        charge = { chargeTableWorkFunded(state, it) },
-        rebuildLive = { s.run { rebuildLiveFunded() } },
-        coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
-        tightenBounds = { col, minSup, maxSup, sharedReason ->
-            tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
-        },
-        exclude = { col, values, sharedReason ->
-            excludeUnsupportedFunded(state, paused, col, values, sharedReason)
-        },
-    )
-
-    @Suppress("LongParameterList")
-    private inline fun runBitset(
-        state: PropagationState,
-        s: TableStr2State,
-        delta: Boolean,
-        poll: () -> Unit,
-        charge: (Long) -> Unit,
-        rebuildLive: () -> Unit,
-        coarseReason: () -> IntArray?,
-        tightenBounds: (Int, Long, Long, IntArray?) -> Boolean,
-        exclude: (Int, LongArray, IntArray?) -> Boolean,
     ): Boolean {
+        val delta = s.run { beginSweepFunded() }
         val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
         state.tableBitsetScratch = null
-        val status = sweepBitsetSupports(state, s, scratch, delta, poll, charge, rebuildLive)
+        val status = sweepBitsetSupports(
+            state, s, scratch, delta,
+            poll = { funded { state.checkFiniteWork() } },
+            charge = { chargeTableWorkFunded(state, it) },
+            rebuildLive = { s.run { rebuildLiveFunded() } },
+        )
         val ok = when (status) {
             SWEEP_CONFLICT -> false
             SWEEP_ALL_SUPPORTED -> true
-            else -> pruneBitsetColumns(state, scratch, poll, charge, coarseReason, tightenBounds, exclude)
+            else -> pruneBitsetColumns(
+                state, scratch,
+                poll = { funded { state.checkFiniteWork() } },
+                charge = { chargeTableWorkFunded(state, it) },
+                coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
+                tightenBounds = { col, minSup, maxSup, sharedReason ->
+                    tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
+                },
+                exclude = { col, values, sharedReason ->
+                    excludeUnsupportedFunded(state, paused, col, values, sharedReason)
+                },
+            )
         }
         if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
             state.tableBitsetScratch = scratch
@@ -1183,7 +1200,17 @@ internal class TablePropagator(
         val supportBits = scratch.supportBits
         val activeCols = scratch.activeCols
         val activeCount = scratch.activeCount
-        if (scratch.activeOrderChanged && activeCount > 1) activeCols.sort(0, activeCount)
+        if (scratch.activeOrderChanged && activeCount > 1) {
+            if (activeCount == 2) {
+                if (activeCols[0] > activeCols[1]) {
+                    val tmp = activeCols[0]
+                    activeCols[0] = activeCols[1]
+                    activeCols[1] = tmp
+                }
+            } else {
+                activeCols.sort(0, activeCount)
+            }
+        }
         // Without undo logging no lazy reason is recorded, so one coarse sweep reason covers every deduction.
         val needsCoarse = state.currentLevel != 0 && !state.undoLogging
         val needsInterval = state.currentLevel != 0 && state.undoLogging && hi != null
