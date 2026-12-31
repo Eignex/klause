@@ -76,30 +76,22 @@ internal class HeldRealCompletion(
     private var activeNearestAcceptance: ((Sample) -> Boolean)? = null
 
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
-        withHeld(candidate, cancellation) { completeHolding(candidate, it, cancellation) }
+        withHeld(candidate, cancellation) { held ->
+            completeHolding(candidate, held, cancellation) { leaf, pins -> leaf.complete(candidate, cancellation, pins) }
+        }
 
     fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
-        withHeld(candidate, cancellation) { nearestTo(candidate, it, cancellation) }
+        withHeld(candidate, cancellation) { held ->
+            nearestTo(candidate, held, cancellation) { leaf, pins -> leaf.complete(candidate, cancellation, pins) }
+        }
 
     override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
         WorkCursor {
-            val discrete = discreteRows.decide(candidate, cancellation)
-            if (discrete !is Completion.Witness) return@WorkCursor discrete
-            var charged = 0L
-            val heldReals = held(cancellation.counting { charged += it })
-            val heldWork = discrete.work + if (charged == 0L) 0L else lpWorkToMoves(charged.toDouble())
-            if (heldReals == null) return@WorkCursor Completion.Undecided(heldWork)
-            val checked = checkPoint(candidate, cancellation)
-            if (checked is Completion.Witness) return@WorkCursor checked.after(heldWork)
-            if (cancellation()) return@WorkCursor Completion.Undecided(heldWork + checked.work)
-            var work = heldWork + checked.work
-            if (heldReals.size < problem.numRealVars) {
-                val kept = completeAroundCursor(candidate, heldReals, cancellation).after(work)
-                if (kept is Completion.Witness) return@WorkCursor kept
-                work = kept.work
-                if (cancellation()) return@WorkCursor Completion.Undecided(work)
+            withHeld(candidate, cancellation) { held ->
+                completeHolding(candidate, held, cancellation) { leaf, pins ->
+                    completeLeaf(leaf, candidate, cancellation, pins)
+                }
             }
-            nearestToCursor(candidate, heldReals, cancellation).after(work)
         }
 
     override fun nearestCompletion(): ResumableCandidateCompletion = object : ResumableCandidateCompletion {
@@ -108,16 +100,21 @@ internal class HeldRealCompletion(
 
         override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
             WorkCursor {
-                val discrete = discreteRows.decide(candidate, cancellation)
-                if (discrete !is Completion.Witness) return@WorkCursor discrete
-                var charged = 0L
-                val heldReals = held(cancellation.counting { charged += it })
-                val heldWork = discrete.work +
-                    if (charged == 0L) 0L else lpWorkToMoves(charged.toDouble())
-                if (heldReals == null) return@WorkCursor Completion.Undecided(heldWork)
-                nearestToCursor(candidate, heldReals, cancellation).after(heldWork)
+                withHeld(candidate, cancellation) { held ->
+                    nearestTo(candidate, held, cancellation) { leaf, pins ->
+                        completeLeaf(leaf, candidate, cancellation, pins)
+                    }
+                }
             }
     }
+
+    private suspend fun WorkCursor<Completion>.completeLeaf(
+        leaf: LeafRealCompletion,
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        pins: DoubleArray?,
+    ): Completion = leaf.openContinuous(candidate, cancellation, pins)?.let { await(it) }
+        ?: leaf.complete(candidate, cancellation, pins)
 
     override fun close() {
         aroundLeaf?.close()
@@ -139,19 +136,24 @@ internal class HeldRealCompletion(
         return if (held == null) Completion.Undecided(work) else complete(held).after(work)
     }
 
-    private fun completeHolding(candidate: Sample, held: IntArray, cancellation: ExecutionControl): Completion {
+    private inline fun completeHolding(
+        candidate: Sample,
+        held: IntArray,
+        cancellation: ExecutionControl,
+        solve: (LeafRealCompletion, DoubleArray?) -> Completion,
+    ): Completion {
         // The candidate's own coordinates often complete it, and checking them solves nothing.
         val checked = checkPoint(candidate, cancellation)
         if (checked is Completion.Witness) return checked
         if (cancellation()) return Completion.Undecided(checked.work)
         var work = checked.work
         if (held.size < problem.numRealVars) {
-            val kept = completeAround(candidate, held, cancellation).after(work)
+            val kept = completeAround(candidate, held, cancellation, solve).after(work)
             if (kept is Completion.Witness) return kept
             work = kept.work
             if (cancellation()) return Completion.Undecided(work)
         }
-        return nearestTo(candidate, held, cancellation).after(work)
+        return nearestTo(candidate, held, cancellation, solve).after(work)
     }
 
     private fun reusableNearestLeaf(targets: IntArray): LeafRealCompletion {
@@ -259,50 +261,25 @@ internal class HeldRealCompletion(
 
     // The completion of the candidate's discrete part with the least total distance from its held coordinates. An LP
     // cannot read a product or power of open columns, so one operand of each keeps its value here.
-    private fun nearestTo(candidate: Sample, held: IntArray, cancellation: ExecutionControl): Completion {
-        val targets = held.filter { candidate.approximateRealValue(it).isFinite() }.toIntArray()
-        val pinned = curvedOperands(candidate)
-        val acceptance = capturedRealAcceptance(problem, cancellation)
-        val count = problem.numRealVars
-        fun sourcePoint(reals: DoubleArray) = candidate.copy(reals = reals.copyOf(count))
-        if (pinned.isEmpty() && canReuseNearest) {
-            val reusable = reusableNearestLeaf(targets)
-            val pins = nearestPins(candidate, targets)
-            activeNearestAcceptance = acceptance?.let { check -> { check(sourcePoint(it.reals)) } }
-            val completed = try {
-                reusable.complete(candidate, cancellation, pins)
-            } finally {
-                activeNearestAcceptance = null
-            }
-            return finishNearest(candidate, completed, pinned, acceptance, cancellation)
-        }
-        val pinning = pinning(candidate, pinned, numerical = acceptance != null, cancellation)
-        val source = pinning.view ?: return Completion.Undecided(pinning.work)
-        val (view, objective) = buildOneOffNearestView(candidate, targets, source)
-        val accepts = acceptance?.let { check ->
-            FiniteSourceAcceptance({ check(sourcePoint(it.reals)) }, permitsToleranceOptimum = true)
-        }
-        val completed = leaf(view, objective, accepts).use { it.complete(candidate, cancellation) }.after(pinning.work)
-        return finishNearest(candidate, completed, pinned, acceptance, cancellation)
-    }
-
-    private suspend fun WorkCursor<Completion>.nearestToCursor(
+    private inline fun nearestTo(
         candidate: Sample,
         held: IntArray,
         cancellation: ExecutionControl,
+        solve: (LeafRealCompletion, DoubleArray?) -> Completion,
     ): Completion {
         val targets = held.filter { candidate.approximateRealValue(it).isFinite() }.toIntArray()
         val pinned = curvedOperands(candidate)
         val acceptance = capturedRealAcceptance(problem, cancellation)
         val count = problem.numRealVars
-        fun sourcePoint(reals: DoubleArray) = candidate.copy(reals = reals.copyOf(count))
+        val checkSource = acceptance?.let { check ->
+            { sample: Sample -> check(candidate.copy(reals = sample.reals.copyOf(count))) }
+        }
         if (pinned.isEmpty() && canReuseNearest) {
             val reusable = reusableNearestLeaf(targets)
             val pins = nearestPins(candidate, targets)
-            activeNearestAcceptance = acceptance?.let { check -> { check(sourcePoint(it.reals)) } }
+            activeNearestAcceptance = checkSource
             val completed = try {
-                reusable.openContinuous(candidate, cancellation, pins)?.let { await(it) }
-                    ?: reusable.complete(candidate, cancellation, pins)
+                solve(reusable, pins)
             } finally {
                 activeNearestAcceptance = null
             }
@@ -311,13 +288,8 @@ internal class HeldRealCompletion(
         val pinning = pinning(candidate, pinned, numerical = acceptance != null, cancellation)
         val source = pinning.view ?: return Completion.Undecided(pinning.work)
         val (view, objective) = buildOneOffNearestView(candidate, targets, source)
-        val accepts = acceptance?.let { check ->
-            FiniteSourceAcceptance({ check(sourcePoint(it.reals)) }, permitsToleranceOptimum = true)
-        }
-        val completed = leaf(view, objective, accepts).use { oneOff ->
-            oneOff.openContinuous(candidate, cancellation)?.let { await(it) }
-                ?: oneOff.complete(candidate, cancellation)
-        }.after(pinning.work)
+        val accepts = checkSource?.let { FiniteSourceAcceptance(it, permitsToleranceOptimum = true) }
+        val completed = leaf(view, objective, accepts).use { solve(it, null) }.after(pinning.work)
         return finishNearest(candidate, completed, pinned, acceptance, cancellation)
     }
 
@@ -361,35 +333,11 @@ internal class HeldRealCompletion(
     }
 
     // The completion of the coordinates that are not held, with the held ones fixed.
-    private fun completeAround(candidate: Sample, held: IntArray, cancellation: ExecutionControl): Completion {
-        for (real in held) {
-            val value = candidate.approximateRealValue(real)
-            if (!(value >= problem.realLower[real] && value <= problem.realUpper[real])) {
-                return Completion.Refuted(work = 1L)
-            }
-        }
-        val acceptance = capturedRealAcceptance(problem, cancellation)
-        if (canReuseAround) {
-            val reusable = reusableAroundLeaf()
-            val pins = aroundPins(candidate, held)
-            activeAroundAcceptance = acceptance
-            val completed = try {
-                reusable.complete(candidate, cancellation, pins)
-            } finally {
-                activeAroundAcceptance = null
-            }
-            return finishAround(candidate, held, completed, acceptance, cancellation)
-        }
-        val pinning = pinning(candidate, held, numerical = acceptance != null, cancellation)
-        val view = pinning.view ?: return Completion.Undecided(pinning.work)
-        val completed = leaf(view, null, acceptance).use { it.complete(candidate, cancellation) }.after(pinning.work)
-        return finishAround(candidate, held, completed, acceptance, cancellation)
-    }
-
-    private suspend fun WorkCursor<Completion>.completeAroundCursor(
+    private inline fun completeAround(
         candidate: Sample,
         held: IntArray,
         cancellation: ExecutionControl,
+        solve: (LeafRealCompletion, DoubleArray?) -> Completion,
     ): Completion {
         for (real in held) {
             val value = candidate.approximateRealValue(real)
@@ -403,8 +351,7 @@ internal class HeldRealCompletion(
             val pins = aroundPins(candidate, held)
             activeAroundAcceptance = acceptance
             val completed = try {
-                reusable.openContinuous(candidate, cancellation, pins)?.let { await(it) }
-                    ?: reusable.complete(candidate, cancellation, pins)
+                solve(reusable, pins)
             } finally {
                 activeAroundAcceptance = null
             }
@@ -412,10 +359,7 @@ internal class HeldRealCompletion(
         }
         val pinning = pinning(candidate, held, numerical = acceptance != null, cancellation)
         val view = pinning.view ?: return Completion.Undecided(pinning.work)
-        val completed = leaf(view, null, acceptance).use { oneOff ->
-            oneOff.openContinuous(candidate, cancellation)?.let { await(it) }
-                ?: oneOff.complete(candidate, cancellation)
-        }.after(pinning.work)
+        val completed = leaf(view, null, acceptance).use { solve(it, null) }.after(pinning.work)
         return finishAround(candidate, held, completed, acceptance, cancellation)
     }
 
