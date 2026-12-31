@@ -17,7 +17,7 @@ internal fun normalizeSmtSourceCommands(
     }
     for (command in commands) {
         val commandHead = command.headText
-        if (commandHead in setOf("set-info", "set-option")) {
+        if (commandHead == "set-info" || commandHead == "set-option") {
             accept(command)
             continue
         }

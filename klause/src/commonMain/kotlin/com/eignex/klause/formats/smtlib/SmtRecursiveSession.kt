@@ -32,7 +32,7 @@ internal fun solveSmtRecursiveCommands(
 ): SmtSessionResult {
     if (commands.none {
             cancellation.polynomialSourceCheckpoint(1)
-            it.headText in setOf("define-fun-rec", "define-funs-rec")
+            it.isRecursiveDefinition()
         }
     ) return solve(SmtSessionSnapshot(commands))
     val definitions = ArrayList<RecursiveDefinition>()

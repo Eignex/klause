@@ -6,12 +6,17 @@ internal fun validateSmtSessionSource(commands: List<SExpr>, control: ExecutionC
     smtSessionScope(commands, control, retainTerms = false)
 }
 
+internal fun SExpr.isRecursiveDefinition(): Boolean {
+    val head = headText
+    return head == "define-fun-rec" || head == "define-funs-rec"
+}
+
 internal fun prepareSmtSessionCommand(
     scope: SmtLibScope,
     command: SExpr.SList,
     control: ExecutionControl,
 ): List<SExpr.SList> {
-    if (command.headText in setOf("define-fun-rec", "define-funs-rec")) {
+    if (command.isRecursiveDefinition()) {
         return prepareRecursiveCommand(scope, command, control)
     }
     return normalizeSmtSourceCommands(listOf(command), scope, control).map { it as SExpr.SList }
