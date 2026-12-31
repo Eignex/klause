@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.ir.Problem
 import com.eignex.util.collections.Bits
 
@@ -28,9 +29,6 @@ internal class LeafColumns(private val bools: Bits, private val ints: Bits) {
 internal fun unreadColumnsOf(problem: Problem): LeafColumns? {
     val bools = Bits.full(problem.numBoolVars)
     val ints = Bits.full(problem.numIntVars)
-    for (factor in problem.factors) {
-        for (v in factor.boolVars) bools.clear(v)
-        for (v in factor.intVars) ints.clear(v)
-    }
+    for (factor in problem.factors) factor.forEachVariable(bools::clear, ints::clear)
     return if (bools.cardinality() == 0 && ints.cardinality() == 0) null else LeafColumns(bools, ints)
 }
