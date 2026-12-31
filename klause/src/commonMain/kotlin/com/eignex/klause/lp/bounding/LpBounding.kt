@@ -35,6 +35,7 @@ import com.eignex.klause.lp.engine.exactBound
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.nodeDeductions
@@ -42,6 +43,9 @@ import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.engine.observeLpClaim
 import com.eignex.klause.lp.lp
+import com.eignex.klause.lp.primal.LpPrimalTuning
+import com.eignex.klause.lp.primal.LpRoundingMode
+import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutSourceWork
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -318,7 +322,7 @@ private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, r
 internal fun LpEngine.sparseSafePrune(
     relaxer: CpToLpRelaxation,
     session: PropagationSession,
-    bound: Double,
+    cutoff: Double,
     sink: SolveStatsSink,
     cancellation: ExecutionControl,
     objectiveVar: Int,
@@ -328,6 +332,7 @@ internal fun LpEngine.sparseSafePrune(
     warm: Basis? = null,
     cutsAllowed: Boolean = false,
 ): LpNodeOutcome {
+    var bound = cutoff
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     // Gated residual fast path: re-solve the persistent node-invariant gated model with its kept LU
     // factorization. Sound as a filter because the gated rows' inactive forms are implied by the box, so
@@ -459,6 +464,12 @@ internal fun LpEngine.sparseSafePrune(
     sink.lp.observeLuFill(result.luMaxFill, result.luMaxDensity, result.luMaxDim)
     // The scoped owner carries appended-row bases itself; the hint is only for external fresh solves.
     var optimalBasis: Basis? = result.basis
+    if (isLpTree && result.optimal && !cancellation.pollStop()) {
+        roundNode(relaxation, result.primal, session, bound, cancellation)?.let { obj ->
+            bound = minOf(bound, obj)
+            if (!fixingCutoff.isNaN()) fixingCutoff = minOf(fixingCutoff, obj)
+        }
+    }
     // Row projections exist only as exact certificates.
     val rowMeter = if (!numericalDeductions && problem.numRealVars > 0 &&
         (problem.numIntVars > 0 || problem.numBoolVars > 0)
@@ -497,7 +508,8 @@ internal fun LpEngine.sparseSafePrune(
     }
     // After the pooled cuts, a shallow node separates further: global cuts persist into the pool for
     // descendants; node-local cuts keep their source proof and follow the owner's row trail.
-    val cutOutcome = foldSelectedCuts(session, relaxation, result, cancellation, sink, learn)
+    val cutOutcome = if (isLpTree) LpCutOutcome.Solved(relaxation, result)
+    else foldSelectedCuts(session, relaxation, result, cancellation, sink, learn)
     if (cutOutcome is LpCutOutcome.Pruned) {
         hints?.recordInfeasible()
         return LpNodeOutcome(true, null, cutOutcome.explanation, kind = LpPruneKind.CUT_FARKAS)
@@ -506,13 +518,9 @@ internal fun LpEngine.sparseSafePrune(
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     var boundRel = cutSolved.relaxation
     var boundRes = cutSolved.result
-    val cutCancellation = if (cutsAllowed && session.decisionLevel in 1..params.lpPlan.cutSearchMaxDepth &&
+    val cutCancellation = if (!isLpTree && cutsAllowed && session.decisionLevel in 1..params.lpPlan.cutSearchMaxDepth &&
         lpSeparators.isNotEmpty()
-    ) {
-        cancellation or ExecutionControl { lpWorkAllowanceSpent() }
-    } else {
-        null
-    }
+    ) cancellation or ExecutionControl { lpWorkAllowanceSpent() } else null
     if (cutCancellation != null && cutSeparationSupported(boundRel, cutCancellation, root = false)) {
         val localCuts = ArrayList<SourceCut>()
         var rounds = 0
@@ -602,13 +610,14 @@ internal fun LpEngine.sparseSafePrune(
             component?.primary ?: nodeDualCertificate(
                 boundRel.model, boundRes.duals, cancellation, sink.lp.certificationObserver(LpRoute.NODE),
                 eliminateContinuousObjective = !canPrune && objectiveCeiling != null,
-                onAdditionalCertificate = if (canFix) {
+                onAdditionalCertificate = if (canFix && !(isLpTree && problem.numRealVars == 0)) {
                     { additionalCertificates.add(it) }
                 } else null,
                 sharedMeter = rowMeter,
                 preferredColumns = if (rowMeter != null && canFix && session.decisionLevel > 0) {
                     narrowedRowColumns(boundRel, session, cancellation)
                 } else null,
+                requireIntegerPrimary = isLpTree && problem.numRealVars == 0,
                 tuning = solveContext.tuning,
             ),
         ).also {
@@ -670,8 +679,10 @@ internal fun LpEngine.sparseSafePrune(
             }
         }
         // Neither the float safe bound nor the integer-multiplier bound dominates, so take the tighter.
+        // The certificate is already computed, so only the O(nnz) float safe bound runs here.
+        noteNodeOverhead(boundRel.model.extent() * LpNodeOverhead.GUIDANCE)
         val lower = certifiedTightObjectiveLowerBound(
-            boundRel.model.alsoCharged(this),
+            boundRel.model,
             boundRes.duals,
             cert,
             sink.lp.certificationObserver(LpRoute.NODE),
@@ -771,6 +782,32 @@ internal fun LpEngine.sparseSafePrune(
         recordSettledRetainedRoot(session, boundRel.model, bound, objectiveVar, objectiveAscending)
     }
     return LpNodeOutcome(false, optimalBasis)
+}
+
+private fun LpEngine.roundNode(
+    rel: LpRelaxation, primal: DoubleArray, session: PropagationSession, bound: Double, cancel: ExecutionControl,
+): Double? {
+    val accept = onNodePrimalProposal ?: return null
+    val tol = lpIntegralityTolerance(solveContext.feasibilityTolerance)
+    val integral = (0 until minOf(rel.colVarId.size, primal.size)).all { c ->
+        rel.colVarId[c] < 0 || rel.colRealId[c] >= 0 || primal[c].let { it.isFinite() && abs(it - round(it)) <= tol }
+    }
+    if (!integral && (session.decisionLevel == 0 ||
+            (bound.isFinite() && nodeRoundingAttempts++ % LpPrimalTuning.DEFAULT.divingCadence != 0L))
+    ) return null
+    val saved = session.decisionLevel
+    for (mode in if (integral) listOf(LpRoundingMode.NEAREST) else LpRoundingMode.entries) {
+        if (cancel.pollStop()) break
+        try {
+            session.withProbeInvocation(cancel) {
+                pinTowardLp(problem, session, rel, mode, null, tol) { primal.getOrNull(it)?.takeIf(Double::isFinite) }
+                    ?.let(accept)?.objective
+            }
+        } finally {
+            session.popToLevel(saved)
+        }?.let { return it }
+    }
+    return null
 }
 
 private fun LpEngine.pruneWithComponentBound(

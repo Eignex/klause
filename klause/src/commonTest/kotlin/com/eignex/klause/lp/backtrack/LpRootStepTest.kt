@@ -4,10 +4,19 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBoundingTuning
+import com.eignex.klause.lp.bounding.LpEffort
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRowTerms
+import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.relaxation.LpGlobalRow
+import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -16,6 +25,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootStepTest {
@@ -92,6 +102,49 @@ class LpRootStepTest {
 
             assertEquals(1.5, completed.approximateRealValue(0), 1e-6)
         }
+    }
+
+    @Test
+    fun `the root step should open in exact mode for an lp tree and publish root bounds`() {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            factors = listOf(Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 5)),
+        )
+        val params = LpParams(lpPlan = LpPlan(bounding = true, cuts = true))
+            .withTuning(LpTuning(bounding = LpBoundingTuning(ladderFloor = LpEffort.BOUND)))
+        LpEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1, 1)), params, SolveStatsSink("exact-root-step"),
+            LpSolveContext(numericalDeductions = false),
+        ).use { engine ->
+            val bounds = ArrayList<Double>()
+            assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {
+                it.advance(ExecutionControl.Never, null, onBound = { b -> bounds.add(b) }) { point -> point }
+            }
+            assertTrue(bounds.isNotEmpty())
+            val bound = assertNotNull(engine.continuedRootLowerBound)
+            assertTrue(bound > 2.9 && bound < 3.1, "bound $bound")
+            for (row in engine.lpRelaxer?.globalRows.orEmpty()) assertNotNull(row.longCoefficients)
+        }
+    }
+
+    @Test
+    fun `lp global row should reject oversized integer coefficients in exact only mode`() {
+        val builder = LpBuilder()
+        val col = builder.addVar(0, 10, cost = 1L)
+        val relaxation = LpRelaxation(
+            builder.build(Sense.MINIMIZE), intArrayOf(0), booleanArrayOf(false), 0L, intArrayOf(col), IntArray(0),
+        )
+        val oversized = ExactLpRowTerms.fromColumns(intArrayOf(col)) { ExactLpNumber.of(1000L) }
+        val bounded = ExactLpRowTerms.fromColumns(intArrayOf(col)) { ExactLpNumber.of(50L) }
+
+        assertNull(LpGlobalRow.of(oversized, ExactLpNumber.of(10L), relaxation, exactOnly = true, maxIntCoeff = 100L))
+        val accepted = assertNotNull(
+            LpGlobalRow.of(bounded, ExactLpNumber.of(10L), relaxation, exactOnly = true, maxIntCoeff = 100L),
+        )
+        assertEquals(listOf(50L), accepted.longCoefficients?.toList())
+        assertEquals(10L, accepted.longRhs)
     }
 
     // Minimizes x + 3y over x + y >= 2.5 with x integer: the relaxation allows 2.5, the best point is x = 3.

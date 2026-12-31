@@ -188,6 +188,7 @@ internal class BacktrackNodePruneRequest(
     val gapCutoff: Boolean,
     val singleObjVarId: Int,
     val singleObjAscending: Boolean,
+    val onPrimalProposal: ((Sample) -> MinimizeResult.WithSample?)? = null,
 )
 
 internal interface BacktrackRootRelaxation {

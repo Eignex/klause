@@ -86,6 +86,7 @@ import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedCons
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.propagatedImplicationGraph
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.RootLpPoint
@@ -212,6 +213,9 @@ internal class LpEngine(
     private val requestedPlan = params0.lpPlan
     internal val tuning: LpTuning = params0.tuning
     internal val boundingTuning: LpBoundingTuning = tuning.bounding
+    internal val isLpTree: Boolean get() = boundingTuning.ladderFloor != LpEffort.OFF
+    internal var nodeRoundingAttempts: Long = 0L
+    internal var onNodePrimalProposal: ((Sample) -> MinimizeResult.WithSample?)? = null
     internal val cutTuning: CutTuning = tuning.cut
     internal val relaxationTuning: LpRelaxationTuning = tuning.relaxation
     private var rootBoundHandedOff = false
@@ -1273,6 +1277,16 @@ internal class LpEngine(
     internal fun discardRootLayoutPreparation() {
         layoutPreparation = null
         layoutPreparationRelaxer = null
+    }
+
+    internal fun installRootRelaxation(basis: Basis?, invalidateLayout: Boolean) {
+        if (invalidateLayout) {
+            discardRootLayoutPreparation()
+            cpAdapter.reset()
+            persistentRelaxation = null
+            persistentRelaxer = null
+        }
+        if (basis != null) if (lpBasisByDepth.isEmpty()) lpBasisByDepth.add(basis) else lpBasisByDepth[0] = basis
     }
 
     internal fun prepareRootLayout(lifetime: ExecutionControl, pause: ExecutionControl): Boolean {

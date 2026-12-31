@@ -114,7 +114,7 @@ internal class LpOptimizationRelaxation(
             observe = sink.lp::observeDirectionalBranch,
             charge = { lpEngine.noteNodeOverhead(it) },
             committed = sink.lp::observeCheckedVariableCommit,
-            numericalCheckedHistory = solveContext.numericalDeductions &&
+            numericalCheckedHistory = !lpEngine.isLpTree && solveContext.numericalDeductions &&
                 problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
             feasibilityTolerance = solveContext.feasibilityTolerance,
             tuning = tuning,
@@ -190,13 +190,13 @@ internal class LpOptimizationRelaxation(
 
     override fun pruneNode(request: BacktrackNodePruneRequest): BacktrackPruneResult {
         lpEngine.fixingCutoff = if (request.gapCutoff) request.effectiveBound else Double.NaN
+        lpEngine.onNodePrimalProposal = request.onPrimalProposal
         lpHints?.beginNode(request.decisionLevel, request.lpBound)
-        val pruned = lpEngine.pruneNode(
-            request.session,
-            request.lpBound,
-            request.singleObjVarId,
-            request.singleObjAscending,
-        )
+        val pruned = try {
+            lpEngine.pruneNode(request.session, request.lpBound, request.singleObjVarId, request.singleObjAscending)
+        } finally {
+            lpEngine.onNodePrimalProposal = null
+        }
         lpEngine.fixingCutoff = Double.NaN
         lpHints?.finishNode()
         if (!pruned) return BacktrackPruneResult.Expanded
@@ -257,25 +257,23 @@ internal class LpOptimizationRelaxation(
         override val roundingQueryPaused: Boolean get() = lpEngine.rootRoundingQueryPaused
 
         override fun prepareLayout(stop: ExecutionControl, pause: ExecutionControl): Boolean =
-            lpEngine.prepareRootLayout(stop, pause)
+            if (lpEngine.isLpTree) true else lpEngine.prepareRootLayout(stop, pause)
 
         override fun discardLayout() = lpEngine.discardRootLayoutPreparation()
 
         override fun runPreparation(host: BacktrackRootHost) {
             val rootToken = rootLpBudget()
-            val admissionStarted = if (lpEngine.lpRelaxer != null) {
-                TimeSource.Monotonic.markNow()
-            } else {
-                null
-            }
-            var admissionOutcome = "DUTY_SKIPPED"
-            if (rootLpDutyCycle.allows(lpEngine.totalSolveWork())) {
-                val before = lpEngine.totalSolveWork()
-                admissionOutcome = if (initRootLp(host, rootToken)) "QUERIED" else "RELAXER_DECLINED"
-                rootLpDutyCycle.record(before, lpEngine.totalSolveWork())
-            }
-            admissionStarted?.let {
-                sink.lp.observePrimalPhase("ROOT_ADMISSION", admissionOutcome, it.elapsedNow().inWholeNanoseconds)
+            if (!lpEngine.isLpTree) {
+                val admissionStarted = if (lpEngine.lpRelaxer != null) TimeSource.Monotonic.markNow() else null
+                var admissionOutcome = "DUTY_SKIPPED"
+                if (rootLpDutyCycle.allows(lpEngine.totalSolveWork())) {
+                    val before = lpEngine.totalSolveWork()
+                    admissionOutcome = if (initRootLp(host, rootToken)) "QUERIED" else "RELAXER_DECLINED"
+                    rootLpDutyCycle.record(before, lpEngine.totalSolveWork())
+                }
+                admissionStarted?.let {
+                    sink.lp.observePrimalPhase("ROOT_ADMISSION", admissionOutcome, it.elapsedNow().inWholeNanoseconds)
+                }
             }
             // Objective shaving: each raise is proved by the LP and propagation.
             if (lpEngine.params.lpPlan.objectiveShaving) {
@@ -335,7 +333,7 @@ internal class LpOptimizationRelaxation(
             val stepPending = advanceStep(host, rootToken, initial, ::accept)
             if (stepPending) return BacktrackRootPrimalResult(roundingPending = true)
             if (step?.refuted == true) return BacktrackRootPrimalResult(refuted = true)
-            if (installed != null) return BacktrackRootPrimalResult(incumbent = installed)
+            if (installed != null || (lpEngine.isLpTree && step != null)) return BacktrackRootPrimalResult(installed)
             if (handoffRootBound(host)) return BacktrackRootPrimalResult(incumbent = null, roundingPending = false)
             val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
             lpEngine.continuedRootLowerBound?.let { publishRootLpBound(host, it) }
@@ -388,10 +386,9 @@ internal class LpOptimizationRelaxation(
             }
             val current = step ?: return !stepOpened && canResumeRootWork(host, interrupted = true)
             if (!current.pending) return false
-            current.advance(token, initial, accept)
+            current.advance(token, initial, { publishRootLpBound(host, it) }, accept)
             if (current.pending && canResumeRootWork(host, interrupted = true)) return true
             current.abandon()
-            lpEngine.continuedRootLowerBound?.let { publishRootLpBound(host, it) }
             return false
         }
 
