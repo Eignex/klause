@@ -17,7 +17,6 @@ import com.eignex.klause.solver.plan.ExecutionCapabilities
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.IndependentSourceProjection
-import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.affineReconstructions
@@ -39,6 +38,17 @@ internal class ProjectedDefinitionHints(
     }
 }
 
+private val PreparedSourceInvocation.hasDefinitionHints: Boolean
+    get() = source.definitionHints.isNotEmpty() || source.definitionReferences != null ||
+        workingDefinitionReferences != null
+
+private fun PreparedSourceInvocation.requireHintSource(route: SourceProblemRoute.Finite, mapping: SourceMapping) {
+    val hintSource = route.preparedPlan.finiteSourceMapping?.source ?: route.problem
+    require(workingDefinitionReferences != null || mapping.source === hintSource) {
+        "hint projection belongs to a different source model"
+    }
+}
+
 internal fun PreparedSourceInvocation.partitionBlockHints(
     mapping: SourceMapping,
     blocks: List<IndependentSourceProjection>,
@@ -46,18 +56,13 @@ internal fun PreparedSourceInvocation.partitionBlockHints(
 ): List<ProjectedDefinitionHints>? {
     if (blocks.isEmpty()) return emptyList()
     val route = this.route as? SourceProblemRoute.Finite ?: return null
-    val plan = requireNotNull(preparedPlan)
-    val workingReferences = selection.workingDefinitionReferences
-    val hintSource = plan.finiteSourceMapping?.source ?: route.problem
-    require(workingReferences != null || mapping.source === hintSource) {
-        "hint projection belongs to a different source model"
-    }
-    if (source.definitionHints.isEmpty() && source.definitionReferences == null && workingReferences == null) {
+    requireHintSource(route, mapping)
+    if (!hasDefinitionHints) {
         return List(blocks.size) { ProjectedDefinitionHints.EMPTY }
     }
     val stop = (cancellation or this.cancellation).encodingPreparationScope()
     if (stop()) return null
-    val parent = projectParentHints(plan, route, mapping, stop) ?: return null
+    val parent = projectParentHints(route, mapping, stop) ?: return null
     return parent.partitionForBlocks(mapping.target.numBoolVars, mapping.target.numIntVars, blocks, stop)
 }
 
@@ -140,14 +145,9 @@ internal fun PreparedSourceInvocation.heuristicHints(
     blockHints: ProjectedDefinitionHints? = null,
 ): PreparedSourceHints? {
     val route = this.route as? SourceProblemRoute.Finite ?: return null
-    val workingReferences = selection.workingDefinitionReferences
-    val plan = requireNotNull(preparedPlan)
     if (blockHints == null) {
         val projection = requireNotNull(mapping) { "hint projection requires its source mapping" }
-        val hintSource = plan.finiteSourceMapping?.source ?: route.problem
-        require(workingReferences != null || projection.source === hintSource) {
-            "hint projection belongs to a different source model"
-        }
+        requireHintSource(route, projection)
         require(
             problem === projection.target || (
                 problem is BakedProblem &&
@@ -165,16 +165,15 @@ internal fun PreparedSourceInvocation.heuristicHints(
     if (strategies.none { it != ExecutionStrategy.COMPLETE && capabilities.admission(it, targetOperation).runnable }) {
         return null
     }
-    val definitions = source.definitionHints
     val stop = (cancellation or this.cancellation).encodingPreparationScope()
     if (stop()) return null
-    if (definitions.isEmpty() && source.definitionReferences == null && workingReferences == null) {
+    if (!hasDefinitionHints) {
         val sweep = unhintedDefinitionSweep(problem, stop) ?: return null
         val functional = objective?.let { sweep.functionalObjective(it, stop) }
         return if (stop()) null else PreparedSourceHints(sweep, functional)
     }
     val mapped = blockHints
-        ?: projectParentHints(plan, route, requireNotNull(mapping), stop)
+        ?: projectParentHints(route, requireNotNull(mapping), stop)
         ?: return null
     val hints = mapped.hints
     val references = mapped.references
@@ -208,29 +207,18 @@ internal fun PreparedSourceInvocation.heuristicHints(
 }
 
 private fun PreparedSourceInvocation.projectParentHints(
-    plan: PreparedSourcePlan,
     route: SourceProblemRoute.Finite,
     projection: SourceMapping,
     stop: ExecutionControl,
 ): ProjectedDefinitionHints? {
-    val workingReferences = selection.workingDefinitionReferences
-    return if (workingReferences == null) {
-        projectDefinitionHints(plan, projection, source.definitionHints, stop)
-    } else {
+    if (workingDefinitionReferences != null) {
         // The priced folds belong to the guarded model, whose source lift drops their outputs.
         val retained = projection.retainedCoordinates(stop, fromSource = route.problem) ?: return null
-        ProjectedDefinitionHints(emptyList(), workingReferences.remapped(retained, stop) ?: return null)
+        val references = workingDefinitionReferences.remapped(retained, stop) ?: return null
+        return ProjectedDefinitionHints(emptyList(), references)
     }
-}
-
-private fun PreparedSourceInvocation.projectDefinitionHints(
-    plan: PreparedSourcePlan,
-    projection: SourceMapping,
-    definitions: List<DefinitionHint>,
-    stop: ExecutionControl,
-): ProjectedDefinitionHints? {
     val retained = projection.retainedCoordinates(stop) ?: return null
-    val planned = plan.sourceCoordinates(stop) ?: return null
+    val planned = route.preparedPlan.sourceCoordinates(stop) ?: return null
     val coordinates = planned.followedBy(retained, stop) ?: return null
     // Affine elimination keeps a reconstructed column's partner in its place, so a hint over that column
     // still holds on the reduced model once the reconstruction is substituted into it.
@@ -241,7 +229,7 @@ private fun PreparedSourceInvocation.projectDefinitionHints(
         planned.followedBy(retained.withAliases(reconstructions), stop) ?: return null
     }
     val hints = ArrayList<DefinitionHint>()
-    for (hint in definitions) {
+    for (hint in source.definitionHints) {
         if (stop()) return null
         stop.charge(1)
         val direct = hint.remap(coordinates)
