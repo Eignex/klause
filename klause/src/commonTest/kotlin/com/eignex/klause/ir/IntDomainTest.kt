@@ -161,11 +161,13 @@ class IntDomainTest {
         IntDomain(0, 2_000_000).excludeValues(longArrayOf(0, 1, 2) + LongArray(99_992) { 8L + it })!!
 
     @Test
-    fun `sparse domain neighbors should skip the entire gap`() {
-        val domain = sparseWideDomain()
+    fun `the ceiling should skip a wide gap to the next value`() {
+        assertEquals(100_000L, sparseWideDomain().ceilingOrNull(8))
+    }
 
-        assertEquals(100_000L, domain.ceilingOrNull(8))
-        assertEquals(7L, domain.floorOrNull(99_999))
+    @Test
+    fun `the floor should skip a wide gap to the previous value`() {
+        assertEquals(7L, sparseWideDomain().floorOrNull(99_999))
     }
 
     @Test

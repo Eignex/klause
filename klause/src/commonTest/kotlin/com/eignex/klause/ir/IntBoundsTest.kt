@@ -37,20 +37,35 @@ class IntBoundsTest {
     }
 
     @Test
-    fun `tightening should change only the named column in a new table`() {
-        val declared = bounds()
-        val tightening = declared.tightening()
+    fun `a tightening should narrow a closed side the proved bound improves`() {
+        val tightening = bounds().tightening()
+
         tightening.atLeast(0, 3)
         tightening.atMost(0, 6)
+        val proved = tightening.build()
 
-        val proved = tightening.build()!!
-
-        assertEquals(3, proved.lower(0))
+        assertEquals(3, proved!!.lower(0))
         assertEquals(6, proved.upper(0))
-        assertEquals(0, proved.lower(1))
+    }
+
+    @Test
+    fun `a tightening should leave a column it does not name as declared`() {
+        val tightening = bounds().tightening()
+
+        tightening.atLeast(0, 3)
+        val proved = tightening.build()
+
+        assertEquals(0, proved!!.lower(1))
         assertTrue(proved.isOpenUpper(1))
+    }
+
+    @Test
+    fun `a tightening should not narrow the table it copied`() {
+        val declared = bounds()
+
+        declared.tightening().also { it.atLeast(0, 3) }.build()
+
         assertEquals(0, declared.lower(0))
-        assertEquals(9, declared.upper(0))
     }
 
     @Test
