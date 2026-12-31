@@ -59,14 +59,17 @@ class RewardSettlementTest {
     }
 
     @Test
-    fun `a quick local search turn should limit time offered to a slower peer and fit least served peer`() {
+    fun `a quick local search turn should limit time offered to a slower peer`() {
         val clock1 = TestTimeSource()
         val s1 = timedScheduler(lsArms, clock1, bandit = fixedBandit(2, 1), hasResumableSearch = false)
         repeat(2) { s1.timedTurn(clock1, millis = 1_000, work = 30, newSearch = true) }
         val (fast, _) = s1.timedTurn(clock1, arm = 0, millis = 100, newSearch = false)
         val slow = checkNotNull(s1.claim(0) { it == 1 })
         assertTrue(slow.sliceMillis < fast.sliceMillis * limits.growth && slow.sliceWork > fast.sliceWork)
+    }
 
+    @Test
+    fun `a quick local search turn should cap the slice offered to the least served peer`() {
         val clock2 = TestTimeSource()
         val s2 = timedScheduler(lsArms, clock2, hasResumableSearch = false)
         repeat(2) { s2.timedTurn(clock2, millis = 1_000, work = 30, newSearch = true) }
@@ -95,7 +98,7 @@ class RewardSettlementTest {
     }
 
     @Test
-    fun `a walk that halved remaining violation should get one follow up turn and respect faster peers`() {
+    fun `a walk that halved remaining violation should get one follow up turn`() {
         val clock1 = TestTimeSource()
         val s1 = timedScheduler(lsArms, clock1)
         for ((arm, v) in listOf(0 to 10.0, 1 to 100.0, 0 to 10.0, 0 to 10.0, 1 to 50.0)) {
@@ -111,7 +114,10 @@ class RewardSettlementTest {
         )
         assertEquals(1, followUp.arm)
         assertEquals(0, checkNotNull(s1.claim(0)).arm)
+    }
 
+    @Test
+    fun `a walk that halved remaining violation should respect faster peer elapsed time`() {
         val clock2 = TestTimeSource()
         val s2 = timedScheduler(lsArms, clock2, bandit = fixedBandit(2, 1))
         var fastMillis = 0L
@@ -170,7 +176,7 @@ class RewardSettlementTest {
     }
 
     @Test
-    fun `a mixed portfolio should score shared signals and backtrack failures by elapsed time when timed`() {
+    fun `a mixed portfolio should score shared improvement signals by elapsed time`() {
         val clock1 = TestTimeSource()
         val mixedArms = listOf(
             SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
@@ -184,7 +190,14 @@ class RewardSettlementTest {
             clock1, arm = 0, millis = 100, newSearch = true, creditSignal = Signal.Improvement, finishTurn = false,
         )
         assertTrue(fastResult.reward > 0.5)
+    }
 
+    @Test
+    fun `a mixed portfolio should weigh backtrack failures by elapsed time when timed`() {
+        val mixedArms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+        )
         val failures = listOf(50L, mixedLimits.baseMillis).map { duration ->
             val clock2 = TestTimeSource()
             val bandit = DiscountedThompson(2, Random(0), 200.0)

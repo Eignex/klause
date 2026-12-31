@@ -77,7 +77,7 @@ class PortfolioInvocationTest {
     }
 
     @Test
-    fun `workers should share an owned or borrowed execution scope and release it on completion or failure`() {
+    fun `workers should share an owned execution scope and release it on completion`() {
         val ownedScopes = arrayOfNulls<ExecutionScope>(2)
         val results = Array(2) { IntArray(3) }
         val ownedFactory = boundFactory { slot ->
@@ -93,7 +93,10 @@ class PortfolioInvocationTest {
         assertSame(ownedScopes[0], ownedScopes[1])
         for (row in results) assertContentEquals(intArrayOf(1, 1, 1), row)
         assertNull(owned.resources.execution.active)
+    }
 
+    @Test
+    fun `workers should share a borrowed execution scope without closing the parent`() {
         executionScope(2) { parent ->
             val borrowedScopes = arrayOfNulls<ExecutionScope>(2)
             val borrowedFactory = boundFactory { slot ->
@@ -115,7 +118,10 @@ class PortfolioInvocationTest {
             assertContentEquals(booleanArrayOf(true, true), after)
             assertNull(borrowed.resources.execution.active)
         }
+    }
 
+    @Test
+    fun `nested worker failure should release the execution scope and slot resources`() {
         val failure = IllegalStateException("nested")
         val closed = BooleanArray(2)
         val failFactory = boundFactory { slot ->
@@ -130,7 +136,7 @@ class PortfolioInvocationTest {
     }
 
     @Test
-    fun `parallel construction should seed private slots and close them once or on construction failure`() {
+    fun `parallel construction should seed private slots and close them once`() {
         val seeds = mutableListOf<Long>()
         val closed = mutableListOf<Int>()
         val factory = boundFactory { slot ->
@@ -146,7 +152,10 @@ class PortfolioInvocationTest {
         assertEquals(listOf(17L, 18L, 19L, 20L), seeds)
         assertEquals(listOf(3, 2, 1, 0), closed)
         assertEquals(4, invocation.resources.lanes)
+    }
 
+    @Test
+    fun `foreign plan failure during construction should roll back prior slots`() {
         val foreign = Problem(0, 0, emptyArray(), emptyArray()).prepareExecutionPlan()
         var rolledBack = 0
         val first = boundFactory { slot ->
@@ -161,7 +170,7 @@ class PortfolioInvocationTest {
     }
 
     @Test
-    fun `containing cancellation and model only metadata should guard worker entry and admission`() {
+    fun `containing cancellation should guard worker entry`() {
         var entered = false
         val cancelInv = PortfolioInvocation(
             plan, listOf(boundFactory { undecidedWorker { entered = true } }),
@@ -169,7 +178,10 @@ class PortfolioInvocationTest {
         )
         assertIs<SolveResult.Unknown>(cancelInv.use { it.solve(ExecutionControl.Never) })
         assertFalse(entered)
+    }
 
+    @Test
+    fun `model only metadata should be rejected before policy admission`() {
         var admitted = false
         val incomplete = PortfolioArmFactory(plan, 0, ArmFamily.Backtrack) {
             PortfolioWorker.ofSolve("incomplete", 0) { _, _ -> SolveResult.Unsat() }
@@ -185,7 +197,7 @@ class PortfolioInvocationTest {
     }
 
     @Test
-    fun `failed replica binding should unwind workers before source owners and keep primary failure`() {
+    fun `failed replica binding should unwind workers before source owners`() {
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
         val foreign = EngineInvocation(source.prepareExecutionPlan(), runtime.model)
         val closed = mutableListOf<String>()
@@ -206,7 +218,10 @@ class PortfolioInvocationTest {
             PortfolioInvocation(plan, listOf(replicaFactory), PortfolioInvocationControls(parallelism = 2), evidence)
         }
         assertEquals(listOf("worker1", "worker0", "source1", "source0"), closed)
+    }
 
+    @Test
+    fun `failed binding unwind should keep primary failure and close source owners`() {
         val primary = IllegalArgumentException("invalid binding")
         var sourceClosed = false
         val delegate = BacktrackSolver(source.bake()).session()
@@ -227,7 +242,7 @@ class PortfolioInvocationTest {
     }
 
     @Test
-    fun `sequential and parallel invocations should materialize descriptors lazily according to policy`() {
+    fun `sequential invocation should materialize descriptors lazily until solved`() {
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
         val boundEvidence = PortfolioEvidence(runtime.model, CandidateVerifier.trusting()).bindInvocation(runtime)
 
@@ -250,7 +265,12 @@ class PortfolioInvocationTest {
             assertEquals(expected, materialized)
             assertEquals(expected.reversed(), closed)
         }
+    }
 
+    @Test
+    fun `parallel invocation should defer materialization only for marked descriptors`() {
+        val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        val boundEvidence = PortfolioEvidence(runtime.model, CandidateVerifier.trusting()).bindInvocation(runtime)
         val parallelMat = mutableListOf<Int>()
         val parallelInv = PortfolioInvocation(
             plan,

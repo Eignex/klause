@@ -308,7 +308,7 @@ class CoveragePolicyTest {
     }
 
     @Test
-    fun `stalled incomplete arm should keep running when peer is busy and wake unprobed peers`() {
+    fun `stalled incomplete arm should keep running when complete peer is busy`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
             SchedulingArm(ArmFamily.LocalSearch, emptySet()),
@@ -323,7 +323,15 @@ class CoveragePolicyTest {
         busyScheduler.runTurn(2, newSearch = true)
         busy[0] = true
         assertTrue(checkNotNull(busyScheduler.claim(1)).arm in 1..2)
+    }
 
+    @Test
+    fun `stalled incomplete arm should wake unprobed incomplete peers`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+            SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+            SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+        )
         val unprobedScheduler = testScheduler(arms, lanes = 2, pickArm = 1)
         unprobedScheduler.runTurn(0, newSearch = true)
         unprobedScheduler.endFeasibilityCoverage()
@@ -471,7 +479,7 @@ class CoveragePolicyTest {
     }
 
     @Test
-    fun `productive reserved lp should exceed min share while preserving active ls and unreserved balance`() {
+    fun `productive reserved lp should exceed minimum share while stagnant lp stays capped`() {
         val reserved = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0)
         for (lpProductive in listOf(false, true)) {
             val elapsed = runPreIncumbentMip(lpProductive = lpProductive, activeLs = false, minShares = reserved)
@@ -483,9 +491,17 @@ class CoveragePolicyTest {
                 assertTrue(elapsed[0] <= total * 0.55 && elapsed[1] >= total * 0.25)
             }
         }
+    }
+
+    @Test
+    fun `productive reserved lp should preserve active local search share`() {
+        val reserved = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0)
         val withActiveLs = runPreIncumbentMip(lpProductive = true, activeLs = true, minShares = reserved)
         assertTrue(withActiveLs[0] >= withActiveLs.sum() * 0.60 && withActiveLs[2] >= withActiveLs.sum() * 0.18)
+    }
 
+    @Test
+    fun `unreserved lp should remain balanced against peer backtrack arms`() {
         val unreserved = runPreIncumbentMip(lpProductive = true, activeLs = false, minShares = doubleArrayOf())
         assertTrue(unreserved[1] * 4 >= unreserved[0] * 3)
     }

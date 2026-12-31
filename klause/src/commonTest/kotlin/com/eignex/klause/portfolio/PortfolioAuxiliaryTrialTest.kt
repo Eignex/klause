@@ -33,7 +33,7 @@ class PortfolioAuxiliaryTrialTest {
     }
 
     @Test
-    fun `auxiliary trial should finish preparation after siblings and retain search through reseeding`() {
+    fun `auxiliary trial should finish preparation after siblings`() {
         val reached = ArrayList<Int>()
         var prepSlices = 0
         val prepSearch = object : ChargedSearch({
@@ -56,7 +56,10 @@ class PortfolioAuxiliaryTrialTest {
         }
         assertEquals(listOf(0, 0, 1, 1, 2), reached.take(5))
         assertEquals(2 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
+    }
 
+    @Test
+    fun `auxiliary trial should retain search through reseeding`() {
         var calls = 0
         var reseedSlices = 0
         var closed = false
@@ -109,8 +112,12 @@ class PortfolioAuxiliaryTrialTest {
     }
 
     @Test
-    fun `auxiliary search and preparation without charged work should have bounded time trials`() {
+    fun `auxiliary search without charged work should have a bounded time trial`() {
         assertEquals(listOf(0, 0, 1, 1, 1, 0, 0), runTimedTrial(slices = 7, preparationPending = false))
+    }
+
+    @Test
+    fun `auxiliary preparation without charged work should have a bounded time trial`() {
         val prep = runTimedTrial(slices = 12, preparationPending = true)
         assertEquals(8, prep.count { it == 1 })
         assertEquals(listOf(0, 0), prep.takeLast(2))
@@ -166,7 +173,7 @@ class PortfolioAuxiliaryTrialTest {
     }
 
     @Test
-    fun `auxiliary trial should preserve subsequent retained policy choices and ordinary family allowances`() {
+    fun `auxiliary trial should preserve subsequent retained policy choices`() {
         fun choices(continueTrial: Boolean, admittedBeforeIncumbent: Boolean, withProof: Boolean): List<Int> {
             val reached = ArrayList<Int>()
             var finderVisited = false
@@ -202,7 +209,10 @@ class PortfolioAuxiliaryTrialTest {
                 assertEquals(choices(false, before, withProof), choices(true, before, withProof))
             }
         }
+    }
 
+    @Test
+    fun `auxiliary trial should preserve ordinary family work allowances`() {
         for (charged in listOf(false, true)) {
             val clock = TestTimeSource()
             val allowances = ArrayList<Long>()

@@ -24,7 +24,7 @@ class PortfolioProofTest {
         SolveStats(coreGuided = CoreGuidedStats(continuationGrants = grants))
 
     @Test
-    fun `funded core coverage should run promptly across improvement and idle siblings and restore growth on retire`() {
+    fun `funded core coverage should run promptly alongside improvement variants`() {
         var completeVisits = 0
         var variantVisits = 0
         var coreVisits = 0
@@ -44,7 +44,10 @@ class PortfolioProofTest {
         ).use { it.minimize(ExecutionControl { coreVisits >= 3 || variantVisits >= 8 || completeVisits >= 8 }) }
         assertEquals(3, coreVisits)
         assertEquals(1, variantVisits)
+    }
 
+    @Test
+    fun `retiring funded core worker should restore peer slice growth`() {
         val offers = ArrayList<Long>()
         var retireVisits = 0
         val retiringCore = object : ObservedSearch(
@@ -54,15 +57,17 @@ class PortfolioProofTest {
             override val stats: SolveStats get() = fundedCoreStats()
         }
         val peer = ObservedSearch(ScriptedSearch({ it == 0 }) {}, onOffer = { _, n ->
-            if (retireVisits >=
-                2) offers += n
+            if (retireVisits >= 2) offers += n
         })
         Portfolio.thompson(
             listOf(trackingWorker("complete", 0, peer), proofWorker("core", 1, retiringCore, retainCoverage = true)),
             baseSliceWork = 7L, maxSliceWork = 21L, reseedStaleThreshold = 0,
         ).use { it.minimize(ExecutionControl { offers.size >= 3 }) }
         assertTrue(offers.last() > 7L)
+    }
 
+    @Test
+    fun `funded core coverage should wait for active sibling work despite an idle peer`() {
         var visits = 0
         var idleCoreVisits = 0
         var lastCoverage = 0L
@@ -122,7 +127,7 @@ class PortfolioProofTest {
     }
 
     @Test
-    fun `proof continuation should follow charged family work and receive a family deadline`() {
+    fun `proof continuation should follow charged family work`() {
         var ordinaryVisits = 0
         var proofVisits = 0
         val quietBase = ScriptedSearch({ false }) { ordinaryVisits++ }
@@ -143,7 +148,10 @@ class PortfolioProofTest {
             .use { it.minimize(ExecutionControl { proofVisits >= 3 || ordinaryVisits >= 32 }) }
         assertEquals(3, proofVisits)
         assertEquals(5_000L, quiet.work)
+    }
 
+    @Test
+    fun `proof continuation should receive an expanded family deadline`() {
         var familyVisits = 0
         val offers = ArrayList<Pair<Long, Long>>()
         val deadlineProof = ObservedSearch(
@@ -154,16 +162,13 @@ class PortfolioProofTest {
         val workers = listOf(
             trackingWorker("complete", 0, ScriptedSearch({ false }) { familyVisits++ }),
             trackingWorker("finder", 1, ScriptedSearch({ it == 0 }) { familyVisits++ }).also {
-                it.family =
-                    ArmFamily.LocalSearch
+                it.family = ArmFamily.LocalSearch
             },
             trackingWorker("q0", 2, ScriptedSearch({ false }) { familyVisits++ }).also {
-                it.family =
-                    ArmFamily.LocalSearch
+                it.family = ArmFamily.LocalSearch
             },
             trackingWorker("q1", 3, ScriptedSearch({ false }) { familyVisits++ }).also {
-                it.family =
-                    ArmFamily.LocalSearch
+                it.family = ArmFamily.LocalSearch
             },
             proofWorker("proof", 4, deadlineProof),
         )
@@ -178,7 +183,7 @@ class PortfolioProofTest {
     }
 
     @Test
-    fun `supplemental proof should wait for fresh sibling work and retain initial complete coverage`() {
+    fun `supplemental proof should wait for fresh sibling work between turns`() {
         for (improvesAfter in listOf(false, true)) {
             var completeVisits = 0
             var lastComplete = 0
@@ -199,7 +204,10 @@ class PortfolioProofTest {
             ).use { it.minimize(ExecutionControl { proofVisits >= 3 || completeVisits >= 8 }) }
             assertEquals(3, proofVisits)
         }
+    }
 
+    @Test
+    fun `supplemental proof should wait until an improving complete sibling finishes its burst`() {
         var cVisits = 0
         var pVisits = 0
         val waitProof = ObservedSearch(ScriptedSearch({ false }) {
@@ -213,7 +221,10 @@ class PortfolioProofTest {
             seed = 0, reseedStaleThreshold = 0,
         ).use { it.minimize(ExecutionControl { pVisits > 0 }) }
         assertEquals(1, pVisits)
+    }
 
+    @Test
+    fun `supplemental proof should retain initial complete coverage across peer work levels`() {
         for (initialWork in listOf(0L, 2_500L, 5_000L)) {
             val visits = IntArray(2)
             var trialVisits = 0
@@ -278,7 +289,7 @@ class PortfolioProofTest {
     }
 
     @Test
-    fun `retained proof coverage should schedule silent siblings fairly and prove before rewarded segments starve`() {
+    fun `retained proof arm should improve objective despite bandit favoring restarting finder`() {
         var slices = 0
         val improving = Portfolio(
             listOf(
@@ -294,7 +305,10 @@ class PortfolioProofTest {
         }
             .use { it.minimize(ExecutionControl { slices >= 4 }) }
         assertEquals(997.0, assertIs<MinimizeResult.BestFound>(improving).objectiveValue)
+    }
 
+    @Test
+    fun `retained proof coverage should schedule silent siblings fairly`() {
         for (workDriven in listOf(false, true)) {
             val clock = TestTimeSource()
             val elapsed = LongArray(3)
@@ -312,7 +326,10 @@ class PortfolioProofTest {
             for (arm in 1..2) assertTrue(elapsed[arm] >= owed - 100L, "work=$workDriven arm=$arm")
             assertTrue(abs(elapsed[1] - elapsed[2]) <= 100L)
         }
+    }
 
+    @Test
+    fun `retained proof arm should prove optimality before rewarded restarting segments starve it`() {
         val clock = TestTimeSource()
         val visits = IntArray(2)
         var total = 0L
@@ -337,7 +354,7 @@ class PortfolioProofTest {
     }
 
     @Test
-    fun `proof coverage should reset on improvements exclude ineligible roles and transfer on retirement`() {
+    fun `proof coverage should reset on improvements and exclude ineligible roles`() {
         for (role in listOf("improving-reset", "restarting", "improvement", "witness")) {
             val clock = TestTimeSource()
             val visits = IntArray(2)
@@ -350,8 +367,11 @@ class PortfolioProofTest {
                     elapsed += 500L
                     clock += 500.milliseconds
                 }).let { w ->
-                    if (role ==
-                        "improving-reset") w else w.bindEvidence(model, provesResults = arm == 0 || role != "witness")
+                    if (role == "improving-reset") {
+                        w
+                    } else {
+                        w.bindEvidence(model, provesResults = arm == 0 || role != "witness")
+                    }
                 }.also {
                     it.restartingSearch = arm == 0 || role == "restarting"
                     if (arm == 1 && role == "improvement") it.improvementOnly = true
@@ -361,7 +381,10 @@ class PortfolioProofTest {
                 .use { it.minimize(ExecutionControl { elapsed >= 8_000L }) }
             assertEquals(1, visits[1], role)
         }
+    }
 
+    @Test
+    fun `proof coverage should transfer to surviving proof arm on retirement`() {
         val clockRet = TestTimeSource()
         val elapsedRet = LongArray(3)
         val finished = TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.BudgetExhausted), onRun = {
@@ -378,15 +401,17 @@ class PortfolioProofTest {
                 trackingWorker("done", 1, finished),
                 trackingWorker("live", 2, ScriptedSearch({ false }) {
                     elapsedRet[2] += 100L
-                    clockRet +=
-                        100.milliseconds
+                    clockRet += 100.milliseconds
                 }),
             ),
             fixedBandit(3, 0), reseedStaleThreshold = 0,
         ).also { it.runTimeSource = clockRet }.use { it.minimize(ExecutionControl { elapsedRet.sum() >= 8_000L }) }
         assertEquals(1, finished.closes)
         assertTrue(elapsedRet[2] >= (elapsedRet[0] - 500L + elapsedRet[2]) / 4 - 500L)
+    }
 
+    @Test
+    fun `proof coverage share should scale with the number of restarting peers`() {
         val clockShare = TestTimeSource()
         val elapsedShare = LongArray(4)
         val workersShare = List(4) { arm ->

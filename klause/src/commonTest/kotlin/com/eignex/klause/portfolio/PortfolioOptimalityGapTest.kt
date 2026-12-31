@@ -48,7 +48,7 @@ class PortfolioOptimalityGapTest {
     }
 
     @Test
-    fun `published bounds within gap and own search cutoffs should close with the proven bound`() {
+    fun `own search exhaustion under optimality gap should close with its proven bound`() {
         val ahead = GapScript(
             listOf(1_000_100.0),
             MinimizeResult.BestFound(EMPTY, 1_000_050.0, TerminationReason.SearchExhausted),
@@ -57,11 +57,17 @@ class PortfolioOptimalityGapTest {
         val aheadResult = assertIs<MinimizeResult.Optimal>(run(ahead, ExecutionControl.Never))
         assertEquals(1_000_050.0, aheadResult.objective)
         assertEquals(999_950.0, aheadResult.gapBound)
+    }
 
+    @Test
+    fun `published shared bound within optimality gap should close as optimal`() {
         val bounds = SharedObjectiveBound()
         val within = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY) { bounds.publish(999_990.0) }
         assertEquals(999_990.0, assertIs<MinimizeResult.Optimal>(run(within, ExecutionControl.Never, bounds)).gapBound)
+    }
 
+    @Test
+    fun `unpublished gap bound should keep search best found`() {
         val unpublished = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY)
         assertIs<MinimizeResult.BestFound>(
             run(unpublished, ExecutionControl { unpublished.sliceCount >= 4 }, SharedObjectiveBound()),
@@ -69,7 +75,7 @@ class PortfolioOptimalityGapTest {
     }
 
     @Test
-    fun `a renumbered arm should preserve its gap floor and cap a peer arm exhaustion bound`() {
+    fun `a renumbered arm should preserve its gap floor`() {
         val scope = NumberedBooleanScope(
             checkNotNull(BooleanSourceLayout.Builder(2).apply { include(1) }.build()),
             Assumptions.None,
@@ -86,7 +92,15 @@ class PortfolioOptimalityGapTest {
                 null,
             ),
         )
+    }
 
+    @Test
+    fun `a renumbered arm gap floor should cap a peer arm exhaustion bound`() {
+        val scope = NumberedBooleanScope(
+            checkNotNull(BooleanSourceLayout.Builder(2).apply { include(1) }.build()),
+            Assumptions.None,
+        )
+        val compact = Sample(BooleanArray(1), LongArray(0))
         val renumbered = GapScript(listOf(1_000_080.0), null, gap.cutoff(1_000_080.0), sample = compact)
         val peerSample = Sample(BooleanArray(2), LongArray(0))
         val peer = GapScript(

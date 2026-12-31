@@ -176,7 +176,7 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `an annotated roster should give its source order initial admission and attach standby only on multi core`() {
+    fun `an annotated roster should give its source order initial admission`() {
         val annotation = SearchHints(
             listOf(
                 SearchGroup(intArrayOf(), intArrayOf(0, 1, 2)),
@@ -200,7 +200,10 @@ class PortfolioBuilderTest {
                 assertSame(workers.first().sharingInvocation, generic.sharingInvocation)
             }
         }
+    }
 
+    @Test
+    fun `an annotated roster should attach standby lp only on multi core`() {
         val singleAnn = SearchHints(listOf(SearchGroup(intArrayOf(), intArrayOf(0), VariableSelection.InputOrder)))
             .toBacktrackParams(0, 1)
         val realObj = LinearObjective(realCoefficients = doubleArrayOf(1.0))
@@ -217,7 +220,7 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `numerical heuristic workers should materialize respect tolerance checks and honor exhausted budgets`() {
+    fun `numerical heuristic workers should materialize exact witnesses`() {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val exactWorker =
@@ -227,7 +230,13 @@ class PortfolioBuilderTest {
                 assertFalse("exact-neighborhood" in it.label)
                 assertNotNull(assertIs<SolveResult.Sat>(result).assignment.exactReals)
             }
+        }
+    }
 
+    @Test
+    fun `numerical heuristic workers should respect tolerance checks`() {
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
+        for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val tolerantScenario = PortfolioScenario(
                 1, 1, Kind.CSP, engine, reportLsResiduals = true, reportLsPhaseTimes = true,
                 toleranceCheck = { s -> s.reals.size == 1 && s.reals[0] in 0.0..1.0 },
@@ -240,7 +249,11 @@ class PortfolioBuilderTest {
                 assertTrue(sample.reals.single() in 0.0..1.0)
             }
         }
+    }
 
+    @Test
+    fun `numerical heuristic workers should honor exhausted budgets before checking tolerance`() {
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         var checks = 0
         val exhausted = PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH, toleranceCheck = {
             checks++
@@ -253,14 +266,17 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `restricted workers should not refute feasible sources and clause sharing needs peer backtrack arms`() {
+    fun `restricted workers should not refute feasible sources`() {
         val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false)))).bake()
         val scenario = PortfolioScenario(
             1, 1, Kind.CSP, EngineMix.BACKTRACK,
             btEdit = { it.copy(assumptions = Assumptions(bools = mapOf(0 to true))) },
         )
         assertIs<SolveResult.Unknown>(Portfolio.thompson(PortfolioBuilder.build(problem, scenario)).use { it.solve() })
+    }
 
+    @Test
+    fun `clause sharing should require peer backtrack arms`() {
         val empty = Problem(0, 0, emptyArray(), emptyArray()).bake()
         for (cores in listOf(1, 2)) {
             val workers = PortfolioBuilder.build(empty, PortfolioScenario(cores, 1, Kind.CSP, EngineMix.BACKTRACK))
@@ -269,7 +285,7 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `continuous models should handle bounding ceilings exact ls tolerant models and fractional costs`() {
+    fun `continuous models should omit lp arms when bounding ceiling is disabled`() {
         for (ceiling in listOf(LpConfig.OFF, LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false)))) {
             val workers =
                 PortfolioBuilder.build(continuous, PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = ceiling))
@@ -281,12 +297,18 @@ class PortfolioBuilderTest {
                 assertEquals(3, workers.count { it.family == ArmFamily.LocalSearch })
             }
         }
+    }
 
+    @Test
+    fun `continuous local search worker should produce exact real witness`() {
         val lsWorker =
             PortfolioBuilder.build(continuous, PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH)).single()
         val lsSat = assertIs<SolveResult.Sat>(lsWorker.solve(ExecutionControl.Never, maxInstructions = 10_000))
         assertNotNull(lsSat.assignment.exactReals)
+    }
 
+    @Test
+    fun `continuous tolerant models should satisfy under local search and backtrack`() {
         val tolerant = tolerantReals(
             arrayOf(
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 6.0000000001),
@@ -298,7 +320,10 @@ class PortfolioBuilderTest {
                 .use { it.solve(ExecutionControl.Never, maxInstructions = 10_000) }
             assertIs<SolveResult.Sat>(res, "$engine")
         }
+    }
 
+    @Test
+    fun `continuous optimization should preserve exact fractional costs`() {
         val fractional = realProblem(
             Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0),
             intDomains = arrayOf(IntDomain(0, 2)), realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),

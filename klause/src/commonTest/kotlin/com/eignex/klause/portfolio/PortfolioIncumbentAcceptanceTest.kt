@@ -154,7 +154,7 @@ class PortfolioIncumbentAcceptanceTest {
     }
 
     @Test
-    fun `real unresolved arms should terminate cleanly while verified points or exact peers proceed`() {
+    fun `real unresolved arms should terminate cleanly with or without an incumbent`() {
         for (withIncumbent in listOf(false, true)) {
             val fixtures = List(2) { UnresolvedRealLeafFixture(withIncumbent) }
             val workers = fixtures.mapIndexed { i, f -> f.worker("real#$i", i) }
@@ -175,13 +175,19 @@ class PortfolioIncumbentAcceptanceTest {
                 fixtures.forEach { it.assertVisitedLeaves() }
             }
         }
+    }
 
+    @Test
+    fun `an exact peer should prove optimum alongside an unresolved real arm`() {
         val pair = List(2) { UnresolvedRealLeafFixture(false) }.also { it.last().acceptProof = { _, _ -> true } }
         Portfolio.thompson(pair.mapIndexed { i, f -> f.worker("real#$i", i) }).use { p ->
             assertEquals(0.5, assertIs<MinimizeResult.Optimal>(p.minimize()).sample.reals.single())
             pair.forEach { it.assertVisitedLeaves() }
         }
+    }
 
+    @Test
+    fun `verified real point should be retained as best found when optimality proof is declined`() {
         val pointOnly = UnresolvedRealLeafFixture(false).also {
             it.acceptProof = { _, certifier -> certifier == LpCertifier.EXACT_POINT }
         }
@@ -194,7 +200,7 @@ class PortfolioIncumbentAcceptanceTest {
     }
 
     @Test
-    fun `rejected and nonimproving candidates should not advance the sequential incumbent`() {
+    fun `rejected candidate should fail fast and close prior sequential arms`() {
         val first = improvingSearch(10L)
         val second = improvingSearch(5L)
         val third = TrackingResumableSearch(MinimizeResult.Optimal(Sample(BooleanArray(0), longArrayOf(7)), 7.0))
@@ -216,7 +222,10 @@ class PortfolioIncumbentAcceptanceTest {
         })
         assertEquals(listOf(10L), seen)
         assertEquals(listOf(1, 1, 0), listOf(first.closes, second.closes, third.closes))
+    }
 
+    @Test
+    fun `nonimproving candidates should not advance the sequential incumbent`() {
         val worseSeen = mutableListOf<Long>()
         val best = assertIs<MinimizeResult.BestFound>(
             Portfolio.thompson(
@@ -276,7 +285,7 @@ class PortfolioIncumbentAcceptanceTest {
     }
 
     @Test
-    fun `refuted models incumbents and infeasibility claims should quarantine producer while slow checks throttle`() {
+    fun `refuted solve model should quarantine producer and accept honest sibling`() {
         val bogus = CountingResumableSolver(1, Sample(booleanArrayOf(false), LongArray(0)))
         val honest = CountingResumableSolver(3, Sample(booleanArrayOf(true), LongArray(0)))
         val solveFaults = ArrayList<ArmFault>()
@@ -290,7 +299,10 @@ class PortfolioIncumbentAcceptanceTest {
         ).use { it.solve() }
         assertTrue(assertIs<SolveResult.Sat>(sat).assignment.bools[0])
         assertEquals(listOf("bogus"), solveFaults.map { it.workerLabel })
+    }
 
+    @Test
+    fun `slow witness checks should throttle incumbent verification cadence`() {
         var slices = 0
         val clock = TestTimeSource()
         var checks = 0
@@ -307,7 +319,10 @@ class PortfolioIncumbentAcceptanceTest {
         ).apply { runTimeSource = clock }.use { it.minimize(ExecutionControl { slices >= 3 }) }
         assertTrue(checks < 20)
         assertEquals(1_000.0 - 200 * slices, assertIs<MinimizeResult.WithSample>(throttled).objectiveValue)
+    }
 
+    @Test
+    fun `refuted incumbent should quarantine producer while honest siblings publish`() {
         val reported = ArrayList<Double>()
         val incFaults = ArrayList<ArmFault>()
         var polls = 0
@@ -323,9 +338,12 @@ class PortfolioIncumbentAcceptanceTest {
         }
         assertTrue(reported.isNotEmpty() && reported.all { it >= 100.0 })
         assertEquals(listOf("liar"), incFaults.map { it.workerLabel })
+    }
 
+    @Test
+    fun `infeasibility claim after accepted incumbent should quarantine producer`() {
         val denierFaults = ArrayList<ArmFault>()
-        polls = 0
+        var polls = 0
         val found = TrackingResumableSearch(
             null,
             MinimizeResult.BestFound(Sample(BooleanArray(0), LongArray(0)), 5.0, TerminationReason.BudgetExhausted),

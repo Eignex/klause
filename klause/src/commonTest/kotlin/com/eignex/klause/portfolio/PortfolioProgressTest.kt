@@ -25,7 +25,7 @@ class PortfolioProgressTest {
     private val emptySample = Sample(BooleanArray(0), LongArray(0))
 
     @Test
-    fun `worker exit should report native terminal failure and initialization cancellation outcomes`() {
+    fun `worker exit should report native terminal outcomes`() {
         for (native in listOf(
             MinimizeResult.Unknown(TerminationReason.SearchExhausted),
             MinimizeResult.BestFound(emptySample, 1.0, TerminationReason.SearchExhausted),
@@ -45,7 +45,10 @@ class PortfolioProgressTest {
             assertNull(exit.incumbentVersion)
             assertEquals(1, search.closes)
         }
+    }
 
+    @Test
+    fun `worker exit should report failure outcomes`() {
         val failEvents = mutableListOf<PortfolioEvent>()
         val failing = TrackingResumableSearch(null, onRun = { error("worker failed") })
         Portfolio.thompson(listOf(trackingWorker("failing", 0, failing)), onProgress = failEvents::add)
@@ -55,7 +58,10 @@ class PortfolioProgressTest {
         assertEquals("failed", failExit.outcome)
         assertNull(failExit.reason)
         assertEquals(1, failing.closes)
+    }
 
+    @Test
+    fun `worker exit should report initialization cancellation outcomes`() {
         val initEvents = mutableListOf<PortfolioEvent>()
         val initWorker = PortfolioWorker.ofMinimize("opening", 0, resumable = {
             throw SearchInitializationCancelled(SolveStats.EMPTY, 17L)
@@ -69,7 +75,7 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `worker exit should bind cutoff bits to the version actually read and distinguish unread workers`() {
+    fun `worker exit should bind cutoff bits to the incumbent version actually read`() {
         val events = mutableListOf<PortfolioEvent>()
         val reads = mutableListOf<Double>()
         val reader = PortfolioWorker.ofMinimize("reader", 0, resumable = { bound ->
@@ -91,7 +97,10 @@ class PortfolioProgressTest {
             events.filterIsInstance<PortfolioEvent.Lifecycle>()
                 .last { it.kind == PortfolioLifecycleKind.INCUMBENT_AVAILABLE }.version,
         )
+    }
 
+    @Test
+    fun `worker exit should distinguish empty bound reads from unread workers`() {
         val emptyEvents = mutableListOf<PortfolioEvent>()
         val emptyReader = PortfolioWorker.ofMinimize("reader", 0, resumable = { bound ->
             TrackingResumableSearch(null, onRun = { bound() })
@@ -107,7 +116,7 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `a failed progress observer should release every retained handle`() {
+    fun `a failed worker exit progress observer should release every retained handle`() {
         val exitSearches = listOf(TrackingResumableSearch(null), TrackingResumableSearch(null))
         assertFailsWith<IllegalStateException> {
             Portfolio.thompson(
@@ -117,7 +126,10 @@ class PortfolioProgressTest {
             ).use { it.minimize() }
         }
         assertEquals(listOf(1, 1), exitSearches.map { it.closes })
+    }
 
+    @Test
+    fun `a failed continuation progress observer should release the retained handle`() {
         val contSearch = TrackingResumableSearch(
             null, MinimizeResult.BestFound(emptySample, 1.0, TerminationReason.BudgetExhausted),
         )
@@ -186,7 +198,7 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `an observable arm completing preparation in its probe slice should match a prepared arm`() {
+    fun `an observable arm completing preparation in its probe slice should match prepared pacing`() {
         fun paceSchedule(prepInFirstSlice: Boolean): List<Pair<Int, Long>> {
             val clock = TestTimeSource()
             val offered = ArrayList<Pair<Int, Long>>()
@@ -232,7 +244,10 @@ class PortfolioProgressTest {
         val inSlice = paceSchedule(true)
         assertEquals(prepared, inSlice)
         assertTrue(inSlice.last().second < 1_000L)
+    }
 
+    @Test
+    fun `an observable arm completing preparation in its probe slice should match prepared reward order`() {
         fun rewardSchedule(prepInFirstSlice: Boolean): List<Int> {
             val sequence = ArrayList<Int>()
             val ls = object : SlicedSearch() {

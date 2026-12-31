@@ -103,7 +103,7 @@ class ContinuationPolicyTest {
     }
 
     @Test
-    fun `local search and faulted probes establishing first solution should not schedule continuation`() {
+    fun `local search probe establishing first solution should not schedule continuation`() {
         val sequence = ArrayList<Int>()
         val lsWorkers = listOf(
             trackingWorker("seat0", 0, ScriptedSearch({ false }) { sequence += 0 }).also { it.restartingSearch = true },
@@ -116,7 +116,10 @@ class ContinuationPolicyTest {
             runTimeSource = TestTimeSource()
         }.use { it.minimize(ExecutionControl { sequence.size >= 4 }) }
         assertEquals(listOf(0, 0, 1, 0), sequence)
+    }
 
+    @Test
+    fun `faulted probe establishing first solution should not schedule continuation`() {
         for (faulted in listOf(false, true)) {
             val arms = List(2) { SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true) }
             val scheduler = testScheduler(arms)

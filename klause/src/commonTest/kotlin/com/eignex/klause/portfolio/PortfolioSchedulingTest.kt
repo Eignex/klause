@@ -328,7 +328,7 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `an accepted incumbent should end feasibility coverage and yield lead to an improver`() {
+    fun `an accepted incumbent should end feasibility coverage`() {
         val clock = TestTimeSource()
         val elapsed = LongArray(2)
         val workers = listOf(
@@ -351,7 +351,10 @@ class PortfolioSchedulingTest {
             .use { it.minimize(ExecutionControl { elapsed.sum() >= 6_000L }) }
         assertIs<MinimizeResult.BestFound>(result)
         assertTrue(checks > 0 && elapsed[0] < 500L)
+    }
 
+    @Test
+    fun `an accepted incumbent should yield lead to a consistently improving peer`() {
         val slices = IntArray(2)
         val pair = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }, 1_000.0) { slices[0]++ }),
@@ -365,7 +368,7 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `deferred variants should admit on first incumbent or retirement without altering first solution schedule`() {
+    fun `deferred variants should admit on first incumbent`() {
         val slices = IntArray(2)
         val variant = ScriptedSearch({ true }, start = 500.0) { slices[1]++ }
         val admit = Portfolio.thompson(
@@ -378,7 +381,10 @@ class PortfolioSchedulingTest {
         assertEquals(499.0, assertIs<MinimizeResult.WithSample>(admit).objectiveValue)
         assertEquals(7L, variant.work)
         assertEquals(listOf(3, 1), slices.toList())
+    }
 
+    @Test
+    fun `deferred variants should admit when primary pool retires`() {
         val retired = Portfolio.thompson(
             listOf(
                 trackingWorker(
@@ -393,7 +399,10 @@ class PortfolioSchedulingTest {
             ),
         ).use { it.minimize() }
         assertEquals(3.0, assertIs<MinimizeResult.Optimal>(retired).objectiveValue)
+    }
 
+    @Test
+    fun `deferred variants should not alter the first solution schedule`() {
         val schedules = listOf(0, 4, 8).map { variants ->
             val chosen = ArrayList<Int>()
             val workers = List(variants + 2) { arm ->
@@ -439,7 +448,7 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `incumbent probes should retain pre witness share and continue post witness only after progress`() {
+    fun `incumbent probes should continue post witness only after progress`() {
         for (productive in listOf(false, true)) {
             val reached = ArrayList<Int>()
             val workers = listOf(
@@ -459,7 +468,10 @@ class PortfolioSchedulingTest {
                 assertEquals(listOf(0, 0), reached.takeLast(2))
             }
         }
+    }
 
+    @Test
+    fun `incumbent probes should retain pre witness minimum share`() {
         val slices = IntArray(2)
         val preWitness = Portfolio.thompson(
             listOf(
@@ -536,17 +548,17 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `unfinished preparation should rotate and respect reseed guards continuation and minimum shares`() {
+    fun `unfinished preparation should rotate fairly across peers`() {
         val order = mutableListOf<Int>()
         val rotating = List(3) { arm ->
-            lsWorker("preparing$arm", arm, TrackingResumableSearch(null, onRun = {
-                order +=
-                    arm
-            }))
+            lsWorker("preparing$arm", arm, TrackingResumableSearch(null, onRun = { order += arm }))
         }
         Portfolio.thompson(rotating).use { it.minimize(ExecutionControl { order.size >= 10 }) }
         assertEquals(listOf(0, 1, 2, 0, 1, 2), order.drop(4))
+    }
 
+    @Test
+    fun `unfinished preparation should respect reseed guards across stale thresholds`() {
         for (threshold in listOf(1, 3)) {
             var slices = 0
             val worker = PortfolioWorker.ofMinimize("preparing", 0, resumable = {
@@ -560,7 +572,10 @@ class PortfolioSchedulingTest {
             }
             assertEquals(998.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
         }
+    }
 
+    @Test
+    fun `unfinished preparation should respect continuation and peer minimum shares`() {
         for (reservedPeer in listOf(false, true)) {
             val slices = IntArray(2)
             val src = ScriptedSearch({ it == 0 || it == 5 }) { slices[0]++ }

@@ -423,7 +423,7 @@ class PortfolioSchedulerLpRetirementTest {
     }
 
     @Test
-    fun `dedicated multi core portfolio should retire unproductive lp and stalled incomplete lanes`() {
+    fun `dedicated multi core portfolio should retire unproductive lp lane`() {
         val lpScheduler = testScheduler(
             lpAndSatArms() + SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
             lanes = 3,
@@ -438,7 +438,10 @@ class PortfolioSchedulerLpRetirementTest {
         lpScheduler.finish(firstClaim, 0L)
         repeat(LP_UNPRODUCTIVE_SEGMENTS - 2) { assertNull(lpScheduler.runTurn(0, stalledBnb, work = 10L).retirement) }
         assertEquals(0, lpScheduler.runTurn(0, stalledBnb, work = 10L).retirement?.arm)
+    }
 
+    @Test
+    fun `dedicated multi core portfolio should retire stalled incomplete lane`() {
         val lsScheduler = testScheduler(
             listOf(
                 SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
