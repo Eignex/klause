@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
@@ -385,6 +386,12 @@ class LpScopedSolverTest {
                 basisSolverFactory = { matrix ->
                     val delegate = KotlinBasisSolver(matrix)
                     object : BasisSolver by delegate {
+                        override fun solveQuality(
+                            rhs: DoubleArray,
+                            solution: IndexedVector,
+                            transpose: Boolean,
+                        ): BasisSolveQuality = BasisSolveQuality(0.0, 0.0)
+
                         override fun ftran(rhs: IndexedVector, density: Double) {
                             delegate.ftran(rhs, density)
                             if (delegate.updateCount > 0 && !rhs.retainForUpdate && rhs.count > 0) {

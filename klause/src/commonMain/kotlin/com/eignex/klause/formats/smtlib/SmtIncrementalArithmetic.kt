@@ -232,6 +232,13 @@ internal class SmtIncrementalArithmetic(
             val mag = c.abs()
             return if (isReal) termSession.realConst(mag) else termSession.intConst(mag.num)
         }
+        if (termSession.recordsClauses) {
+            return if (isReal && x.sort == SmtTermSort.Int) {
+                termSession.toReal(termSession.recordedAbs(x))
+            } else {
+                termSession.recordedAbs(aligned)
+            }
+        }
         val zero = if (isReal) termSession.realConst(BigFraction.ZERO) else termSession.intConst(BIG_ZERO)
         return termSession.ite(termSession.lt(aligned, zero), termSession.neg(aligned), aligned)
     }

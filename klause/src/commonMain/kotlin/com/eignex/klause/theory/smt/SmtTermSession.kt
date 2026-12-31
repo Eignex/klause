@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -684,12 +685,15 @@ class SmtTermSession internal constructor(
             return
         }
         if (recorder != null && recordedDatatypes.nodeOrNull(args[0]) != null) return assertRecordedDistinct(args)
-        if (recorder != null && (args.size > 2 || sort is SmtTermSort.Uninterpreted)) {
+        if (recorder != null && args.all { termAffine[it.id] != null }) {
             val columns = plainColumns(args)
             if (columns != null) {
                 if (columns.distinct().size < columns.size) rootUnsat = true else recorder.distinct(columns)
                 return
             }
+            val operands = affineDistinctOperandsOrNull(args)
+            if (operands == null) rootUnsat = true else recorder.distinctAffine(operands)
+            return
         }
         if (args.size == 2) return assertRootDifferent(args[0], args[1])
         val isAbstract = sort is SmtTermSort.Uninterpreted || sort is SmtTermSort.Datatype || sort is SmtTermSort.Array
@@ -770,12 +774,35 @@ class SmtTermSession internal constructor(
     }
 
     private fun assertRootDifferent(lhs: SmtTerm, rhs: SmtTerm) {
+        if (lhs.sort == SmtTermSort.Bool) {
+            assertRootClause(listOf(lhs, rhs))
+            assertRootClause(listOf(not(lhs), not(rhs)))
+            return
+        }
+        if (recorder != null && haveLinearForms(lhs, rhs)) {
+            assertPermanentLinearRelation(lhs, LinearOp.NE, rhs)
+            return
+        }
         val different = resolveRootLiteral(termBoolLit[eq(lhs, rhs).id] xor 1)
         if (different == (trueLit xor 1)) {
             rootUnsat = true
         } else if (different != trueLit) {
             addPermanentClause(intArrayOf(different))
         }
+    }
+
+    // Returns exact affine distinct operands for [args], or null when two operands already share an affine form.
+    private fun affineDistinctOperandsOrNull(args: List<SmtTerm>): List<AllDifferent.Operand>? {
+        val seen = HashSet<Any>(args.size * 2)
+        val operands = ArrayList<AllDifferent.Operand>(args.size)
+        for (arg in args) {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+            val affine = requireNotNull(termAffine[arg.id])
+            if (!seen.add(affine.terms to affine.constant)) return null
+            operands.add(AllDifferent.Operand(affine.columns(), affine.coefficients(), affine.constant))
+        }
+        return operands
     }
 
     private fun assertRecordedDistinct(args: List<SmtTerm>) {
@@ -873,6 +900,30 @@ class SmtTermSession internal constructor(
         checkOpen()
         val affine = termAffine.getOrNull(term.id) ?: return null
         return if (affine.terms.isEmpty()) affine.constant else null
+    }
+
+    internal fun recordedAbs(term: SmtTerm): SmtTerm {
+        checkOpen()
+        val rec = requireNotNull(recorder) { "recordedAbs requires a recording session" }
+        require(term.sort == SmtTermSort.Int || term.sort == SmtTermSort.Real) {
+            "recordedAbs expects Int or Real term, got ${term.sort}"
+        }
+        val isReal = term.sort == SmtTermSort.Real
+        val affine = requireNotNull(termAffine[term.id])
+        if (affine.terms.isEmpty()) {
+            val mag = affine.constant.abs()
+            return if (isReal) realConst(mag) else intConst(mag.num)
+        }
+        val negatedSingle = if (affine.constant == BigFraction.ZERO && affine.terms.size == 1) {
+            val (key, coeff) = affine.terms.entries.first()
+            if (coeff == BigFraction.MINUS_ONE && key.isReal == isReal) key.varId else -1
+        } else -1
+        val operand = if (negatedSingle >= 0) negatedSingle else materializeAffineVar(affine, isReal)
+        val result = rec.abs(operand, isReal)
+        return linearTerm(
+            term.sort,
+            if (isReal) AffineForm.singleReal(result) else AffineForm.singleInt(result),
+        )
     }
 
     internal fun mulNonlinear(lhs: SmtTerm, rhs: SmtTerm): SmtTerm {
@@ -1382,6 +1433,11 @@ class SmtTermSession internal constructor(
         for (arg in args) require(arg.sort == sort) { "distinct sorts differ: $sort vs ${arg.sort}" }
         if (neverDistinct(args)) return boolConst(false)
         if (args.size == 2) return not(eq(args[0], args[1]))
+        val rec = recorder
+        if (rec != null && recordedDatatypes.nodeOrNull(args[0]) == null && args.all { termAffine[it.id] != null }) {
+            val operands = affineDistinctOperandsOrNull(args) ?: return boolConst(false)
+            return boolTerm(rec.reifiedAffineDistinct(operands))
+        }
         return if (sort is SmtTermSort.BitVector) bitVectorDistinct(args, sort.width) else pairwiseDistinct(args)
     }
 

@@ -356,18 +356,31 @@ internal interface ClauseWatchHost : LiteralLevelLookup {
 //
 // The inline functions take what differs between stores as lambdas, so neither store pays a call or a branch per watch.
 internal abstract class WatchedLiteralPool(
-    // Literals from 0 up to this have their lists in [denseWatches].
     private val denseLimit: Int,
     initialDense: Int,
 ) {
     @JvmField
     protected val clauses = ClausePages()
-    protected var denseWatches: Array<LongArrayList?> = arrayOfNulls(initialDense)
+
+    // Keep the reclamation boundary independent of which pages have actually received a watch.
+    protected var denseWatchCount = initialDense
         private set
+    private var watchPages = arrayOfNulls<Array<LongArrayList?>>(pageCount(initialDense))
     private var sparseWatches: MutableIntObjectMap<LongArrayList>? = null
 
+    private fun pageCount(size: Int): Int = (size + WATCH_PAGE_MASK) ushr WATCH_PAGE_SHIFT
+
+    protected fun denseWatchAt(literal: Int): LongArrayList? =
+        watchPages[literal ushr WATCH_PAGE_SHIFT]?.get(literal and WATCH_PAGE_MASK)
+
+    protected fun clearDenseWatches() {
+        for (page in watchPages) {
+            if (page != null) for (list in page) list?.clear()
+        }
+    }
+
     protected fun watchesOf(literal: Int): LongArrayList? =
-        if (literal in denseWatches.indices) denseWatches[literal] else sparseList(literal, create = false)
+        if (literal in 0 until denseWatchCount) denseWatchAt(literal) else sparseList(literal, create = false)
 
     protected open fun sparseList(literal: Int, create: Boolean): LongArrayList? {
         if (!create) return sparseWatches?.get(literal)
@@ -377,12 +390,18 @@ internal abstract class WatchedLiteralPool(
 
     protected fun addWatch(literal: Int, blocker: Int, clause: Int, binary: Boolean): Int {
         val list = if (literal in 0 until denseLimit) {
-            if (literal >= denseWatches.size) {
-                val nextSize = maxOf(literal + 1, denseWatches.size * 2, LEARNED_INITIAL_WATCH_TABLE_SIZE)
+            if (literal >= denseWatchCount) {
+                val nextSize = maxOf(literal + 1, denseWatchCount * 2, LEARNED_INITIAL_WATCH_TABLE_SIZE)
                     .coerceAtMost(denseLimit)
-                denseWatches = denseWatches.copyOf(nextSize)
+                val pages = pageCount(nextSize)
+                if (pages > watchPages.size) watchPages = watchPages.copyOf(pages)
+                denseWatchCount = nextSize
             }
-            denseWatches[literal] ?: LongArrayList(INITIAL_WATCH_CAPACITY).also { denseWatches[literal] = it }
+            val index = literal ushr WATCH_PAGE_SHIFT
+            val page = watchPages[index] ?: arrayOfNulls<LongArrayList>(WATCH_PAGE_MASK + 1)
+                .also { watchPages[index] = it }
+            val slot = literal and WATCH_PAGE_MASK
+            page[slot] ?: LongArrayList(INITIAL_WATCH_CAPACITY).also { page[slot] = it }
         } else {
             checkNotNull(sparseList(literal, create = true))
         }

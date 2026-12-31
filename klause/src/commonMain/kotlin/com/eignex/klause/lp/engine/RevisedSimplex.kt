@@ -2138,18 +2138,19 @@ internal class RevisedSimplex(
         val updates = solver().updateCount
         val depth = model.exactState?.depth ?: 0
         val residualChecked = !deferUnscaledSourceDiagnostics || (numerical.applied && depth == 0)
-        val minUpdates = if (depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
+        val minUpdates = if (depth == 0) 1 else tuning.optimalResidualCheckMinUpdates
         if (updates < minUpdates || progress.optimalResidualRecoveryTried) {
             if (updates < minUpdates) retainOptimalResult(result, enforced, residualsChecked = false)
             return CoreStepOutcome.Done(result)
         }
         if (!residualChecked) recordSourceResiduals(beta, result.duals)
-        val primalResidual = if (numerical.applied) {
+        val useScaledResiduals = numerical.applied && numericalMode
+        val primalResidual = if (useScaledResiduals) {
             observations.scaledPrimalResidual
         } else {
             observations.sourcePrimalResidual
         }
-        val boundViolation = if (numerical.applied) {
+        val boundViolation = if (useScaledResiduals) {
             observations.scaledBoundViolation
         } else {
             observations.sourceBoundViolation
@@ -2224,7 +2225,7 @@ internal class RevisedSimplex(
         }
         val updates = solver().updateCount
         val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
-        val minUpdates = if (nextState.depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
+        val minUpdates = if (nextState.depth == 0) 1 else tuning.optimalResidualCheckMinUpdates
         if (updates >= minUpdates && !basicValueCache.residualsChecked) return null
         val checkUnscaled = residualChecked || updates >= minUpdates
         var checkedColumns = 0L
@@ -2288,7 +2289,7 @@ internal class RevisedSimplex(
         var violation = 0.0
         if (model.hasFiniteLower(col)) violation = maxOf(violation, model.lowerD(col) - sourceValue)
         if (model.hasFiniteUpper(col)) violation = maxOf(violation, sourceValue - model.upperD(col))
-        val effective = if (numerical.applied) numerical.scaleColumnResidual(col, violation) else violation
+        val effective = effectiveColumnViolation(col, violation)
         return if (!effective.isFinite() || effective > feasibilityTolerance) -1.0 else violation
     }
 
@@ -2771,7 +2772,7 @@ internal class RevisedSimplex(
         var maxScaledResidual = 0.0
         for (i in 0 until m) {
             maxSourceResidual = maxOf(maxSourceResidual, abs(residual[i]))
-            maxScaledResidual = maxOf(maxScaledResidual, abs(numerical.scaleRowResidual(i, residual[i])))
+            maxScaledResidual = maxOf(maxScaledResidual, effectiveRowResidual(i, residual[i]))
         }
         observations.sourcePrimalResidual = maxSourceResidual
         observations.scaledPrimalResidual = maxScaledResidual
@@ -2784,7 +2785,7 @@ internal class RevisedSimplex(
             if (model.hasFiniteUpper(j)) columnViolation = maxOf(columnViolation, values[j] - model.upperD(j))
             if (columnViolation > 0.0 || !columnViolation.isFinite()) {
                 boundViolation = maxOf(boundViolation, columnViolation)
-                scaledBoundViolation = maxOf(scaledBoundViolation, numerical.scaleColumnResidual(j, columnViolation))
+                scaledBoundViolation = maxOf(scaledBoundViolation, effectiveColumnViolation(j, columnViolation))
             }
         }
         observations.sourceBoundViolation = maxOf(0.0, boundViolation)
@@ -2811,6 +2812,19 @@ internal class RevisedSimplex(
         ) {
             throw LpScalingArithmeticException()
         }
+    }
+
+    private fun effectiveRowResidual(row: Int, sourceResidual: Double): Double {
+        val absResidual = abs(sourceResidual)
+        if (!numerical.applied || !numericalMode || !absResidual.isFinite()) return absResidual
+        val scaled = abs(numerical.scaleRowResidual(row, sourceResidual))
+        return if (scaled < absResidual) scaled else absResidual
+    }
+
+    private fun effectiveColumnViolation(column: Int, sourceViolation: Double): Double {
+        if (!numerical.applied || !numericalMode || !sourceViolation.isFinite()) return sourceViolation
+        val scaled = numerical.scaleColumnResidual(column, sourceViolation)
+        return if (scaled < sourceViolation) scaled else sourceViolation
     }
 
     // Leaves `optimalBasis` and `optimalPrimal` alone, so tableau cut generation declines on its own.

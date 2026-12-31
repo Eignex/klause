@@ -148,4 +148,68 @@ class SmtLibDistinctTest {
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
+
+    @Test
+    fun `binary integer and difference distinct assertions should stay compact without auxiliary booleans`() {
+        val script = buildString {
+            appendLine("(set-logic QF_IDL)")
+            for (i in 0 until 6) {
+                appendLine("(declare-const x$i Int)")
+                appendLine("(assert (<= 0 x$i 4))")
+            }
+            for (i in 0 until 6) {
+                for (j in i + 1 until 6) {
+                    appendLine("(assert (distinct x$i x$j))")
+                }
+            }
+            appendLine("(assert (distinct (- x0 x1) 2))")
+            appendLine("(assert (not (= (- x2 x3) 1)))")
+            appendLine("(check-sat)")
+        }
+        val source = admitSmt(script)
+
+        assertEquals(0, source.model.numBoolVars)
+        assertEquals(29, source.model.factors.size)
+        assertIs<SolveResult.Unsat>(BacktrackSolver(source.model.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `open nonlinear distinct abs chained equality and root let should keep zero booleans`() {
+        val script = """
+            (set-logic QF_NIA)
+            (declare-const x Int)
+            (declare-const y Int)
+            (declare-const z Int)
+            (assert (let ((b1 (and (distinct x y) (= x y z))) (b2 (= (abs (- x y)) 0))) (and b1 b2)))
+            (assert (= (* x x) (* y y)))
+            (check-sat)
+        """.trimIndent()
+        val source = admitSmt(script)
+
+        assertEquals(0, source.model.numBoolVars)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
+    }
+
+    @Test
+    fun `deferred root let bindings should preserve shadowing and shared disjunction semantics`() {
+        val script = """
+            (set-logic QF_IDL)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (<= 0 x 2))
+            (assert (<= 0 y 2))
+            (assert
+              (let ((a (= x 1)))
+                (let ((b (or a (= y 2))))
+                  (and
+                    (let ((a (= x 2))) (not a))
+                    b
+                    (not (= y 2))))))
+            (check-sat)
+        """.trimIndent()
+        val source = admitSmt(script)
+
+        val point = source.satisfyingAssignment()
+        assertEquals("1", point.intValue(source.intVarNames.getValue("x")))
+    }
 }
