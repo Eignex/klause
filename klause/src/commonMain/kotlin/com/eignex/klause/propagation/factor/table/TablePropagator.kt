@@ -770,40 +770,17 @@ internal class TablePropagator(
         return propagateDirect(state, s, bitsetEligible)
     }
 
-    private fun propagateDirect(state: PropagationState, s: TableStr2State, bitsetEligible: Boolean): Boolean {
-        try {
-            val gc = groupCache
-            var contiguous = false
-            var mins: LongArray? = null
-            var maxs: LongArray? = null
-            if (gc != null && bitsetEligible && !gc.hasNoop) {
-                contiguous = true
-                mins = LongArray(arity)
-                maxs = LongArray(arity)
-                for (col in 0 until arity) {
-                    state.checkFiniteWork()
-                    val d = state.intDomains[xs[col]]
-                    mins[col] = d.min
-                    maxs[col] = d.max
-                    if (d.holeCount != 0L) contiguous = false
-                }
-            }
-            val ok = if (bitsetEligible) propagateBitset(state, s) else propagateWide(state, s)
-            if (ok) {
-                s.commit()
-                if (gc != null && contiguous && mins != null && maxs != null) {
-                    gc.recordIfUnchanged(mins, maxs) { col ->
-                        state.checkFiniteWork()
-                        state.intDomains[xs[col]]
-                    }
-                }
-            }
-            return ok
-        } catch (stop: FinitePropagationInterrupted) {
-            s.started = false
-            s.resumeNext = true
-            throw stop
-        }
+    private fun propagateDirect(state: PropagationState, s: TableStr2State, bitsetEligible: Boolean): Boolean = try {
+        sweepWithGroupCache(
+            state, bitsetEligible,
+            onStep = { state.checkFiniteWork() },
+            sweep = { if (bitsetEligible) propagateBitset(state, s) else propagateWide(state, s) },
+            commit = { s.commit() },
+        )
+    } catch (stop: FinitePropagationInterrupted) {
+        s.started = false
+        s.resumeNext = true
+        throw stop
     }
 
     private fun propagateResumable(
@@ -815,7 +792,16 @@ internal class TablePropagator(
         val paused = s.ensurePausedSweep()
         paused.snapshotDomains(state)
         val pass = iterator<Boolean?> {
-            yield(runResumableSweep(state, s, paused, bitsetEligible))
+            val result = sweepWithGroupCache(
+                state, bitsetEligible,
+                onStep = { funded { state.checkFiniteWork() } },
+                sweep = {
+                    if (bitsetEligible) propagateBitsetFunded(state, s, paused)
+                    else propagateWideFunded(state, s, paused)
+                },
+                commit = { s.run { commitFunded() } },
+            )
+            yield(result)
         }
         s.started = false
         val ok = paused.advance(state, pass)
@@ -824,11 +810,12 @@ internal class TablePropagator(
         return ok
     }
 
-    private suspend fun SequenceScope<Boolean?>.runResumableSweep(
+    private inline fun sweepWithGroupCache(
         state: PropagationState,
-        s: TableStr2State,
-        paused: TablePausedSweep,
         bitsetEligible: Boolean,
+        onStep: () -> Unit,
+        sweep: () -> Boolean,
+        commit: () -> Unit,
     ): Boolean {
         val gc = groupCache
         var contiguous = false
@@ -839,27 +826,19 @@ internal class TablePropagator(
             mins = LongArray(arity)
             maxs = LongArray(arity)
             for (col in 0 until arity) {
-                funded { state.checkFiniteWork() }
+                onStep()
                 val d = state.intDomains[xs[col]]
                 mins[col] = d.min
                 maxs[col] = d.max
                 if (d.holeCount != 0L) contiguous = false
             }
         }
-        val ok = if (bitsetEligible) {
-            propagateBitsetFunded(state, s, paused)
-        } else {
-            propagateWideFunded(state, s, paused)
+        if (!sweep()) return false
+        commit()
+        if (gc != null && contiguous && mins != null && maxs != null) {
+            gc.recordIfUnchanged(mins, maxs, onStep) { state.intDomains[xs[it]] }
         }
-        if (ok) {
-            s.run { commitFunded() }
-            if (gc != null && contiguous && mins != null && maxs != null) {
-                gc.recordIfUnchanged(mins, maxs, onStep = { funded { state.checkFiniteWork() } }) {
-                    state.intDomains[xs[it]]
-                }
-            }
-        }
-        return ok
+        return true
     }
 
     // Persists cold support-index construction and row-index filling across short grants. Neither depends on
