@@ -8,7 +8,6 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.AlgebraicReal
@@ -30,7 +29,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `inverse exponential equation should publish an exact logarithmic coordinate`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val source = TranscendentalProblem(
             atom(exp, PolynomialRelation.EQ, constant(2)),
             emptyMap(),
@@ -53,7 +52,7 @@ class TranscendentalTheoryServiceTest {
         val formula = TranscendentalFormula.And(listOf(
             atom(x, PolynomialRelation.GE, constant(1)),
             atom(x, PolynomialRelation.LE, constant(2)),
-            atom(TranscendentalExpression.Function(TranscendentalFunction.EXP, x), PolynomialRelation.EQ, y),
+            atom(TranscendentalExpression.Function(ExactRealFunction.EXP, x), PolynomialRelation.EQ, y),
             atom(row, PolynomialRelation.EQ, constant(0)),
         ))
         val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0, "y" to 1, "z" to 2), emptyMap())
@@ -66,7 +65,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `exponential positivity should refute an unrestricted source`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val source = TranscendentalProblem(
             atom(exp, PolynomialRelation.LE, constant(0)),
             emptyMap(),
@@ -82,7 +81,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `a relaxed near equality should not publish a source witness`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val sum = TranscendentalExpression.Sum(listOf(exp, x))
         val source = TranscendentalProblem(atom(sum, PolynomialRelation.EQ, constant(0)),
             emptyMap(), mapOf("x" to 0), emptyMap())
@@ -95,7 +94,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `an exponential tangent should refute a strict affine comparison`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val tangent = TranscendentalExpression.Sum(listOf(x, constant(1)))
         val source = TranscendentalProblem(atom(exp, PolynomialRelation.LT, tangent),
             emptyMap(), mapOf("x" to 0), emptyMap())
@@ -109,7 +108,7 @@ class TranscendentalTheoryServiceTest {
     fun `a proved positive argument should admit a guarded logarithm tangent`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val guard = TranscendentalFormula.BooleanVariable(SourceBoolId(0))
-        val log = TranscendentalExpression.Function(TranscendentalFunction.LOG, x)
+        val log = TranscendentalExpression.Function(ExactRealFunction.LOG, x)
         val tangent = TranscendentalExpression.Sum(listOf(x, constant(-1)))
         val conditional = TranscendentalFormula.Conditional(guard,
             atom(log, PolynomialRelation.GT, tangent), TranscendentalFormula.Constant(true))
@@ -126,7 +125,7 @@ class TranscendentalTheoryServiceTest {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val positive = atom(x, PolynomialRelation.GT, constant(0))
         val guarded = TranscendentalExpression.Conditional(positive, x, constant(1))
-        val log = TranscendentalExpression.Function(TranscendentalFunction.LOG, guarded)
+        val log = TranscendentalExpression.Function(ExactRealFunction.LOG, guarded)
         val square = atom(TranscendentalExpression.Power(x, 2), PolynomialRelation.EQ, constant(2))
         val source = TranscendentalProblem(TranscendentalFormula.And(listOf(positive, square)),
             emptyMap(), mapOf("x" to 0), emptyMap())
@@ -145,7 +144,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `a sine affine enclosure should refute a comparison across an interval`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val sin = TranscendentalExpression.Function(TranscendentalFunction.SIN, x)
+        val sin = TranscendentalExpression.Function(ExactRealFunction.SIN, x)
         val comparison = TranscendentalExpression.Sum(listOf(x, constant(1, 64)))
         val formula = TranscendentalFormula.And(listOf(
             atom(x, PolynomialRelation.GE, constant(-1, 8)),
@@ -168,8 +167,8 @@ class TranscendentalTheoryServiceTest {
         val polynomial = RationalPolynomial(listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE))
         val root = AlgebraicReal(polynomial, 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)))
         val exact = TranscendentalExpression.ExactValue(ExactRealValue(ExactRealExpression.Algebraic(root)))
-        val comparison = atom(TranscendentalExpression.Function(TranscendentalFunction.SIN, x),
-            PolynomialRelation.LT, TranscendentalExpression.Function(TranscendentalFunction.SIN, exact))
+        val comparison = atom(TranscendentalExpression.Function(ExactRealFunction.SIN, x),
+            PolynomialRelation.LT, TranscendentalExpression.Function(ExactRealFunction.SIN, exact))
         val formula = TranscendentalFormula.And(listOf(square, TranscendentalFormula.Or(listOf(positive, guard)),
             comparison))
         val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), mapOf("b" to 0))
@@ -186,7 +185,7 @@ class TranscendentalTheoryServiceTest {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val y = TranscendentalExpression.Variable(SourceRealId(1))
         val argument = TranscendentalExpression.Sum(listOf(x, y))
-        val cos = TranscendentalExpression.Function(TranscendentalFunction.COS, argument)
+        val cos = TranscendentalExpression.Function(ExactRealFunction.COS, argument)
         val formula = TranscendentalFormula.And(listOf(
             atom(argument, PolynomialRelation.EQ, constant(0)),
             atom(cos, PolynomialRelation.LT, constant(1)),
@@ -201,7 +200,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `a bounded integer split should refute an interval with no integer`() {
         val i = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, i)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, i)
         val formula = TranscendentalFormula.And(listOf(
             atom(i, PolynomialRelation.GT, constant(0)),
             atom(i, PolynomialRelation.LT, constant(1)),
@@ -218,7 +217,7 @@ class TranscendentalTheoryServiceTest {
     fun `mixed integer source should keep symbolic real coordinate authority`() {
         val integer = TranscendentalExpression.Variable(SourceRealId(0))
         val real = TranscendentalExpression.Variable(SourceRealId(1))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, integer)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, integer)
         val formula = TranscendentalFormula.And(
             listOf(
                 atom(integer, PolynomialRelation.EQ, constant(1)),
@@ -237,7 +236,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `conditioned refutation should be restricted to its pinned neighborhood`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val sine = TranscendentalExpression.Function(TranscendentalFunction.SIN, x)
+        val sine = TranscendentalExpression.Function(ExactRealFunction.SIN, x)
         val source = TranscendentalProblem(
             atom(sine, PolynomialRelation.GT, constant(0)),
             emptyMap(),
@@ -258,8 +257,8 @@ class TranscendentalTheoryServiceTest {
     fun `exponential ordering should retain a complete monotonic refutation`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val y = TranscendentalExpression.Variable(SourceRealId(1))
-        val expX = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
-        val expY = TranscendentalExpression.Function(TranscendentalFunction.EXP, y)
+        val expX = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
+        val expY = TranscendentalExpression.Function(ExactRealFunction.EXP, y)
         val source = TranscendentalProblem(
             TranscendentalFormula.And(
                 listOf(
@@ -286,7 +285,7 @@ class TranscendentalTheoryServiceTest {
                 listOf(
                     atom(TranscendentalExpression.Power(x, 2), PolynomialRelation.EQ, constant(2)),
                     atom(x, PolynomialRelation.GT, constant(0)),
-                    atom(y, PolynomialRelation.EQ, TranscendentalExpression.Function(TranscendentalFunction.EXP, x)),
+                    atom(y, PolynomialRelation.EQ, TranscendentalExpression.Function(ExactRealFunction.EXP, x)),
                 ),
             ),
             emptyMap(),
@@ -304,7 +303,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `repeated applications should agree on one result in the same scope`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val sin = TranscendentalExpression.Function(TranscendentalFunction.SIN, x)
+        val sin = TranscendentalExpression.Function(ExactRealFunction.SIN, x)
         val formula = TranscendentalFormula.And(listOf(
             atom(sin, PolynomialRelation.GT, constant(0)),
             atom(sin, PolynomialRelation.LT, constant(0)),
@@ -319,7 +318,7 @@ class TranscendentalTheoryServiceTest {
     @Test
     fun `a fixed function result should refute both sides of a disequality`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val cos = TranscendentalExpression.Function(TranscendentalFunction.COS, x)
+        val cos = TranscendentalExpression.Function(ExactRealFunction.COS, x)
         val formula = TranscendentalFormula.And(listOf(
             atom(x, PolynomialRelation.EQ, constant(0)),
             TranscendentalFormula.Not(atom(cos, PolynomialRelation.EQ, constant(1))),
@@ -335,7 +334,7 @@ class TranscendentalTheoryServiceTest {
     fun `a tight LP allocation should preserve a selected algebraic witness`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val guard = TranscendentalFormula.BooleanVariable(SourceBoolId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val selected = TranscendentalFormula.And(listOf(
             atom(TranscendentalExpression.Power(x, 2), PolynomialRelation.EQ, constant(2)),
             atom(x, PolynomialRelation.GT, constant(0)),
@@ -355,8 +354,8 @@ class TranscendentalTheoryServiceTest {
     fun `a monotone comparison should preserve direct algebraic completion`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val square = TranscendentalExpression.Power(x, 2)
-        val left = TranscendentalExpression.Function(TranscendentalFunction.EXP, square)
-        val right = TranscendentalExpression.Function(TranscendentalFunction.EXP, constant(2))
+        val left = TranscendentalExpression.Function(ExactRealFunction.EXP, square)
+        val right = TranscendentalExpression.Function(ExactRealFunction.EXP, constant(2))
         val formula = TranscendentalFormula.And(listOf(
             atom(x, PolynomialRelation.GT, constant(0)),
             atom(left, PolynomialRelation.EQ, right),
@@ -416,7 +415,7 @@ class TranscendentalTheoryServiceTest {
         val formula = TranscendentalFormula.And(
             listOf(
                 atom(x, PolynomialRelation.EQ, constant(1)),
-                atom(TranscendentalExpression.Function(TranscendentalFunction.EXP, x), PolynomialRelation.LT, wide),
+                atom(TranscendentalExpression.Function(ExactRealFunction.EXP, x), PolynomialRelation.LT, wide),
             ),
         )
         return TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), emptyMap())
@@ -424,9 +423,9 @@ class TranscendentalTheoryServiceTest {
 
     private fun regionalPolynomialSource(): TranscendentalProblem {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val left = TranscendentalExpression.Function(TranscendentalFunction.EXP,
+        val left = TranscendentalExpression.Function(ExactRealFunction.EXP,
             TranscendentalExpression.Power(x, 2))
-        val right = TranscendentalExpression.Function(TranscendentalFunction.EXP, constant(2))
+        val right = TranscendentalExpression.Function(ExactRealFunction.EXP, constant(2))
         val formula = TranscendentalFormula.And(listOf(atom(x, PolynomialRelation.GT, constant(0)),
             atom(left, PolynomialRelation.EQ, right)))
         val booleans = (0 until 2_200).associateBy { "b$it" }

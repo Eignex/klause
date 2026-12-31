@@ -6,7 +6,6 @@ import com.eignex.klause.factor.scheduling.ENVELOPE_TARGET_CAP
 import com.eignex.klause.factor.scheduling.ENVELOPE_TERM_CAP
 import com.eignex.klause.factor.scheduling.ENVELOPE_VISIT_CAP
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move

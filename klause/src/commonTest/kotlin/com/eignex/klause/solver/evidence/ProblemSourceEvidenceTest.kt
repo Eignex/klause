@@ -22,7 +22,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -93,16 +92,6 @@ class ProblemSourceEvidenceTest {
 
         assertFalse("int/0/lower" in context.premises)
         assertFalse("int/0/upper" in context.premises)
-    }
-
-    @Test
-    fun `invocation capture should own the explicit source pins`() {
-        val assumptions = Assumptions.None.withInt(0, 2)
-        val condition = assumptions.sourceCondition()
-        assumptions.intValues[0] = 3
-
-        assertEquals(BigFraction.ofLong(2), condition.lower[SourceCoordinate(SourceCoordinate.Kind.Integer, 0)])
-        assertEquals(BigFraction.ofLong(2), condition.upper[SourceCoordinate(SourceCoordinate.Kind.Integer, 0)])
     }
 
     @Test

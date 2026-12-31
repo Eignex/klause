@@ -27,7 +27,6 @@ import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.execution.assertPolynomial
@@ -63,7 +62,6 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -185,23 +183,6 @@ class FactorPolynomialProjectionTest {
         val result = assertIs<OpenTheoryResult.Unknown>(execution)
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
         assertTrue(budget.spent <= 2L)
-    }
-
-    @Test
-    fun `finite composition should charge the containing arithmetic allowance once`() {
-        val invocation = prepareSource(SourceAttachment(coupledCube()))
-        var charged = 0L
-        val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
-            maximumWork = 64L,
-            cancellation = ExecutionControl(accounting = WorkMeter { charged += it }),
-        ))
-
-        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, params))
-
-        val result = assertIs<OpenTheoryResult.Unknown>(assertPolynomial(execution))
-        assertEquals(TerminationReason.BudgetExhausted, result.reason)
-        assertTrue(charged <= 64L)
-        assertEquals(charged, assertIs<RouteWork.Polynomial>(execution.work).stats.workSpent)
     }
 
     @Test

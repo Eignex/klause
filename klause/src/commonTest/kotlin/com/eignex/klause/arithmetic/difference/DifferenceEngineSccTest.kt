@@ -125,9 +125,7 @@ class DifferenceEngineSccTest {
         val diseqSource = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].source) }
         val diseqTarget = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].target) }
         val witness = assertNotNull(
-            engine.extractWitness(
-                fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, disequalities, ExecutionControl.Never,
-            ),
+            engine.extractWitness(fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, ExecutionControl.Never),
         )
         assertTrue(witness[n0] <= BigFraction.ZERO)
         assertTrue(witness[n1] < witness[n0])

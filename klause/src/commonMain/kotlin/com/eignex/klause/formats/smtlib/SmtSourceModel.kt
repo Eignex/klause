@@ -5,9 +5,8 @@ import com.eignex.klause.solver.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.treeHash
-import com.eignex.klause.util.treesEqual
+import com.eignex.util.graph.graphsEqual
 import com.eignex.util.graph.postOrder
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -124,7 +123,7 @@ sealed interface SmtValue {
         val arguments: List<SmtValue>,
     ) : SmtValue {
         override fun equals(other: Any?): kotlin.Boolean = other is Application &&
-            treesEqual<SmtValue>(this, other, {}, { it.arguments() }) { a, b ->
+            graphsEqual<SmtValue>(this, other, { it.arguments() }) { a, b ->
                 if (a is Application && b is Application) a.constructor == b.constructor else a == b
             }
 

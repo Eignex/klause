@@ -65,7 +65,6 @@ import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.latched
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

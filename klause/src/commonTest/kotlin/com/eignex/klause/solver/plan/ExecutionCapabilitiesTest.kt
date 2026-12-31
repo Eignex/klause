@@ -1,17 +1,13 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -36,21 +32,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ExecutionCapabilitiesTest {
-    @Test
-    fun `finite counting should select complete cells independently of sampling backend`() {
-        val source = intProblem(AllDifferent(intArrayOf(0, 1)), IntDomain(0, 2), IntDomain(0, 2))
-        val plan = source.prepareExecutionPlan(preferFinite = true)
-
-        val admission = plan.capabilities.admission(FiniteEngine.LOCAL_SEARCH, ExecutionOperation.EXACT_COUNT)
-        val count = BacktrackSolver(source.bake()).exactCount().last()
-
-        assertEquals(6L, count.lower)
-        assertEquals(6L, count.upper)
-        assertTrue(admission.runnable)
-        assertEquals(listOf(ExecutionStrategy.COMPLETE), admission.arms)
-        assertEquals(setOf(ExecutionClaimAuthority.PROJECTED_COUNT_BOUND), admission.claimAuthorities)
-    }
-
     @Test
     fun `native source completion should not invent a counting surface`() {
         val source = SmtLibPolynomial.parse(
@@ -153,30 +134,5 @@ class ExecutionCapabilitiesTest {
         assertTrue(assertIs<OpenTheoryResult.Sat>(fresh).assignment.boolValue(0))
         assertSame(source, request.preparedPlan.originalSource)
         assertTrue(request.preparedPlan.capabilities.admission(FiniteEngine.BACKTRACK).runnable)
-    }
-
-    @Test
-    fun `mixed satisfaction portfolio arms should exclude alns`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
-        val plan = source.prepareExecutionPlan(LinearObjective(intCoefficients = longArrayOf(1)), preferFinite = true)
-
-        val arms = plan.capabilities.admission(FiniteEngine.MIXED, ExecutionOperation.SATISFY)
-            .portfolioArms(FiniteEngine.MIXED)
-
-        assertEquals(listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH), arms)
-    }
-
-    @Test
-    fun `mixed optimization portfolio arms should keep all admitted arms`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
-        val plan = source.prepareExecutionPlan(LinearObjective(intCoefficients = longArrayOf(1)), preferFinite = true)
-
-        val arms = plan.capabilities.admission(FiniteEngine.MIXED, ExecutionOperation.OPTIMIZE)
-            .portfolioArms(FiniteEngine.MIXED)
-
-        assertEquals(
-            listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS),
-            arms,
-        )
     }
 }

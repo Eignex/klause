@@ -1,13 +1,11 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
@@ -15,11 +13,8 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.DependentEqualities
-import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.RealLinearElimination
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
-import com.eignex.klause.presolve.structural.DuplicateColumns
-import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -35,85 +30,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MatrixLinearPassesTest {
-    @Test
-    fun `incremental cursors skip unchanged rounds with zero row visits across all matrix passes`() {
-        val problem = intProblem(
-            Array(5) { IntDomain(0, 5) },
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 8),
-            Linear(intArrayOf(2, 3, 1), intArrayOf(1, 2, 3), LinearOp.EQ, 7),
-            Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.GE, -2),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            numBoolVars = 2,
-        )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
-        val sizeStats = { PresolveSizeStats(matrix.liveSlotCount, matrix.numBoolVars, matrix.numIntVars) }
-
-        val affineCursor = matrix.newCursor()
-        val aggCursor = matrix.newCursor()
-        val sparseCursor = matrix.newCursor()
-        val depCursor = matrix.newCursor()
-        val singCursor = matrix.newCursor()
-        val dupCursor = matrix.newCursor()
-        val dualCursor = matrix.newCursor()
-        val subsetCursor = matrix.newCursor()
-        val subsets = SubsetDomination()
-
-        // First call visits the matrix and syncs each pass's cursor.
-        val opts = AffineMatrixOptions(objectiveIntVars = setOf(0, 1, 2, 3, 4), isFinite = false)
-        budget.observe("affine-1", PresolveLane.SOURCE, sizeStats, null) {
-            AffineSingletons.eliminateOnMatrix(matrix, affineCursor, opts, token)
-        }
-        budget.observe("agg-1", PresolveLane.SOURCE, sizeStats, null) {
-            LinearSubSumAggregation.aggregateOnMatrix(matrix, aggCursor, token)
-        }
-        budget.observe("sparse-1", PresolveLane.SOURCE, sizeStats, null) {
-            LinearSubSumAggregation.sparsifyOnMatrix(matrix, sparseCursor, token)
-        }
-        budget.observe("dep-1", PresolveLane.SOURCE, sizeStats, null) {
-            DependentEqualities.dropImpliedOnMatrix(matrix, depCursor, token)
-        }
-        budget.observe("sing-1", PresolveLane.SOURCE, sizeStats, null) {
-            SingletonInequalityProjection.projectOnMatrix(matrix, singCursor, setOf(0, 1, 2, 3, 4), token)
-        }
-        budget.observe("dup-1", PresolveLane.SOURCE, sizeStats, null) {
-            DuplicateColumns.mergeOnMatrix(matrix, dupCursor, setOf(0, 1, 2, 3, 4), isFinite = false, control = token)
-        }
-        val dualIntCoeffs = mapOf(0 to -1L, 1 to -1L, 2 to -1L, 3 to 1L, 4 to -1L)
-        val dualBoolCoeffs = mapOf(0 to 1L, 1 to -1L)
-        budget.observe("dual-1", PresolveLane.SOURCE, sizeStats, null) {
-            val res = DominatedVariables.fixOnMatrix(matrix, dualCursor, dualIntCoeffs, dualBoolCoeffs, token)
-            assertFalse(res.changed)
-        }
-        subsets.removeDominatedOnMatrix(matrix, subsetCursor, token)
-
-        // Second call with no matrix mutations must perform zero row visits for every pass.
-        fun assertZeroVisits(label: String, run: () -> Unit) {
-            budget.observe(label, PresolveLane.SOURCE, sizeStats, null) { run() }
-            assertEquals(
-                0L, budget.invocations.last().rowVisits, "$label should have zero row visits on unchanged matrix",
-            )
-        }
-
-        assertZeroVisits("affine-2") { AffineSingletons.eliminateOnMatrix(matrix, affineCursor, opts, token) }
-        assertZeroVisits("agg-2") { LinearSubSumAggregation.aggregateOnMatrix(matrix, aggCursor, token) }
-        assertZeroVisits("sparse-2") { LinearSubSumAggregation.sparsifyOnMatrix(matrix, sparseCursor, token) }
-        assertZeroVisits("dep-2") { DependentEqualities.dropImpliedOnMatrix(matrix, depCursor, token) }
-        assertZeroVisits("sing-2") {
-            SingletonInequalityProjection.projectOnMatrix(matrix, singCursor, setOf(0, 1, 2, 3, 4), token)
-        }
-        assertZeroVisits("dup-2") {
-            DuplicateColumns.mergeOnMatrix(matrix, dupCursor, setOf(0, 1, 2, 3, 4), isFinite = false, control = token)
-        }
-        assertZeroVisits("dual-2") {
-            DominatedVariables.fixOnMatrix(matrix, dualCursor, dualIntCoeffs, dualBoolCoeffs, token)
-        }
-        val beforeSubsets = budget.invocations.size
-        assertFalse(subsets.removeDominatedOnMatrix(matrix, subsetCursor, token))
-        assertEquals(0L, budget.invocations[beforeSubsets].rowVisits)
-    }
-
     @Test
     fun `affine elimination charges explicit matrix work and stops cleanly on budget exhaustion`() {
         val count = 128

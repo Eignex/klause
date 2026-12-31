@@ -13,13 +13,13 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encoder
+import com.eignex.klause.util.ExactRealFunction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -82,7 +82,7 @@ class PreparedFactorSupportTest(
     fun `bounded factors should retain enforcing owners beside functions`() {
         val factorSource = source(arrayOf(factor))
         val function = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Function(TranscendentalFunction.EXP,
+            TranscendentalExpression.Function(ExactRealFunction.EXP,
                 TranscendentalExpression.Variable(SourceRealId(8))),
             PolynomialRelation.EQ, TranscendentalExpression.Variable(SourceRealId(9))),
             (0 until 6).associate { "i$it" to it },

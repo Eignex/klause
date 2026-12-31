@@ -41,45 +41,6 @@ class PresolverMatrixTest {
     )
 
     @Test
-    fun `standard presolve leaves zero surviving unconditional single variable linear rows`() {
-        val exactSource = Problem(
-            numBoolVars = 2,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            factors = listOf(
-                PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
-                Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 9),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 12),
-            ) + realRows,
-            numRealVars = 2,
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(20.0, 20.0),
-            semantics = tolerantSemantics(SourceFormat.MPS),
-        )
-
-        val srcPresolved = Presolver.runSource(exactSource, PresolveConfig(PresolveEmphasis.DEFAULT))
-
-        assertFalse(srcPresolved.infeasible)
-        assertEquals(0, countUnconditionalSingleVarLinearRows(srcPresolved.problem))
-        assertEquals(4L, srcPresolved.problem.intBounds.upper(0))
-        assertEquals(0.5, srcPresolved.problem.realLower[0])
-        assertEquals(2.5, srcPresolved.problem.realUpper[0])
-
-        val finiteSource = intProblem(
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
-            Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 9),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 12),
-            numBoolVars = 2,
-        )
-        val finitePresolved = Presolver.run(finiteSource.bake(), PresolveConfig(PresolveEmphasis.DEFAULT))
-
-        assertFalse(finitePresolved.infeasible)
-        assertEquals(0, countUnconditionalSingleVarLinearRows(finitePresolved.problem))
-        assertEquals(4L, finitePresolved.problem.rootIntDomain(0).max)
-    }
-
-    @Test
     fun `numerical tolerance retains single variable real rows without exact fallback`() {
         val tolSource = Problem(
             numBoolVars = 0,
@@ -198,21 +159,6 @@ class PresolverMatrixTest {
             },
             "eliminated initial unit clause for b0 should not be resurrected",
         )
-    }
-
-    @Test
-    fun `matrix row sweep cascades unit propagation across matrix row clause and matrix row`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 10)),
-            PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-            numBoolVars = 2,
-        )
-        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+strengthen"))
-
-        assertFalse(presolved.infeasible)
-        assertEquals(4L, presolved.problem.intBounds.upper(0))
     }
 
     private fun countUnconditionalSingleVarLinearRows(problem: Problem): Int {

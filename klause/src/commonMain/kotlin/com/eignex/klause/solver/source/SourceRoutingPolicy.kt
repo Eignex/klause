@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus

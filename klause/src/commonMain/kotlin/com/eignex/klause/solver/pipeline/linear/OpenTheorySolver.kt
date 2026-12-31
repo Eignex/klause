@@ -50,7 +50,7 @@ import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.withFinalizer
 import kotlin.time.TimeSource
 
 /**
@@ -244,8 +244,7 @@ internal class OpenTheoryEngine(
             theorySolveStop = cancellation,
         )
         var handedOff = false
-        var failure: Throwable? = null
-        try {
+        withFinalizer({ failure -> if (!handedOff) planned.closeAfter(failure) }) {
             val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
             (planned.theory as? ExactLiraSearchComponent)?.let {
                 if (lpTuning != LpTuning.DEFAULT) {
@@ -317,11 +316,6 @@ internal class OpenTheoryEngine(
             )
             handedOff = true
             return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params))
-        } catch (primary: Throwable) {
-            failure = primary
-            throw primary
-        } finally {
-            if (!handedOff) planned.closeAfter(failure)
         }
     }
 

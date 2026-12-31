@@ -20,7 +20,6 @@ import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
-import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.WorkStep
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -144,48 +143,6 @@ class LeafRealSolverNumericalOptimumTest {
         )
 
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-    }
-
-    @Test
-    fun `retained tolerance retries should return matching verdicts across pinned leaves`() {
-        fun row(op: LinearOp, rhs: Double) = realRow(intArrayOf(0), doubleArrayOf(1.0), op, rhs)
-        val nominal = realProblem(
-            row(LinearOp.GE, 1.000000075),
-            row(LinearOp.LE, 0.999999925),
-            intDomains = arrayOf(IntDomain(0, 1)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val widenedProblem = realProblem(
-            Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-            row(LinearOp.GE, 1.0),
-            intDomains = arrayOf(IntDomain(0, 1)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val widened = LeafToleranceModel(
-            widenedProblem,
-            LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            reconstruct = { it },
-            witnessOnly = false,
-            restoreReals = { _, reals, _ -> reals },
-        )
-        val acceptance = FiniteSourceAcceptance(
-            accepts = { sample -> sample.intValue(0) == 1L && sample.approximateRealValue(0) in 0.999999..1.000001 },
-            permitsToleranceOptimum = true,
-            leafToleranceModel = { widened },
-        )
-
-        LeafRealSolver(nominal, null, context = LpSolveContext.finite(true)).use { owner ->
-            val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(0L)), toleranceCheck = acceptance)
-            val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)), toleranceCheck = acceptance)
-            val third = owner.solve(Sample(booleanArrayOf(), longArrayOf(0L)), toleranceCheck = acceptance)
-
-            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
-            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, second.verdict)
-            assertEquals(1.0, second.reals.single(), 1e-6)
-            assertEquals(LpVerdict.INFEASIBLE, third.verdict)
-        }
     }
 
     @Test

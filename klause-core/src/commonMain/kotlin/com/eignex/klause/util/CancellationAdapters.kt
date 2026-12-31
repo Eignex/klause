@@ -14,57 +14,23 @@ fun cancelledWhen(
     cancelled: () -> Boolean,
 ): ExecutionControl = PredicateExecutionControl(cancelled, deadlineOf, workScheduledOf, pollingOf)
 
-@InternalKlauseApi
-fun ExecutionControl.workScheduled(): Boolean = workScheduled
-
-@InternalKlauseApi
-fun ExecutionControl.asWorkScheduled(): ExecutionControl {
-    if (workScheduled && deadline() == null) return this
-    val parent = this
-    return object : ExecutionControl() {
-        override val workScheduled: Boolean = true
-        override fun isCancelled(): Boolean = parent()
-        override val accounting get() = parent.accounting
-        override val admission get() = admissionFrom(parent)
-        override val stopPolling get() = parent.stopPolling
+internal class CountingControl(
+    private val parent: ExecutionControl,
+    private val record: (Long) -> Unit,
+    private val includeAdmitted: Boolean,
+) : ExecutionControl() {
+    override fun isCancelled(): Boolean = parent()
+    override fun deadline() = parent.deadline()
+    override val workScheduled get() = !includeAdmitted && parent.workScheduled
+    override val accounting = WorkMeter { units ->
+        record(units)
+        parent.charge(units)
     }
-}
-
-// Reports every unit charged to this control to record, for a caller that meters its own share.
-@InternalKlauseApi
-fun ExecutionControl.counting(record: (Long) -> Unit): ExecutionControl {
-    val containing = this
-    return object : ExecutionControl() {
-        override fun isCancelled(): Boolean = containing()
-        override fun deadline() = containing.deadline()
-        override val workScheduled: Boolean get() = containing.workScheduled
-        override val accounting: WorkMeter = WorkMeter { units ->
-            record(units)
-            containing.charge(units)
-        }
-    }
-}
-
-// Reports the charged units and those settled by admitted work to record. The result is never work-scheduled.
-@InternalKlauseApi
-fun ExecutionControl.countingAdmitted(record: (Long) -> Unit): ExecutionControl {
-    val containing = this
-    return object : ExecutionControl() {
-        override fun isCancelled(): Boolean = containing()
-        override fun deadline() = containing.deadline()
-        override val accounting: WorkMeter = WorkMeter { units ->
-            record(units)
-            containing.charge(units)
-        }
-        override val admission get() = containing.admission?.let { parent ->
-            object : ArithmeticWorkSource {
-                override val quotaOwner get() = parent.quotaOwner
-                override val quotaRemaining get() = parent.quotaRemaining
-                override val quotaAvailable get() = parent.quotaAvailable
-                override val metered get() = parent.metered
-                override val exhausted get() = parent.exhausted
-                override fun reserve(maximum: Int) = reserveWork(maximum, emptyList(), parent) { record(it.toLong()) }
-            }
+    override val admission: ArithmeticWorkSource? get() {
+        if (!includeAdmitted) return null
+        val source = parent.admission ?: return null
+        return object : ArithmeticWorkSource by source {
+            override fun reserve(maximum: Int) = reserveWork(maximum, emptyList(), source) { record(it.toLong()) }
         }
     }
 }

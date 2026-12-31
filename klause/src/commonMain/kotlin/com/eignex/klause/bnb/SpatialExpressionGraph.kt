@@ -77,15 +77,10 @@ internal class SpatialLinearRow(
         else -> scaleAbsTolByDivisorBox(rowAbsTol, boxes[quotientDivisorCol])
     }
 
-    fun effectiveRowAbsTolAt(point: DoubleArray): Double {
-        if (!readsSlack || rowAbsTol <= 0.0) return 0.0
-        if (quotientDivisorCol < 0) return rowAbsTol
-        val divMag = abs(point[quotientDivisorCol])
-        return when {
-            !divMag.isFinite() || divMag >= 1.0 -> rowAbsTol
-            divMag == 0.0 -> 0.0
-            else -> rowAbsTol * divMag
-        }
+    fun effectiveRowAbsTolAt(point: DoubleArray): Double = when {
+        !readsSlack || rowAbsTol <= 0.0 -> 0.0
+        quotientDivisorCol < 0 -> rowAbsTol
+        else -> scaleAbsTolByDivisor(rowAbsTol, abs(point[quotientDivisorCol]), outward = false)
     }
 
     fun exactCoeff(index: Int): BigFraction =
@@ -117,18 +112,18 @@ internal class SpatialLinearRow(
     }
 }
 
-private fun scaleAbsTolByDivisorBox(absTol: Double, divBox: RealBox): Double {
-    val maxDivMag = if (divBox.isBounded) {
-        maxOf(abs(divBox.lower), abs(divBox.upper))
-    } else {
-        Double.POSITIVE_INFINITY
-    }
-    return when {
-        maxDivMag >= 1.0 -> absTol
-        maxDivMag == 0.0 -> 0.0
-        else -> (absTol * maxDivMag).nextUp()
-    }
+private fun scaleAbsTolByDivisor(absTol: Double, maxDivMag: Double, outward: Boolean): Double = when {
+    !maxDivMag.isFinite() || maxDivMag >= 1.0 -> absTol
+    maxDivMag == 0.0 -> 0.0
+    outward -> (absTol * maxDivMag).nextUp()
+    else -> absTol * maxDivMag
 }
+
+private fun scaleAbsTolByDivisorBox(absTol: Double, divBox: RealBox): Double = scaleAbsTolByDivisor(
+    absTol,
+    if (divBox.isBounded) maxOf(abs(divBox.lower), abs(divBox.upper)) else Double.POSITIVE_INFINITY,
+    outward = true,
+)
 
 internal class SpatialBaseLpModel(
     val model: ExactLpModel,

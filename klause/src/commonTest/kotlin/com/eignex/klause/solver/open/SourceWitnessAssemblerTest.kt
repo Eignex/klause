@@ -103,19 +103,6 @@ class SourceWitnessAssemblerTest {
     }
 
     @Test
-    fun `neutral witness snapshots should own their exact integer coordinates`() {
-        val bools = booleanArrayOf(true)
-        val ints = arrayOf(parseBigInt("9223372036854775808"))
-        val witness = SourceCoordinateWitness(bools, ints, emptyList())
-
-        bools[0] = false
-        ints[0] = parseBigInt("0")
-
-        assertEquals(true, witness.boolValue(0))
-        assertEquals("9223372036854775808", witness.intValue(0))
-    }
-
-    @Test
     fun `typed contributions should survive producer closure without a native assignment key`() {
         val source = Problem(
             numBoolVars = 0,

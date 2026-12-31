@@ -3,7 +3,6 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.holds
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceExtension.Logical.holdsAlong(

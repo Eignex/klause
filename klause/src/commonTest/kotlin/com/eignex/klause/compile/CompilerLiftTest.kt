@@ -18,10 +18,15 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.model.BoolRef
+import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.IntAbs
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntDomainSpec
+import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntMul
+import com.eignex.klause.model.IntPower
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
@@ -38,22 +43,30 @@ import com.eignex.klause.schema.IntHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.div
+import com.eignex.klause.schema.element
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.gt
+import com.eignex.klause.schema.ifThenElse
 import com.eignex.klause.schema.iff
-import com.eignex.klause.schema.le
+import com.eignex.klause.schema.max
+import com.eignex.klause.schema.min
 import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
+import com.eignex.klause.schema.unaryMinus
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.skema.SchemaDef
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.parseBigInt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -333,29 +346,6 @@ class CompilerLiftTest {
     }
 
     @Test
-    fun `affine operands should retain one correlated relation across quotient and remainder uses`() {
-        val a = IntHandle("a", 0, 8)
-        val b = IntHandle("b", 2, 4)
-        val schema = SchemaDef<SchemaEntry>(
-            mapOf(
-                "a" to IntSpec(0, 8),
-                "b" to IntSpec(2, 4),
-                "quotient" to NamedConstraint(((a + 1) / b) eq 2),
-                "remainder" to NamedConstraint(((a + 1) % b) eq 1),
-            ),
-        ).compile().problem
-        val xcsp = Xcsp3.parse(
-            """
-            <instance><variables><var id="a">0..8</var><var id="b">2..4</var></variables>
-            <constraints><intension>eq(div(add(a,1),b),2)</intension>
-            <intension>eq(mod(add(a,1),b),1)</intension></constraints></instance>
-            """.trimIndent(),
-        ).problem
-
-        for (problem in listOf(schema, xcsp)) assertEquals(1, problem.factors.filterIsInstance<DivMod>().size)
-    }
-
-    @Test
     fun `SMT division should retain a shared Euclidean relation with a negative divisor`() {
         val parsed = admitAssertions("(<= (- 8) a 8)", "(= (div a (- 3)) 3)", "(= (mod a (- 3)) 2)", ints = "a")
         val witness = assertIs<OpenTheoryResult.Sat>(parsed.solveSource()).assignment
@@ -595,5 +585,100 @@ class CompilerLiftTest {
 
         val sample = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(0L, compiled.decode(IntHandle("__aux_int_0", 0L, 0L), sample))
+    }
+
+    @Test
+    fun `the maximum should admit a source witness above Long maximum`() = assertAboveLong(IntRef("x").max(0))
+
+    @Test
+    fun `the absolute value should admit a source witness above Long maximum`() = assertAboveLong(IntRef("x").abs())
+
+    @Test
+    fun `the quotient should admit a source witness above Long maximum`() = assertAboveLong(IntRef("x") / 1)
+
+    @Test
+    fun `the element should admit a source witness above Long maximum`() =
+        assertAboveLong(element(IntLit(0), listOf(IntRef("x"), IntRef("limit"))))
+
+    @Test
+    fun `the conditional should admit a source witness above Long maximum`() =
+        assertAboveLong(ifThenElse(BoolRef("b"), IntRef("x"), 0))
+
+    private fun assertAboveLong(term: IntExpr) {
+        val source = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntDomainSpec(lower = 0L),
+                "limit" to IntDomainSpec(Long.MAX_VALUE, Long.MAX_VALUE),
+                "b" to BoolSpec,
+                "enabled" to NamedConstraint(BoolRef("b")),
+                "large" to NamedConstraint(IntRef("x") gt IntRef("limit")),
+                "derived" to NamedConstraint(term gt IntRef("limit")),
+            ),
+        ).compile().problem
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val witness = assertIs<OpenTheoryResult.Sat>(result, term.toString()).assignment
+        assertTrue(parseBigInt(witness.intValue(0)) > bigIntOf(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `an open product should keep its finite negative corner`() {
+        val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
+        lowering.bindIntName("x", lowering.declareIntDomain(IntDomainSpec(lower = -4L)))
+        lowering.bindIntName("y", lowering.declareIntDomain(IntDomainSpec(0L, 2L)))
+
+        val product = assertIs<IntColumn>(lowering.lift(IntRef("x") * IntRef("y")))
+        val bounds = lowering.buildProblem().intBounds
+
+        assertEquals(-8L, bounds.lower(product.id))
+        assertTrue(bounds.isOpenUpper(product.id))
+    }
+
+    @Test
+    fun `a minimum with one lower ray should stay open below`() =
+        assertOpenSides(IntRef("x").min(IntRef("y")), lower = true, upper = false)
+
+    @Test
+    fun `a maximum with one upper ray should stay open above`() =
+        assertOpenSides(IntRef("x").max(IntRef("y")), lower = false, upper = true)
+
+    @Test
+    fun `an absolute value should reflect the open negative ray`() =
+        assertOpenSides(IntRef("x").abs(), lower = false, upper = true)
+
+    @Test
+    fun `an odd power should preserve an open lower side`() =
+        assertOpenSides(IntPower(IntRef("x"), 3), lower = true, upper = false)
+
+    @Test
+    fun `an even power should reflect an open lower side`() =
+        assertOpenSides(IntPower(IntRef("x"), 2), lower = false, upper = true)
+
+    @Test
+    fun `opposite sign rays should have a product open below`() =
+        assertOpenSides(IntRef("x") * IntRef("y"), lower = true, upper = false)
+
+    @Test
+    fun `a negative divisor should reflect an open lower side`() =
+        assertOpenSides(IntRef("x") / -2, lower = false, upper = true)
+
+    @Test
+    fun `an unbounded divisor should allow the entire negative dividend as remainder`() =
+        assertOpenSides(IntRef("x") % IntRef("y"), lower = true, upper = false)
+
+    @Test
+    fun `selecting between opposite rays should leave both sides open`() =
+        assertOpenSides(element(IntLit(0), listOf(IntRef("x"), IntRef("y"))), lower = true, upper = true)
+
+    @Test
+    fun `a negative affine coefficient should reverse the selected open side`() =
+        assertOpenSides(element(IntLit(0), listOf(-IntRef("x") + 1)), lower = false, upper = true)
+
+    private fun assertOpenSides(term: IntExpr, lower: Boolean, upper: Boolean) {
+        val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
+        lowering.bindIntName("x", lowering.declareIntDomain(IntDomainSpec(upper = -1L)))
+        lowering.bindIntName("y", lowering.declareIntDomain(IntDomainSpec(lower = 1L)))
+        val id = assertIs<IntColumn>(lowering.lift(term)).id
+        val bounds = lowering.buildProblem().intBounds
+        assertEquals(lower to upper, bounds.isOpenLower(id) to bounds.isOpenUpper(id), term.toString())
     }
 }

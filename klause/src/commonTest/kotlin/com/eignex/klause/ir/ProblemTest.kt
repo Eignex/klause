@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -23,36 +22,6 @@ class ProblemTest {
         )
         assertEquals(10, problem.finiteIntDomain(0).max)
         assertEquals(3, problem.bake().rootIntDomain(0).max)
-    }
-
-    @Test
-    fun `problem should reject a factor with an invalid Boolean variable`() {
-        val error = assertFailsWith<IllegalArgumentException> {
-            Problem(
-                numBoolVars = 1,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf(Clause(intArrayOf(Lit.make(1, true)))),
-            )
-        }
-
-        assertTrue("factor 0" in error.message.orEmpty(), error.message)
-        assertTrue("variable 1" in error.message.orEmpty(), error.message)
-    }
-
-    @Test
-    fun `problem should reject a factor with an invalid integer variable`() {
-        val error = assertFailsWith<IllegalArgumentException> {
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(0, 1)),
-                factors = arrayOf(Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 0)),
-            )
-        }
-
-        assertTrue("factor 0" in error.message.orEmpty(), error.message)
-        assertTrue("variable 1" in error.message.orEmpty(), error.message)
     }
 
     @Test

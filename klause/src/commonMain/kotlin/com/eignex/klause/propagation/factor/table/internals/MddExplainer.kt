@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.domainAt

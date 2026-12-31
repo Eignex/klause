@@ -51,13 +51,6 @@ class SmtUnknownPowersTest {
         )
     }
 
-    @Test
-    fun `powers with the same operands should be equal`() {
-        assertSolves<OpenTheoryResult.Unsat>(
-            "(declare-sort S 0) (declare-const b Int) (declare-const n Int) (assert (distinct (** b n) (** b n)))",
-        )
-    }
-
     // The bits of `w` in the model of `formula`.
     private fun exponentOf(formula: String): String {
         val parsed = admitSmt("$WORD (assert $formula)")

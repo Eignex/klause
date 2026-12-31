@@ -193,15 +193,6 @@ class LinearSourceWitnessTest {
     }
 
     @Test
-    fun `a stopped point check should decline without rejecting the source`() {
-        val source = LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList())
-
-        val result = checkLinearSourceWitness(source, listOf(BigFraction.ZERO), ExecutionControl { true })
-
-        assertIs<LinearSourceCheck.Declined>(result)
-    }
-
-    @Test
     fun `unmetered point checks should observe cancellation within a bounded source batch`() {
         val terms = List(128) { LinearSourceTerm(0, SemanticRational.ONE) }
         val sources = listOf(

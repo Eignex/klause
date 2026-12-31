@@ -25,6 +25,8 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -36,6 +38,7 @@ import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
+import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 
 internal class Slice(
@@ -355,3 +358,83 @@ internal class TickingTimeSource(private val tick: Duration = 1.milliseconds) :
 
 internal fun sharedPoolTestClause(id: Int, lbd: Int, len: Int = 2): SharedClause =
     SharedClause(IntArray(len) { (id + it) * 2 }, LongArray(0), lbd = lbd)
+
+internal val testSliceLimits = SliceLimits(1, 10, 10, 100, 1.5)
+internal val cpOptProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = true, wide = false, scheduling = false)
+internal val cpSatProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
+internal val mipOptProfile =
+    ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
+
+internal fun testScheduler(
+    arms: List<SchedulingArm>,
+    lanes: Int = 1,
+    workScheduled: Boolean = true,
+    preparing: Boolean = false,
+    hasResumableSearch: Boolean = true,
+    busy: BooleanArray = BooleanArray(arms.size),
+    retired: BooleanArray = BooleanArray(arms.size),
+    minShares: DoubleArray = doubleArrayOf(),
+    preIncumbentShares: DoubleArray = doubleArrayOf(),
+    profile: ProblemProfile? = null,
+    pickArm: Int = 0,
+    limits: SliceLimits = testSliceLimits,
+    clock: TestTimeSource = TestTimeSource(),
+): PortfolioScheduler {
+    val snap = Array(arms.size) { ArmSnapshot(preparationPending = preparing, hasResumableSearch = hasResumableSearch) }
+    val roster = SchedulingRoster(arms, snap, busy, retired)
+    val settings = SchedulerSettings(
+        limits,
+        clock,
+        lanes = lanes,
+        workScheduled = workScheduled,
+        profile = profile,
+        minShares = minShares,
+        preIncumbentShares = preIncumbentShares,
+    )
+    return PortfolioScheduler(roster, settings, fixedBandit(arms.size, pickArm))
+}
+
+internal fun PortfolioScheduler.runTurn(
+    arm: Int? = null,
+    stats: SolveStats? = null,
+    newSearch: Boolean = false,
+    work: Long? = null,
+    preparing: Boolean = false,
+    creditArm: Int? = null,
+    creditSignal: Signal? = null,
+    beforeSettle: (PortfolioClaim) -> Unit = {},
+    afterSettle: (PortfolioClaim) -> Unit = {},
+): SegmentSettlement {
+    val claim = checkNotNull(if (arm == null) claim(0) else claim(0) { it == arm })
+    claim.preparing = preparing
+    beforeSettle(claim)
+    if (creditSignal != null) credit(creditArm ?: claim.arm, creditSignal, 1.0)
+    val settlement = settle(
+        claim,
+        stats,
+        newSearch = newSearch,
+        work = work ?: claim.sliceWork,
+        failed = false,
+        initializationCancelled = false,
+    )
+    afterSettle(claim)
+    finish(claim, 0L)
+    return settlement
+}
+
+internal fun statsSearch(
+    offers: (Int) -> Boolean = { false },
+    start: Double = 1_000.0,
+    onSlice: () -> Unit = {},
+    statsProvider: () -> SolveStats = { SolveStats.EMPTY },
+): ResumableSearch {
+    val base = ScriptedSearch(offers, start = start, onSlice = onSlice)
+    return object : ResumableSearch by base {
+        override val stats: SolveStats get() = statsProvider()
+    }
+}
+
+internal fun lsWorker(label: String, armId: Int, handle: ResumableSearch): PortfolioWorker =
+    PortfolioWorker.ofMinimize(label, armId, countsInstructions = true, resumable = { handle }) { _, _, _, _ ->
+        error("the retained handle must resume")
+    }

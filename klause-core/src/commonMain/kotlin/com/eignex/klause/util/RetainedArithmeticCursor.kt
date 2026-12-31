@@ -16,11 +16,8 @@ class RetainedArithmeticCursor<T : Any>(
 
     override fun next(): T? {
         val cursor = stages ?: throw NoSuchElementException("arithmetic cursor is closed")
-        return try {
+        return cleanupOnFailure({ close() }) {
             cursor.next().also { if (it != null) close() }
-        } catch (failure: Throwable) {
-            failure.suppressing { close() }
-            throw failure
         }
     }
 

@@ -98,7 +98,6 @@ class SurvivorsDomain(
         return intDomainFromSurvivors(out, storage)
     }
 
-    @InternalKlauseApi
     fun hasSameSurvivors(other: SurvivorsDomain): Boolean = survivors.contentEquals(other.survivors)
 
     override fun forEachRunWhile(action: RunPredicate): Boolean {

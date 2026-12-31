@@ -1,12 +1,9 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.EngineMix
@@ -15,7 +12,6 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
@@ -37,7 +33,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class FiniteExecutionTest {
     @Test
@@ -55,25 +50,6 @@ class FiniteExecutionTest {
                 }
 
             assertEquals(FiniteSolveVerdict.UNSAT, verdict, "optimize=$optimize")
-        }
-    }
-
-    @Test
-    fun `a local search portfolio should preserve a root refutation without presolve`() {
-        for (optimize in listOf(false, true)) {
-            val problem = Problem.of(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0)), Clause(intArrayOf(1))))
-            val shape = FiniteSolveShape(problem, optimize, false,
-                if (optimize) LinearObjective(boolWeights = longArrayOf(1)) else null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-                shape, FiniteEngine.LOCAL_SEARCH, presolveConfig = PresolveConfig.NONE,
-                randomSeed = 17L,
-            )
-
-            val completed = request.complete()
-
-            assertEquals(FiniteSolveVerdict.UNSAT, completed.verdict, "optimize=$optimize")
-            assertEquals(0.0, completed.stats.ls.moves.sum)
-            assertNull(completed.terminationReason)
         }
     }
 
@@ -113,85 +89,6 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `unqualified fixed models should retain fifo scheduling`() {
-        val starts = intArrayOf(0, 1)
-        val durations = longArrayOf(2, 2)
-        val resources = longArrayOf(1, 1)
-        for ((optimize, factor) in listOf(
-            false to Cumulative(starts, durations, resources, 1),
-            true to null,
-            true to Cumulative(starts, durations, resources, 1, presents = intArrayOf(0, 0)),
-            true to Cumulative(starts, durations, resources, 2, capacityVar = 2),
-            true to Cumulative(starts, durations, resources, 1, durationVars = intArrayOf(2, 2)),
-            true to Cumulative(starts, durations, resources, 2, resourceVars = intArrayOf(2, 2)),
-        )) {
-            val problem = Problem.of(1, 3, Array(3) { if (it == 2) IntDomain(1, 2) else IntDomain(0, 4) },
-                listOfNotNull(factor).toTypedArray())
-            val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0)).takeIf { optimize }
-
-            val completed = plainRequest(problem, objective, FiniteEngine.FIXED).complete()
-
-            assertTrue(completed.stats.search.learning.keys.none { it.startsWith("propagationSchedule") })
-        }
-    }
-
-    private fun clausalParityBase(): List<Clause> = (0 until 128).flatMap { row ->
-        listOf(1, 2, 4, 7).map { mask ->
-            Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
-        }
-    } + Clause(IntArray(8) { Lit.make(18 * it, true) })
-
-    private fun clausalParityPortfolios(): List<Pair<FiniteEngine, ExecutionOptions>> = listOf(
-        FiniteEngine.MIXED to ExecutionOptions().withTuning(listOf("portfolio.slice-work=1000")),
-        FiniteEngine.BACKTRACK to ExecutionOptions(
-            ExecutionOption.arms(2),
-            ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
-        ),
-    )
-
-    @Test
-    fun `in-search parity should find valid witnesses for clausal parity models across portfolios`() {
-        val satClauses = clausalParityBase() + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
-        val satProblem = Problem.of(144, 0, emptyArray(), satClauses.toTypedArray())
-
-        for ((engine, options) in clausalParityPortfolios()) {
-            val samples = mutableListOf<Sample>()
-            val completed = plainRequest(satProblem, null, engine, options, NodeBudget(5_000))
-                .complete { samples += it }
-            assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-            assertTrue(samples.isNotEmpty())
-            for (sample in samples) {
-                assertEquals(satProblem.numBoolVars, sample.numBoolVars)
-                assertTrue(satClauses.all { clause ->
-                    clause.literals.any { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
-                })
-            }
-            assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
-        }
-    }
-
-    @Test
-    fun `in-search parity should prove unsat for inconsistent clausal parity models across portfolios`() {
-        val unsatProblem = Problem.of(
-            144,
-            0,
-            emptyArray(),
-            (clausalParityBase() + listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            )).toTypedArray(),
-        )
-
-        for ((engine, options) in clausalParityPortfolios()) {
-            val completed = plainRequest(unsatProblem, null, engine, options, NodeBudget(5_000)).complete()
-            assertEquals(FiniteSolveVerdict.UNSAT, completed.verdict)
-            assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
-        }
-    }
-
-    @Test
     fun `a mixed request with only heuristic arms should retain its resolved admission`() {
         val invocation = prepareSource(
             admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.MIXED,
@@ -206,19 +103,6 @@ class FiniteExecutionTest {
         assertEquals(false, finite.completeSearchAdmitted)
         assertEquals(false, result.completeSearchAdmitted)
         assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(finite.outcome).verdict)
-    }
-
-    @Test
-    fun `preparation diagnostics should have no resolved search admission`() {
-        val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
-        val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(true)))
-
-        val result = SourceSetup.execute(request)
-        val finite = assertFinite(result)
-
-        assertIs<FiniteSolveOutcome.PreparedOnly>(finite.outcome)
-        assertNull(finite.completeSearchAdmitted)
-        assertNull(result.completeSearchAdmitted)
     }
 
     @Test

@@ -23,7 +23,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 class SourceScoreLiftTest {
     // Search decides z in [0, 3] alone: y = 5 - 2z, then x = y + 1 and b = (x >= 4), over declarations of [0, 6].
@@ -122,19 +121,6 @@ class SourceScoreLiftTest {
         )
 
         assertEquals(listOf(0L, 6L), shared.rangeOf(0, 1L..1L))
-    }
-
-    @Test
-    fun `a score should read samples in the frame of its caller`() {
-        val frame = Any()
-        var seen: Any? = null
-
-        sourceScorer({
-            seen = it.coordinateFrame
-            0.0
-        }, null, frame).evaluate(reduced(1))
-
-        assertSame(frame, seen)
     }
 
     private fun reduced(z: Long) = Sample(booleanArrayOf(false), longArrayOf(0, 0, z))

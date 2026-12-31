@@ -18,7 +18,6 @@ import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 
 internal class PreparedWeightedUnitSource(

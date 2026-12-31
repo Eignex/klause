@@ -8,13 +8,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
@@ -93,22 +91,6 @@ class IncrementalLiraCoreBoundsTest {
 
             assertFalse(system.points.acceptsPoint(listOf(BigFraction.of(1L, 2L)), ExecutionControl.Never))
             assertTrue(system.points.acceptsPoint(listOf(BigFraction.ONE), ExecutionControl.Never))
-        }
-    }
-
-    @Test
-    fun `affine input sides should omit bounds on direct source columns`() {
-        val factor = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0)
-        val source = source().withFactors(arrayOf(factor))
-        val form = factor.linearRows.single().exactForm(2)
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = installedSystem(source, lp)
-            val comparison = form.comparison(true) { false }
-            assertTrue(system.assertComparison(comparison, null, premise(0)))
-
-            val sides = system.affineInputSides(comparison, ExecutionControl.Never)
-
-            assertEquals(listOf(null, null), sides)
         }
     }
 

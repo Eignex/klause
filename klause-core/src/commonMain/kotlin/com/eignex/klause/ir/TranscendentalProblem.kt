@@ -23,37 +23,33 @@ class TranscendentalProblem @InternalKlauseApi constructor(
     @InternalKlauseApi
     val objectiveOrder: TranscendentalExpression? = null,
 ) : SourceSemanticsOwner {
-    private val integers = intVarNames.toMap()
-    private val reals = realVarNames.toMap()
-    private val booleans = boolVarNames.toMap()
+    private val declarations = NumericDeclarations(intVarNames, realVarNames, boolVarNames)
 
     @InternalKlauseApi
-    val integerCoordinates: List<Int> = integers.values.toList()
+    val integerCoordinates: List<Int> get() = declarations.integerCoordinates
 
     @InternalKlauseApi
-    val realCoordinates: List<Int> = reals.values.toList()
+    val realCoordinates: List<Int> get() = declarations.realCoordinates
 
     @InternalKlauseApi
-    val numericCount: Int = integers.size + reals.size + auxiliaryCount
+    val numericCount: Int = integerCoordinates.size + realCoordinates.size + auxiliaryCount
 
     @InternalKlauseApi
-    val boolCount: Int = booleans.size
+    val boolCount: Int = declarations.booleans.size
 
     init {
         require(auxiliaryCount >= 0)
         require(objectiveOrder == null || objective != null)
-        require((integers.values + reals.values).toSet() == (0 until integers.size + reals.size).toSet())
-        require(booleans.values.toSet() == (0 until boolCount).toSet())
     }
 
     /** Original integer names mapped to declaration-ordered integer output identities. */
-    val intVarNames: Map<String, Int> get() = integers.keys.withIndex().associate { it.value to it.index }
+    val intVarNames: Map<String, Int> get() = declarations.integers.outputNames()
 
     /** Original real names mapped to declaration-ordered real output identities. */
-    val realVarNames: Map<String, Int> get() = reals.keys.withIndex().associate { it.value to it.index }
+    val realVarNames: Map<String, Int> get() = declarations.reals.outputNames()
 
     /** Independent original Boolean declaration identities. */
-    val boolVarNames: Map<String, Int> get() = booleans.toMap()
+    val boolVarNames: Map<String, Int> get() = declarations.booleans.toMap()
 
     /** Whether the source includes an objective. */
     val hasObjective: Boolean get() = objective != null
@@ -64,14 +60,15 @@ class TranscendentalProblem @InternalKlauseApi constructor(
      */
     fun withFactors(problem: Problem): TranscendentalProblem {
         require(factorModel == null && auxiliaryCount == 0) { "function source already has private composition" }
-        require(problem.numBoolVars == boolCount && problem.numIntVars == integers.size &&
-            problem.numRealVars == reals.size) { "factor and function declaration counts differ" }
-        return TranscendentalProblem(formula, integers, reals, booleans, objective, objectiveSense,
-            semantics, problem, objectiveOrder = objectiveOrder)
+        require(problem.numBoolVars == boolCount && problem.numIntVars == integerCoordinates.size &&
+            problem.numRealVars == realCoordinates.size) { "factor and function declaration counts differ" }
+        return TranscendentalProblem(formula, declarations.integers, declarations.reals, declarations.booleans,
+            objective, objectiveSense, semantics, problem, objectiveOrder = objectiveOrder)
     }
 
     @InternalKlauseApi
     fun withFormula(formula: TranscendentalFormula, auxiliaries: Int): TranscendentalProblem =
-        TranscendentalProblem(formula, integers, reals, booleans, objective, objectiveSense, semantics,
+        TranscendentalProblem(formula, declarations.integers, declarations.reals, declarations.booleans,
+            objective, objectiveSense, semantics,
             auxiliaryCount = auxiliaries, objectiveOrder = objectiveOrder)
 }

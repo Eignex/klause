@@ -20,8 +20,7 @@ internal class AffineObjective(private val source: LinearObjective, private val 
     init {
         for (variable in source.intCoefficientValues.indices) {
             if (variable and 63 == 0) {
-                cancellation.charge(64L)
-                if (cancellation()) {
+                if (cancellation.stoppedAfter(64L)) {
                     interrupted = true
                     break
                 }

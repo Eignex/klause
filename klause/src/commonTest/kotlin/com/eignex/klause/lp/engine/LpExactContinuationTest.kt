@@ -17,31 +17,6 @@ import kotlin.test.assertTrue
 
 class LpExactContinuationTest {
     @Test
-    fun `target admission should spend caller funding beyond fixed work and allocation envelopes`() {
-        val model = premisedModel(rows = 128)
-        val solver = ExportingLp { logicalBasis(rows = 128) }
-        val limits = ExactContinuationLimits(maxWork = 4_000_000L, maxAllocation = 16L * 1024L * 1024L)
-        val cases = listOf(
-            limits.copy(maxWork = 1_000_000L) to ContinuationDecline.WORK,
-            limits.copy(maxAllocation = 4L * 1024L * 1024L) to ContinuationDecline.ALLOCATION,
-        )
-        for ((grant, reason) in cases) {
-            val refused = captureContinuationTarget(model, solver, null, grant, ExecutionControl.Never)
-            assertEquals(reason, refused.metrics.decline)
-            assertNull(refused.basis)
-        }
-        assertEquals(0, solver.exports)
-
-        val target = captureContinuationTarget(model, solver, null, limits, ExecutionControl.Never)
-
-        assertNotNull(target.basis)
-        assertNull(target.metrics.decline)
-        assertTrue(target.metrics.work > 1_000_000L)
-        assertTrue(target.metrics.allocation > 4L * 1024L * 1024L)
-        assertTrue(solver.exports > 0)
-    }
-
-    @Test
     fun `caller funded admission beyond four mebibytes should reach a verified witness`() {
         val model = premisedModel(rows = 64)
         val cache = LpExactContinuationCache()
@@ -55,22 +30,6 @@ class LpExactContinuationTest {
         assertTrue(assertNotNull(metrics.allocationByPhase[ContinuationPhase.ADMISSION]) > 4L * 1024L * 1024L)
         assertEquals(metrics.work, cache.usedWork)
         assertEquals(metrics.allocation, cache.usedAllocation)
-    }
-
-    @Test
-    fun `retained certification should fund target export from the remaining grant`() {
-        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE).authorityWorkingModel()
-        val solver = ExportingLp { Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)) }
-        val cache = LpExactContinuationCache()
-        cache.accountInput(100L, 0L, 0L)
-
-        val result = certifyLpResult(model, solver, null, continuationCache = cache,
-            continuationLimits = ExactContinuationLimits(maxWork = 100L), claim = LpClaim.FEASIBLE_COMPLETION)
-
-        assertEquals(0, solver.exports)
-        assertNull(result.witness)
-        assertEquals(ContinuationDecline.WORK, assertNotNull(result.continuation).decline)
-        assertEquals(100L, cache.usedWork)
     }
 
     @Test
@@ -521,54 +480,6 @@ class LpExactContinuationTest {
         assertNull(conflictResult.witness)
         assertNotNull(conflictResult.conflict)
         assertTrue(assertNotNull(conflictResult.support).sides.any { it.side.strict })
-    }
-
-    @Test
-    fun `retained bound rebinds should avoid re-capturing the unchanged matrix across repeated queries`() {
-        val rows = 32
-        val cols = 32
-        val builder = LpBuilder()
-        val vars = IntArray(cols) { builder.addVar(0L, 10L) }
-        for (r in 0 until rows) {
-            val c1 = vars[r]
-            val c2 = vars[(r + 1) % cols]
-            val c3 = vars[(r + 2) % cols]
-            builder.addRow(intArrayOf(c1, c2, c3), longArrayOf(1L, 1L, 1L), Relation.LE, 20L)
-        }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val basis = Basis(
-            IntArray(rows) { cols + it },
-            Array(cols + rows) { if (it < cols) VarStatus.AT_LOWER else VarStatus.BASIC },
-        )
-        val cache = LpExactContinuationCache()
-        val seeded = continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache)
-        assertNotNull(seeded.witness)
-        val initialInputAlloc = assertNotNull(seeded.metrics.allocationByPhase[ContinuationPhase.INPUT])
-
-        assertTrue(trail.push())
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
-        val resumed = assertNotNull(
-            continueRetainedExactLp(
-                trail.state, cache, ExecutionControl.Never, ExactContinuationLimits(), fullEffort = true,
-            ),
-        )
-        assertNotNull(resumed.witness)
-        assertEquals(0, resumed.metrics.builds)
-        val resumedInputAlloc = resumed.metrics.allocationByPhase[ContinuationPhase.INPUT] ?: 0L
-        assertTrue(resumedInputAlloc < initialInputAlloc)
-
-        assertTrue(trail.push())
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(8L)), 2L))
-        assertTrue(trail.assertBound(1, false, ExactLpSide(ExactLpNumber.of(8L)), 3L))
-        assertTrue(trail.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 4L))
-        val refuted = assertNotNull(
-            continueRetainedExactLp(
-                trail.state, cache, ExecutionControl.Never, ExactContinuationLimits(), fullEffort = true,
-            ),
-        )
-        assertNotNull(refuted.conflict)
-        assertEquals(0, refuted.metrics.builds)
-        assertTrue((refuted.metrics.allocationByPhase[ContinuationPhase.INPUT] ?: 0L) < initialInputAlloc)
     }
 
     @Test

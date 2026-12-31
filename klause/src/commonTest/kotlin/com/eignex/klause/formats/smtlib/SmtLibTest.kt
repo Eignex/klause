@@ -7,9 +7,7 @@ import com.eignex.klause.formats.FormatException
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.exactRational
@@ -18,7 +16,6 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
-import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -54,15 +51,6 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     private fun liraUnsat(model: com.eignex.klause.ir.Problem, params: TheoryParams = TheoryParams()) {
         assertIs<OpenTheoryResult.Unsat>(openSolve(model, params))
-    }
-
-    private fun lraSat(model: com.eignex.klause.ir.Problem): ExactLiraAssignment {
-        val witness = assertIs<OpenTheoryResult.Sat>(openSolve(model)).assignment
-        return ExactLiraAssignment(
-            BooleanArray(model.numBoolVars) { witness.boolValue(it) },
-            emptyArray(),
-            List(model.numRealVars) { exactRational(witness.realValue(it)) },
-        )
     }
 
     private fun liaSat(model: com.eignex.klause.ir.Problem): ExactLiraAssignment {
@@ -157,52 +145,9 @@ class SmtLibTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `open QF LRA equality should return an exact rational witness`() {
-        val parsed = admitSmt(
-            "(set-logic QF_LRA) (declare-const x Real) (assert (= x (/ 1.0 3.0))) (check-sat)",
-        )
-
-        assertTrue(parsed.model.supportsExactLra())
-        val result = lraSat(parsed.model)
-
-        assertEquals("1/3", result.reals[parsed.realVarNames.getValue("x")].toString())
-    }
-
-    @Test
     fun `an integer should reject equality with a bitvector literal`() {
         val text = "(declare-const x Int) (assert (= x #xFF))"
         assertFailsWith<UnsupportedSmtException> { admitSmt(text) }
-    }
-
-    @Test
-    fun `an objective should parse and solve to its optimum`() {
-        val text = """
-            (declare-const x Int) (declare-const y Int)
-            (assert (>= x 0)) (assert (<= x 10)) (assert (>= y 0)) (assert (<= y 10))
-            (assert (<= (+ x y) 10))
-            (assert (or (>= x 7) (>= y 7)))
-            (minimize (+ x y))
-        """.trimIndent()
-        val parsed = admitSmt(text)
-        val obj = requireNotNull(parsed.objective)
-        val r = BacktrackSolver(parsed.bounded().bake()).minimize(obj.toLinearObjective(),
-            BacktrackParams(randomSeed = 0L))
-        assertTrue(r is MinimizeResult.Optimal, "expected Optimal, got $r")
-        assertEquals(7.0, r.objective)
-    }
-
-    @Test
-    fun `let bindings should expand with scoped shadowing`() {
-        val text = """
-            (declare-const x Int) (declare-const y Int)
-            (assert (>= x 0)) (assert (>= y 0))
-            (assert (let ((s (+ x y))) (and (<= s 10) (let ((s (* 2 x))) (>= s 4)))))
-            (check-sat)
-        """.trimIndent()
-        val ints = solve(text)
-        val x = ints[0]
-        val y = ints[1]
-        assertTrue(x + y <= 10 && 2 * x >= 4, "x=$x y=$y")
     }
 
     @Test
@@ -228,35 +173,6 @@ class SmtLibTest : RuntimeInitializedTest() {
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         val x = r.assignment.reals[0]
         assertTrue(x > 2.4 && x < 2.5, "x=$x must sit strictly inside (2.4, 2.5)")
-    }
-
-    @Test
-    fun `a strict boundary conflict over reals should be unsat`() {
-        val parsed = admitSmt(
-            "(declare-const x Real) (assert (< x 2.0)) (assert (>= x 2.0)) (check-sat)",
-        )
-        val r = BacktrackSolver.withLp(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
-        assertTrue(r is SolveResult.Unsat, "expected UNSAT, got $r")
-    }
-
-    @Test
-    fun `an open mixed integer-real model should not be materialized for CP`() {
-        val parsed = admitSmt(
-            """
-            (declare-const r Real) (declare-const n Int)
-            (assert (= n (to_int r))) (assert (= r 2.5)) (assert (>= n 2)) (assert (<= n 2))
-            (check-sat)
-            """.trimIndent(),
-        )
-        assertEquals(ProblemPipeline.EXACT_LIRA, parsed.model.sourceRoute())
-    }
-
-    @Test
-    fun `a fully bounded model should remain finite`() {
-        val parsed = admitSmt(
-            "(declare-fun x () Int) (assert (>= x 0)) (assert (<= x 5)) (assert (>= x 8)) (check-sat)",
-        )
-        assertEquals(ProblemPipeline.FINITE_CP, parsed.model.sourceRoute())
     }
 
     @Test

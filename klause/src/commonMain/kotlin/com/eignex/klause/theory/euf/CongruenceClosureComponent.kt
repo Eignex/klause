@@ -12,7 +12,6 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.euf.CongruenceClosure.MergeResult
 import com.eignex.klause.theory.retractLate
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -54,7 +53,7 @@ class CongruenceClosureComponent : SearchComponent {
 
     private val eqWatches = ArrayList<EqualityWatch>()
     internal var watchedBooleans: BooleanWatchHandle? = null
-    private val eqWatchesByBoolVar = MutableIntObjectMap<ArrayList<Int>>()
+    private val eqWatchesByBoolVar = MutableIntObjectMap<IntArrayList>()
     private val canonicalEqLiterals = MutableLongIntMap()
     private val lateEqWatches = ArrayList<LateEqWatch>()
     private val pendingRecheckWatches = IntArrayList()
@@ -72,9 +71,9 @@ class CongruenceClosureComponent : SearchComponent {
     private val lateDistinctConstants = ArrayList<LateDistinct>()
     private var nextAutoDistinctGroup = INITIAL_AUTO_DISTINCT_GROUP
     private var eqWatchTrailedLevel = emptyIntArray()
-    private var eqWatchUndoData = emptyIntArray()
-    private var eqWatchUndoCount = 0
-    private val eqWatchUndoFrames = UndoFrames("equality watch")
+    private val eqWatchUndo = IntArrayList()
+    private val eqWatchUndoFrames = IntArrayList()
+    private var eqWatchTopLevel = 0
     private val watchUndoLevel = IntArrayList()
     private val watchUndoKind = IntArrayList()
     private val watchUndoA = IntArrayList()
@@ -199,7 +198,7 @@ class CongruenceClosureComponent : SearchComponent {
         eqWatches.add(watch)
         val boolVar = literal ushr 1
         val bucket = eqWatchesByBoolVar[boolVar]
-            ?: ArrayList<Int>().also {
+            ?: IntArrayList().also {
                 eqWatchesByBoolVar.put(boolVar, it)
                 watchedBooleans?.watch(boolVar)
             }
@@ -376,7 +375,7 @@ class CongruenceClosureComponent : SearchComponent {
         pendingConflict = null
         clearPendingPropagations()
         retractPendingBoolDeliveries(decisionLevel)
-        eqWatchUndoFrames.retract(decisionLevel) { retractEqWatchUndo(it) }
+        retractEqWatchUndo(decisionLevel)
         var top = watchUndoLevel.size - 1
         while (top >= 0 && watchUndoLevel[top] > decisionLevel) {
             when (watchUndoKind[top]) {
@@ -459,12 +458,7 @@ class CongruenceClosureComponent : SearchComponent {
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
-        if (pendingConflict == null && rootDistinctConflict == null && !pendingInitRecheck &&
-            pendingRecheckWatches.size == 0 && pendingUnconditionalCount == 0 &&
-            !hasPendingBoolDeliveries() && !cc.hasPendingMerges() && pendingPropLits.size == 0
-        ) {
-            return ComponentResult.Consistent
-        }
+        if (isIdle() && rootDistinctConflict == null) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         takePendingConflict()?.let { return it }
         rootDistinctConflict?.let { return ComponentResult.Conflict(it) }
@@ -513,15 +507,14 @@ class CongruenceClosureComponent : SearchComponent {
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
-        if (pendingConflict == null && !pendingInitRecheck && pendingRecheckWatches.size == 0 &&
-            pendingUnconditionalCount == 0 && !hasPendingBoolDeliveries() &&
-            !cc.hasPendingMerges() && pendingPropLits.size == 0
-        ) {
-            return ComponentCheck.Feasible
-        }
+        if (isIdle()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
         return propagate(context).toCheck()
     }
+
+    private fun isIdle(): Boolean = pendingConflict == null && !pendingInitRecheck &&
+        pendingRecheckWatches.size == 0 && pendingUnconditionalCount == 0 &&
+        !hasPendingBoolDeliveries() && !cc.hasPendingMerges() && pendingPropLits.size == 0
 
     private fun takePendingConflict(): ComponentResult? {
         val conflict = pendingConflict ?: return null
@@ -784,33 +777,34 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun trailEqWatchList(rep: Int, oldSize: Int, level: Int) {
-        eqWatchUndoFrames.open(level, eqWatchUndoCount)
+        if (level != eqWatchTopLevel) {
+            check(level > eqWatchTopLevel) { "equality watch undo level $level regressed below $eqWatchTopLevel" }
+            eqWatchUndoFrames.add(level)
+            eqWatchUndoFrames.add(eqWatchUndo.size)
+            eqWatchTopLevel = level
+        }
         eqWatchTrailedLevel[rep] = level
-        val pos = eqWatchUndoCount
-        val data = if (pos + 2 <= eqWatchUndoData.size) eqWatchUndoData else growEqWatchUndoData(pos + 2)
-        data[pos] = rep
-        data[pos + 1] = oldSize
-        eqWatchUndoCount = pos + 2
+        eqWatchUndo.add(rep)
+        eqWatchUndo.add(oldSize)
     }
 
-    private fun growEqWatchUndoData(required: Int): IntArray {
-        val grown = eqWatchUndoData.copyOf(maxOf(required, eqWatchUndoData.size shl 1))
-        eqWatchUndoData = grown
-        return grown
-    }
-
-    private fun retractEqWatchUndo(targetCount: Int) {
-        val data = eqWatchUndoData
+    private fun retractEqWatchUndo(decisionLevel: Int) {
+        if (eqWatchTopLevel <= decisionLevel || eqWatchUndoFrames.isEmpty()) return
+        var pos = eqWatchUndoFrames.size - 2
+        while (pos > 0 && eqWatchUndoFrames[pos - 2] > decisionLevel) pos -= 2
+        val target = eqWatchUndoFrames[pos + 1]
         val trailed = eqWatchTrailedLevel
         val watches = eqWatchesByRep
-        var pos = eqWatchUndoCount
-        while (pos > targetCount) {
-            pos -= 2
-            val rep = data[pos]
-            watches[rep].truncateTo(data[pos + 1])
+        var i = eqWatchUndo.size
+        while (i > target) {
+            i -= 2
+            val rep = eqWatchUndo[i]
+            watches[rep].truncateTo(eqWatchUndo[i + 1])
             trailed[rep] = 0
         }
-        eqWatchUndoCount = targetCount
+        eqWatchUndo.truncateTo(target)
+        eqWatchUndoFrames.truncateTo(pos)
+        eqWatchTopLevel = if (pos > 0) eqWatchUndoFrames[pos - 2] else 0
     }
 
     private fun pushWatchUndo(level: Int, kind: Int, a: Int, b: Int) {
@@ -907,7 +901,7 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun drainBoolBucket(
-        bucket: ArrayList<Int>,
+        bucket: IntArrayList,
         literal: Int,
         level: Int,
         end: Int,
@@ -964,13 +958,7 @@ class CongruenceClosureComponent : SearchComponent {
         return ComponentResult.Consistent
     }
 
-    private fun findActiveDisequality(a: Int, b: Int): EqualityWatch? {
-        lastLookupCancelled = false
-        val repA = cc.find(a)
-        val repB = cc.find(b)
-        if (repA == repB) return null
-        val list = if (diseqsByRep[repA].size <= diseqsByRep[repB].size) diseqsByRep[repA] else diseqsByRep[repB]
-        val size = list.size
+    private inline fun <T> scanBucketChunked(size: Int, probe: (Int) -> T?): T? {
         if (size == 0) return null
         val ctx = context
         val chunk = EUF_CHARGE_FLUSH_THRESHOLD.toInt()
@@ -978,12 +966,10 @@ class CongruenceClosureComponent : SearchComponent {
         while (i < size) {
             val end = minOf(i + chunk, size)
             for (j in i until end) {
-                val diseq = eqWatches[list[j]]
-                val dl = cc.find(diseq.lhs)
-                val dr = cc.find(diseq.rhs)
-                if ((dl == repA && dr == repB) || (dl == repB && dr == repA)) {
+                val hit = probe(j)
+                if (hit != null) {
                     chargeContext((j - i + 1).toLong())
-                    return diseq
+                    return hit
                 }
             }
             chargeContext((end - i).toLong())
@@ -994,6 +980,20 @@ class CongruenceClosureComponent : SearchComponent {
             }
         }
         return null
+    }
+
+    private fun findActiveDisequality(a: Int, b: Int): EqualityWatch? {
+        lastLookupCancelled = false
+        val repA = cc.find(a)
+        val repB = cc.find(b)
+        if (repA == repB) return null
+        val list = if (diseqsByRep[repA].size <= diseqsByRep[repB].size) diseqsByRep[repA] else diseqsByRep[repB]
+        return scanBucketChunked(list.size) { j ->
+            val diseq = eqWatches[list[j]]
+            val dl = cc.find(diseq.lhs)
+            val dr = cc.find(diseq.rhs)
+            if ((dl == repA && dr == repB) || (dl == repB && dr == repA)) diseq else null
+        }
     }
 
     private fun findDistinctConflictPair(a: Int, b: Int): Pair<Int, Int>? {
@@ -1005,51 +1005,11 @@ class CongruenceClosureComponent : SearchComponent {
         val groupsB = distinctGroupsByRep[repB]
         if (groupsA.size == 0 || groupsB.size == 0) return null
         val smaller = if (groupsA.size <= groupsB.size) groupsA else groupsB
-        val size = smaller.size
-        val ctx = context
-        val chunk = EUF_CHARGE_FLUSH_THRESHOLD.toInt()
-        var i = 0
-        while (i < size) {
-            val end = minOf(i + chunk, size)
-            for (j in i until end) {
-                val groupMap = distinctRepByGroup[smaller[j]] ?: continue
-                val termA = groupMap.getOrDefault(repA, -1)
-                val termB = groupMap.getOrDefault(repB, -1)
-                if (termA >= 0 && termB >= 0 && termA != termB) {
-                    chargeContext((j - i + 1).toLong())
-                    return termA to termB
-                }
-            }
-            chargeContext((end - i).toLong())
-            i = end
-            if (ctx?.cancelled() == true) {
-                lastLookupCancelled = true
-                return null
-            }
-        }
-        return null
-    }
-
-    // Each level records the length of its undo log before the first change at that level.
-    private class UndoFrames(private val kind: String) {
-        private val frames = IntArrayList()
-        private var topLevel = 0
-
-        fun open(level: Int, count: Int) {
-            if (level == topLevel) return
-            check(level > topLevel) { "$kind undo level $level regressed below $topLevel" }
-            frames.add(level)
-            frames.add(count)
-            topLevel = level
-        }
-
-        inline fun retract(decisionLevel: Int, restore: (Int) -> Unit) {
-            if (topLevel <= decisionLevel || frames.size == 0) return
-            var pos = frames.size - 2
-            while (pos > 0 && frames[pos - 2] > decisionLevel) pos -= 2
-            restore(frames[pos + 1])
-            frames.truncateTo(pos)
-            topLevel = if (pos > 0) frames[pos - 2] else 0
+        return scanBucketChunked(smaller.size) { j ->
+            val groupMap = distinctRepByGroup[smaller[j]] ?: return@scanBucketChunked null
+            val termA = groupMap.getOrDefault(repA, -1)
+            val termB = groupMap.getOrDefault(repB, -1)
+            if (termA >= 0 && termB >= 0 && termA != termB) termA to termB else null
         }
     }
 

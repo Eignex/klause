@@ -1,0 +1,70 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.simplex.basis.IndexedVector
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class DualLeavingPricingTest {
+    @Test
+    fun `equal scores should follow row order after sparse membership changes`() {
+        val fixture = Fixture()
+        fixture.beta[5] = -8.0
+        fixture.beta[7] = -4.0
+        assertEquals(5, fixture.select(refresh = true))
+        fixture.beta[5] = 0.0
+        fixture.beta[2] = -4.0
+
+        fixture.update(5, 2)
+
+        assertEquals(2, fixture.select())
+    }
+
+    @Test
+    fun `packed Devex retry should preserve row order on tied scores`() {
+        val fixture = Fixture()
+        for (row in 10 until 22) fixture.beta[row] = -2.0
+        fixture.beta[15] = -4.0
+        assertEquals(15, fixture.select(refresh = true))
+        fixture.gamma[15] = 4.0
+
+        fixture.pricing.correctWeight(15)
+
+        assertEquals(10, fixture.select())
+    }
+
+    @Test
+    fun `a refresh scan should discard retained retry candidates`() {
+        val fixture = Fixture()
+        for (row in 0 until 10) fixture.beta[row] = -1.0
+        assertEquals(0, fixture.select(refresh = true))
+        fixture.beta[40] = -10.0
+
+        assertEquals(40, fixture.select(refresh = true))
+    }
+
+    private class Fixture {
+        val beta = DoubleArray(64)
+        val gamma = DoubleArray(beta.size) { 1.0 }
+        private val model = LpBuilder().apply {
+            val x = addVar(0L, 10L)
+            repeat(beta.size) {
+                addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, 1L)
+            }
+        }.build(Sense.MINIMIZE)
+        private val numerical = LpScalingView.create(model, LpScalingOptions(enabled = false))
+        val observations = SimplexObservations()
+        val pricing = DualLeavingPricing(
+            IntArray(model.m) { model.n + it }, gamma,
+            SimplexArtificialBounds(Array(model.numVars) { VarStatus.BASIC }, observations),
+            observations, 1e-7,
+        ).also { it.begin(carryValues = true) }
+
+        fun select(refresh: Boolean = false): Int = pricing.select(numerical, beta, null, null, null, refresh)
+
+        fun update(vararg rows: Int) {
+            val spike = IndexedVector(beta.size)
+            for (row in rows) spike.store(row, 1.0)
+            pricing.update(spike, numerical, beta, null, null, null)
+        }
+    }
+}

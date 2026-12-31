@@ -60,13 +60,6 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `bounded integer real products should use the shared mixed product factor`() {
-        val parsed = admitAssertions("(and (<= 1 x 3) (= (* (to_real x) y) 6))", ints = "x", reals = "y")
-
-        assertTrue(parsed.model.factors.any { it is Product && it.isMixed })
-    }
-
-    @Test
     fun `bounded powers should preserve exact roots`() {
         val parsed = admitSmt("(declare-const x Int) (assert (and (<= 0 x 2) (= (^ x 4) 16)))")
 

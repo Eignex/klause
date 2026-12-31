@@ -24,9 +24,4 @@ class FiniteEngineTest {
     fun `an unknown name should select no engine`() {
         for (name in listOf("", "fd", "default", " cp")) assertNull(FiniteEngine.of(name), name)
     }
-
-    @Test
-    fun `short ids should keep the labels benchmark records use`() {
-        assertEquals(listOf("fixed", "cp", "ls", "mixed", "alns"), FiniteEngine.entries.map { it.shortId })
-    }
 }

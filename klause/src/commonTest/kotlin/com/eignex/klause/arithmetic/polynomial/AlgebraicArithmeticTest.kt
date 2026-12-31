@@ -2,11 +2,9 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -209,21 +207,6 @@ class AlgebraicArithmeticTest {
         val sign = caller.signAt(RationalPolynomial.of(1, 1), value)
 
         assertEquals(1, sign)
-    }
-
-    @Test
-    fun `completed root counts should fit negative affine transforms in remaining caller work`() {
-        var spent = 0L
-        var limit = Long.MAX_VALUE
-        val cancellation = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
-        val counted = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-        val root = counted.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        limit = spent + 64
-
-        val negative = counted.negate(root)
-
-        assertEquals(1, negative.rootIndex)
-        assertEquals(-1, arithmetic.sign(negative))
     }
 
     @Test

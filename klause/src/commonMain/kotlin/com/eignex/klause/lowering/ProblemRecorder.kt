@@ -357,13 +357,7 @@ internal class ProblemRecorder(
             strict: Boolean,
         ): Pair<Long?, Long?> {
             val rhs = rhsBound * coeff.reciprocal()
-            val effectiveOp = if (coeff.signum() < 0) {
-                when (relation) {
-                    LinearOp.LE -> LinearOp.GE
-                    LinearOp.GE -> LinearOp.LE
-                    else -> relation
-                }
-            } else relation
+            val effectiveOp = if (coeff.signum() < 0) relation.mirrored() else relation
             val upper = if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) {
                 val bound = if (strict) rhs.ceilInteger() - BIG_ONE else rhs.floorInteger()
                 if (bound.fitsLong()) bound.toLongExact() else null
@@ -393,16 +387,14 @@ internal class ProblemRecorder(
                 if (upper != null) tightenUpper(col, upper)
                 if (lower != null) tightenLower(col, lower)
             } else {
-                if (relation != LinearOp.NE) {
-                    val (lower, upper) = singleIntBounds(c, relation, row.bound, strict)
-                    if (lower != null || upper != null) guardedBounds[guard] = Triple(col, lower, upper)
+                fun recordGuarded(lit: Int, op: LinearOp, isStrict: Boolean) {
+                    if (op == LinearOp.NE) return
+                    val (lower, upper) = singleIntBounds(c, op, row.bound, isStrict)
+                    if (lower != null || upper != null) guardedBounds[lit] = Triple(col, lower, upper)
                 }
+                recordGuarded(guard, relation, strict)
                 val negated = relation.complemented()
-                if (negated != LinearOp.NE) {
-                    val ordered = negated == LinearOp.LE || negated == LinearOp.GE
-                    val (lower, upper) = singleIntBounds(c, negated, row.bound, ordered && !strict)
-                    if (lower != null || upper != null) guardedBounds[Lit.negate(guard)] = Triple(col, lower, upper)
-                }
+                recordGuarded(Lit.negate(guard), negated, (negated == LinearOp.LE || negated == LinearOp.GE) && !strict)
             }
         }
         if (cancelled) return
@@ -570,16 +562,15 @@ internal class ProblemRecorder(
         for (entry in reifiedAffineDistincts) {
             if (Lit.variable(entry.activatorLit) == 0) return false
         }
-        val shiftedClauses = IntArrayList(maxOf(0, clauses.size - 2))
+        var dst = 0
         pos = 2
         while (pos < clauses.size) {
             val len = clauses[pos]
-            shiftedClauses.add(len)
-            for (i in 0 until len) shiftedClauses.add(clauses[pos + 1 + i] - 2)
+            clauses[dst++] = len
+            for (i in 0 until len) clauses[dst++] = clauses[pos + 1 + i] - 2
             pos += 1 + len
         }
-        clauses.clear()
-        for (i in 0 until shiftedClauses.size) clauses.add(shiftedClauses[i])
+        clauses.truncateTo(dst)
         clauseCount--
         rpos = 0
         while (rpos < rows.size) {

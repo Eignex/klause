@@ -2,7 +2,6 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
@@ -101,15 +100,14 @@ internal class DifferenceEngine private constructor(
     fun appendEdge(sourceNode: Int, targetNode: Int, bound: BigFraction, isStrict: Boolean): Int {
         val index = edgeCount
         if (index >= source.size) {
-            val nextSize = maxOf(index + 1, source.size * 2)
+            val oldSize = source.size
+            val nextSize = maxOf(index + 1, oldSize * 2)
             source = source.copyOf(nextSize)
             target = target.copyOf(nextSize)
             strict = strict.copyOf(nextSize)
             active = active.copyOf(nextSize)
-            val prevNext = activeNext
-            activeNext = IntArray(nextSize) { if (it < prevNext.size) prevNext[it] else -1 }
-            val prevPrev = activePrev
-            activePrev = IntArray(nextSize) { if (it < prevPrev.size) prevPrev[it] else -1 }
+            activeNext = activeNext.copyOf(nextSize).also { it.fill(-1, oldSize, nextSize) }
+            activePrev = activePrev.copyOf(nextSize).also { it.fill(-1, oldSize, nextSize) }
             tightGraph?.grow(nextSize)
             tightSeed = null
             tightSeedPos = 0
@@ -119,21 +117,13 @@ internal class DifferenceEngine private constructor(
         strict[index] = isStrict
         if (isStrict) hasStrictEdge = true
         edgeCount = index + 1
-        if (!lane.appendEdge(index, bound, strict, system.weightRoom)) {
-            lane = checkNotNull(lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound))
-            disableTightTracking()
-            potentialRevision++
-            invalidateBfs()
-        }
+        if (!lane.appendEdge(index, bound, strict, system.weightRoom)) check(promoteLane())
         return index
     }
 
     fun appendDisequality(index: Int, bound: BigFraction) {
         if (!lane.appendDisequality(index, bound, system.weightRoom)) {
-            lane = checkNotNull(lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound))
-            disableTightTracking()
-            potentialRevision++
-            invalidateBfs()
+            check(promoteLane())
         } else if (tightGraph == null && activeTrail.isEmpty() && lane is LongDifferenceLane) {
             tightGraph = DifferenceTightGraph(numNodes, source.size)
             tightSeed = null
@@ -160,11 +150,7 @@ internal class DifferenceEngine private constructor(
             null
         }
         if (result == null) {
-            lane = lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound)
-                ?: return DifferenceActivation.Abandoned
-            disableTightTracking()
-            potentialRevision++
-            invalidateBfs()
+            if (!promoteLane()) return DifferenceActivation.Abandoned
             return activateEdge(edge, level, stop)
         }
         if (result is DifferenceActivation.Consistent) {
@@ -244,7 +230,7 @@ internal class DifferenceEngine private constructor(
     fun matchesDisequalityBound(s: Int, t: Int, index: Int): Boolean =
         lane.matchesDisequalityBound(s, t, index)
 
-    @Suppress("LongParameterList", "ReturnCount")
+    @Suppress("LongParameterList")
     fun advanceConsistentSccDisequalities(
         scc: Int,
         sccEnd: Int,
@@ -256,26 +242,9 @@ internal class DifferenceEngine private constructor(
         stop: ExecutionControl,
     ): Long {
         if (!sccValid || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
-        if (sccStart[scc] < 0) {
-            val budget = stop.unmeteredSteps()
-            if (budget <= 0) return packSccCursor(nodePos, diseq)
-            val start = if (diseq >= 0) {
-                diseq
-            } else {
-                val head = activeDiseqBySourceHead[scc]
-                if (head < 0) {
-                    stop.consumeUnmeteredSteps(1)
-                    return packSccCursor(sccEnd, -1)
-                }
-                head
-            }
-            val next = lane.advanceConsistentDisequalityChain(
-                scc, scc, start, hasStrictEdge, sccId, activeDiseqBySourceNext, diseqTarget, stop,
-            )
-            return if (next < 0) packSccCursor(sccEnd, -1) else packSccCursor(nodePos, next)
-        }
+        val nodes = if (sccStart[scc] < 0) null else sccNodes
         return lane.advanceConsistentSccDisequalities(
-            scc, sccEnd, nodePos, diseq, hasStrictEdge, sccId, sccNodes,
+            scc, sccEnd, nodePos, diseq, hasStrictEdge, sccId, nodes,
             activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
         )
     }
@@ -408,8 +377,7 @@ internal class DifferenceEngine private constructor(
         val path = IntArrayList()
         var current = to
         while (current != from) {
-            stop.charge(1)
-            if (stop() || path.size >= numNodes) return null
+            if (stop.stoppedAfter() || path.size >= numNodes) return null
             val edge = bfsPred[current]
             if (edge !in 0 until edgeCount) return null
             path.add(edge)
@@ -481,6 +449,14 @@ internal class DifferenceEngine private constructor(
         return seed
     }
 
+    private fun promoteLane(): Boolean {
+        lane = lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound) ?: return false
+        disableTightTracking()
+        potentialRevision++
+        invalidateBfs()
+        return true
+    }
+
     private fun disableTightTracking() {
         tightGraph = null
         dirtySccNodes.clear()
@@ -538,40 +514,37 @@ internal class DifferenceEngine private constructor(
         if (paths.bounded) lane.restoreLimitFrom(paths)
         if (!paths.reached(paths.origin)) paths.startSearch(stop)
         if (paths.activeNode >= 0) {
-            relaxFrom(
-                paths.activeNode, paths.activeEdge, paths, paths.bounded, stop, accounting,
-                interrupted = { edge ->
-                    paths.activeEdge = edge
-                    return DifferencePathCompletion.Abandoned.also { paths.completion = it }
-                },
-                undecided = {
-                    paths.activeNode = -1
-                    paths.activeEdge = -1
-                    return DifferencePathCompletion.Declined.also { paths.completion = it }
-                },
-            )
-            paths.activeNode = -1
-            paths.activeEdge = -1
+            relaxOpenBucketNode(paths.activeNode, paths.activeEdge, paths, stop, accounting)?.let { return it }
         }
         return paths.settle(stop) { x ->
-            paths.activeNode = x
-            val first = activeHead[x]
-            paths.activeEdge = first
-            relaxFrom(
-                x, first, paths, paths.bounded, stop, accounting,
-                interrupted = { edge ->
-                    paths.activeEdge = edge
-                    return DifferencePathCompletion.Abandoned.also { paths.completion = it }
-                },
-                undecided = {
-                    paths.activeNode = -1
-                    paths.activeEdge = -1
-                    return DifferencePathCompletion.Declined.also { paths.completion = it }
-                },
-            )
-            paths.activeNode = -1
-            paths.activeEdge = -1
+            relaxOpenBucketNode(x, activeHead[x], paths, stop, accounting)?.let { return it }
         }
+    }
+
+    private fun relaxOpenBucketNode(
+        x: Int,
+        firstEdge: Int,
+        paths: DifferencePathScratch,
+        stop: ExecutionControl,
+        accounting: WorkMeter?,
+    ): DifferencePathCompletion? {
+        paths.activeNode = x
+        paths.activeEdge = firstEdge
+        relaxFrom(
+            x, firstEdge, paths, paths.bounded, stop, accounting,
+            interrupted = { edge ->
+                paths.activeEdge = edge
+                return DifferencePathCompletion.Abandoned.also { paths.completion = it }
+            },
+            undecided = {
+                paths.activeNode = -1
+                paths.activeEdge = -1
+                return DifferencePathCompletion.Declined.also { paths.completion = it }
+            },
+        )
+        paths.activeNode = -1
+        paths.activeEdge = -1
+        return null
     }
 
     // Filters open edges into `origin` to those violated by the current feasible potential
@@ -657,8 +630,9 @@ internal class DifferenceEngine private constructor(
         var current = source[edge]
         lane.clear()
         for (step in path) {
-            stop.charge(1)
-            if (stop() || step !in 0 until edgeCount || !active[step] || target[step] != current) return false
+            if (stop.stoppedAfter() || step !in 0 until edgeCount || !active[step] || target[step] != current) {
+                return false
+            }
             if (!lane.addWeight(step, accounting)) return false
             current = source[step]
         }
@@ -719,21 +693,6 @@ internal class DifferenceEngine private constructor(
         }
         return chooseDelta(minRatio, lane.unit)
     }
-
-    @Suppress("ReturnCount", "LongParameterList")
-    fun extractWitness(
-        zeroNode: Int,
-        activeDiseq: IntIndexedCollection,
-        diseqSource: IntArray,
-        diseqTarget: IntArray,
-        disequalities: List<RealDifferenceDisequality>,
-        stop: ExecutionControl,
-        integralOnly: Boolean = false,
-    ): Array<BigFraction>? = extractWitness(
-        zeroNode, activeDiseq, diseqSource, diseqTarget, stop,
-        diseqBound = { disequalities[it].bound },
-        integralOnly = integralOnly,
-    )
 
     @Suppress("ReturnCount", "LongParameterList")
     fun extractWitness(

@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.concurrent.Mutex

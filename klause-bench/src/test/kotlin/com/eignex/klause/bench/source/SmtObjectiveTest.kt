@@ -5,26 +5,12 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
-import java.io.InterruptedIOException
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class SmtObjectiveTest {
-    @Test
-    fun `interrupted metadata scanning stops before reading the source`(@TempDir root: Path) {
-        val source = root.resolve("source.smt2").toFile().apply { writeText("(minimize 3) (check-sat)") }
-        try {
-            Thread.currentThread().interrupt()
-
-            assertFailsWith<InterruptedIOException> { SmtObjective.read(source) }
-        } finally {
-            Thread.interrupted()
-        }
-    }
-
     @ParameterizedTest
     @EnumSource(ObjectiveSense::class)
     fun `objective direction comes from the command head`(sense: ObjectiveSense, @TempDir root: Path) {

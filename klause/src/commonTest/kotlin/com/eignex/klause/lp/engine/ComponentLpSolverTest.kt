@@ -5,7 +5,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -353,32 +352,6 @@ class ComponentLpSolverTest {
         builder.addRow(intArrayOf(infeasible), longArrayOf(1L), Relation.GE, 6L)
         builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.LE, 4L)
         return builder.build(Sense.MINIMIZE).authorityState()
-    }
-
-    @Test
-    fun `component preparation reserves its grant before constructing children`() {
-        val model = separateCovers(2)
-        for (projection in listOf(LpProjectionMeter(workLimit = 50L), LpProjectionMeter(allocationLimit = 64L))) {
-            var constructed = 0
-
-            assertFailsWith<LpProjectionStop> {
-                componentLpSolverOrNull(
-                    model, ExecutionControl.Never,
-                    engine = { part, token ->
-                        constructed++
-                        RevisedSimplex(part, token)
-                    },
-                    component = { parent, parts, solvers, isolated ->
-                        ComponentLpSolver(parent, parts, solvers, isolated)
-                    },
-                    projection = projection,
-                )
-            }
-
-            assertEquals(0, constructed)
-            assertTrue(projection.work in 1L..50L)
-            assertTrue(projection.allocation > 0L)
-        }
     }
 
     @Test

@@ -61,7 +61,7 @@ class CnfLoweringTest {
             for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
                 for (offset in listOf(bound, bound + 1L)) {
                     val sink = Sink()
-                    val literal = sink.reifyDifferenceLinear(
+                    val literal = sink.reifyLinear(
                         longArrayOf(1, -1),
                         intArrayOf(0, 1),
                         op,
@@ -85,7 +85,7 @@ class CnfLoweringTest {
     @Test
     fun `a false difference equality should conflict with the equal difference`() {
         val sink = Sink()
-        val literal = sink.reifyDifferenceLinear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
+        val literal = sink.reifyLinear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
         sink.factors.add(Clause(intArrayOf(Lit.negate(literal))))
         sink.factors.add(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3))
         val problem = openPair(sink)
@@ -99,7 +99,7 @@ class CnfLoweringTest {
     fun `unsafe difference bounds should retain the linear route`() {
         for (bound in listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
             val sink = Sink()
-            val literal = sink.reifyDifferenceLinear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, bound)
+            val literal = sink.reifyLinear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, bound)
             sink.factors.add(Clause(intArrayOf(literal)))
             val problem = openPair(sink)
 

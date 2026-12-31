@@ -23,7 +23,6 @@ import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd

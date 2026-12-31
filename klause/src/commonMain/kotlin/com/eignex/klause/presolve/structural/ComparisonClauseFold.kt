@@ -6,7 +6,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.mirrored
 import com.eignex.klause.presolve.BinaryColumnSubstitution
 import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor

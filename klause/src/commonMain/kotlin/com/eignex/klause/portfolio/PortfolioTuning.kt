@@ -167,10 +167,6 @@ internal const val SEARCH_CLAUSE_EXPORT_FLUSH_BATCH: Int = 64
 // Shared cut pool: once full, further cuts are not added to the shared pool and remain local to their arm.
 internal const val SHARED_CUT_POOL_CAP: Int = 4096
 
-// Disjoint Boolean-proof portfolio: models above this Boolean count decline partitioning and use ordinary portfolio
-// scheduling.
-internal const val BOOLEAN_PROOF_MAX_VARS: Int = 4096
-
 // Pure-clausal CDCL arm defaults: a larger learned-clause ceiling lets conflict-scheduled reductions scale the
 // store with sqrt(conflicts) instead of capping early; bounded inprocessing simplifies learned clauses once
 // warmup work is reached while capping each slice and spacing attempts by cooldown so small instances pay no

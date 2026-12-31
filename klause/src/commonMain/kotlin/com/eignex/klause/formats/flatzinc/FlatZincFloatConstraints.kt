@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.klause.util.toDoubleExactOrNull
@@ -119,14 +118,6 @@ internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint, op: LinearOp,
         strict,
         if (reified) resolveBoolLit(c.args[2]) else null,
     )
-}
-
-internal fun FlatZincCompiler.emitFloatLinearStrict(c: FznConstraint, reified: Boolean) =
-    emitFloatLinear(c, reified, strict = true)
-
-internal fun FlatZincCompiler.emitFloatMinMax(c: FznConstraint, max: Boolean) {
-    expectArity(c, 3)
-    emitRealMinMax(c, max)
 }
 
 // c = a / b posted as b * c = a, scaling product slack by min(1, |b|) under positive tolerance so tiny
@@ -244,8 +235,6 @@ internal fun FlatZincCompiler.emitFloatUnaryFunction(c: FznConstraint, kind: Rea
     val y = resolveFloatElement(c.args[1])
     factors.add(RealFunction(kind, x.varId, y.varId))
 }
-
-internal fun FlatZincCompiler.emitArrayFloatElement(c: FznConstraint) = emitFloatSelection(c)
 
 internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinate> = when (e) {
     is FznExpr.ArrayLit -> {

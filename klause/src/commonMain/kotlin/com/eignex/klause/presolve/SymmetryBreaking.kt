@@ -17,7 +17,6 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
@@ -263,14 +262,12 @@ internal object SymmetryBreaking {
         )
     }
 
-    private fun factorDegree(f: Factor): Long =
-        f.intVars.size.toLong() + f.boolVars.size + f.variables.reals.size
-
     private fun portHashRoundWork(factors: List<Factor>): Long {
         var total = 0L
         for (f in factors) {
+            val degree = f.symmetryDegree()
             val factorWork = saturatedMul(
-                saturatedMul(factorDegree(f), f.symmetryKeyWeight()),
+                saturatedMul(degree, f.symmetryKeyWeight(degree)),
                 f.symmetryPortHashWeight(),
             )
             total = saturatedAdd(total, factorWork)
@@ -300,7 +297,7 @@ internal object SymmetryBreaking {
             // Boolean lex-leader constraints as clauses instead of posting a propagator-only SymmetryHandling factor.
             extra.addAll(scalarLex)
             var reservedWork = 0L
-            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + factorDegree(f))
+            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + f.symmetryDegree())
             val addedBools = emitClausalLexLeaderClauses(
                 problem.numBoolVars,
                 discovered.generators,
@@ -812,8 +809,7 @@ internal object SymmetryBreaking {
         fun visit(): Boolean {
             count++
             if ((count and 255L) != 0L) return true
-            cancellation.charge(256L)
-            return !cancellation()
+            return !cancellation.stoppedAfter(256L)
         }
 
         fun finish() {

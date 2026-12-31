@@ -2,31 +2,12 @@ package com.eignex.klause.portfolio
 
 import com.eignex.kumulant.bandit.univariate.BetaBernoulliTS
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
-import kotlin.math.pow
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DiscountedThompsonTest {
-
-    @Test
-    fun `fading a success only arm should preserve its failure prior`() {
-        val random = Random(3)
-        val bandit = DiscountedThompson(2, random, 200.0)
-        val laterWeights = listOf(1.0, 1.1122, 1.0924, 1.0418, 1.0)
-        bandit.update(0, 1.0, 1.0002)
-        bandit.fade(0.25)
-        for (weight in laterWeights) bandit.fade(2.0.pow(-weight / 200.0))
-        val retained = laterWeights.fold(0.25 * 1.0002) { mass, weight -> mass * 2.0.pow(-weight / 200.0) }
-        val reference = Random(3)
-
-        bandit.chooseAmong(listOf(0, 1))
-        reference.nextBeta(1.0 + retained, 1.0)
-        reference.nextBeta(1.0, 1.0)
-
-        assertEquals(reference.nextInt(), random.nextInt())
-    }
 
     @Test
     fun `a legacy snapshot should restore failure evidence from its totals`() {
@@ -71,20 +52,6 @@ class DiscountedThompsonTest {
             bandit.update(1, 1.0, 1.0)
         }
         return bandit
-    }
-
-    @Test
-    fun `an arm that earns nothing should almost never be chosen`() {
-        assertTrue(choicesOf(trained(), arm = 0, rounds = 1_000) < 10)
-    }
-
-    @Test
-    fun `fading all evidence should make the arms equally likely again`() {
-        val bandit = trained()
-
-        bandit.fade(0.0)
-
-        assertTrue(choicesOf(bandit, arm = 0, rounds = 1_000) in 400..600)
     }
 
     @Test

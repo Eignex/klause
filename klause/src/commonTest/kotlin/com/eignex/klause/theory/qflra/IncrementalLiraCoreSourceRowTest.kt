@@ -332,25 +332,6 @@ class IncrementalLiraCoreSourceRowTest {
     }
 
     @Test
-    fun `declared fixed columns should retain exact source values and integer identity`() {
-        val source = realProblem(
-            Linear(intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), doubleArrayOf(-4.0), LinearOp.EQ, 2.0),
-            intBounds = IntBounds.fromModelBounds(longArrayOf(7), longArrayOf(7), null, null),
-        )
-        withInstalledSystem(source) { lp, system ->
-            assertTrue(system.assertRow(row(listOf(-4, 2), 2), axiom))
-            assertTrue(system.assertRow(row(listOf(4, -2), -2), axiom))
-
-            val result = assertNotNull(lp.solve())
-
-            assertEquals(listOf(BigFraction.ofLong(3), BigFraction.ofLong(7)), result.exactPrimal?.take(2))
-            assertEquals(0, assertNotNull(lp.state).model.m)
-            assertTrue(assertNotNull(lp.state).model.column(1).integral)
-            assertFalse(assertNotNull(lp.state).model.column(0).integral)
-        }
-    }
-
-    @Test
     fun `a guarded definition should survive retraction while its strict bound retracts`() {
         val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
             doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0, strict = true)

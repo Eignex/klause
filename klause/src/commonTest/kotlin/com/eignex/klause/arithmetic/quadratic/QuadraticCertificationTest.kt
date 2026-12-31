@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.quadratic
 
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -170,18 +169,6 @@ class QuadraticCertificationTest {
         val model = QuadraticModel(listOf(q(-1)), listOf(listOf(q(2))))
 
         assertNull(checker.unbounded(model, listOf(q(0)), listOf(q(1))))
-    }
-
-    @Test
-    fun `cancelled invocation should not publish a certificate`() {
-        val model = QuadraticModel(listOf(q(0)), listOf(listOf(q(2))))
-        val cancelled = QuadraticCertification(QuadraticControl(ExecutionControl { true }))
-
-        val stop = assertFailsWith<QuadraticInterrupted> {
-            cancelled.bound(model, QuadraticStationaryCertificate(listOf(q(0)), emptyList()))
-        }
-
-        assertEquals(QuadraticStop.CANCELLED, stop.reason)
     }
 
     @Test

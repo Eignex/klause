@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.addLearnedClause
 import com.eignex.klause.propagation.boolReasonClause
-import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -66,7 +65,7 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             val problem = Problem(8, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool()
-            val exchange = PoolClauseExchange(pool).conditioned()
+            val exchange = PoolClauseExchange(pool, conditioned = true)
             val session = PropagationSession(problem, nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 1, permanent = true)
@@ -78,21 +77,13 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `publishGlobal should share a globally-valid nogood the glue export would drop`() {
-        val problem = twoIntVars()
+    fun `conditioned exchanges should withhold global nogoods`() {
         val pool = SharedClausePool()
-        val producer = PoolClauseExchange(pool)
-        val consumer = PoolClauseExchange(pool)
+        val exchange = PoolClauseExchange(pool, conditioned = true)
 
-        val src = PropagationSession(problem)
-        val nogood = intArrayOf(src.boundGeLit(0, 3, true), src.boundLeLit(1, 2, true))
-        src.addLearnedClause(Clause(nogood), lbd = 9)
-        assertTrue(src.exportGlueClauses(maxLbd = 4, maxLen = 8).isEmpty())
+        exchange.publishGlobal(sharedPoolTestClause(0, 1))
 
-        producer.publishGlobal(src.asSharedClause(nogood, lbd = 9))
-        val dst = PropagationSession(problem)
-        consumer.onRestart(dst)
-        assertEquals(1, dst.learnedClauseCount)
+        assertTrue(pool.drainSince(0).clauses.isEmpty())
     }
 
     @Test
@@ -441,8 +432,7 @@ class SharedClausePoolTest {
             val exchange = PoolClauseExchange(
                 pool,
                 origin = 1,
-                skipPermanent = true,
-                shareGlobalNogoods = false,
+                conditioned = true,
                 maxExportBoolVars = 4,
             )
             val session = PropagationSession(problem, nativeSat = native)
@@ -467,7 +457,7 @@ class SharedClausePoolTest {
             listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
         )
         val pool = SharedClausePool()
-        val exchange = PoolClauseExchange(pool, origin = 1, shareGlobalNogoods = true, maxExportBoolVars = 2)
+        val exchange = PoolClauseExchange(pool, origin = 1, maxExportBoolVars = 2)
         val session = PropagationSession(problem, nativeSat = false)
         val atom = session.boundGeLit(0, 3, true)
         val allowed = intArrayOf(Lit.make(1, false), atom)

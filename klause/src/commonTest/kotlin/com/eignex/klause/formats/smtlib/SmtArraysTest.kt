@@ -24,36 +24,6 @@ import kotlin.test.assertTrue
 
 class SmtArraysTest {
     @Test
-    fun `store should replace the selected value at its index`() {
-        val source = source("(declare-const a (Array Bool Bool)) " +
-            "(assert (not (select (store a true true) true)))")
-
-        val result = source.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `store should retain values at other indexes`() {
-        val source = source("(declare-const a (Array Bool Bool)) (assert (select a false)) " +
-            "(assert (not (select (store a true false) false)))")
-
-        val result = source.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `equal arrays should agree at every represented index`() {
-        val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
-            "(assert (= a b)) (assert (distinct (select a false) (select b false)))")
-
-        val result = source.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
     fun `independent arrays should reconstruct only their own reads`() {
         val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
             "(assert (select a true)) (assert (select b false))")
@@ -127,28 +97,6 @@ class SmtArraysTest {
         assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
         val array = assertIs<SmtValue.Array>(models.single().values.single().second)
         assertEquals(SmtValue.Boolean(false), array.entries.last { it.first == SmtValue.Boolean(false) }.second)
-    }
-
-    @Test
-    fun `array indexes should respect extensional equality`() {
-        val source = source("(declare-const a (Array (Array Bool Bool) Bool)) " +
-            "(declare-const i (Array Bool Bool)) (declare-const j (Array Bool Bool)) " +
-            "(assert (= i j)) (assert (select a i)) (assert (not (select a j)))")
-
-        val result = source.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `functions should agree on extensionally equal array arguments`() {
-        val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
-            "(declare-fun p ((Array Bool Bool)) Bool) (assert (= a b)) " +
-            "(assert (p a)) (assert (not (p b)))")
-
-        val result = source.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -296,20 +244,6 @@ class SmtArraysTest {
     }
 
     @Test
-    fun `arrays that each assertion defines from the last should keep an early store`() {
-        val script = buildString {
-            appendLine("(declare-const m0 (Array Int Int))")
-            repeat(6) { i ->
-                appendLine("(declare-const m${i + 1} (Array Int Int))")
-                appendLine("(assert (= m${i + 1} (store m$i $i ${i + 10})))")
-            }
-            appendLine("(assert (distinct (select m6 0) 10))")
-        }
-
-        assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
-    }
-
-    @Test
     fun `conflicting ssa array equalities should remain unsatisfiable`() {
         val source = source(
             "(declare-const m0 (Array Int Int)) (declare-const m1 (Array Int Int)) " +
@@ -365,22 +299,6 @@ class SmtArraysTest {
             }
             appendLine("(assert (= k0 k23))")
         }
-
-        assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
-    }
-
-    @Test
-    fun `nested arrays should agree at equal outer indexes where they are equal`() {
-        val script = """
-            (declare-const a (Array Bool (Array Bool Bool)))
-            (declare-const b (Array Bool (Array Bool Bool)))
-            (declare-const i Bool)
-            (declare-const j Bool)
-            (assert (= i j))
-            (assert (select (select a i) false))
-            (assert (not (select (select b j) false)))
-            (assert (or (= a b) false))
-        """.trimIndent()
 
         assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
     }

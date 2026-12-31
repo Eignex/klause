@@ -7,7 +7,6 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CorpusCache
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
@@ -70,24 +69,6 @@ class LabInputsTest {
         assertEquals("klause-mzn-lib/test-models/klause-test-$name.mzn", model.path)
         assertEquals(BenchInputRoot.SOURCE, model.root)
         assertEquals(sha256, model.sha256)
-    }
-
-    @Test
-    fun `smoke include directories contain only namespaced diagnostic models`() {
-        val request = BenchRequest(parameters = mapOf(
-            "suite" to "mzn-smoke", "name" to "argmax", "input-only" to "true",
-        ))
-
-        val case = KlauseLabSuite.plan(request).single()
-        val include = case.inputs.single { it.role == "include" }
-        val directory = CorpusFetcher.workspaceRoot().resolve(include.path)
-        val models = directory.listFiles().orEmpty().filter { it.extension == "mzn" }
-
-        assertTrue(models.isNotEmpty())
-        assertTrue(models.all { it.name.startsWith("klause-test-") })
-        assertEquals(listOf("globals.mzn"), LabInputs.includeNames(
-            CorpusFetcher.workspaceRoot().resolve(case.inputs.single { it.role == "model" }.path).readText(),
-        ))
     }
 
     @ParameterizedTest

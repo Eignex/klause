@@ -2,8 +2,6 @@ package com.eignex.klause.localsearch.factor.scheduling
 
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.beforeDiffnEnd
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink

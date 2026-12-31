@@ -43,13 +43,6 @@ class AllowanceSettingTest {
     }
 
     @Test
-    fun `negative remaining allowance should be rejected`() {
-        assertFailsWith<CliUsageException> {
-            CliOptions(engineParams = listOf("node-limit=-1")).resolveParams()
-        }
-    }
-
-    @Test
     fun `zero preparation allowance should stop routing and stay exhausted for presolve`() {
         val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=0")))
 

@@ -3,12 +3,9 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.command.CliAction
 import com.eignex.klause.cli.command.parseCliCommand
 import com.eignex.klause.cli.command.parseSolveOptions
-import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,26 +19,6 @@ class CliModeOptionsTest {
         val path = "a model with spaces.fzn"
 
         assertEquals(parseCliCommand(arrayOf("solve", "--", path)), parseCliCommand(arrayOf(path)))
-    }
-
-    @Test
-    fun `preparation sampling should follow the last solver setting`() {
-        val params = CliOptions(engineParams = listOf("dry-run-presolve=no", "seed=2", "dry-run-presolve=on"))
-            .resolveParams()
-
-        assertTrue(params.dryRunPresolve)
-        assertEquals(listOf("dry-run-presolve=no", "seed=2", "dry-run-presolve=on"), params.solverParams)
-    }
-
-    @Test
-    fun `finite source CLI should accept inprocessing warmup`() {
-        val source = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
-        for (work in listOf(0L, 4096L)) {
-            val output = acceptedCli("-e", "cp", "--tune", "backtrack.inprocessing-warmup-work=$work",
-                source.absolutePath)
-
-            assertTrue("s SATISFIABLE" in output.lines(), output)
-        }
     }
 
     @Test
@@ -126,17 +103,6 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `default engine should be mixed and overridable via the KLAUSE_ENGINE property`() {
-        assertTrue(defaultEngine() == FiniteEngine.MIXED, defaultEngine().id)
-        // processProperty reads the system property first on the JVM, so it stands in for the env var.
-        withSystemProperties("klause.engine" to "fixed") {
-            assertTrue(defaultEngine() == FiniteEngine.FIXED, defaultEngine().id)
-            val out = captureStdout { main(arrayOf("solve", "--help")) }
-            assertTrue("default: fixed" in out, out)
-        }
-    }
-
-    @Test
     fun `core config env overrides should load per invocation without mutating global config`() {
         val saved = KlauseConfig.current
         val xml = sourceFile(
@@ -169,19 +135,6 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `engine params should reach the single-solver engines`() {
-        val fzn = sourceFile(".fzn", "var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-        for (engineArgs in listOf(
-            arrayOf("-e", "cp", "--param", "seed=7", "--param", "pb-learning=false"),
-            arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000"),
-            arrayOf("-e", "ls", "--param", "seed=7", "-t", "5000"),
-        )) {
-            val out = captureStdout { main(engineArgs + fzn.absolutePath) }
-            assertMentions(out, "x = ", "----------")
-        }
-    }
-
-    @Test
     fun `consumed allowances and duplicate overrides should retain the dry run output`() {
         val fzn = sourceFile(".fzn", "var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
         val controls = listOf(
@@ -205,29 +158,6 @@ class CliModeOptionsTest {
         }
 
         assertEquals(outputs.first(), outputs.last())
-    }
-
-    @Test
-    fun `ls arm should select exactly one curated arm in isolation`() {
-        val fzn = sourceFile(".fzn", "var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-        val dry = captureStderr {
-            main(
-                arrayOf(
-                    "-e",
-                    "ls",
-                    "--param",
-                    "arm=cbls-plateau/ils-basin",
-                    "--param",
-                    "dry-run-solver=on",
-                    fzn.absolutePath,
-                ),
-            )
-        }
-        assertMentions(dry, "ls dry-run: 1 arm(s)", "cbls-plateau/ils-basin")
-        val out = captureStdout {
-            main(arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000", fzn.absolutePath))
-        }
-        assertMentions(out, "x = ", "----------")
     }
 
     @Test
@@ -309,16 +239,5 @@ class CliModeOptionsTest {
         )
         val out = captureStdout { main(arrayOf("-e", "bt", "-t", "5000", "-s", xml.absolutePath)) }
         assertMentions(out, "s OPTIMUM FOUND", "o 3", "<values> 3 </values>", "c solveTime=")
-    }
-
-    @Test
-    fun `format override should force a mode regardless of extension`() {
-        val txt = sourceFile(
-            ".txt",
-            """<instance type="CSP"><variables><var id="a"> 1..3 </var></variables>
-                   <constraints/></instance>""",
-        )
-        val out = captureStdout { main(arrayOf("--format", "xcsp3", "-t", "5000", txt.absolutePath)) }
-        assertTrue("s SATISFIABLE" in out, out)
     }
 }

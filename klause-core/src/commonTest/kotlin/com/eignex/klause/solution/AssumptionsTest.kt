@@ -59,14 +59,6 @@ class AssumptionsTest {
     }
 
     @Test
-    fun `withBool should insert and overwrite`() {
-        val a = Assumptions(bools = mapOf(2 to true))
-        val b = a.withBool(0, false).withBool(5, true).withBool(2, false)
-        assertEquals(listOf(0, 2, 5), b.boolKeys.toList())
-        assertEquals(listOf(false, false, true), b.boolValues.toList())
-    }
-
-    @Test
     fun `mergedWith should retain restrictions violated by an exact pin`() {
         val pin = Assumptions(ints = mapOf(0 to 3L))
         val violatedSet = Assumptions(

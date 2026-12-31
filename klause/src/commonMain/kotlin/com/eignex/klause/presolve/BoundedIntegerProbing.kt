@@ -136,8 +136,7 @@ internal object BoundedIntegerProbing {
                 val order = RootBaker.sacProbeOrder(problem, acc, weights, rng, cancellation)
                 for (interior in listOf(false, true)) {
                     for (v in order) {
-                        cancellation.charge(1)
-                        if (cancellation()) return acc
+                        if (cancellation.stoppedAfter()) return acc
                         if (perVar[v] >= config.probeBudgetPerVar) {
                             cancellation.interruptPresolveInvocation()
                             continue

@@ -5,13 +5,14 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -19,10 +20,10 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.subExact
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -48,256 +49,198 @@ internal class KnapsackCoverSeparator : CutSeparator {
             val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem, work) }
             for (factor in ctx.problem.factors) {
                 work.visit()
-                if (factor is Linear && factor.isPlainIntegerRow && factor.vars.size >= 2) {
-                    val row = factor.integerConstants ?: continue
-                    if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) {
-                        separateLinearKnapsack(ctx, conflict, work, factor.vars, row, flip = false, cuts)
+                val row: LinearRow = when (factor) {
+                    is Linear -> {
+                        if (factor.vars.size < 2 || factor.plainIntegerConstants == null) continue
+                        factor
                     }
-                    if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) {
-                        separateLinearKnapsack(ctx, conflict, work, factor.vars, row, flip = true, cuts)
+                    is PseudoBoolean -> {
+                        if (factor.size < 2 || !permitsLongPseudoBoolean(factor.constants, work::visit)) continue
+                        factor
                     }
-                    continue
+                    else -> continue
                 }
-                if (factor !is PseudoBoolean || factor.literals.size < 2) continue
-                if (!permitsLongPseudoBoolean(factor.constants, work::visit)) continue
-                if (factor.op == PbOp.LE || factor.op == PbOp.EQ) {
-                    separatePbKnapsack(ctx, conflict, work, factor, flip = false)?.let(cuts::add)
+                if (row.relation == LinearOp.LE || row.relation == LinearOp.EQ) {
+                    separateRow(ctx, conflict, work, row, flip = false, cuts)
                 }
-                if (factor.op == PbOp.GE || factor.op == PbOp.EQ) {
-                    separatePbKnapsack(ctx, conflict, work, factor, flip = true)?.let(cuts::add)
+                if (row.relation == LinearOp.GE || row.relation == LinearOp.EQ) {
+                    separateRow(ctx, conflict, work, row, flip = true, cuts)
                 }
             }
         }
     }
 
-    private fun separatePbKnapsack(
-        ctx: CutContext,
-        conflict: ConflictGraph,
-        work: SeparationWork,
-        factor: PseudoBoolean,
-        flip: Boolean,
-    ): Cut? = separateBinaryKnapsack(
-        ctx, conflict, work, factor.literals.size, factor.bound, flip,
-        coefficient = { factor.weights[it] },
-        negated = { !Lit.isPositive(factor.literals[it]) },
-        column = { ctx.relaxation.boolColOf[Lit.variable(factor.literals[it])] },
-        literal = { i, complemented -> Lit.make(Lit.variable(factor.literals[i]), !complemented) },
-    )
-
-    // Normalized `Σ weights[i] * y[i] <= b` where `y[i] = x[i] - seat[i]` (or `seat[i] - x[i]` when complemented),
-    // with `y[i] >= 0`, `weights[i] > 0`, and `span[i] = hi - lo` (`-1L` when unbounded above).
-    @Suppress("LongParameterList")
-    private class NormalizedRow(
-        val count: Int,
-        val b: Long,
-        val vars: IntArray,
-        val cols: IntArray,
-        val complemented: BooleanArray,
-        val seats: LongArray,
-        val spans: LongArray,
-        val weights: LongArray,
-        val ystar: DoubleArray,
-        val isStdZeroOne: BooleanArray,
-    )
-
-    // Normalizes a plain-integer Linear row into nonnegative shifted/complemented variables with positive weights.
-    // Returns null if any nonzero term lacks an LP column or the required global bound, or on Long overflow.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-    private fun normalizeLinearRow(
-        ctx: CutContext,
-        work: SeparationWork,
-        vars: IntArray,
-        row: IntegerConstants,
-        flip: Boolean,
-    ): NormalizedRow? {
-        val k = vars.size
-        work.visit(k)
-        val outVars = IntArray(k)
-        val cols = IntArray(k)
-        val complemented = BooleanArray(k)
-        val seats = LongArray(k)
-        val spans = LongArray(k)
-        val weights = LongArray(k)
-        val ystar = DoubleArray(k)
-        val isStdZeroOne = BooleanArray(k)
-        var b = if (flip) subExact(0L, row.bound) else row.bound
+    // Positive weights on y = x - lo or y = hi - x. Boolean literals have implicit seats and unit spans.
+    private class NormalizedRow(size: Int, var b: Long, integer: Boolean) {
+        val cols = IntArray(size)
+        val complemented = BooleanArray(size)
+        val seats = if (integer) LongArray(size) else emptyLongArray()
+        val spans = if (integer) LongArray(size) else emptyLongArray()
+        val weights = LongArray(size)
+        val ystar = DoubleArray(size)
+        val literals = IntArray(size)
         var count = 0
-        for (i in 0 until k) {
-            val raw = row.coeff(i)
-            if (raw == 0L) continue
-            val v = vars[i]
-            val col = ctx.relaxation.intColOf[v]
-            if (col < 0) return null
-            val w = if (flip) subExact(0L, raw) else raw
-            val hasLo = ctx.statesLowerBound(v)
-            val hasHi = ctx.statesUpperBound(v)
-            val dom = ctx.rootDomain(v)
-            val p = ctx.primalOf(col)
-            if (w > 0L) {
-                if (!hasLo) return null
-                val lo = dom.min
-                val span = if (hasHi) subExact(dom.max, lo) else -1L
-                if (span < -1L) return null
-                b = subExact(b, mulExact(w, lo))
-                if (span == 0L) continue
-                outVars[count] = v
-                cols[count] = col
-                complemented[count] = false
-                seats[count] = lo
-                spans[count] = span
-                weights[count] = w
-                ystar[count] = p - lo.toDouble()
-                isStdZeroOne[count] = span == 1L && lo == 0L
-                count++
-            } else {
-                if (!hasHi) return null
-                val hi = dom.max
-                val posW = subExact(0L, w)
-                val span = if (hasLo) subExact(hi, dom.min) else -1L
-                if (span < -1L) return null
-                b = addExact(b, mulExact(posW, hi))
-                if (span == 0L) continue
-                outVars[count] = v
-                cols[count] = col
-                complemented[count] = true
-                seats[count] = hi
-                spans[count] = span
-                weights[count] = posW
-                ystar[count] = hi.toDouble() - p
-                isStdZeroOne[count] = span == 1L && hi == 1L
-                count++
-            }
-        }
-        if (count < 2 || b < 0L) return null
-        return NormalizedRow(count, b, outVars, cols, complemented, seats, spans, weights, ystar, isStdZeroOne)
+        var binaryCount = 0
+        var hasBoundedGeneral = false
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
-    private fun separateLinearKnapsack(
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun normalize(ctx: CutContext, row: LinearRow, flip: Boolean): NormalizedRow? {
+        val integer = row is Linear
+        val terms = if (integer) row.vars else (row as PseudoBoolean).literals
+        val constants = row.constants as IntegerConstants
+        val norm = NormalizedRow(terms.size, if (flip) subExact(0L, constants.bound) else constants.bound, integer)
+        var nextSynthKey = Int.MAX_VALUE
+        for (i in terms.indices) {
+            val raw = constants.coeff(i)
+            if (raw == 0L) continue
+            val signed = if (flip) subExact(0L, raw) else raw
+            val weight = if (signed < 0L) subExact(0L, signed) else signed
+            val pos = norm.count
+            val col: Int
+            val seat: Long
+            val complemented: Boolean
+            if (integer) {
+                val v = terms[i]
+                col = ctx.relaxation.intColOf[v]
+                if (col < 0) return null
+                complemented = signed < 0L
+                val hasLo = ctx.statesLowerBound(v)
+                val hasHi = ctx.statesUpperBound(v)
+                if (if (complemented) !hasHi else !hasLo) return null
+                val dom = ctx.rootDomain(v)
+                seat = if (complemented) dom.max else dom.min
+                val span = if (hasLo && hasHi) subExact(dom.max, dom.min) else -1L
+                if (span < -1L) return null
+                val shift = mulExact(weight, seat)
+                norm.b = if (complemented) addExact(norm.b, shift) else subExact(norm.b, shift)
+                if (span == 0L) continue
+                norm.seats[pos] = seat
+                norm.spans[pos] = span
+                if (span == 1L) {
+                    // A shifted binary has no conflict-graph entry and needs a singleton clique.
+                    norm.literals[pos] = if (dom.min == 0L) {
+                        ConflictGraph.intLiteralKey(v, complemented)
+                    } else {
+                        nextSynthKey--
+                    }
+                    norm.binaryCount++
+                } else if (span > 1L) {
+                    norm.hasBoundedGeneral = true
+                }
+            } else {
+                val lit = terms[i]
+                val v = Lit.variable(lit)
+                col = ctx.relaxation.boolColOf[v]
+                if (col < 0) return null
+                if (signed < 0L) norm.b = addExact(norm.b, weight)
+                complemented = !Lit.isPositive(lit) != (signed < 0L)
+                seat = if (complemented) 1L else 0L
+                norm.literals[pos] = Lit.make(v, !complemented)
+                norm.binaryCount++
+            }
+            norm.cols[pos] = col
+            norm.complemented[pos] = complemented
+            norm.weights[pos] = weight
+            val p = ctx.primalOf(col)
+            norm.ystar[pos] = if (complemented) seat.toDouble() - p else p - seat.toDouble()
+            norm.count++
+        }
+        return norm.takeIf { it.count >= 2 && it.b >= 0L }
+    }
+
+    @Suppress("LongParameterList")
+    private fun separateRow(
         ctx: CutContext,
         conflict: ConflictGraph,
         work: SeparationWork,
-        vars: IntArray,
-        row: IntegerConstants,
+        row: LinearRow,
         flip: Boolean,
         cuts: MutableList<Cut>,
     ) {
         try {
-            val norm = normalizeLinearRow(ctx, work, vars, row, flip) ?: return
-            var binaryCount = 0
-            var nonBinaryBoundedCount = 0
-            for (i in 0 until norm.count) {
-                when {
-                    norm.spans[i] == 1L -> binaryCount++
-                    norm.spans[i] >= 2L -> nonBinaryBoundedCount++
-                }
-            }
-            var emittedBinary = false
-            if (binaryCount >= 2) {
-                separateMixedBinaryCover(ctx, conflict, work, norm, binaryCount)?.let {
-                    cuts.add(it)
-                    emittedBinary = true
-                }
-            }
-            if (nonBinaryBoundedCount > 0) {
-                separateGeneralizedIntegerCover(ctx, work, norm, emittedBinary)?.let(cuts::add)
+            work.visit(row.size)
+            val norm = normalize(ctx, row, flip) ?: return
+            val binary = if (norm.binaryCount >= 2) separateBinaryCover(ctx, conflict, work, norm) else null
+            if (binary != null) cuts.add(binary)
+            if (norm.hasBoundedGeneral) {
+                separateGeneralizedIntegerCover(ctx, work, norm, binary != null)?.let(cuts::add)
             }
         } catch (_: CheckedLongOverflowException) {
             return
         }
     }
 
-    // Separates a lifted binary cover on `Σ_{i∈B} w_i·y_i <= b` (dropping nonnegative non-binary terms `w_j·y_j >= 0`),
-    // then sequentially lifts any heavy general-integer terms `j ∈ G` whose maximum feasible value fits within `rhs`.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-    private fun separateMixedBinaryCover(
+    // Drop nonnegative general terms for the binary cover, then lift them sequentially into the same DP.
+    @Suppress("ReturnCount")
+    private fun separateBinaryCover(
         ctx: CutContext,
         conflict: ConflictGraph,
         work: SeparationWork,
         norm: NormalizedRow,
-        binaryCount: Int,
     ): Cut? {
-        val binIdx = IntArray(binaryCount)
-        val binWeights = LongArray(binaryCount)
-        val binYstar = DoubleArray(binaryCount)
-        val binLits = IntArray(binaryCount)
-        val genIdx = IntArrayList(norm.count - binaryCount)
-        var bPos = 0
-        var nextSynthKey = Int.MAX_VALUE
-        for (i in 0 until norm.count) {
-            if (norm.spans[i] == 1L) {
-                binIdx[bPos] = i
-                binWeights[bPos] = norm.weights[i]
-                binYstar[bPos] = norm.ystar[i]
-                // Shifted binary variables (`lo != 0`) are not registered in ConflictGraph; assign a unique positive
-                // key that never appears in the graph so each stays in its own singleton clique.
-                binLits[bPos] = if (norm.isStdZeroOne[i]) {
-                    ConflictGraph.intLiteralKey(norm.vars[i], norm.complemented[i])
-                } else {
-                    nextSynthKey--
-                }
-                bPos++
-            } else {
-                genIdx.add(i)
+        val n = norm.binaryCount
+        // Only a mixed row needs a map from the binary projection back to the source positions.
+        val positions = if (n == norm.count) null else IntArray(norm.count)
+        if (positions != null) {
+            var binary = 0
+            var general = n
+            for (i in 0 until norm.count) {
+                if (norm.spans[i] == 1L) positions[binary++] = i else positions[general++] = i
             }
         }
-        val lifted = liftedCoverWithDp(binWeights, norm.b, binYstar, ctx.tuning.maxCoverLiftCapacity, work) {
-            conflict.cliquePartition(binLits)
+        val weights = if (n == norm.weights.size) norm.weights else LongArray(n) {
+            norm.weights[positions?.get(it) ?: it]
+        }
+        val point = if (positions == null) norm.ystar else DoubleArray(n) { norm.ystar[positions[it]] }
+        val lifted = liftedCoverWithDp(weights, norm.b, point, ctx.tuning.maxCoverLiftCapacity, work) {
+            val literals = if (n == norm.literals.size) norm.literals else IntArray(n) {
+                norm.literals[positions?.get(it) ?: it]
+            }
+            conflict.cliquePartition(literals)
         } ?: return null
-
-        val coverCols = IntArrayList(lifted.size + genIdx.size)
-        val coverCoeffs = LongArrayList(lifted.size + genIdx.size)
-        var activity = 0.0
-        for (t in 0 until lifted.size) {
-            val orig = binIdx[lifted.positions[t]]
-            val a = lifted.coefficients[t]
-            coverCols.add(orig)
-            coverCoeffs.add(a)
-            activity += a.toDouble() * norm.ystar[orig]
+        if (positions != null) {
+            for (t in 0 until lifted.size) lifted.positions[t] = positions[lifted.positions[t]]
+            liftGeneralTerms(norm, positions, lifted, work)
         }
+        if (lifted.activity(norm.ystar) <= lifted.rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
+        return unshiftNormalizedCut(
+            norm, lifted.size, { lifted.positions[it] }, { lifted.coefficients[it] }, lifted.rhs, work,
+        )
+    }
 
-        // Sequentially lift heavy general-integer terms `y_j >= 0` when the DP table is available.
-        val minWeight = lifted.minWeight
+    private fun liftGeneralTerms(
+        norm: NormalizedRow,
+        positions: IntArray,
+        lifted: LiftedCover,
+        work: SeparationWork,
+    ) {
+        val minWeight = lifted.minWeight ?: return
         val rhs = lifted.rhs
-        if (minWeight != null && genIdx.size > 0 && rhs > 0L) {
-            val genOrder = argsortBy(genIdx.size) { left, right ->
-                norm.weights[genIdx[right]].compareTo(norm.weights[genIdx[left]])
-            }
-            for (pos in genOrder) {
-                work.visit()
-                val orig = genIdx[pos]
-                val wj = norm.weights[orig]
-                val maxByCap = norm.b / wj
-                val span = norm.spans[orig]
-                val maxT = if (span > 0L) minOf(span, maxByCap) else maxByCap
-                // If `y_j = rhs + 1` fits in `b` alone, `alpha_j * (rhs + 1) <= rhs => alpha_j = 0`.
-                if (maxT > rhs) continue
-                var alpha = rhs
-                if (maxT == 0L) {
-                    // `wj > b` forces `y_j = 0` in every feasible solution; any positive weight is valid, use `rhs`.
-                    alpha = rhs
-                } else {
-                    for (t in 1L..maxT) {
-                        val cap = norm.b - t * wj
-                        val best = maxValueUnder(minWeight, cap)
-                        val bound = (rhs - best) / t
-                        if (bound < alpha) alpha = bound
-                        if (alpha <= 0L) break
-                    }
-                }
-                if (alpha > 0L) {
-                    coverCols.add(orig)
-                    coverCoeffs.add(alpha)
-                    activity += alpha.toDouble() * norm.ystar[orig]
-                    if (maxT > 0L) {
-                        updateMinWeightGroup(minWeight, wj, alpha, maxT.toInt(), work)
-                    }
-                }
-            }
+        val start = norm.binaryCount
+        val order = argsortBy(norm.count - start) { left, right ->
+            norm.weights[positions[start + right]].compareTo(norm.weights[positions[start + left]])
         }
-
-        if (activity <= rhs.toDouble() + cutViolationTolerance(ctx.feasibilityTolerance)) return null
-        return unshiftNormalizedCut(norm, coverCols, coverCoeffs, rhs, work)
+        for (pos in order) {
+            work.visit()
+            val i = positions[start + pos]
+            val weight = norm.weights[i]
+            val maxByCap = norm.b / weight
+            val span = norm.spans[i]
+            val maxT = if (span > 0L) minOf(span, maxByCap) else maxByCap
+            // A feasible value above rhs forces a zero coefficient. A fixed zero permits the full rhs.
+            if (maxT > rhs) continue
+            var alpha = rhs
+            for (t in 1L..maxT) {
+                val best = maxValueUnder(minWeight, norm.b - t * weight)
+                alpha = minOf(alpha, (rhs - best) / t)
+                if (alpha <= 0L) break
+            }
+            if (alpha <= 0L) continue
+            lifted.positions.add(i)
+            lifted.coefficients.add(alpha)
+            if (maxT > 0L) updateMinWeightGroup(minWeight, weight, alpha, maxT.toInt(), work)
+        }
     }
 
     // Generalized bounded integer cover + exact integer MIR cuts over all finitely bounded terms `0 <= y_i <= U_i`.
@@ -319,94 +262,58 @@ internal class KnapsackCoverSeparator : CutSeparator {
             val i = bounded[pos]
             norm.ystar[i] / norm.spans[i].toDouble()
         }
-        val order = argsortBy(m) { left, right -> fill[right].compareTo(fill[left]) }
-        val inCover = BooleanArray(m)
         val termMax = LongArray(m) { pos ->
             val i = bounded[pos]
             mulExact(norm.weights[i], norm.spans[i])
         }
-        var coverCount = 0
-        var wsum = 0L
-        for (pos in order) {
-            inCover[pos] = true
-            coverCount++
-            wsum = addExact(wsum, termMax[pos])
-            if (wsum > norm.b) break
-        }
-        if (wsum <= norm.b) return null
-        val cover = IntArrayList(coverCount)
-        for (pos in 0 until m) if (inCover[pos]) cover.add(pos)
-        work.visit(coverCount.toLong() * searchCost(coverCount))
-        val minOrder = argsortBy(cover.size) { left, right ->
-            termMax[cover[left]].compareTo(termMax[cover[right]])
-        }
-        for (idx in minOrder) {
-            val pos = cover[idx]
-            if (wsum - termMax[pos] > norm.b) {
-                inCover[pos] = false
-                coverCount--
-                wsum -= termMax[pos]
-            }
-        }
+        val cover = minimalCover(termMax, norm.b, fill, work) ?: return null
+        val coverCount = cover.size
         val cOrig = IntArray(coverCount)
-        val cWeights = LongArray(coverCount)
-        val cSpans = LongArray(coverCount)
         val cBarY = DoubleArray(coverCount)
         var hasNonBinary = false
         var maxWeight = 0L
         var ci = 0
         for (pos in 0 until m) {
-            if (!inCover[pos]) continue
+            if (!cover.members[pos]) continue
             val orig = bounded[pos]
             cOrig[ci] = orig
             val w = norm.weights[orig]
             val u = norm.spans[orig]
-            cWeights[ci] = w
-            cSpans[ci] = u
             cBarY[ci] = u.toDouble() - norm.ystar[orig]
             if (u >= 2L) hasNonBinary = true
             if (w > maxWeight) maxWeight = w
             ci++
         }
         if (skipPureBinaryCover && !hasNonBinary) return null
-        val lambda = subExact(wsum, norm.b)
+        val lambda = subExact(cover.weight, norm.b)
         if (lambda <= 0L || maxWeight <= 0L) return null
 
         // Try `maxWeight`, then all distinct cover weights ordered by fractionality (ties by weight), funding each
         // divisor trial from `SeparationWork` rather than a fixed divisor cap.
-        val divisors = LongArrayList(coverCount)
-        val seenDivisors = LongHashSet(coverCount)
-        divisors.add(maxWeight)
-        seenDivisors.add(maxWeight)
         val fracOrder = argsortBy(coverCount) { left, right ->
             val cmp = fractionality(cBarY[right]).compareTo(fractionality(cBarY[left]))
-            if (cmp != 0) cmp else cWeights[right].compareTo(cWeights[left])
+            if (cmp != 0) cmp else norm.weights[cOrig[right]].compareTo(norm.weights[cOrig[left]])
         }
-        for (idx in fracOrder) {
-            val d = cWeights[idx]
-            if (seenDivisors.add(d)) divisors.add(d)
-        }
-
+        val seenDivisors = LongHashSet(coverCount)
         val tol = cutViolationTolerance(ctx.feasibilityTolerance)
         var bestCoeffs: LongArray? = null
         var bestRhsBar = 0L
         var bestEfficacy = 0.0
         val trialCoeffs = LongArray(coverCount)
-        for (di in 0 until divisors.size) {
+        for (step in 0..coverCount) {
+            val d = if (step == 0) maxWeight else norm.weights[cOrig[fracOrder[step - 1]]]
+            if (!seenDivisors.add(d)) continue
             work.visit(coverCount)
-            val d = divisors[di]
             val eta = (lambda - 1L) / d + 1L
             val r0 = lambda - mulExact(eta - 1L, d)
             if (r0 == d) continue
             var rhsBar = mulExact(eta, r0)
             var g = rhsBar
             for (t in 0 until coverCount) {
-                val w = cWeights[t]
-                val q = w / d
-                val rem = w % d
-                val c = addExact(mulExact(q, r0), minOf(rem, r0))
+                val w = norm.weights[cOrig[t]]
+                val c = addExact(mulExact(w / d, r0), minOf(w % d, r0))
                 trialCoeffs[t] = c
-                if (c != 0L) g = gcdLong(g, c)
+                if (c != 0L) g = gcdMagnitude(g, c).toLong()
             }
             if (g > 1L) {
                 rhsBar /= g
@@ -431,122 +338,55 @@ internal class KnapsackCoverSeparator : CutSeparator {
         val chosen = bestCoeffs ?: return null
         // `Σ c_t * (U_t - y_t) >= rhsBar` <=> `Σ c_t * y_t <= Σ c_t * U_t - rhsBar`.
         var rhsY = subExact(0L, bestRhsBar)
-        val outIdx = IntArrayList(coverCount)
-        val outCoeff = LongArrayList(coverCount)
         for (t in 0 until coverCount) {
             val c = chosen[t]
-            if (c == 0L) continue
-            rhsY = addExact(rhsY, mulExact(c, cSpans[t]))
-            outIdx.add(cOrig[t])
-            outCoeff.add(c)
+            if (c != 0L) rhsY = addExact(rhsY, mulExact(c, norm.spans[cOrig[t]]))
         }
-        return unshiftNormalizedCut(norm, outIdx, outCoeff, rhsY, work)
+        return unshiftNormalizedCut(norm, coverCount, { cOrig[it] }, { chosen[it] }, rhsY, work)
     }
 
     // Maps `Σ coeffs[t] * y[indices[t]] <= rhsY` back to original LP column coordinates `x`.
-    private fun unshiftNormalizedCut(
+    @Suppress("LongParameterList")
+    private inline fun unshiftNormalizedCut(
         norm: NormalizedRow,
-        indices: IntArrayList,
-        coeffs: LongArrayList,
+        count: Int,
+        indexAt: (Int) -> Int,
+        coeffAt: (Int) -> Long,
         rhsY: Long,
         work: SeparationWork,
     ): Cut? {
-        val m = indices.size
+        var m = 0
+        for (t in 0 until count) if (coeffAt(t) != 0L) m++
         if (m == 0) return null
         work.visit(m)
         val cutCols = IntArray(m)
         val cutCoeff = LongArray(m)
         var rhs = rhsY
-        for (t in 0 until m) {
-            val i = indices[t]
-            val a = coeffs[t]
-            val seat = norm.seats[i]
-            cutCols[t] = norm.cols[i]
+        var out = 0
+        for (t in 0 until count) {
+            val a = coeffAt(t)
+            if (a == 0L) continue
+            val i = indexAt(t)
+            val seat = when {
+                norm.seats.isNotEmpty() -> norm.seats[i]
+                norm.complemented[i] -> 1L
+                else -> 0L
+            }
+            cutCols[out] = norm.cols[i]
             if (norm.complemented[i]) {
                 // `a * (hi - x) => -a * x` and `rhs -= a * hi`.
-                cutCoeff[t] = subExact(0L, a)
+                cutCoeff[out] = subExact(0L, a)
                 if (seat != 0L) rhs = subExact(rhs, mulExact(a, seat))
             } else {
                 // `a * (x - lo) => +a * x` and `rhs += a * lo`.
-                cutCoeff[t] = a
+                cutCoeff[out] = a
                 if (seat != 0L) rhs = addExact(rhs, mulExact(a, seat))
             }
+            out++
         }
         val terms = SparseLongRow.take(cutCols, cutCoeff)
         if (terms.size == 0) return null
         return Cut(terms, Relation.LE, rhs, global = true, family = CutFamily.KNAPSACK_COVER)
-    }
-
-    // The row over `k` binary terms, each `x` or, when `negated`, `1 - x` of its column. A term of coefficient zero is
-    // left out, and any other term without a column withholds the cut.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
-    private inline fun separateBinaryKnapsack(
-        ctx: CutContext,
-        conflict: ConflictGraph,
-        work: SeparationWork,
-        k: Int,
-        rawBound: Long,
-        flip: Boolean,
-        coefficient: (Int) -> Long,
-        negated: (Int) -> Boolean,
-        column: (Int) -> Int,
-        literal: (Int, Boolean) -> Int,
-    ): Cut? {
-        try {
-            work.visit(k)
-            val cols = IntArray(k)
-            val literals = IntArray(k)
-            val complemented = BooleanArray(k)
-            val weights = LongArray(k)
-            val xstar = DoubleArray(k)
-            var b = if (flip) subExact(0L, rawBound) else rawBound
-            var count = 0
-            for (i in 0 until k) {
-                val col = column(i)
-                val raw = coefficient(i)
-                if (raw == 0L) continue
-                if (col < 0) return null
-                val w = if (flip) subExact(0L, raw) else raw
-                val posW = if (w > 0L) w else subExact(0L, w)
-                if (w < 0L) b = addExact(b, posW)
-                cols[count] = col
-                complemented[count] = negated(i) != (w < 0L)
-                literals[count] = literal(i, complemented[count])
-                weights[count] = posW
-                val p = ctx.primalOf(col)
-                xstar[count] = if (complemented[count]) 1.0 - p else p
-                count++
-            }
-            if (count < 2 || b < 0L) return null
-            val effLits = if (count == k) literals else literals.copyOf(count)
-            val effWeights = if (count == k) weights else weights.copyOf(count)
-            val effXstar = if (count == k) xstar else xstar.copyOf(count)
-            val cover = liftedCoverWithDp(effWeights, b, effXstar, ctx.tuning.maxCoverLiftCapacity, work) {
-                conflict.cliquePartition(effLits)
-            } ?: return null
-            var rhs = cover.rhs
-            if (cover.activity(effXstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
-            work.visit(cover.size)
-            // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.
-            val cutCols = IntArray(cover.size)
-            val cutCoeff = LongArray(cover.size)
-            for (t in 0 until cover.size) {
-                val i = cover.positions[t]
-                val a = cover.coefficients[t]
-                cutCols[t] = cols[i]
-                if (complemented[i]) {
-                    cutCoeff[t] = subExact(0L, a)
-                    rhs = subExact(rhs, a)
-                } else {
-                    cutCoeff[t] = a
-                }
-            }
-            val terms = SparseLongRow.take(cutCols, cutCoeff)
-            if (terms.size == 0) return null
-            return Cut(terms, Relation.LE, rhs, global = true, family = CutFamily.KNAPSACK_COVER)
-        } catch (_: CheckedLongOverflowException) {
-            return null
-        }
     }
 
     // `Σ coefficients(t)·x(positions(t)) ≤ rhs` over positions in the separated row, carrying the final
@@ -566,6 +406,36 @@ internal class KnapsackCoverSeparator : CutSeparator {
         }
     }
 
+    private class MinimalCover(val members: BooleanArray, val size: Int, val weight: Long)
+
+    private fun minimalCover(weights: LongArray, b: Long, fill: DoubleArray, work: SeparationWork): MinimalCover? {
+        val order = argsortBy(weights.size) { left, right -> fill[right].compareTo(fill[left]) }
+        val members = BooleanArray(weights.size)
+        var size = 0
+        var weight = 0L
+        for (i in order) {
+            members[i] = true
+            size++
+            weight = addExact(weight, weights[i])
+            if (weight > b) break
+        }
+        if (weight <= b) return null
+        // Reuse the fill order for the selected columns in row order, so equal weights break ties as in the row.
+        var next = 0
+        for (i in members.indices) if (members[i]) order[next++] = i
+        work.visit(size.toLong() * searchCost(size))
+        val lightest = argsortBy(size) { left, right -> weights[order[left]].compareTo(weights[order[right]]) }
+        for (position in lightest) {
+            val i = order[position]
+            if (weight - weights[i] > b) {
+                members[i] = false
+                size--
+                weight -= weights[i]
+            }
+        }
+        return MinimalCover(members, size, weight)
+    }
+
     // Null when all weights together fit the bound `b`. [groups] assigns each position its at-most-one clique.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     private inline fun liftedCoverWithDp(
@@ -578,32 +448,9 @@ internal class KnapsackCoverSeparator : CutSeparator {
     ): LiftedCover? {
         val k = weights.size
         work.visit(k.toLong() * searchCost(k))
-        val order = argsortBy(k) { left, right -> xstar[right].compareTo(xstar[left]) }
-        val inCover = BooleanArray(k)
-        var coverCount = 0
-        var wsum = 0L
-        for (i in order) {
-            inCover[i] = true
-            coverCount++
-            wsum = addExact(wsum, weights[i])
-            if (wsum > b) break
-        }
-        if (wsum <= b) return null
-        // Drop the lightest members while the sum still exceeds the bound.
-        val cover = IntArrayList(coverCount)
-        for (i in 0 until k) if (inCover[i]) cover.add(i)
-        work.visit(coverCount.toLong() * searchCost(coverCount))
-        val coverOrder = argsortBy(cover.size) { left, right ->
-            weights[cover[left]].compareTo(weights[cover[right]])
-        }
-        for (position in coverOrder) {
-            val i = cover[position]
-            if (wsum - weights[i] > b) {
-                inCover[i] = false
-                coverCount--
-                wsum -= weights[i]
-            }
-        }
+        val cover = minimalCover(weights, b, xstar, work) ?: return null
+        val inCover = cover.members
+        val coverCount = cover.size
         val rhs = (coverCount - 1).toLong()
         // αₖ = rhs − max{ Σ aᵢxᵢ : Σ wᵢxᵢ ≤ b − wₖ over lifted items, at most one per clique }.
         val positions = IntArrayList(coverCount)
@@ -655,7 +502,12 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 if (sharesGroup) {
                     dp = gubMinWeight(positions, coefficients, weights, groupOf, rhsInt, excludeGroup = -1, work)
                 } else {
-                    updateMinWeightSingleton(dp, weights[candidate], alpha.toInt(), work)
+                    val v = minOf(alpha.toInt(), rhsInt)
+                    if (v > 0) {
+                        work.visit(rhsInt + 1)
+                        relaxChoice(dp, dp, weights[candidate], v)
+                        propagateMinWeightSuffix(dp)
+                    }
                 }
             }
             minWeight = dp
@@ -692,13 +544,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 val v = minOf(coeff[t], rhs.toLong()).toInt()
                 if (v <= 0) return@forEach
                 work.visit(rhs + 1)
-                for (cur in 0..rhs) {
-                    val base = dp[cur]
-                    if (base == Long.MAX_VALUE) continue
-                    val target = minOf(rhs, cur + v)
-                    val cand = saturatedAdd(base, w)
-                    if (cand < next[target]) next[target] = cand
-                }
+                relaxChoice(dp, next, w, v)
             }
             next.copyInto(dp)
         }
@@ -706,20 +552,16 @@ internal class KnapsackCoverSeparator : CutSeparator {
         return dp
     }
 
-    // Folds one fresh-clique binary item `(weight, value)` into `dp` in O(rhs).
-    private fun updateMinWeightSingleton(dp: LongArray, weight: Long, value: Int, work: SeparationWork) {
-        val rhs = dp.size - 1
-        val v = minOf(value, rhs)
-        if (v <= 0) return
-        work.visit(rhs + 1)
+    // Descending order lets a singleton update in place without selecting the same item twice.
+    private fun relaxChoice(dp: LongArray, next: LongArray, weight: Long, value: Int) {
+        val rhs = dp.lastIndex
         for (cur in rhs downTo 0) {
             val base = dp[cur]
             if (base == Long.MAX_VALUE) continue
-            val target = minOf(rhs, cur + v)
-            val cand = saturatedAdd(base, weight)
-            if (cand < dp[target]) dp[target] = cand
+            val target = minOf(rhs, cur + value)
+            val candidate = saturatedAdd(base, weight)
+            if (candidate < next[target]) next[target] = candidate
         }
-        propagateMinWeightSuffix(dp)
     }
 
     // Folds one bounded general integer item `y_j ∈ {0..maxT}` with weight `w` and lifted coeff `alpha` into `dp` as a
@@ -732,13 +574,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
             val wt = mulExact(t.toLong(), w)
             val vt = minOf(mulExact(t.toLong(), alpha), rhs.toLong()).toInt()
             if (vt <= 0) continue
-            for (cur in 0..rhs) {
-                val base = dp[cur]
-                if (base == Long.MAX_VALUE) continue
-                val target = minOf(rhs, cur + vt)
-                val cand = saturatedAdd(base, wt)
-                if (cand < next[target]) next[target] = cand
-            }
+            relaxChoice(dp, next, wt, vt)
         }
         next.copyInto(dp)
         propagateMinWeightSuffix(dp)
@@ -766,15 +602,4 @@ private fun maxValueUnder(minWeight: LongArray, cap: Long): Long {
 private fun fractionality(value: Double): Double {
     val f = value - floor(value)
     return minOf(f, 1.0 - f)
-}
-
-private fun gcdLong(a: Long, b: Long): Long {
-    var x = abs(a)
-    var y = abs(b)
-    while (y != 0L) {
-        val r = x % y
-        x = y
-        y = r
-    }
-    return x
 }

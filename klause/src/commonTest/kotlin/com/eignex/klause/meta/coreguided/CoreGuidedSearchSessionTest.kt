@@ -253,25 +253,6 @@ class CoreGuidedSearchSessionTest {
     }
 
     @Test
-    fun `boolean core search with explicit integer row learning should rebuild cleanly to optimum`() {
-        val clauses = buildList {
-            for (i in 0 until 5) {
-                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 5, true))))
-            }
-        }
-        val problem = boolProblem(5, *clauses.toTypedArray()).bake()
-        val objective = LinearObjective(LongArray(5) { 1L })
-        val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true)
-        val search = CoreGuidedSearch(problem, objective, params)
-
-        val optimal = assertIs<MinimizeResult.Optimal>(
-            search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
-        )
-
-        assertEquals(3L, objective.evaluateLong(optimal.sample))
-    }
-
-    @Test
     fun `persistent core search with root probing enabled should handle incremental aux variables`() {
         val clauses = buildList {
             for (i in 0 until 6) {

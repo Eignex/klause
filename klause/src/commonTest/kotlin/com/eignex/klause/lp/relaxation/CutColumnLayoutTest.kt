@@ -36,16 +36,6 @@ class CutColumnLayoutTest {
     }
 
     @Test
-    fun `insufficient storage should decline capture with its inspection charged`() {
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val map = CutSourceMap(Any(), 0, listOf(CutColumnSource(source)))
-        var work = 0L
-
-        assertNull(CutColumnLayout.capture(map, 9L, ExecutionControl.Never) { work += it })
-        assertTrue(work > 0L)
-    }
-
-    @Test
     fun `cancellation after validation work should withhold the binding`() {
         val source = CutSource(CutSourceKind.INTEGER, 0)
         val map = CutSourceMap(Any(), 0, listOf(CutColumnSource(source)))

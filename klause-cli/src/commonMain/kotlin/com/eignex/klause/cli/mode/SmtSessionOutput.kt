@@ -1,6 +1,6 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.cli.output.ArithmeticOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.softVerdictCause
@@ -19,7 +19,7 @@ internal class SmtSessionOutput(
     private val comment: (String) -> Unit,
     private val objective: () -> BigFraction?,
     private val emitStatistics: Boolean = true,
-) : ArithmeticOutput {
+) : OutputProtocol {
     private var witnessed = false
     private var status = "unknown"
     private var reason: String? = null
@@ -49,10 +49,7 @@ internal class SmtSessionOutput(
         if (optimize) comment("objective=${smtObjective(objective)}")
         return true
     }
-    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        if (rendered != null) witnessed = true
-        optimization.quadratic(result, witnessed = rendered != null)
-    }
+    override fun onQuadraticResult(result: QuadraticOptimizationResult) = optimization.quadratic(result)
     override fun onLinearResult(result: LinearOptimizationResult) = optimization.linear(result)
     override fun onVerdictContext(context: VerdictContext) {
         reason = context.softVerdictCause()

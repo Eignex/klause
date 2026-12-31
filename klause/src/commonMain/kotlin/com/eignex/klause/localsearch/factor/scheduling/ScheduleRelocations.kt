@@ -10,7 +10,6 @@ import com.eignex.klause.factor.scheduling.SCHEDULE_RELOCATION_READ_CAP
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.factor.scheduling.internals.applyCumulativeFootprintMove
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink

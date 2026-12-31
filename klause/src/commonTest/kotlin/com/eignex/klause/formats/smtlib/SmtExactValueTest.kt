@@ -38,13 +38,6 @@ class SmtExactValueTest {
     }
 
     @Test
-    fun `an irrational objective value should render as its algebraic term`() {
-        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
-
-        assertEquals("(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", smtObjectiveText(root))
-    }
-
-    @Test
     fun `rational roots beyond the recognition allowance should keep their algebraic terms`() {
         val root = parseBigInt("1" + "0".repeat(400))
         val square = root * root

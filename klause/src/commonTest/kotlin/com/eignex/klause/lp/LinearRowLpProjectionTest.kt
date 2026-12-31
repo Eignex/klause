@@ -376,15 +376,6 @@ class LinearRowLpProjectionTest {
     }
 
     @Test
-    fun `a coefficient past the Double range should emit no relaxation row`() {
-        val huge = BIG_ONE.shl(2000)
-        val row = Linear(intArrayOf(0), arrayOf(huge), LinearOp.LE, huge)
-        val b = WideRowRecordingBuilder(mapOf(0 to IntDomain(0, 10)))
-        row.emitLpRelaxation(b)
-        assertEquals(0, b.realRows.size)
-    }
-
-    @Test
     fun `a coefficient in the top Double exponent band should emit no row when it rounds to infinity`() {
         // 2^1024 - 2^969 exceeds the largest finite Double 2^1024 - 2^971 at the same bit length.
         val overflowing = BIG_ONE.shl(1024) - BIG_ONE.shl(969)

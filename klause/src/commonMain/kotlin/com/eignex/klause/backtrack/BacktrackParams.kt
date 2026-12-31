@@ -15,7 +15,6 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
-import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
@@ -27,8 +26,6 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.forInvocation
-import com.eignex.klause.util.withLifetime
 
 /**
  * Per-call params for [BacktrackSolver].
@@ -373,14 +370,6 @@ data class BacktrackParams(
     override fun withLifetimeCancellation(cancellation: ExecutionControl): BacktrackParams =
         copy(cancellation = this.cancellation.withLifetime(cancellation))
 }
-
-// No hook of the caller reaches the search except clauses the condition implies.
-internal fun BacktrackParams.exchangesOnlyConditionedClauses(): Boolean = componentFactory == null &&
-    objectiveBoundSupplier == null && objectiveLowerBoundSupplier == null && sharedIncumbents == null &&
-    globalVarLowerSupplier == null && globalVarUpperSupplier == null && toleranceCheck == null &&
-    relaxation?.exchangesExternalState != true &&
-    (clauseExchange == null || clauseExchange is ConditionedClauseExchange) &&
-    improvedSolutionSink == null && pooledIncumbents == null
 
 internal fun BacktrackParams.requireClosableGap(problem: BakedProblem) {
     val source = problem.semantics.effective

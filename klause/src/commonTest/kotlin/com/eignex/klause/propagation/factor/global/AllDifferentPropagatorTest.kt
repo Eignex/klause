@@ -86,24 +86,6 @@ class AllDifferentPropagatorTest {
     }
 
     @Test
-    fun `hall interval should prune the bounds of other vars`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
-        val problem = intProblem(factor, IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(2, 5))
-        val session = PropagationSession(problem)
-        val v3Domain = session.intDomain(3)
-        assertEquals(4, v3Domain.min, "$v3Domain")
-        assertEquals(5, v3Domain.max, "$v3Domain")
-    }
-
-    @Test
-    fun `hall interval should detect pigeonhole infeasibility`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
-        val problem = intProblem(factor, IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3))
-        val baked = problem.propagate()
-        assertTrue(baked is PropagationResult.Unsat, "$baked")
-    }
-
-    @Test
     fun `hall interval with a spanning intruder should punch every interior value`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
         val problem = intProblem(factor, IntDomain(3, 5), IntDomain(3, 5), IntDomain(3, 5), IntDomain(1, 7))

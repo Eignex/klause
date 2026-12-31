@@ -209,11 +209,9 @@ but in floating point, and then lowered by an estimate of the rounding error and
 margin. That keeps a bound of 22.0000000001 from being rounded up to 23, the accident
 described in [chapter 8](08-numbers.md#what-rounding-does-to-a-solver).
 
-Infeasibility and learned explanations get similar care. When the float simplex declares a node
-infeasible, the node is closed only if the engine's weights refute it in floating point, and a
-clause is learned only when those weights support a citable explanation. Otherwise the node stays
-open and branches. Any point that is to become a solution is checked against the source model and
-its tolerance.
+Learned explanations get similar care. When a node is declared infeasible, the node is
+closed, but a clause is learned only if the engine's weights actually support it. Any
+point that is to become a solution is checked against the source model and its tolerance.
 
 If the engine cannot reach a conclusion, nothing is concluded at that node and the search
 branches further. If nothing is left to branch on, the answer is `UNKNOWN`. No exact step

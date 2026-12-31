@@ -17,9 +17,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "bool_xor" -> emitBoolXor(c)
 
-    "array_bool_or" -> emitArrayBoolOr(c)
+    "array_bool_or" -> emitArrayBoolReduction(c, isOr = true)
 
-    "array_bool_and" -> emitArrayBoolAnd(c)
+    "array_bool_and" -> emitArrayBoolReduction(c, isOr = false)
 
     "array_bool_xor" -> emitArrayBoolXor(c)
 
@@ -81,13 +81,13 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "float_ne_reif" -> emitFloatBinaryCmp(c, op = LinearOp.NE, strict = false, reified = true)
 
-    "float_lin_lt" -> emitFloatLinearStrict(c, reified = false)
+    "float_lin_lt" -> emitFloatLinear(c, reified = false, strict = true)
 
-    "float_lin_lt_reif" -> emitFloatLinearStrict(c, reified = true)
+    "float_lin_lt_reif" -> emitFloatLinear(c, reified = true, strict = true)
 
-    "float_min" -> emitFloatMinMax(c, max = false)
+    "float_min" -> emitRealMinMax(c, max = false)
 
-    "float_max" -> emitFloatMinMax(c, max = true)
+    "float_max" -> emitRealMinMax(c, max = true)
 
     "array_float_maximum", "fzn_array_float_maximum" -> emitRealArrayMinMax(c, max = true)
 
@@ -99,7 +99,7 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "float_abs" -> emitFloatAbs(c)
 
-    "array_float_element" -> emitArrayFloatElement(c)
+    "array_float_element" -> emitFloatSelection(c)
 
     "float_div" -> emitFloatDiv(c)
 
@@ -214,9 +214,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "array_var_bool_element" -> emitArrayBoolElement(c, varArray = true)
 
-    "at_least_int", "fzn_at_least_int" -> emitAtLeast(c)
+    "at_least_int", "fzn_at_least_int" -> emitCountComparison(c) { n, count -> n to count }
 
-    "at_most_int", "fzn_at_most_int" -> emitAtMost(c)
+    "at_most_int", "fzn_at_most_int" -> emitCountComparison(c) { n, _ -> 0L to n }
 
     "count_eq", "fzn_count_eq", "klause_count_eq" -> emitCountEq(c)
 
@@ -250,7 +250,7 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
     "minimum_int", "fzn_minimum_int",
     -> emitArrayMinMax(c, max = false)
 
-    "exactly_int", "fzn_exactly_int" -> emitExactly(c)
+    "exactly_int", "fzn_exactly_int" -> emitCountComparison(c) { n, _ -> n to n }
 
     "increasing_bool", "fzn_increasing_bool" -> emitMonotoneBool(c, MonotoneOp.INCREASING)
 
@@ -290,9 +290,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "set_lt_reif", "fzn_set_lt_reif" -> emitSetLex(c, strict = true, reified = true)
 
-    "array_set_element", "fzn_array_set_element" -> emitArraySetElement(c, varArray = false)
+    "array_set_element", "fzn_array_set_element" -> emitSetSelection(c, variableArray = false)
 
-    "array_var_set_element", "fzn_array_var_set_element" -> emitArraySetElement(c, varArray = true)
+    "array_var_set_element", "fzn_array_var_set_element" -> emitSetSelection(c, variableArray = true)
 
     "set_ne", "fzn_set_ne" -> emitSetNe(c, reified = false)
 

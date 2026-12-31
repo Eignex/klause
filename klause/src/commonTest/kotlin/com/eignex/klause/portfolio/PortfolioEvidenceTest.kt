@@ -25,6 +25,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -32,62 +33,63 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class PortfolioEvidenceTest {
+    private val pointZero = Sample(booleanArrayOf(), longArrayOf(0))
+    private val pointTwo = Sample(booleanArrayOf(), longArrayOf(2))
 
-    @Test
-    fun `unrestricted complete exhaustion should retain an optimum without a shared cutoff`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1), constant = 7)
-        val identity = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(0))
-        val worker = PortfolioWorker.ofMinimize("exhausted", 0) { _, _, _, _ ->
-            sequenceOf(MinimizeResult.BestFound(point, 7.0, TerminationReason.SearchExhausted))
-        }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation)).also {
-            it.controlsObjectiveCutoff = true
-        }
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-        val optimum = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(point, optimum.sample)
-        assertEquals(7.0, optimum.objective)
+    private fun intInvocation(
+        domain: IntDomain = IntDomain(0, 3),
+        objective: LinearObjective? = LinearObjective(intCoefficients = longArrayOf(1)),
+    ): Triple<ModelIdentity, PreparedSourcePlan, EngineInvocation> {
+        val source = Problem(0, 1, arrayOf(domain), emptyArray())
+        val plan = source.prepareExecutionPlan(objective)
+        val model = ModelIdentity.of(source, objective)
+        return Triple(model, plan, EngineInvocation(plan, model, objective))
     }
 
     @Test
-    fun `improvement-only exhaustion under the pooled cutoff should close the run as optimal`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1), constant = 7)
-        val identity = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(0))
+    fun `unrestricted cutoff exhaustion should close as optimal`() {
+        val (_, _, invocation) = intInvocation(
+            IntDomain(0, 0), LinearObjective(intCoefficients = longArrayOf(1), constant = 7),
+        )
+        val binding = SourceWorkerBinding(invocation, sharingInvocation = invocation)
+
+        val direct = PortfolioWorker.ofMinimize("exhausted", 0) { _, _, _, _ ->
+            sequenceOf(MinimizeResult.BestFound(pointZero, 7.0, TerminationReason.SearchExhausted))
+        }.bindSource(binding).also { it.controlsObjectiveCutoff = true }
+        val directOpt = assertIs<MinimizeResult.Optimal>(Portfolio.thompson(listOf(direct)).use { it.minimize() })
+        assertEquals(pointZero, directOpt.sample)
+        assertEquals(7.0, directOpt.objective)
+    }
+
+    @Test
+    fun `pooled cutoff exhaustion should close peer incumbent as optimal`() {
+        val (_, _, invocation) = intInvocation(
+            IntDomain(0, 0), LinearObjective(intCoefficients = longArrayOf(1), constant = 7),
+        )
+        val binding = SourceWorkerBinding(invocation, sharingInvocation = invocation)
         val finder = PortfolioWorker.ofMinimize("finder", 0) { _, _, _, _ ->
-            sequenceOf(MinimizeResult.BestFound(point, 7.0, TerminationReason.BudgetExhausted))
-        }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation))
+            sequenceOf(MinimizeResult.BestFound(pointZero, 7.0, TerminationReason.BudgetExhausted))
+        }.bindSource(binding)
         val prover = PortfolioWorker.ofMinimize("prover", 1) { bound, _, _, _ ->
-            val conditioned = bound().isFinite()
             sequenceOf(
                 MinimizeResult.Unknown(
-                    if (conditioned) TerminationReason.SearchExhausted else TerminationReason.BudgetExhausted,
+                    if (bound().isFinite()) TerminationReason.SearchExhausted else TerminationReason.BudgetExhausted,
                 ),
             )
-        }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation)).also {
+        }.bindSource(binding).also {
             it.controlsObjectiveCutoff = true
             it.improvementOnly = true
         }
-
-        val result = Portfolio.thompson(listOf(finder, prover)).use { it.minimize() }
-
-        val optimum = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(point, optimum.sample)
-        assertEquals(7.0, optimum.objective)
+        val pooledOpt = assertIs<MinimizeResult.Optimal>(Portfolio.thompson(listOf(finder, prover)).use {
+            it.minimize()
+        })
+        assertEquals(pointZero, pooledOpt.sample)
+        assertEquals(7.0, pooledOpt.objective)
     }
 
     @Test
     fun `unrestricted exhaustion should retain refutation only for a complete bound worker`() {
-        val source = intProblem(
-            Linear(coeffs = intArrayOf(1), vars = intArrayOf(0), op = LinearOp.EQ, bound = 1),
-            IntDomain(0, 0),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1), IntDomain(0, 0))
         val objective = LinearObjective()
         val identity = ModelIdentity.of(source, objective)
         val invocation = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
@@ -95,116 +97,102 @@ class PortfolioEvidenceTest {
             val worker = PortfolioWorker.ofMinimize("exhausted", 0) { bound, _, _, _ ->
                 assertEquals(Double.POSITIVE_INFINITY, bound())
                 sequenceOf(MinimizeResult.Unknown(TerminationReason.SearchExhausted))
-            }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation, provesResults = proofs)).also {
-                it.controlsObjectiveCutoff = controlled
-            }
-
+            }.bindSource(SourceWorkerBinding(invocation, sharingInvocation = invocation, provesResults = proofs))
+                .also { it.controlsObjectiveCutoff = controlled }
             val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-            if (proofs && controlled) {
-                assertIs<MinimizeResult.Infeasible>(result)
-            } else {
-                assertIs<MinimizeResult.Unknown>(result)
-            }
+            if (proofs && controlled) assertIs<MinimizeResult.Infeasible>(result)
+            else assertIs<MinimizeResult.Unknown>(result)
         }
     }
 
     @Test
-    fun `portfolio admission should consume a restricted native witness publication`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
+    fun `portfolio admission should accept restricted native witnesses`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = source.prepareExecutionPlan(objective)
-        val model = ModelIdentity.of(source, objective)
-        val containing = EngineInvocation(plan, model, objective)
-        val producer = EngineInvocation(plan, model, objective, Assumptions(ints = mapOf(0 to 2L)))
-        val point = Sample(booleanArrayOf(), longArrayOf(2))
-        point.witnessCertificate = EvidenceCertificate.published(
-            CompletedEnginePublication.Witness(producer, point, 2.0),
-        )
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Sat(point) }
-            .bindSource(SourceWorkerBinding(producer))
+        val (model, plan, containing) = intInvocation(objective = objective)
+        val restricted = EngineInvocation(plan, model, objective, Assumptions(ints = mapOf(0 to 2L)))
+        val validPoint = Sample(booleanArrayOf(), longArrayOf(2)).also {
+            it.witnessCertificate =
+                EvidenceCertificate.published(CompletedEnginePublication.Witness(restricted, it, 2.0))
+        }
         val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(containing)
-
-        val checked = verifier.witness(worker, point, 2.0)
-
-        assertIs<Verification.Accepted<*, *>>(checked)
+        assertIs<Verification.Accepted<*, *>>(
+            verifier.witness(
+                PortfolioWorker.ofSolve("r", 0) { _, _ -> SolveResult.Sat(validPoint) }
+                    .bindSource(SourceWorkerBinding(restricted)),
+                validPoint, 2.0,
+            ),
+        )
     }
 
     @Test
-    fun `portfolio admission should reject a foreign native prepared plan`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val model = ModelIdentity.of(source)
-        val containing = EngineInvocation(source.prepareExecutionPlan(), model)
-        val producer = EngineInvocation(source.prepareExecutionPlan(), model)
-        val point = Sample(booleanArrayOf(), longArrayOf(2))
-        point.witnessCertificate = EvidenceCertificate.published(
-            CompletedEnginePublication.Witness(producer, point, null),
-        )
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Sat(point) }
-            .bindSource(SourceWorkerBinding(producer))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(containing)
-
-        val checked = verifier.witness(worker, point, null)
-
-        assertIs<Verification.Rejected>(checked)
-    }
-
-    @Test
-    fun `portfolio admission should reject a substituted native publication value`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
+    fun `portfolio admission should reject foreign native prepared plans`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val model = ModelIdentity.of(source, objective)
-        val binding = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(2))
-        point.witnessCertificate = EvidenceCertificate.published(
-            CompletedEnginePublication.Witness(binding, point, 2.0),
+        val (model, _, containing) = intInvocation(objective = objective)
+        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(containing)
+        val foreignPlan = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).prepareExecutionPlan(objective)
+        val foreignInv = EngineInvocation(foreignPlan, model, objective)
+        val foreignPoint = Sample(booleanArrayOf(), longArrayOf(2)).also {
+            it.witnessCertificate =
+                EvidenceCertificate.published(CompletedEnginePublication.Witness(foreignInv, it, null))
+        }
+        assertIs<Verification.Rejected>(
+            verifier.witness(
+                PortfolioWorker.ofSolve("f", 0) { _, _ -> SolveResult.Sat(foreignPoint) }
+                    .bindSource(SourceWorkerBinding(foreignInv)),
+                foreignPoint, null,
+            ),
         )
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Sat(point) }
-            .bindSource(SourceWorkerBinding(binding))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(binding)
-
-        val checked = verifier.witness(worker, point, 3.0)
-
-        assertIs<Verification.Rejected>(checked)
     }
 
     @Test
-    fun `a mismatched model witness should be quarantined without proving infeasibility`() {
+    fun `portfolio admission should reject substituted native publication values`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(1))
+        val (model, _, containing) = intInvocation(objective = objective)
+        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(containing)
+        val subPoint = Sample(booleanArrayOf(), longArrayOf(2)).also {
+            it.witnessCertificate =
+                EvidenceCertificate.published(CompletedEnginePublication.Witness(containing, it, 2.0))
+        }
+        assertIs<Verification.Rejected>(
+            verifier.witness(
+                PortfolioWorker.ofSolve("s", 0) { _, _ -> SolveResult.Sat(subPoint) }
+                    .bindSource(SourceWorkerBinding(containing)),
+                subPoint, 3.0,
+            ),
+        )
+    }
+
+    @Test
+    fun `mismatched model witnesses should fault the producer without publishing`() {
         val model = ModelIdentity.of(Any())
-        val worker = PortfolioWorker.ofSolve("foreign", 0) { _, _ ->
+        val foreign = PortfolioWorker.ofSolve("foreign", 0) { _, _ ->
             SolveResult.Sat(Sample(booleanArrayOf(true), LongArray(0)))
         }.bindEvidence(ModelIdentity.of(Any()))
         val faults = mutableListOf<ArmFault>()
-        val portfolio = Portfolio.thompson(listOf(worker), onFault = faults::add)
-        portfolio.evidenceVerification = PortfolioEvidence(model, CandidateVerifier.trusting())
-
-        val result = portfolio.use { it.solve() }
-
-        assertIs<SolveResult.Unknown>(result)
+        val p1 = Portfolio.thompson(listOf(foreign), onFault = faults::add).also {
+            it.evidenceVerification = PortfolioEvidence(model, CandidateVerifier.trusting())
+        }
+        assertIs<SolveResult.Unknown>(p1.use { it.solve() })
         assertEquals("foreign", faults.single().workerLabel)
     }
 
     @Test
-    fun `indeterminate candidates should not become incumbents or justify exhaustion`() {
+    fun `indeterminate candidates should not publish proofs or incumbents`() {
         val model = ModelIdentity.of(Any())
         val sample = Sample(booleanArrayOf(true), LongArray(0))
-        val worker = PortfolioWorker.ofMinimize("undecided", 0) { _, _, _, _ ->
+        val undecided = PortfolioWorker.ofMinimize("undecided", 0) { _, _, _, _ ->
             sequenceOf(MinimizeResult.Optimal(sample, 1.0))
         }.bindEvidence(model)
-        val portfolio = Portfolio.thompson(listOf(worker))
-        portfolio.evidenceVerification = PortfolioEvidence(model) {
-            Verification.Indeterminate("verification interrupted")
+        val p2 = Portfolio.thompson(listOf(undecided)).also {
+            it.evidenceVerification = PortfolioEvidence(model) { Verification.Indeterminate("interrupted") }
         }
         var publications = 0
-
-        val result = portfolio.use { it.minimize(onImprovement = { publications++ }) }
-
-        assertIs<MinimizeResult.Unknown>(result)
+        assertIs<MinimizeResult.Unknown>(p2.use { it.minimize(onImprovement = { publications++ }) })
         assertEquals(0, publications)
     }
 
     @Test
-    fun `withheld terminal certificates should retain witnesses without publishing proofs`() {
+    fun `withheld certificates should retain witnesses without publishing proofs`() {
         val model = ModelIdentity.of(Any())
         val sample = Sample(booleanArrayOf(true), LongArray(0))
         val claims = listOf(
@@ -212,70 +200,47 @@ class PortfolioEvidenceTest {
             MinimizeResult.Unbounded(sample, 1.0, listOf(BigFraction.MINUS_ONE)),
             MinimizeResult.BestFound(sample, 1.0, TerminationReason.SearchExhausted),
         )
-
         for (claim in claims) {
             val worker = PortfolioWorker.ofMinimize("withheld", 0) { _, _, _, _ -> sequenceOf(claim) }
                 .bindEvidence(model, provesResults = false)
-            val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-            assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
+            assertEquals(1.0, assertIs<MinimizeResult.BestFound>(Portfolio.thompson(listOf(worker)).use {
+                it.minimize()
+            }).objective)
         }
     }
 
     @Test
-    fun `model binding without a runtime invocation should not prove infeasibility`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val model = ModelIdentity.of(source)
-        val worker = PortfolioWorker.ofSolve("unbound", 0) { _, _ -> SolveResult.Unsat() }.bindEvidence(model)
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.solve() }
-
-        assertIs<SolveResult.Unknown>(result)
+    fun `model only bindings should withhold unsat proofs`() {
+        val model = ModelIdentity.of(Any())
+        val unboundUnsat = PortfolioWorker.ofSolve("unbound", 0) { _, _ -> SolveResult.Unsat() }.bindEvidence(model)
+        assertIs<SolveResult.Unknown>(Portfolio.thompson(listOf(unboundUnsat)).use { it.solve() })
     }
 
     @Test
-    fun `model binding without a runtime invocation should retain only an optimization witness`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val model = ModelIdentity.of(source, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(2))
-        val worker = PortfolioWorker.ofMinimize("unbound", 0) { _, _, _, _ ->
-            sequenceOf(MinimizeResult.Optimal(point, 2.0))
+    fun `model only bindings should retain witnesses without closing optimal`() {
+        val model = ModelIdentity.of(Any())
+        val unboundOpt = PortfolioWorker.ofMinimize("unbound", 0) { _, _, _, _ ->
+            sequenceOf(MinimizeResult.Optimal(pointTwo, 2.0))
         }.bindEvidence(model)
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-        assertEquals(point, assertIs<MinimizeResult.BestFound>(result).sample)
+        assertEquals(pointTwo, assertIs<MinimizeResult.BestFound>(Portfolio.thompson(listOf(unboundOpt)).use {
+            it.minimize()
+        }).sample)
     }
 
     @Test
     fun `exact objective ordering should preserve improvements hidden by floating projection`() {
         for (real in listOf(false, true)) {
-            val objective = if (real) {
-                LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
-            } else {
-                LinearObjective(constant = 1L shl 62, intCoefficients = longArrayOf(-1))
-            }
-            val first = if (real) {
-                Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), listOf(BigFraction.ONE))
-            } else {
-                Sample(booleanArrayOf(), longArrayOf(1))
-            }
+            val objective = if (real) LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
+            else LinearObjective(constant = 1L shl 62, intCoefficients = longArrayOf(-1))
+            val first = if (real) Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), listOf(BigFraction.ONE))
+            else Sample(booleanArrayOf(), longArrayOf(1))
             val optimum = if (real) {
-                Sample(
-                    booleanArrayOf(),
-                    longArrayOf(),
-                    doubleArrayOf(2.0),
-                    listOf(BigFraction.ofLong(2)),
-                )
+                Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0), listOf(BigFraction.ofLong(2)))
             } else {
                 Sample(booleanArrayOf(), longArrayOf(2))
             }
-            val source = if (real) {
-                realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
-            } else {
-                Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyArray())
-            }
+            val source = if (real) realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
+            else Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyArray())
             val identity = ModelIdentity.of(source, objective)
             val binding = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
             val complete = PortfolioWorker.ofMinimize("bt/exact", 0) { _, _, _, _ ->
@@ -288,115 +253,100 @@ class PortfolioEvidenceTest {
                     MinimizeResult.Optimal(optimum, objective.evaluateExact(optimum).toDouble()),
                 )
             }.bindSource(SourceWorkerBinding(binding))
-            val portfolio = Portfolio.thompson(listOf(complete))
-            portfolio.exactLinearObjective = objective
-            portfolio.evidenceVerification = PortfolioEvidence(identity, CandidateVerifier.trusting())
-                .bindInvocation(binding)
-
-            val result = portfolio.use { it.minimize() }
-
+            val portfolio = Portfolio.thompson(listOf(complete)).also {
+                it.exactLinearObjective = objective
+                it.evidenceVerification =
+                    PortfolioEvidence(identity, CandidateVerifier.trusting()).bindInvocation(binding)
+            }
             assertEquals(
                 objective.evaluateExact(optimum),
-                objective.evaluateExact(assertIs<MinimizeResult.Optimal>(result).sample),
+                objective.evaluateExact(assertIs<MinimizeResult.Optimal>(portfolio.use { it.minimize() }).sample),
             )
         }
     }
 
     @Test
-    fun `a foreign completion scope should be quarantined before engine admission`() {
+    fun `source scope verification should reject foreign revisions`() {
         val model = ModelIdentity.of(Any())
         val scope = SourceScope(SourceRevision("original", "exact-affine"))
         val worker = PortfolioWorker.ofSolve("complete", 0) { _, _ -> SolveResult.Unsat() }
             .bindSource(SourceWorkerBinding(model, scope = scope))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindSourceScope(scope)
         val foreign = scope.copy(revision = scope.revision.copy(identity = "foreign"))
-
-        val checked = verifier.proof(
-            worker,
-            EvidenceKind.Infeasible,
-            CompletedEngineResult.Solve(foreign, SolveResult.Unsat()),
+        assertIs<Verification.Rejected>(
+            PortfolioEvidence(model, CandidateVerifier.trusting()).bindSourceScope(scope)
+                .proof(worker, EvidenceKind.Infeasible, CompletedEngineResult.Solve(foreign, SolveResult.Unsat())),
         )
-
-        assertIs<Verification.Rejected>(checked)
     }
 
     @Test
-    fun `an invalid completed optimum witness should not gain admission from its label`() {
+    fun `source scope verification should reject refuted bound proofs`() {
         val model = ModelIdentity.of(Any())
         val scope = SourceScope(SourceRevision("original", "exact-affine"))
         val worker = PortfolioWorker.ofSolve("complete", 0) { _, _ -> SolveResult.Unsat() }
             .bindSource(SourceWorkerBinding(model, scope = scope))
-        val verifier = PortfolioEvidence(model) { Verification.Rejected("original source refutes this point") }
-        verifier.bindSourceScope(scope)
-        val result = MinimizeResult.Optimal(Sample(booleanArrayOf(), longArrayOf()), 0.0)
-
-        val checked = verifier.proof(worker, EvidenceKind.Bound, CompletedEngineResult.Minimize(scope, result))
-
-        assertIs<Verification.Rejected>(checked)
+        assertIs<Verification.Rejected>(
+            PortfolioEvidence(model) { Verification.Rejected("refuted") }.bindSourceScope(scope).proof(
+                worker, EvidenceKind.Bound,
+                CompletedEngineResult.Minimize(
+                    scope,
+                    MinimizeResult.Optimal(Sample(booleanArrayOf(), longArrayOf()), 0.0),
+                ),
+            ),
+        )
     }
 
     @Test
-    fun `a scoped witness should satisfy Boolean integer and exact real conditions`() {
+    fun `conditional source scope should accept matching witnesses`() {
         val model = ModelIdentity.of(Any())
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val condition = SourceCondition(
-            mapOf(0 to true),
-            mapOf(integer to BigFraction.ONE, real to BigFraction.ONE),
-            mapOf(integer to BigFraction.ONE, real to BigFraction.ONE),
+        val condScope = SourceScope(
+            SourceRevision("original", "exact-affine"),
+            SourceCondition(
+                mapOf(0 to true),
+                mapOf(integer to BigFraction.ONE, real to BigFraction.ONE),
+                mapOf(integer to BigFraction.ONE, real to BigFraction.ONE),
+            ),
         )
-        val scope = SourceScope(SourceRevision("original", "exact-affine"), condition)
-        val point = Sample(booleanArrayOf(true), longArrayOf(1), doubleArrayOf(1.0), listOf(BigFraction.ONE))
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Sat(point) }.bindEvidence(model)
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindSourceScope(scope)
-
-        val checked = verifier.witness(worker, point, null)
-
-        assertIs<Verification.Accepted<*, *>>(checked)
+        val pt = Sample(booleanArrayOf(true), longArrayOf(1), doubleArrayOf(1.0), listOf(BigFraction.ONE))
+        assertIs<Verification.Accepted<*, *>>(
+            PortfolioEvidence(model, CandidateVerifier.trusting()).bindSourceScope(condScope)
+                .witness(PortfolioWorker.ofSolve("f", 0) { _, _ -> SolveResult.Sat(pt) }.bindEvidence(model), pt, null),
+        )
     }
 
     @Test
-    fun `a completed runtime optimum should need no invented source revision`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(1, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = source.prepareExecutionPlan(objective)
-        val model = ModelIdentity.of(source, objective)
-        val binding = EngineInvocation(plan, model, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(1))
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Sat(point) }
+    fun `runtime invocation verification should accept matching bound proofs`() {
+        val intObj = LinearObjective(intCoefficients = longArrayOf(1))
+        val (intModel, _, binding) = intInvocation(IntDomain(1, 3), intObj)
+        val p1 = Sample(booleanArrayOf(), longArrayOf(1))
+        val runtimeWorker = PortfolioWorker.ofSolve("f", 0) { _, _ -> SolveResult.Sat(p1) }
             .bindSource(SourceWorkerBinding(binding))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(binding)
-
-        val checked = verifier.proof(
-            worker,
-            EvidenceKind.Bound,
-            CompletedEngineResult.Minimize(binding, MinimizeResult.Optimal(point, 1.0)),
+        val rtVerifier = PortfolioEvidence(intModel, CandidateVerifier.trusting()).bindInvocation(binding)
+        assertIs<Verification.Accepted<*, *>>(
+            rtVerifier.proof(
+                runtimeWorker,
+                EvidenceKind.Bound,
+                CompletedEngineResult.Minimize(binding, MinimizeResult.Optimal(p1, 1.0)),
+            ),
         )
-
-        assertIs<Verification.Accepted<*, *>>(checked)
     }
 
     @Test
-    fun `a runtime completion should not cross an execution assumption boundary`() {
-        val source = Problem(1, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
-        val model = ModelIdentity.of(source)
-        val binding = EngineInvocation(plan, model)
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Unsat() }
+    fun `runtime invocation verification should reject conditional infeasibility proofs`() {
+        val intObj = LinearObjective(intCoefficients = longArrayOf(1))
+        val (intModel, intPlan, binding) = intInvocation(IntDomain(1, 3), intObj)
+        val p1 = Sample(booleanArrayOf(), longArrayOf(1))
+        val runtimeWorker = PortfolioWorker.ofSolve("f", 0) { _, _ -> SolveResult.Sat(p1) }
             .bindSource(SourceWorkerBinding(binding))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(binding)
-        val conditional = EngineInvocation(
-            plan,
-            model,
-            executionAssumptions = Assumptions(bools = mapOf(0 to true)),
+        val rtVerifier = PortfolioEvidence(intModel, CandidateVerifier.trusting()).bindInvocation(binding)
+        val conditional = EngineInvocation(intPlan, intModel, intObj, Assumptions(ints = mapOf(0 to 2L)))
+        assertIs<Verification.Rejected>(
+            rtVerifier.proof(
+                runtimeWorker,
+                EvidenceKind.Infeasible,
+                CompletedEngineResult.Solve(conditional, SolveResult.Unsat()),
+            ),
         )
-
-        val checked = verifier.proof(
-            worker,
-            EvidenceKind.Infeasible,
-            CompletedEngineResult.Solve(conditional, SolveResult.Unsat()),
-        )
-
-        assertIs<Verification.Rejected>(checked)
     }
 }

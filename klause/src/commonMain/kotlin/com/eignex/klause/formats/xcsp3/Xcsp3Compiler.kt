@@ -89,7 +89,7 @@ internal data class ElementSelectionKey(
     val idx: Int,
     val arrIsVars: Boolean,
     val indexOffset: Int,
-    val arr: List<Long>,
+    val arr: List<Int>,
 )
 
 internal class ArrayShape(val dims: IntArray, val startIndex: Int)
@@ -472,13 +472,11 @@ internal object Compiler {
         }
 
         // A constant relation posts a contradiction clause when false and nothing when true.
-        internal fun postRel(r: RelParts) {
-            val constant = r.constantOutcome()
-            if (constant == false) postFalse()
-            if (constant != null) return
-            when (val rel = r.rel) {
-                is LinRelation.LongRel -> factors.add(Linear(rel.coeffs, rel.vars, r.op, rel.bound))
-                is LinRelation.WideRel -> factors.add(Linear(rel.vars, rel.coeffs, r.op, rel.bound))
+        internal fun postRel(row: LinRelation) {
+            when (row.constantOutcome()) {
+                false -> postFalse()
+                null -> factors.add(row.factor())
+                true -> Unit
             }
         }
 
@@ -487,8 +485,6 @@ internal object Compiler {
             set(value) {
                 problemBuilder.trueLitCache = value
             }
-
-        internal class RelParts(val rel: LinRelation, val op: LinearOp)
 
         fun objective(e: XmlElement) {
             require(e.tag == "minimize" || e.tag == "maximize") { "objective kind '${e.tag}'" }
@@ -1014,7 +1010,7 @@ internal object Compiler {
         }
 
         internal fun domainMin(vars: IntArray) = vars.minOf { domains[it].min }
-        internal fun domainSpan(vars: IntArray) = vars.maxOf { domains[it].max } - domainMin(vars) + 1
+        internal fun domainMax(vars: IntArray) = vars.maxOf { domains[it].max }
 
         internal fun condition(text: String): Pair<LinearOp, Long> {
             val (opTok, rhs) = splitCondition(text)

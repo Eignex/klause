@@ -132,14 +132,6 @@ class PlannedSearchTest {
     }
 
     @Test
-    fun `hybrid root conflict should be reported through the shared component session`() {
-        val model = openMiddleColumn(upper = -1)
-        val planned = model.componentPlan().search(model, mapOf(0 to IntDomain(0, 3), 2 to IntDomain(0, 3)))
-
-        assertIs<ComponentResult.Conflict>(planned.session.initialize())
-    }
-
-    @Test
     fun `root difference equality should pin a finite peer and its model value before branching`() {
         val model = differenceHybridFixture()
         val planned = model.componentPlan().search(model, differenceHybridDomains())

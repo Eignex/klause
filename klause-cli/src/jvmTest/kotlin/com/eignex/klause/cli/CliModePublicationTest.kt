@@ -12,7 +12,7 @@ import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.stats.RunClock
@@ -100,7 +100,7 @@ class CliModePublicationTest {
         val session = SmtLibMode.newSession()
         val expected = IOException("closed linear consumer")
         var terminal = false
-        val failed = object : ForwardingOutput(session.output(context)) {
+        val failed = object : OutputProtocol by session.output(context) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(terminal)
                 throw expected
@@ -219,7 +219,7 @@ class CliModePublicationTest {
         val protocol = SmtLibOutput()
         val values = mutableListOf<BigFraction>()
         var returned = false
-        val output = object : ForwardingOutput(protocol) {
+        val output = object : OutputProtocol by protocol {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(returned)
                 values += assertIs<SourceValue.Rational>(objective).value

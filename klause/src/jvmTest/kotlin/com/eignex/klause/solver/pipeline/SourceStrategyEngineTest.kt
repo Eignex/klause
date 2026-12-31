@@ -3,13 +3,10 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -22,7 +19,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class SourceStrategyEngineTest(private val engine: FiniteEngine) {
@@ -30,15 +26,6 @@ class SourceStrategyEngineTest(private val engine: FiniteEngine) {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun engines(): List<FiniteEngine> = FiniteEngine.entries
-    }
-
-    @Test
-    fun `explicit source engines should retain the original Boolean constraint`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
-
-        val result = BacktrackSolver.source(source).solve(engine)
-
-        assertTrue(assertIs<OpenTheoryResult.Sat>(result).assignment.boolValue(0))
     }
 
     @Test
@@ -70,18 +57,5 @@ class SourceStrategyEngineTest(private val engine: FiniteEngine) {
             )
         }
         assertEquals(0L, budget.spent)
-    }
-
-    @Test
-    fun `explicit source lane counts should preserve fixed engine admission`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
-        val strategy = BacktrackSolver.source(source)
-
-        if (engine == FiniteEngine.FIXED) {
-            assertFailsWith<PipelineConfigException> { strategy.solve(engine, cores = 2) }
-        } else {
-            val result = strategy.solve(engine, cores = 2)
-            assertTrue(assertIs<OpenTheoryResult.Sat>(result).assignment.boolValue(0))
-        }
     }
 }

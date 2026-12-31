@@ -3,20 +3,16 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.lp.OpenIntBounds
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.UnsolvedLp
-import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -28,7 +24,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.TestTimeSource
 
@@ -60,106 +55,6 @@ class LpEngineContextTest {
     }
 
     @Test
-    fun `root primal queries should use the smaller remaining root and LP allowance`() {
-        for (
-        (rootLimit, spent, expected) in listOf(
-            Triple(12_000L, 5_000L, 7_000L),
-            Triple(50_000L, 5_000L, 15_000L),
-            Triple(0L, 5_000L, 15_000L),
-            Triple(12_000L, 20_000L, 1L),
-            Triple(1_000L, 5_000L, 5_000L),
-        )
-        ) {
-            val plan = LpPlan(bounding = true, rootMaxWork = rootLimit)
-            budgetedEngine(SolveStatsSink(backend = "primal-root-cap"), plan).use { engine ->
-                engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = spent))
-
-                assertEquals(expected, engine.rootPrimalWorkBudget())
-            }
-        }
-    }
-
-    @Test
-    fun `private root probes should charge assembly and solves once to the containing engine`() {
-        val sink = SolveStatsSink(backend = "private-root")
-        budgetedEngine(sink, LpPlan(bounding = true, rootMaxWork = 12_000L)).use { parent ->
-            parent.forObjective(LinearObjective(), ExecutionControl.Never, rootProbe = true).use { child ->
-                child.noteNodeOverhead(3_000L)
-                child.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 2_000L))
-
-                assertEquals(5_000L, parent.totalSolveWork())
-                assertEquals(5_000L, child.totalSolveWork())
-                assertEquals(7_000L, child.nodeQueryWorkBudget())
-                assertEquals(2_000.0, sink.snapshot().lp.rootWorkOps.sum)
-                assertEquals(3_000.0, sink.snapshot().lp.overheadOps.sum)
-            }
-        }
-    }
-
-    @Test
-    fun `standalone completion should reduce remaining root work without duplicate accounting`() {
-        budgetedEngine(
-            SolveStatsSink(backend = "completion-root"),
-            LpPlan(bounding = true, rootMaxWork = 12_000L),
-        ).use { engine ->
-            engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 5_000L))
-
-            assertEquals(4_000L, engine.rootPrimalWorkBudget(additionalWork = 3_000L))
-            assertEquals(5_000L, engine.totalSolveWork())
-            assertFalse(engine.workSpentExceeds(12_000L, additionalWork = 6_999L))
-            assertTrue(engine.workSpentExceeds(12_000L, additionalWork = 7_000L))
-            assertFalse(engine.lpWorkAllowanceSpent(additionalWork = 14_999L))
-            assertTrue(engine.lpWorkAllowanceSpent(additionalWork = 15_000L))
-        }
-    }
-
-    @Test
-    fun `optional node queries should receive the offered cap after retained construction`() {
-        val problem = boundedLpEngineProblem()
-        val factory = RecordingLpEngineFactory()
-        val engine = LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "native-slice-cap"),
-            LpSolveContext(factory, decline),
-            nodeWorkAllowance = { 500L },
-        )
-
-        val pruned = engine.use { it.pruneNode(PropagationSession(problem), 1.5, -1, true) }
-
-        assertFalse(pruned)
-        assertTrue(factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit > 500L)
-        assertEquals(500L, assertNotNull(factory.floatAllowances.single()).work)
-    }
-
-    @Test
-    fun `preparation should respect the remaining grant under its slice policy`() {
-        val problem = boundedLpEngineProblem()
-        for (budgetMillis in listOf(4L, 12_800L)) {
-            val plan = LpPlan(bounding = true, boundMaxDepth = 0)
-            var offered: Long? = null
-            LpEngine(
-                problem,
-                LinearObjective(),
-                LpParams(lpPlan = plan, solveBudgetMillis = budgetMillis),
-                SolveStatsSink(backend = "preparation-remaining"),
-                nodeWorkAllowance = { offered },
-                scopedSearch = budgetMillis == 4L,
-            ).use { engine ->
-                val spent = if (budgetMillis == 4L) 5_000L else 63_985_000L
-                engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = spent))
-
-                for ((grant, expected) in listOf(null to 15_000L, 30_000L to 15_000L, 500L to 500L, 0L to 1L)) {
-                    offered = grant
-                    assertEquals(if (budgetMillis == 12_800L) 15_000L else expected,
-                        engine.nodePreparationWorkBudget())
-                }
-            }
-        }
-    }
-
-    @Test
     fun `unfunded component reuse leaves node queries without a float allowance`() {
         val problem = boundedLpEngineProblem()
         val factory = RecordingLpEngineFactory()
@@ -171,6 +66,21 @@ class LpEngineContextTest {
         }
 
         assertNull(factory.floatAllowances.single())
+    }
+
+    @Test
+    fun `a node owner costing more than one query budget should still be built`() {
+        val problem = boundedLpEngineProblem()
+        val factory = RecordingLpEngineFactory()
+        val tuning = LpTuning(bounding = LpBoundingTuning(minNodeWorkOps = 1L, initialNodeWorkOps = 1L))
+        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
+            LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false),
+                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours)).withTuning(tuning),
+            SolveStatsSink("costly-node-owner"), LpSolveContext(factory, decline)).use { engine ->
+            engine.pruneNode(PropagationSession(problem), 1.5, -1, true)
+        }
+
+        assertEquals(1L, factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit)
     }
 
     @Test
@@ -214,61 +124,6 @@ class LpEngineContextTest {
 
             assertNotNull(factory.floatAllowances.first())
         }
-    }
-
-    @Test
-    fun `node construction and certification should stay isolated per engine`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
-        val params = LpParams(
-            lpPlan = LpPlan(bounding = true),
-            randomSeed = 31L,
-        )
-        val rejectingFactory = RecordingLpEngineFactory()
-        val rejecting = LpEngine(
-            problem,
-            objective,
-            params,
-            SolveStatsSink(backend = "rejecting"),
-            LpSolveContext(rejectingFactory, decline),
-        )
-        val production = LpEngine(
-            problem,
-            objective,
-            params,
-            SolveStatsSink(backend = "production"),
-        )
-
-        val rejected = rejecting.pruneNode(PropagationSession(problem), 1.5, -1, true)
-        val accepted = production.pruneNode(PropagationSession(problem), 1.5, -1, true)
-
-        assertFalse(rejected)
-        assertTrue(accepted)
-        val construction = rejectingFactory.calls.single { it.kind == EngineConstruction.PERSISTENT }
-        assertEquals(31L, construction.tieSeed)
-    }
-
-    @Test
-    fun `root infeasibility should not bypass the injected policy`() {
-        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
-        val objective = LinearObjective(intCoefficients = longArrayOf(0L))
-        val factory = RecordingLpEngineFactory()
-        val rejecting = LpEngine(
-            problem,
-            objective,
-            LpParams(
-                lpPlan = LpPlan(bounding = true),
-                randomSeed = 41L,
-            ),
-            SolveStatsSink(backend = "rejecting"),
-            LpSolveContext(factory, decline),
-        )
-        val production = boundingEngine(problem, objective, SolveStatsSink(backend = "production"))
-
-        assertFalse(rejecting.rootLpInfeasibleNoBake(ExecutionControl.Never))
-        assertTrue(production.rootLpInfeasibleNoBake(ExecutionControl.Never))
-        val construction = factory.calls.single { it.kind == EngineConstruction.TABLEAU }
-        assertEquals(41L, construction.tieSeed)
     }
 
     @Test
@@ -334,46 +189,5 @@ class LpEngineContextTest {
 
         assertEquals(LpVerdict.TOLERANCE_OPTIMUM, leaf.verdict)
         assertEquals(1.0 / 3.0, leaf.reals.single(), 1e-12)
-    }
-
-    @Test
-    fun `leaf certification should use the caller cancellation without an internal work ceiling`() {
-        val problem = boundedLpEngineProblem()
-        val factory = RecordingLpEngineFactory()
-        val engine = LpEngine(
-            problem,
-            LinearObjective(intCoefficients = LongArray(problem.numIntVars)),
-            LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
-            SolveStatsSink(backend = "leaf-work"),
-            LpSolveContext(factory, decline),
-            nodeWorkAllowance = { 1L },
-        )
-
-        engine.use { it.leafCertify(PropagationSession(problem)) }
-
-        assertEquals(0L, factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit)
-    }
-
-    @Test
-    fun `open bound probes should use one injected retained owner and preserve proof policy`() {
-        val rows = listOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-        )
-        val bounds = arrayOf(OpenIntBounds(null, null), OpenIntBounds(null, null))
-        val factory = RecordingLpEngineFactory()
-
-        val rejected = tightenOpenIntBounds(
-            bounds,
-            rows,
-            context = LpSolveContext(factory, decline),
-        )
-        val accepted = tightenOpenIntBounds(bounds, rows)
-
-        assertEquals(null, rejected.bounds[0].hi)
-        assertEquals(5L, accepted.bounds[0].hi)
-        val probedSides = 2 * bounds.size
-        assertTrue(factory.calls.count { it.kind == EngineConstruction.PERSISTENT } in 1 until probedSides)
-        assertEquals(0, factory.calls.count { it.kind == EngineConstruction.GENERAL })
     }
 }

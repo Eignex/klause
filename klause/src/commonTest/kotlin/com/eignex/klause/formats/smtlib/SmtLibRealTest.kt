@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.exactRational
 import com.eignex.util.numbers.BIG_ONE
@@ -12,16 +11,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SmtLibRealTest {
-    @Test
-    fun `identical folded real comparisons should share one predicate literal`() {
-        val source = admitPredicates("(= a (<= x 1.0))", "(= b (<= (+ x 0.0) 1.0))")
-
-        val predicates = source.model.factors.filterIsInstance<Linear>()
-            .filter { it.activator != LinearRow.ALWAYS }
-
-        assertEquals(1, predicates.size)
-    }
-
     @Test
     fun `repeated real predicates should agree in either Boolean polarity`() {
         for (truth in listOf(false, true)) {

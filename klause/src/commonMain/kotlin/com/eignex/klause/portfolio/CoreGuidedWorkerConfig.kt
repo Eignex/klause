@@ -20,7 +20,7 @@ import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SharingChannel
 
 internal data class CoreGuidedWorkerConfig(
-    private val nodeBudget: NodeBudget? = null,
+    val nodeBudget: NodeBudget? = null,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
@@ -31,16 +31,6 @@ internal data class CoreGuidedWorkerConfig(
     private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {
     override val label: String get() = "core-guided"
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
-
-    override fun withCoreRefinement(mode: CoreRefinementMode): CoreGuidedWorkerConfig = copy(coreRefinement = mode)
-
-    override fun withNumericalLp(): CoreGuidedWorkerConfig = copy(numericalLp = true)
-
-    fun withBacktrackTuning(tuning: BacktrackTuning): CoreGuidedWorkerConfig = copy(backtrackTuning = tuning)
-
-    fun withLpTuning(tuning: LpTuning): CoreGuidedWorkerConfig = copy(lpTuning = tuning)
-
     internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig =
         copy(maximumMillis = CORE_CONTINUATION_INITIAL_MILLIS, continueProductive = true)
 
@@ -71,8 +61,7 @@ internal data class CoreGuidedWorkerConfig(
                     clauses,
                     origin = site.index,
                     tally = matched.contributions,
-                    skipPermanent = true,
-                    shareGlobalNogoods = false,
+                    conditioned = true,
                     meter = meter,
                     maxExportBoolVars = problem.numBoolVars,
                 ),

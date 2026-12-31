@@ -1,6 +1,5 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
@@ -11,7 +10,7 @@ import kotlin.test.assertIs
 
 // Accepts every arithmetic incumbent and keeps it with the terminal callbacks, which `delegate` does not receive.
 // Every other callback still reaches `delegate`.
-internal open class RecordingOutput(delegate: OutputProtocol) : ForwardingOutput(delegate) {
+internal open class RecordingOutput(delegate: OutputProtocol) : OutputProtocol by delegate {
     val incumbents = mutableListOf<Pair<String, SourceValue>>()
     var sourceResult: SourceExecutionResult? = null
         private set

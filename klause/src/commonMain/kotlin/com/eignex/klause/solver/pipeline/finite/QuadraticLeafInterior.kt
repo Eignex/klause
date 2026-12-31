@@ -14,7 +14,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -44,7 +43,7 @@ internal fun PreparedLinearSource.leafInteriorModel(
         val costs = DoubleArray(model.numRealVars)
         costs[residual] = 1.0
         val candidate = LeafToleranceModel(model, LinearObjective(realCoefficients = costs),
-            preparation.reconstruct, witnessOnly = true) { _, reals, _ ->
+            preparation.reconstruct) { _, reals, _ ->
             val restored = DoubleArray(view.model.numRealVars)
             reals.copyInto(restored, endIndex = residual)
             reals.copyInto(restored, destinationOffset = residual, startIndex = residual + 1)
@@ -89,4 +88,19 @@ private fun LinearSourceProblem.withInteriorResidual(
         variables + LinearSourceVariable(name, false, SemanticRational.ZERO, SemanticRational.ONE),
         rows, objective, semantics, binaryColumns, extensions,
     )
+}
+
+private fun MutableList<LinearSourceRow>.addToleranceResidual(
+    row: LinearSourceRow,
+    residual: Int,
+    unit: SemanticRational,
+) {
+    row.lower?.let {
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, unit), lower = it, indicator = row.indicator))
+    }
+    row.upper?.let {
+        val negative = unit.negated()
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
+            upper = it, indicator = row.indicator))
+    }
 }

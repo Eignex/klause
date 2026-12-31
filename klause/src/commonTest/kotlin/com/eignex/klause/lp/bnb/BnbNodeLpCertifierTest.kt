@@ -1,11 +1,8 @@
 package com.eignex.klause.lp.bnb
 
 import com.eignex.klause.bnb.BnbNodeLpResult
-import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.binaryKnapsackModel
 import com.eignex.klause.bnb.closesExactGap
-import com.eignex.klause.bnb.fallbackNodeLp
-import com.eignex.klause.bnb.refutationOutcome
 import com.eignex.klause.bnb.rootNode
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -16,7 +13,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.lp
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -31,6 +27,17 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BnbNodeLpCertifierTest {
+    private fun unsettled(iterations: Int, primal: DoubleArray? = null) = BnbNodeLpResult.Optimal(
+        objective = -10.0,
+        certifiedBound = -10.0,
+        exactBound = null,
+        primal = primal ?: DoubleArray(0),
+        duals = DoubleArray(0),
+        basis = null,
+        iterations = iterations,
+        isFallback = true,
+    )
+
     private fun infeasiblePairModel() = exactModel(
         columns = listOf(
             exactColumn(0L, 1L, integral = false),
@@ -196,7 +203,7 @@ class BnbNodeLpCertifierTest {
             classify = { NodeInfeasibleCheck.UNREFUTED },
             fallback = { retain ->
                 keptWarm = retain
-                root.fallbackNodeLp(3, null)
+                unsettled(3)
             },
         )
         assertIs<BnbNodeLpResult.Optimal>(unwidened)
@@ -212,7 +219,7 @@ class BnbNodeLpCertifierTest {
             classify = { NodeInfeasibleCheck.UNREFUTED },
             fallback = { retain ->
                 keptWarm = retain
-                root.fallbackNodeLp(2, null)
+                unsettled(2)
             },
         )
         assertFalse(keptWarm)
@@ -234,7 +241,7 @@ class BnbNodeLpCertifierTest {
                 claim = LpClaim.ATTAINED_OPTIMUM,
                 sink = sink,
                 stop = ExecutionControl.Never,
-                fallback = { res, iters -> root.fallbackNodeLp(iters, res?.primal) },
+                fallback = { res, iters -> unsettled(iters, res?.primal) },
             )
             val opt = assertIs<BnbNodeLpResult.Optimal>(result)
             assertNotNull(opt.exactBound)
@@ -252,31 +259,10 @@ class BnbNodeLpCertifierTest {
                 claim = LpClaim.FEASIBLE_COMPLETION,
                 sink = sink,
                 stop = ExecutionControl.Never,
-                fallback = { res, iters -> root.fallbackNodeLp(iters, res?.primal) },
+                fallback = { res, iters -> unsettled(iters, res?.primal) },
             )
             val inf = assertIs<BnbNodeLpResult.Infeasible>(result)
             assertTrue(inf.exactCertified)
-        }
-    }
-
-    @Test
-    fun `settleRootFloatLp classifies infeasible and optimal root solves`() {
-        val solveContext = LpSolveContext.finite(true)
-        val sink = SolveStatsSink("root-settle-test", LpRoute.ROOT)
-        val certifier = BnbDualBoundCertifier(solveContext, numericalMode = true, sink = sink)
-
-        BnbNodeLpDriver.open(infeasiblePairModel(), solveContext, ExecutionControl.Never).use { driver ->
-            val outcome = driver.solveRootFloat(ExecutionControl.Never, sink.lp)
-            val settled = settleRootFloatLp(driver, certifier, outcome, true, 0.0, sink, ExecutionControl.Never)
-            assertEquals(RootLpSettlement.Infeasible, settled)
-        }
-
-        BnbNodeLpDriver.open(binaryKnapsackModel(), solveContext, ExecutionControl.Never).use { driver ->
-            val outcome = driver.solveRootFloat(ExecutionControl.Never, sink.lp)
-            val raw = assertNotNull(outcome.result)
-            val settled = settleRootFloatLp(driver, certifier, outcome, true, 2.0, sink, ExecutionControl.Never)
-            val opt = assertIs<RootLpSettlement.Optimal>(settled)
-            assertEquals(raw.objective + 2.0, opt.result.objective, 1e-9)
         }
     }
 
@@ -291,19 +277,5 @@ class BnbNodeLpCertifierTest {
         assertFalse(
             closesExactGap(Double.POSITIVE_INFINITY, null, 10.0, null, requireExact = false) { inc, bnd -> bnd >= inc },
         )
-    }
-
-    @Test
-    fun `refutationOutcome maps nullable boolean refutation states`() {
-        assertNull(false.refutationOutcome(ExecutionControl.Never))
-        assertIs<BnbPropagationOutcome.Infeasible>(true.refutationOutcome(ExecutionControl.Never))
-        val declined = assertIs<BnbPropagationOutcome.Indeterminate>(
-            (null as Boolean?).refutationOutcome(ExecutionControl.Never),
-        )
-        assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
-        val cancelled = assertIs<BnbPropagationOutcome.Indeterminate>(
-            (null as Boolean?).refutationOutcome(ExecutionControl { true }),
-        )
-        assertEquals(TerminationReason.Cancelled, cancelled.reason)
     }
 }

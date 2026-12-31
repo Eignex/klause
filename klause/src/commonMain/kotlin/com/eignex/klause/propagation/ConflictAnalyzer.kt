@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ClauseLevelScratch
 import com.eignex.klause.solver.search.scanTrailPivot
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 private const val NO_PIVOT = -1
@@ -42,8 +43,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // Memo of atomLevelForConflict for atoms without a stored level, which recur across reasons. The path is
     // frozen during an analysis; the epoch invalidates the memo per analysis.
     private var atomLevelMemo = emptyIntArray()
-    private var atomLevelStamp = emptyIntArray()
-    private var atomLevelEpoch = 0
+    private val cachedLevels = GenerationMarks(0)
     private val lbdScratch = ClauseLevelScratch()
     private val seedSlice = ReasonSlice()
     private val pivotSlice = ReasonSlice()
@@ -300,14 +300,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private fun beginAnalysis() {
         state.lazyReasonMemo.clear()
         val atomCount = state.atoms.intVar.size
-        if (atomLevelStamp.size < atomCount) {
-            // Atoms keep materialising during search, so grow ahead of them rather than on every new one.
-            val capacity = maxOf(atomCount, atomLevelStamp.size * 2)
-            atomLevelStamp = IntArray(capacity)
-            atomLevelMemo = IntArray(capacity)
-            atomLevelEpoch = 0 // fresh arrays read as epoch 0, so don't start at 0
+        if (atomLevelMemo.size < atomCount) {
+            atomLevelMemo = IntArray(maxOf(atomCount, atomLevelMemo.size * 2))
+            cachedLevels.ensureCapacity(atomLevelMemo.size)
         }
-        atomLevelEpoch++
+        cachedLevels.clear()
     }
 
     private fun conflictLevelOf(reason: IntArray): Int = conflictLevelOfSlice(reason, 0, reason.size)
@@ -846,11 +843,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Atoms materialized mid-analysis lie past the memo arrays and fall through to the direct call.
     private fun cachedAtomLevel(id: Int): Int {
-        if (id >= atomLevelStamp.size) return state.atomLevelForConflict(id)
-        if (atomLevelStamp[id] == atomLevelEpoch) return atomLevelMemo[id]
+        if (id >= atomLevelMemo.size) return state.atomLevelForConflict(id)
+        if (id in cachedLevels) return atomLevelMemo[id]
         val lv = state.atomLevelForConflict(id)
         atomLevelMemo[id] = lv
-        atomLevelStamp[id] = atomLevelEpoch
+        cachedLevels.add(id)
         return lv
     }
 }

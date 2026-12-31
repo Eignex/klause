@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.arithmetic.evaluateRealFunction
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -16,29 +17,11 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.acosh
-import kotlin.math.asin
-import kotlin.math.asinh
-import kotlin.math.atan
-import kotlin.math.atanh
-import kotlin.math.cos
-import kotlin.math.cosh
-import kotlin.math.exp
-import kotlin.math.ln
-import kotlin.math.log10
-import kotlin.math.log2
-import kotlin.math.pow
 import kotlin.math.round
-import kotlin.math.sin
-import kotlin.math.sinh
-import kotlin.math.sqrt
-import kotlin.math.tan
-import kotlin.math.tanh
 
 internal fun Problem.requiresDecimalPublication(policy: SourceTolerance): Boolean =
     semantics.effective.format == SourceFormat.FLATZINC && !policy.isExact && numRealVars > 0
@@ -90,13 +73,12 @@ internal fun RealToleranceScope.publishableSample(
 
 private fun snapNearExact(value: Double, lower: Double, upper: Double, absTol: Double, relTol: Double): Double {
     if (!value.isFinite()) return value
-    if (lower.isFinite() && abs(value - lower) <= maxOf(absTol, relTol * abs(lower))) return lower
-    if (upper.isFinite() && abs(value - upper) <= maxOf(absTol, relTol * abs(upper))) return upper
+    fun closeTo(target: Double): Boolean =
+        target.isFinite() && abs(value - target) <= maxOf(absTol, relTol * abs(target))
+    if (closeTo(lower)) return lower
+    if (closeTo(upper)) return upper
     val nearest = round(value)
-    if (nearest.isFinite() && abs(value - nearest) <= maxOf(absTol, relTol * abs(nearest))) {
-        return if (nearest == 0.0) 0.0 else nearest
-    }
-    return value
+    return if (closeTo(nearest)) (if (nearest == 0.0) 0.0 else nearest) else value
 }
 
 private fun snapRealDefinitions(
@@ -152,7 +134,8 @@ private fun evaluateFunctionalReal(
         is Power -> {
             val base = factor.base as? Power.Coordinate.Real ?: return false
             val result = factor.result as? Power.Coordinate.Real ?: return false
-            assignIfValid(source, reals, result.id.index, binary64IntPower(reals[base.id.index], factor.exponent))
+            val value = powerBySquaring(reals[base.id.index], 1.0, factor.exponent, {}) { a, b -> a * b }
+            assignIfValid(source, reals, result.id.index, value)
         }
         is Abs -> {
             val coords = factor.storage as? AbsStorage.Coordinates
@@ -167,7 +150,11 @@ private fun evaluateFunctionalReal(
             val value = if (factor.arrIsVars) reals[factor.realEntries[pos]] else factor.realConstants[pos]
             assignIfValid(source, reals, factor.result, value)
         }
-        is RealFunction -> assignIfValid(source, reals, factor.result, evaluateRealFunctionBinary64(factor, reals))
+        is RealFunction -> {
+            val arg0 = reals[factor.arguments[0]]
+            val arg1 = if (factor.arguments.size > 1) reals[factor.arguments[1]] else 0.0
+            assignIfValid(source, reals, factor.result, evaluateRealFunction(factor.kind, arg0, arg1))
+        }
         else -> false
     }
 }
@@ -203,45 +190,4 @@ private fun evaluateSingleRealEquality(
     }
     val solved = (constants.bound - discrete) / realCoeff
     return assignIfValid(source, reals, factor.realVars[0], solved)
-}
-
-private fun binary64IntPower(base: Double, exponent: Int): Double {
-    var result = 1.0
-    var factor = base
-    var e = exponent
-    while (e > 0) {
-        if ((e and 1) != 0) result *= factor
-        e = e ushr 1
-        if (e > 0) factor *= factor
-    }
-    return result
-}
-
-@Suppress("CyclomaticComplexMethod")
-private fun evaluateRealFunctionBinary64(factor: RealFunction, reals: DoubleArray): Double {
-    val x = reals[factor.arguments[0]]
-    return when (factor.kind) {
-        RealFunction.Kind.SQRT -> sqrt(x)
-        RealFunction.Kind.EXP -> exp(x)
-        RealFunction.Kind.LN -> ln(x)
-        RealFunction.Kind.LOG2 -> log2(x)
-        RealFunction.Kind.LOG10 -> log10(x)
-        RealFunction.Kind.SIN -> sin(x)
-        RealFunction.Kind.COS -> cos(x)
-        RealFunction.Kind.TAN -> tan(x)
-        RealFunction.Kind.ASIN -> asin(x)
-        RealFunction.Kind.ACOS -> acos(x)
-        RealFunction.Kind.ATAN -> atan(x)
-        RealFunction.Kind.SINH -> sinh(x)
-        RealFunction.Kind.COSH -> cosh(x)
-        RealFunction.Kind.TANH -> tanh(x)
-        RealFunction.Kind.ASINH -> asinh(x)
-        RealFunction.Kind.ACOSH -> acosh(x)
-        RealFunction.Kind.ATANH -> atanh(x)
-        RealFunction.Kind.LOGISTIC -> {
-            val decay = exp(-abs(x))
-            (if (x < 0.0) decay else 1.0) / (1.0 + decay)
-        }
-        RealFunction.Kind.POW -> x.pow(reals[factor.arguments[1]])
-    }
 }

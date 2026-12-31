@@ -15,10 +15,8 @@ import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
@@ -185,7 +183,7 @@ internal class PortfolioInvocation(
             it.probeSliceWork = controls.probeSliceWork
             it.explicitMaxSliceWork = controls.explicitMaxSliceWork ||
                 controls.maxSliceWork != DEFAULT_MAX_SLICE_WORK
-            it.reproducible = controls.reproducible || controls.cancellation.workScheduled()
+            it.reproducible = controls.reproducible || controls.cancellation.workScheduled
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
             it.nodeBudget = controls.nodeBudget

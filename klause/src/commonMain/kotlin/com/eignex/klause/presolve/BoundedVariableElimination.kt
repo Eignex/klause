@@ -3,7 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.WorkCursor
 import com.eignex.util.arrays.stableMergeSort
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
@@ -99,24 +99,62 @@ internal object BoundedVariableElimination {
             val occ = matrix.occurrences
             val candidates = IntArrayList()
             val degrees = IntArray(nb)
+            var minDeg = Int.MAX_VALUE
+            var maxDeg = 0
             for (v in 0 until nb) {
                 if (eligible[v]) {
                     val deg = occ.boolDegree(v)
                     if (deg > 0) {
                         candidates.add(v)
                         degrees[v] = deg
+                        if (deg < minDeg) minDeg = deg
+                        if (deg > maxDeg) maxDeg = deg
                     }
                 }
                 if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
             }
-            val src = candidates.toIntArray()
             if (currentControl()()) pauseAt(0L)
-            if (src.size <= 1) return@advance src
-            stableMergeSort(src, IntArray(src.size), { a, b -> degrees[a] <= degrees[b] }) {
-                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+            val n = candidates.size
+            val span = maxDeg - minDeg
+            if (n <= 1 || span == 0) return@advance candidates.toIntArray()
+            if (span > n) {
+                stableMergeSort(candidates.toIntArray(), IntArray(n), { a, b -> degrees[a] <= degrees[b] }) {
+                    if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
+                }
+            } else {
+                countingSortByDegree(candidates, degrees, minDeg, span, currentControl)
             }
         } ?: return null
         return if (control()) null else order
+    }
+
+    private suspend fun WorkCursor<IntArray>.countingSortByDegree(
+        candidates: IntArrayList,
+        degrees: IntArray,
+        minDeg: Int,
+        span: Int,
+        currentControl: () -> ExecutionControl,
+    ): IntArray {
+        val n = candidates.size
+        val counts = IntArray(span + 1)
+        for (i in 0 until n) {
+            counts[degrees[candidates[i]] - minDeg]++
+            if (currentControl().stoppedAfter()) pauseAt(0L)
+        }
+        var offset = 0
+        for (b in 0..span) {
+            val count = counts[b]
+            counts[b] = offset
+            offset += count
+            if (currentControl().stoppedAfter()) pauseAt(0L)
+        }
+        val out = IntArray(n)
+        for (i in 0 until n) {
+            val v = candidates[i]
+            out[counts[degrees[v] - minDeg]++] = v
+            if (currentControl().stoppedAfter()) pauseAt(0L)
+        }
+        return out
     }
 
     private enum class Outcome { KEPT, ELIMINATED, STOPPED, REFUTED }

@@ -1,6 +1,6 @@
 package com.eignex.klause.engine
 
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 
 /**
  * A single-consumer search cursor. Request its iterator once, and close it when stopping early.
@@ -37,7 +37,7 @@ internal class PullSearchStream<T : Any>(
     override fun hasNext(): Boolean {
         if (buffered != null) return true
         val advance = pull ?: return false
-        try {
+        cleanupOnFailure({ close() }) {
             val value = advance()
             if (value == null) {
                 finish()
@@ -46,9 +46,6 @@ internal class PullSearchStream<T : Any>(
             buffered = value
             if (checkNotNull(terminal)(value)) finish()
             return true
-        } catch (failure: Throwable) {
-            failure.suppressing { close() }
-            throw failure
         }
     }
 

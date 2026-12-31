@@ -29,3 +29,19 @@ const val NO_SCALING_MAX_MAGNITUDE: Double = 5.0
 // Dense storage: univariate polynomials with more coefficient slots use sparse storage instead.
 @InternalKlauseApi
 const val DENSE_COEFFICIENT_SLOTS: Int = 65_536
+
+// A scan without worker polling uses the same interval between live checks as a bound worker.
+internal const val STOP_POLL_INTERVAL = 1_024
+
+// Bound the delay to the next clock read by both calls and charged work.
+internal const val POLL_STRIDE_CALLS = 64
+internal const val POLL_STRIDE_UNITS = 4_096L
+
+// Arithmetic batches debit locally until the quantum expires or the operation exits.
+@InternalKlauseApi
+const val ARITHMETIC_QUANTUM = 8_192
+internal const val ARITHMETIC_RESERVATION = 32_768
+
+// Scalar scans amortize admission across visits. A large visit must still check for a stop between batches.
+internal const val SCAN_RESERVATION = 65_536
+internal const val SCAN_GRANTS_PER_CHECK = 64

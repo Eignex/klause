@@ -476,4 +476,48 @@ class BoundedVariableEliminationTest {
         assertFalse(resumed.interrupted)
         assertTrue(matrix.isLive(clauses.size))
     }
+
+    @Test
+    fun `bve should eliminate candidates in stable ascending degree order across dense and sparse degrees`() {
+        val cases = listOf(intArrayOf(2, 2, 2, 2), intArrayOf(3, 1, 3, 2, 1, 2), intArrayOf(20, 2, 15, 2, 20, 15))
+        for (degrees in cases) {
+            val guard = degrees.size
+            val clauses = degrees.indices.flatMap { v -> List(degrees[v]) { clause(pos(v), pos(guard)) } }
+            val problem = Problem(guard + 1, 0, emptyArray(), clauses)
+            val expected = degrees.indices.sortedWith(compareBy({ degrees[it] }, { it }))
+
+            val matrix = unseededMatrix(problem)
+            val cursor = matrix.newCursor()
+            val resume = BveResume()
+            var completed = false
+            for (grant in 0 until 256) {
+                val slice = BoundedVariableElimination.eliminateOnMatrix(
+                    matrix, cursor, setOf(guard), PresolveBudget(300L).orSpent(ExecutionControl.Never), resume,
+                )
+                if (!slice.interrupted) {
+                    completed = true
+                    break
+                }
+            }
+            assertTrue(completed)
+            val actual = matrix.composedRebuilds().steps.asReversed()
+                .map { (it as RebuildStep.SatisfyClauses).variable }
+            assertEquals(expected, actual)
+        }
+    }
+
+    @Test
+    fun `bve candidate ordering should fit a linear work budget on wide models`() {
+        val guard = 2048
+        val clauses = (0 until guard).flatMap { v -> List(2 - (v and 1)) { clause(pos(v), pos(guard)) } }
+        val matrix = unseededMatrix(Problem(guard + 1, 0, emptyArray(), clauses))
+        val budget = PresolveBudget(100_000L)
+
+        val result = BoundedVariableElimination.eliminateOnMatrix(
+            matrix, matrix.newCursor(), setOf(guard), budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertTrue(result.changed)
+        assertTrue(matrix.liveSlotCount < clauses.size)
+    }
 }

@@ -58,13 +58,15 @@ class SpatialQuadraticCutsTest {
         val relaxed = doubleArrayOf(0.5, 0.25, 0.5, 0.25, 0.25, 0.0, 0.25)
         val admitted = doubleArrayOf(0.5, 0.3125, 1.0, 0.25, 0.3125, 0.5, 0.3125)
         val cuts = mutableListOf<RltCut>()
+        val separator = SpatialQuadraticCuts.build(graph, hasOperatorSlack = false)
+        val tolerance = 1e-7
+        val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
 
-        SpatialQuadraticCuts.build(graph, hasOperatorSlack = false).separateNumerical(
-            relaxed, Array(graph.numColumns) { graph.columns[it].numericalBox() },
-            feasibilityTolerance = 1e-7,
+        separator.separate(
+            relaxed, feasibilityTolerance = tolerance,
             maxCuts = 8, workLimit = 10_000L, stop = ExecutionControl.Never, tuning = CutTuning.DEFAULT,
             bqpSeenKeys = null, rltSeenKeys = null, onBqpCut = {}, onRltCut = { cuts += it },
-        )
+        ) { separator.numericalTarget(relaxed, boxes, tolerance, ExecutionControl.Never, CutTuning.DEFAULT) }
 
         fun RltCut.activity(point: DoubleArray) = columns.indices.sumOf { coefficients[it] * point[columns[it]] }
         assertTrue(cuts.any { it.activity(relaxed) > it.rhs })

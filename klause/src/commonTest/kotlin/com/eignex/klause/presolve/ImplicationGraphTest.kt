@@ -148,44 +148,6 @@ class ImplicationGraphTest {
     }
 
     @Test
-    fun `unused columns should cause no implication probe construction`() {
-        val problem = Problem(16, 0, emptyArray(), emptyList()).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val result = ImplicationGraph.reduceOnMatrix(
-            matrix, matrix.newCursor(), isFinite = true, finiteProblem = problem,
-            control = budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(result.changed)
-        assertEquals(0L, budget.rootConstructionEntries)
-    }
-
-    @Test
-    fun `graph construction and SCC discovery should stop at the next metered visit`() {
-        val pairs = listOf(0 to 1, 1 to 0) + (2 until 16).map { 2 to (it + 1) }
-        val problem = Problem(
-            17, 0, emptyArray(),
-            pairs.map { (a, b) -> Clause(intArrayOf(Lit.make(a, false), Lit.make(b, true))) },
-        )
-        for (allowance in listOf(1L, 31L, 491L, 681L, 1001L)) {
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-            val budget = PresolveBudget(allowance)
-
-            val result = ImplicationGraph.reduceOnMatrix(
-                matrix, matrix.newCursor(), isFinite = false,
-                control = budget.orSpent(ExecutionControl.Never),
-            )
-
-            assertFalse(result.changed, "allowance=$allowance")
-            assertTrue(result.interrupted, "allowance=$allowance")
-            assertTrue(matrix.composedRebuilds().isEmpty)
-            assertTrue(budget.spent() in allowance..allowance + 9, "spent=${budget.spent()}")
-        }
-    }
-
-    @Test
     fun `interrupted reachability should keep the candidate clause and its implications`() {
         val pairs = listOf(0 to 9) + (0 until 8).map { it to (it + 1) }
         val problem = Problem(

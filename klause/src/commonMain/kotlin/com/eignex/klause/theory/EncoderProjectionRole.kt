@@ -8,7 +8,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.ProjectionKeyedRoleBinding
 import com.eignex.klause.projection.ProjectionKeyedRoleKey
 import com.eignex.klause.projection.UniformFactorFastPath
-import com.eignex.klause.projection.attachedFactorProjections
+import com.eignex.klause.propagation.attachedFactorProjections
 
 internal val EncoderProjectionRole = ProjectionKeyedRoleKey<EncodingTarget, Encoder>("encoder")
 

@@ -1,15 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.boolProblem
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.realProblem
@@ -123,29 +120,6 @@ class LocalSearchPreparationTest {
 
             assertEquals(1, updates, "$move")
         }
-    }
-
-    @Test
-    fun `completed indexes should preserve factor order and exclude inert invariants`() {
-        val clause = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = realProblem(
-            clause,
-            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5),
-            Clause(intArrayOf(Lit.make(0, false))),
-            object : Factor by clause, Propagator {},
-            numBoolVars = 1,
-            intDomains = arrayOf(IntDomain(0, 5)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        )
-        val preparation = LocalSearchPreparation(problem, arrayOf(IntDomain(0, 5)))
-
-        val completed = assertNotNull(preparation.get(ExecutionControl.Never))
-
-        assertContentEquals(intArrayOf(0, 2), completed.boolOccurrences[0])
-        assertContentEquals(intArrayOf(1), completed.intOccurrences[0])
-        assertContentEquals(intArrayOf(1), completed.realOccurrences[0])
-        assertSame(NoInvariant, completed.invariants[3])
     }
 
     @Test

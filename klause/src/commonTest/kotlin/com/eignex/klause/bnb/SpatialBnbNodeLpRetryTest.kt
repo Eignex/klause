@@ -154,54 +154,6 @@ class SpatialBnbNodeLpRetryTest {
     }
 
     @Test
-    fun `sustained unwidened infeasible streak escalates to cold retry and drops basis`() {
-        val factory = NodeRetryProbeEngineFactory()
-        val checker = accepting { (x, y) ->
-            y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
-        }
-        val config = SpatialBnbConfig(
-            feasibilityTolerance = 0.5,
-            tuning = BnbTuning.DEFAULT.copy(nodeLpUnwidenedInfeasibleStreakLimit = 1),
-        )
-        val context = LpSolveContext.Production.copy(
-            engineFactory = factory,
-            numericalDeductions = true,
-            feasibilityTolerance = simplexToleranceFor(config.feasibilityTolerance),
-        )
-        val root = rootNode(id = 0L)
-        assertNotNull(
-            NumericalSpatialBnbAdapter.open(slackSquareGraph(), config, checker, solveContext = context),
-        ).use { adapter ->
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
-            val rootBasis = assertNotNull(rootRes.basis)
-            val child = childNode(1L, root, upper = false, BigFraction.ofLong(2L), rootBasis, rootRes)
-            val grandChild = childNode(
-                2L, child, upper = true, BigFraction.of(5L, 2L), rootBasis, rootRes,
-            )
-
-            factory.resetCounts()
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
-            val childRes = assertIs<BnbNodeLpResult.Optimal>(
-                adapter.solveNodeLp(child, child.warmBasis, ExecutionControl.Never),
-            )
-            assertTrue(childRes.isFallback)
-            assertEquals(rootBasis, childRes.basis)
-            assertEquals(0, factory.coldSolveCalls)
-
-            factory.resetCounts()
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(grandChild, ExecutionControl.Never))
-            val grandChildRes = assertIs<BnbNodeLpResult.Optimal>(
-                adapter.solveNodeLp(grandChild, childRes.basis, ExecutionControl.Never),
-            )
-            assertTrue(grandChildRes.isFallback)
-            assertEquals(null, grandChildRes.basis)
-            assertTrue(factory.coldSolveCalls > 0)
-            assertEquals(0, factory.warmSolveCalls)
-        }
-    }
-
-    @Test
     fun `spurious unrefuted infeasible cold retry discards live basis and warm basis for child`() {
         val factory = NodeRetryProbeEngineFactory()
         val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
@@ -247,7 +199,7 @@ class SpatialBnbNodeLpRetryTest {
     }
 
     @Test
-    fun `post escalation unwidened infeasible plunge reuses fresh cold live factors`() {
+    fun `a sustained infeasible streak should drop the basis and reuse the cold retry factors`() {
         val factory = NodeRetryProbeEngineFactory()
         val checker = accepting { (x, y) ->
             y.takeIf { x in 1.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
@@ -276,16 +228,24 @@ class SpatialBnbNodeLpRetryTest {
                 3L, grandChild, upper = true, BigFraction.of(9L, 4L), warmBasis = null, rootRes,
             )
 
+            factory.resetCounts()
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
             val childRes = assertIs<BnbNodeLpResult.Optimal>(
                 adapter.solveNodeLp(child, child.warmBasis, ExecutionControl.Never),
             )
+            assertTrue(childRes.isFallback)
+            assertEquals(rootBasis, childRes.basis)
+            assertEquals(0, factory.coldSolveCalls)
+
+            factory.resetCounts()
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(grandChild, ExecutionControl.Never))
             val grandChildRes = assertIs<BnbNodeLpResult.Optimal>(
                 adapter.solveNodeLp(grandChild, childRes.basis, ExecutionControl.Never),
             )
             assertTrue(grandChildRes.isFallback)
             assertEquals(null, grandChildRes.basis)
+            assertTrue(factory.coldSolveCalls > 0)
+            assertEquals(0, factory.warmSolveCalls)
 
             factory.resetCounts()
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(greatGrandChild, ExecutionControl.Never))

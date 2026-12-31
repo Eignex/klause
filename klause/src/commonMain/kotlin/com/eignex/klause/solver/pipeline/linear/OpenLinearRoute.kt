@@ -17,7 +17,6 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.solveArms
 import com.eignex.klause.solver.source.workingGapTolerance
-import com.eignex.klause.util.includingStop
 
 internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenTheory> {
     override fun execute(run: SourceRouteRun<SourceProblemRoute.OpenTheory>): SourceExecutionResult {

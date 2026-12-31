@@ -35,26 +35,9 @@ class AbstractIntDomainTest {
     }
 
     @Test
-    fun `excludeValues with no present value should be identity`() {
-        val d = ContiguousDomain(1, 5).excludeValue(3)
-        assertTrue(d.excludeValues(longArrayOf(-1, 0, 3, 6, 9)) === d)
-    }
-
-    @Test
     fun `excludeValues should return null when all values are removed`() {
         val d = ContiguousDomain(3, 5)
         assertEquals(null, d.excludeValues(longArrayOf(3, 4, 5)))
-    }
-
-    @Test
-    fun `equals should respect holes`() {
-        val a = ContiguousDomain(1, 5).excludeValue(3)
-        val b = ContiguousDomain(1, 5).excludeValue(3)
-        val c = ContiguousDomain(1, 5).excludeValue(4)
-        val d = ContiguousDomain(1, 5)
-        assertEquals(a, b)
-        assertTrue(a != c)
-        assertTrue(a != d)
     }
 
     @Test

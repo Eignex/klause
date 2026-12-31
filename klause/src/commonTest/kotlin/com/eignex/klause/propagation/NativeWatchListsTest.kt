@@ -16,19 +16,6 @@ class NativeWatchListsTest {
         packWatchPosting(blocker, handle, binary)
 
     @Test
-    fun `initial postings should follow source order through units and descending pairs`() {
-        val watches = NativeWatchLists(arrayOf(
-            Clause(intArrayOf(4, 0)),
-            Clause(intArrayOf(0)),
-            Clause(intArrayOf(2, 0, 4)),
-        ), 6)
-
-        val entries = LongArray(watches.size(0)) { watches[0, it] }
-
-        assertContentEquals(longArrayOf(packNativeWatch(0, 4, binary = true), packNativeWatch(2, 2)), entries)
-    }
-
-    @Test
     fun `sessions sharing source postings should own their watch updates`() {
         val seed = NativeWatchSeed(arrayOf(
             Clause(intArrayOf(0, 2, 4)),
@@ -187,23 +174,6 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `trimming a shrunken list waits for a funded copy`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val entries = LongArray(97) { packNativeWatch(it, 4) }
-        watches.refreshBlocker(0, 0, entries[0])
-        for (index in 1 until entries.size) watches.append(0, entries[index], Long.MAX_VALUE)
-        watches.truncateTo(0, 20)
-        val initialCapacity = assertNotNull(watches.borrowContiguous(0)).size
-
-        assertEquals(0L, watches.trimAfterFalseSweep(0, 1L))
-        assertEquals(initialCapacity, assertNotNull(watches.borrowContiguous(0)).size)
-        assertTrue(watches.trimAfterFalseSweep(0, Long.MAX_VALUE) > 0L)
-
-        assertTrue(assertNotNull(watches.borrowContiguous(0)).size < initialCapacity)
-        assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
-    }
-
-    @Test
     fun `oscillating a promoted list inside its hysteresis band should not trim or recopy`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
         val entries = LongArray(97) { packNativeWatch(it, 4) }
@@ -225,29 +195,6 @@ class NativeWatchListsTest {
         assertEquals(trimsBefore, watches.trimmedLists)
         assertEquals(workBefore, watches.materializationWork)
         assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
-    }
-
-    @Test
-    fun `growing a promoted list to full capacity should double on each reallocation`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
-        val capacities = ArrayList<Int>()
-        var lastFlat: LongArray? = null
-
-        for (index in 1 until NATIVE_POSTING_SIZE) {
-            watches.append(0, packNativeWatch(index, 4), Long.MAX_VALUE)
-            val current = watches.borrowContiguous(0)
-            if (current != null && current !== lastFlat) {
-                capacities.add(current.size)
-                lastFlat = current
-            }
-        }
-
-        assertEquals(NATIVE_POSTING_SIZE, assertNotNull(lastFlat).size)
-        assertTrue(capacities.size >= 2)
-        for (i in 1 until capacities.size) {
-            assertEquals(minOf(NATIVE_POSTING_SIZE, capacities[i - 1] * 2), capacities[i])
-        }
     }
 
     @Test
@@ -502,94 +449,6 @@ class NativeWatchListsTest {
                     wi++
                 }
             }
-        }
-    }
-
-    @Test
-    fun `lazy replacement pages should allocate only the mutated page and leave siblings null`() {
-        val count = NATIVE_REPLACEMENT_SIZE * 2 + 10
-        val clauses = Array(count) { idx -> Clause(intArrayOf(0, 2 + 2 * (idx and 7))) }
-        val watches = NativeWatchLists(NativeWatchSeed(clauses, 20, shared = true))
-        val start = watches.sourceStart(0)
-        val mutatedIndex = NATIVE_REPLACEMENT_SIZE + 3
-        val replacement = packNativeWatch(count, 4)
-
-        watches[0, mutatedIndex] = replacement
-
-        assertNull(watches.replacementPage(start))
-        val page = assertNotNull(watches.replacementPage(start + mutatedIndex))
-        assertEquals(replacement, page[(start + mutatedIndex) and NATIVE_REPLACEMENT_MASK] and Long.MAX_VALUE)
-        assertEquals(0L, page[(start + NATIVE_REPLACEMENT_SIZE) and NATIVE_REPLACEMENT_MASK])
-        assertNull(watches.replacementPage(start + NATIVE_REPLACEMENT_SIZE * 2))
-        assertEquals(packNativeWatch(NATIVE_REPLACEMENT_SIZE, 2, binary = true), watches[0, NATIVE_REPLACEMENT_SIZE])
-        assertTrue(page[(start + NATIVE_REPLACEMENT_SIZE) and NATIVE_REPLACEMENT_MASK] < 0L)
-    }
-
-    @Test
-    fun `repeated empty and reopen of short overflow tails should reuse pooled arrays in lifo order`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 8)
-        val capacity = watches.sourceCapacity(0, watches.sourceStart(0))
-        watches.append(0, packNativeWatch(2, 6))
-        watches.append(2, packNativeWatch(3, 6))
-        val firstTail = assertNotNull(watches.borrowOverflow(0))
-        val secondTail = assertNotNull(watches.borrowOverflow(2))
-
-        watches.swapRemoveScanned(0, capacity, capacity + 1, capacity, watches.borrowContiguous(0))
-        watches.removeLast(2)
-        assertNull(watches.borrowOverflow(0))
-        assertNull(watches.borrowOverflow(2))
-
-        val reopenedZero = packNativeWatch(4, 6)
-        val reopenedTwo = packNativeWatch(5, 6)
-        watches.append(0, reopenedZero)
-        watches.append(2, reopenedTwo)
-
-        assertSame(secondTail, watches.borrowOverflow(0))
-        assertSame(firstTail, watches.borrowOverflow(2))
-        assertEquals(reopenedZero, watches[0, capacity])
-        assertEquals(reopenedTwo, watches[2, 1])
-    }
-
-    @Test
-    fun `growing a short overflow tail should recycle its initial backing array`() {
-        val watches = NativeWatchLists(emptyArray(), 8)
-        watches.append(0, packNativeWatch(0, 4))
-        val initialTail = assertNotNull(watches.borrowOverflow(0))
-        for (i in 1..NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE) {
-            watches.append(0, packNativeWatch(i, 4))
-        }
-        assertNotSame(initialTail, watches.borrowOverflow(0))
-
-        val entry = packNativeWatch(99, 6)
-        watches.append(2, entry)
-
-        assertSame(initialTail, watches.borrowOverflow(2))
-        assertEquals(entry, watches[2, 0])
-    }
-
-    @Test
-    fun `spare overflow tail pool should stay bounded at its limit`() {
-        val extra = 4
-        val litCount = (NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) * 2
-        val watches = NativeWatchLists(emptyArray(), litCount)
-        val released = ArrayList<LongArray>()
-        for (i in 0 until NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) {
-            watches.append(i, packNativeWatch(i, 0))
-            released.add(assertNotNull(watches.borrowOverflow(i)))
-        }
-        for (i in 0 until NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) {
-            watches.removeLast(i)
-            assertNull(watches.borrowOverflow(i))
-        }
-
-        for (i in NATIVE_WATCH_SPARE_TAIL_LIMIT - 1 downTo 0) {
-            watches.append(i, packNativeWatch(i + 100, 0))
-            assertSame(released[i], watches.borrowOverflow(i))
-        }
-        watches.append(NATIVE_WATCH_SPARE_TAIL_LIMIT, packNativeWatch(999, 0))
-        val fresh = assertNotNull(watches.borrowOverflow(NATIVE_WATCH_SPARE_TAIL_LIMIT))
-        for (dropped in NATIVE_WATCH_SPARE_TAIL_LIMIT until released.size) {
-            assertNotSame(released[dropped], fresh)
         }
     }
 

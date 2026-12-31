@@ -75,17 +75,16 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
-import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
 import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -102,9 +101,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -265,11 +264,8 @@ internal class LpEngine(
     ): PendingRootSolve {
         val allowance = LpFloatAllowance(rootPrimalWorkBudget(), 0)
         (solver as? RevisedSimplex)?.enableProgressTrace()
-        val cursor = try {
+        val cursor = cleanupOnFailure({ solver.close() }) {
             solver.openSolve(allowance)
-        } catch (failure: Throwable) {
-            failure.suppressing { solver.close() }
-            throw failure
         }
         return PendingRootSolve(
             relaxation, sourceProblem, solver, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
@@ -1007,10 +1003,12 @@ internal class LpEngine(
         scopedNodeAllowance()?.let { minOf(it.coerceAtLeast(1L), grant) } ?: grant
     } else ordinaryNodePreparationWorkBudget()
 
-    private fun ordinaryNodePreparationWorkBudget(): Long = if (scopedSearch) {
-        val containing = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: nodeWorkBudget()
-        nodeWorkAllowance()?.let { minOf(containing, it.coerceAtLeast(1L)) } ?: containing
-    } else nodeWorkBudget()
+    // The node owner is built once, and a budget its construction exceeds would refuse every later node too. Only the
+    // remaining allowance bounds it, never the budget of one query.
+    private fun ordinaryNodePreparationWorkBudget(): Long {
+        val remaining = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: Long.MAX_VALUE
+        return scopedNodeAllowance()?.let { minOf(remaining, it.coerceAtLeast(1L)) } ?: remaining
+    }
 
     internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
         rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
@@ -1230,12 +1228,13 @@ internal class LpEngine(
         effort = {
             LpEffortProfile(
                 iterations = 0,
-                work = nodePreparationWorkBudget(),
+                work = if (separateNodePreparation) nodePreparationWorkBudget() else nodeWorkBudget(),
                 trackDegeneracy = true,
                 pricing = pricingOptions,
                 componentSplit = componentReuseFunded,
                 componentAdmission = if (componentReuseFunded) numericalComponentAdmission else null,
-                monolithicPreparationWork = if (componentReuseFunded) ordinaryNodePreparationWorkBudget() else null,
+                monolithicPreparationWork = ordinaryNodePreparationWorkBudget(),
+                solveWork = if (scopedSearch) null else nodeWorkBudget(),
             )
         },
         solveContext = solveContext,
@@ -1481,14 +1480,10 @@ internal class LpEngine(
             }
 
             LpVerdict.INFEASIBLE -> {
-                val tolerant = toleranceCheck.openLeafToleranceSolve(
-                    { leafSample(session, DoubleArray(problem.numRealVars)) }, params.cancellation, solveContext,
-                    pricingOptions, sink.lp,
-                )
-                if (tolerant != null) return@WorkCursor await(tolerant)
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
-                val clause = if (certified.floatInfeasibility != null) {
-                    certified.floatInfeasibility.takeIf { it.isNotEmpty() }
+                val floatInfeasibility = certified.floatInfeasibility
+                val clause = if (floatInfeasibility != null) {
+                    floatInfeasibility.takeIf { it.isNotEmpty() }
                         ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
                 } else {
                     certified.farkasRay
@@ -1497,8 +1492,7 @@ internal class LpEngine(
                         ?: activePremiseClause(relaxation, session)
                 }
                 if (clause != null) lpNogoods?.add(clause)
-                LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(),
-                    refutesWithinTolerance = certified.refutesWithinTolerance)
+                LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
             }
 
             LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
@@ -1782,6 +1776,7 @@ internal class LpEngine(
             cutCostWeight = boundingTuning.ladderCutCostWeight,
             reprobeBase = boundingTuning.ladderReprobeBase,
             reprobeMax = boundingTuning.ladderReprobeMax,
+            floor = boundingTuning.ladderFloor,
         )
         lpSeparatorGate = LpSeparatorGate(
             count = lpSeparators.size,

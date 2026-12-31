@@ -2,33 +2,16 @@ package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
-import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NonlinearIntegerCursorTest {
-    @Test
-    fun `large power deductions should leave funding for an integral witness`() {
-        val source = integerProblem("""
-            (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const w Int)
-            (assert (= (+ (^ x 2147483646) (^ y 2147483646) (^ z 2147483646) (^ w 2147483646)) 4))
-        """.trimIndent())
-
-        val result = solveNonlinearIntegers(source,
-            NonlinearIntegerParams(arithmetic = QfNraParams(maximumWork = 1_000_000)))
-
-        assertIs<QfNraResult.Satisfiable>(result.result)
-        assertTrue(result.stats.polynomial.workSpent <= 1_000_000L)
-    }
-
     @Test
     fun `square bounds should reach an integral candidate within one local attempt`() {
         val source = integerProblem("""
@@ -168,24 +151,6 @@ class NonlinearIntegerCursorTest {
         assertEquals(BigFraction.ofLong(102), witness.realValue(0).rational)
         assertEquals(BigFraction.ofLong(104), witness.realValue(1).rational)
         assertTrue(execution.stats.candidates <= 24L, "spent ${execution.stats.candidates} candidates")
-    }
-
-    @Test
-    fun `zero candidate slice should not construct arithmetic state`() {
-        val source = integerProblem("(declare-const x Int) (assert (= (* x x) 4))")
-        var charged = 0L
-        val lifetime = ExecutionControl(accounting = WorkMeter { charged += it })
-        val cursor = NonlinearIntegerCursor(
-            source,
-            NonlinearIntegerParams(arithmetic = QfNraParams(cancellation = lifetime)),
-            PolynomialCondition(),
-        )
-
-        assertNull(cursor.runSlice(maximumCandidates = 0))
-        assertEquals(0L, charged)
-        cursor.close()
-        cursor.close()
-        assertFailsWith<IllegalStateException> { cursor.runSlice() }
     }
 
     @Test

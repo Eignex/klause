@@ -6,7 +6,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.jvm.JvmField
 
 @InternalKlauseApi
-class StopPolling(@JvmField val quantum: Int = 1024) {
+class StopPolling(@JvmField val quantum: Int = STOP_POLL_INTERVAL) {
     @JvmField var remaining = 0
 
     fun reset() {
@@ -26,20 +26,9 @@ class StopPolling(@JvmField val quantum: Int = 1024) {
     }
 }
 
-@Suppress("NOTHING_TO_INLINE") // Hot loops share one worker countdown across nested operations.
-@InternalKlauseApi
-inline fun ExecutionControl.pollStop(work: Int = 1): Boolean {
-    if (this === ExecutionControl.Never) return false
-    val polling = stopPolling
-    return (polling == null || polling.due(work)) && isCancelled()
-}
-
-@InternalKlauseApi
-fun ExecutionControl.bindStopControl(): ExecutionControl =
+/** Bind one executing worker's bounded checkpoints. Direct stop observations remain immediate. */
+fun ExecutionControl.withBoundedPolling(): ExecutionControl =
     if (this === ExecutionControl.Never) this else WorkerStopControl(unboundStopControl())
-
-/** Bind one executing worker's bounded checkpoints; direct stop observations remain immediate. */
-fun ExecutionControl.withBoundedPolling(): ExecutionControl = bindStopControl()
 
 @InternalKlauseApi
 fun ExecutionControl.unboundStopControl(): ExecutionControl = if (this is WorkerStopControl) original else this
@@ -47,7 +36,6 @@ fun ExecutionControl.unboundStopControl(): ExecutionControl = if (this is Worker
 private class WorkerStopControl(val original: ExecutionControl) : ExecutionControl(original) {
     override val containingStop get() = original
     override val stopPolling = StopPolling()
-    override fun isCancelled(): Boolean = original()
 }
 
 @InternalKlauseApi

@@ -9,15 +9,15 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 
 internal fun functionConstant(value: Long): TranscendentalExpression.Constant =
     functionConstant(BigFraction.ofLong(value))
 
 internal fun expOf(column: Int) =
-    TranscendentalExpression.Function(TranscendentalFunction.EXP, functionVariable(column))
+    TranscendentalExpression.Function(ExactRealFunction.EXP, functionVariable(column))
 
 // A formula over the single real column x.
 internal fun functionsOfX(formula: TranscendentalFormula) =

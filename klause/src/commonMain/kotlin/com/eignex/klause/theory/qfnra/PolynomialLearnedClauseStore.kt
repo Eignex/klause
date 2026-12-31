@@ -5,12 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.NONZERO_SIGNS
-import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
-import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
@@ -113,7 +107,7 @@ internal class PolynomialLearnedClauseStore(
                 arithmetic.step()
                 val raw = clause[aIdx]
                 val needsRewrite = polyCache != null && (
-                    hasAnyFixed(raw.polynomial, fixed, arithmetic) ||
+                    hasAnyVar(raw.polynomial, fixed.keys, arithmetic) ||
                         (useForward && hasAnyVar(raw.polynomial, eliminatedVariables, arithmetic))
                     )
                 val specialized = if (needsRewrite) {
@@ -177,18 +171,6 @@ internal class PolynomialLearnedClauseStore(
     }
 }
 
-private fun hasAnyFixed(
-    polynomial: Polynomial,
-    fixed: Map<Int, BigFraction>,
-    arithmetic: PolynomialArithmetic,
-): Boolean {
-    for (v in polynomial.variables) {
-        arithmetic.step()
-        if (v in fixed) return true
-    }
-    return false
-}
-
 private fun hasAnyVar(
     polynomial: Polynomial,
     variables: Set<Int>,
@@ -235,19 +217,15 @@ private fun canonicalAtom(atom: PolynomialAtom, arithmetic: PolynomialArithmetic
     val lead = terms.first().coefficient
     if (lead == BigFraction.ONE) return atom
     val scaled = arithmetic.scale(atom.polynomial, lead.reciprocal())
-    if (lead.signum() > 0) return PolynomialAtom(scaled, atom.relation)
-    val flipped = relationForSigns(negateSigns(relationSigns(atom.relation)))
-    return PolynomialAtom(scaled, flipped)
+    return PolynomialAtom(scaled, if (lead.signum() > 0) atom.relation else atom.relation.flipped())
 }
 
-private fun relationForSigns(signs: Int): PolynomialRelation = when (signs) {
-    ZERO_SIGN -> PolynomialRelation.EQ
-    NONZERO_SIGNS -> PolynomialRelation.NE
-    NEGATIVE_SIGN -> PolynomialRelation.LT
-    NEGATIVE_SIGN or ZERO_SIGN -> PolynomialRelation.LE
-    POSITIVE_SIGN -> PolynomialRelation.GT
-    POSITIVE_SIGN or ZERO_SIGN -> PolynomialRelation.GE
-    else -> error("unexpected canonical relation sign mask $signs")
+private fun PolynomialRelation.flipped(): PolynomialRelation = when (this) {
+    PolynomialRelation.LT -> PolynomialRelation.GT
+    PolynomialRelation.LE -> PolynomialRelation.GE
+    PolynomialRelation.GT -> PolynomialRelation.LT
+    PolynomialRelation.GE -> PolynomialRelation.LE
+    PolynomialRelation.EQ, PolynomialRelation.NE -> this
 }
 
 @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -257,13 +235,10 @@ private fun impliedByCondition(
     arithmetic: PolynomialArithmetic,
 ): Boolean? {
     if (condition.lower.isEmpty() && condition.upper.isEmpty()) return null
-    val vars = atom.polynomial.variables
-    if (vars.size != 1) return null
-    val v = vars[0]
+    val v = atom.polynomial.variables.singleOrNull() ?: return null
     val lo = condition.lower[v]
     val hi = condition.upper[v]
-    if (lo == null && hi == null) return null
-    if (atom.polynomial.degree(v) != 1) return null
+    if ((lo == null && hi == null) || atom.polynomial.degree(v) != 1) return null
     var linearCoeff = BigFraction.ZERO
     var constCoeff = BigFraction.ZERO
     for (term in atom.polynomial.terms) {
@@ -272,41 +247,24 @@ private fun impliedByCondition(
     }
     if (linearCoeff.isZero) return null
     val bound = constCoeff.negated() * linearCoeff.reciprocal()
-    val rel = if (linearCoeff.signum() > 0) {
-        atom.relation
-    } else {
-        relationForSigns(negateSigns(relationSigns(atom.relation)))
-    }
-    return when (rel) {
-        PolynomialRelation.GE -> when {
+    val rel = if (linearCoeff.signum() > 0) atom.relation else atom.relation.flipped()
+    val base: Boolean? = when (rel) {
+        PolynomialRelation.GE, PolynomialRelation.LT -> when {
             lo != null && lo >= bound -> true
             hi != null && hi < bound -> false
             else -> null
         }
-        PolynomialRelation.GT -> when {
+        PolynomialRelation.GT, PolynomialRelation.LE -> when {
             lo != null && lo > bound -> true
             hi != null && hi <= bound -> false
             else -> null
         }
-        PolynomialRelation.LE -> when {
-            hi != null && hi <= bound -> true
-            lo != null && lo > bound -> false
-            else -> null
-        }
-        PolynomialRelation.LT -> when {
-            hi != null && hi < bound -> true
-            lo != null && lo >= bound -> false
-            else -> null
-        }
-        PolynomialRelation.EQ -> when {
+        PolynomialRelation.EQ, PolynomialRelation.NE -> when {
             lo != null && hi != null && lo == bound && hi == bound -> true
             (lo != null && lo > bound) || (hi != null && hi < bound) -> false
             else -> null
         }
-        PolynomialRelation.NE -> when {
-            (lo != null && lo > bound) || (hi != null && hi < bound) -> true
-            lo != null && hi != null && lo == bound && hi == bound -> false
-            else -> null
-        }
     }
+    val negated = rel == PolynomialRelation.LT || rel == PolynomialRelation.LE || rel == PolynomialRelation.NE
+    return base?.let { if (negated) !it else it }
 }

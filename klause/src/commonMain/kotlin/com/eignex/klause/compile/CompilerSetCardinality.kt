@@ -6,7 +6,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.withoutZeroTerms
 import com.eignex.klause.model.IntColumn

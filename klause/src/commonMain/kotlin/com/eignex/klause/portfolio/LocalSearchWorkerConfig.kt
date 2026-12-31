@@ -40,22 +40,8 @@ internal data class LocalSearchWorkerConfig(
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : WorkerConfig {
 
-    fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig = copy(toleranceCheck = check)
-
-    fun withLocalSearchTuning(tuning: LocalSearchTuning): LocalSearchWorkerConfig = copy(localSearchTuning = tuning)
-
-    fun withLpEngineTuning(tuning: LpEngineTuning): LocalSearchWorkerConfig = copy(lpEngineTuning = tuning)
-
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
-
-    override fun withNumericalLp(): LocalSearchWorkerConfig = copy(numericalLp = true)
-
     override val label: String get() = recipe.label
     private val workerLabel: String get() = "ls/$label"
-
-    override fun withLsResiduals(): LocalSearchWorkerConfig = copy(reportResiduals = true)
-
-    override fun withLsPhaseTimes(): LocalSearchWorkerConfig = copy(reportPhaseTimes = true)
 
     internal fun materializeWeighted(
         site: WorkerSite,

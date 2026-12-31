@@ -277,8 +277,7 @@ internal class SeparableObjectiveView private constructor(
         }
 
         private suspend fun SequenceScope<Unit>.chargeAndCheck(units: Long = 1L) {
-            currentCancellation.charge(units)
-            if (currentCancellation()) yield(Unit)
+            if (currentCancellation.stoppedAfter(units)) yield(Unit)
         }
     }
 

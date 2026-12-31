@@ -665,41 +665,31 @@ class LocalSearchState private constructor(
         return Move.Compound(parts + repairs)
     }
 
-    internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
-        val occurrences = projection.boolOccurrences[v]
+    internal inline fun forEachFactorOccurrence(occurrences: IntArray, action: (factorId: Int) -> Unit) {
         try {
             for (factorId in occurrences) {
                 checkScoringWork()
-                action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
+                action(factorId)
             }
         } finally {
-            probe.recordPickWork(occurrences.size)
+            probe.recordPickWork(occurrences.size.toLong())
         }
     }
 
-    internal inline fun forEachIntFactorDelta(v: Int, newValue: Long, action: (factorId: Int, delta: Int) -> Unit) {
-        val occurrences = projection.intOccurrences[v]
-        try {
-            for (factorId in occurrences) {
-                checkScoringWork()
-                action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
-            }
-        } finally {
-            probe.recordPickWork(occurrences.size)
+    internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) =
+        forEachFactorOccurrence(projection.boolOccurrences[v]) { fid ->
+            action(fid, factors[fid].deltaIfBoolFlipped(this, fid, v))
         }
-    }
 
-    internal inline fun forEachRealFactorDelta(v: Int, newValue: Double, action: (factorId: Int, delta: Int) -> Unit) {
-        val occurrences = projection.realOccurrences[v]
-        try {
-            for (factorId in occurrences) {
-                checkScoringWork()
-                action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
-            }
-        } finally {
-            probe.recordPickWork(occurrences.size)
+    internal inline fun forEachIntFactorDelta(v: Int, newValue: Long, action: (factorId: Int, delta: Int) -> Unit) =
+        forEachFactorOccurrence(projection.intOccurrences[v]) { fid ->
+            action(fid, factors[fid].deltaIfIntSet(this, fid, v, newValue))
         }
-    }
+
+    internal inline fun forEachRealFactorDelta(v: Int, newValue: Double, action: (factorId: Int, delta: Int) -> Unit) =
+        forEachFactorOccurrence(projection.realOccurrences[v]) { fid ->
+            action(fid, factors[fid].deltaIfRealSet(this, fid, v, newValue))
+        }
 
     internal fun restoreProbeCoordinate(slot: Int, value: Long) {
         when {

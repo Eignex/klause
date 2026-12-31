@@ -19,7 +19,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction

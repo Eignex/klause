@@ -5,14 +5,12 @@ import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
 import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.arithmetic.difference.appendRealDifferenceEdges
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.holds
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 

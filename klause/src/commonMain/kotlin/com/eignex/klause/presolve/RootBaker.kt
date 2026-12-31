@@ -20,7 +20,6 @@ import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.powerOfTwo
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray

@@ -22,7 +22,6 @@ import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
-import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -671,22 +670,27 @@ internal class NumericalLinearLp(
             val preparation = owner.metrics
             var floatWork = 0L
             try {
-                val grant = funding?.let { LpCertificationGrant(it.availableWork, it.remainingAllocation) }
+                val grantWork = funding?.availableWork
+                val grantAllocation = funding?.remainingAllocation
                 val ready = when {
                     query.boundsInstalled && quantum != null -> true
-                    quantum != null && grant != null -> owner.withinPreparation(grant) {
+                    quantum != null && grantWork != null && grantAllocation != null -> owner.withinPreparation(
+                        grantWork, grantAllocation,
+                    ) {
                         prepareBounds(owner, query.bounds, active)
                     }
                     else -> {
-                        grant?.let(owner::restrictPreparation)
+                        if (grantWork != null && grantAllocation != null) {
+                            owner.restrictPreparation(grantWork, grantAllocation)
+                        }
                         prepareBounds(owner, query.bounds, active)
                     }
                 }
                 if (!ready) {
                     val largerBoundsOfferPossible = largerPreparationOfferPossible ||
-                        (quantum != null && grant != null && grant.work < quantum - SOURCE_LP_ADMISSION_WORK)
-                    if (quantum != null && grant != null && !active()) {
-                        query.failedBoundsWork = maxOf(query.failedBoundsWork, grant.work)
+                        (quantum != null && grantWork != null && grantWork < quantum - SOURCE_LP_ADMISSION_WORK)
+                    if (quantum != null && grantWork != null && !active()) {
+                        query.failedBoundsWork = maxOf(query.failedBoundsWork, grantWork)
                         query.stalledBoundsRetries = 0
                     }
                     return@resumeSparse if (canPause && largerBoundsOfferPossible && !active()) {

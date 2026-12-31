@@ -4,8 +4,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.factor.compressViolation
 import com.eignex.klause.util.ceilDivLong

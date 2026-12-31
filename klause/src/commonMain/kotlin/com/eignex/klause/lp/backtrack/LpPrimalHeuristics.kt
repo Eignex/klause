@@ -543,8 +543,7 @@ private fun LpEngine.preparePumpObjective(
     var outcome = "ALLOWANCE"
     try {
         noteNodeOverhead(work)
-        cancellation.charge(work)
-        if (cancellation()) {
+        if (cancellation.stoppedAfter(work)) {
             outcome = "CANCELLED"
             return null
         }

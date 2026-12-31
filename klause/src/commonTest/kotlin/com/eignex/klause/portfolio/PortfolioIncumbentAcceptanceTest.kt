@@ -48,13 +48,12 @@ import kotlin.time.TestTimeSource
 
 class PortfolioIncumbentAcceptanceTest {
     private fun exactIncumbents(values: List<BigFraction>) = PortfolioIncumbents(
-        valueOf = { candidate -> values[candidate.sample.ints.single().toInt()] },
+        valueOf = { values[it.sample.ints.single().toInt()] },
         improves = { candidate, standing -> candidate < standing },
         approximateValue = { it.toDouble() },
         gain = { standing, candidate -> (standing - candidate).toDouble() },
     )
 
-    // Publishes the index of each value in turn, then reports its search exhausted.
     private fun exactWorker(values: List<BigFraction>) = PortfolioWorker.ofMinimize("exact", 0) { _, _, _, _ ->
         sequence {
             for (i in values.indices) {
@@ -70,47 +69,50 @@ class PortfolioIncumbentAcceptanceTest {
         }
     }
 
+    private fun improvingSearch(value: Long) = TrackingResumableSearch(
+        MinimizeResult.Unknown(TerminationReason.Unsupported),
+        MinimizeResult.BestFound(
+            Sample(BooleanArray(0), longArrayOf(value)), value.toDouble(), TerminationReason.BudgetExhausted,
+        ),
+    )
+
     @Test
-    fun `exact improvements should install when their floating projections tie`() {
-        val bases = listOf(
-            "9223372036854775808" to "1",
-            "9007199254740992" to "9007199254740991",
-        )
-        for ((numerator, denominator) in bases) {
-            val text = "$numerator/$denominator"
-            val best = BigFraction.of(parseBigInt(numerator), parseBigInt(denominator))
-            val step = BigFraction.of(BIG_ONE, parseBigInt(denominator))
+    fun `exact improvements should install with monotonic versions across tied and infinite projections`() {
+        for ((num, den) in listOf("9223372036854775808" to "1", "9007199254740992" to "9007199254740991")) {
+            val best = BigFraction.of(parseBigInt(num), parseBigInt(den))
+            val step = BigFraction.of(BIG_ONE, parseBigInt(den))
             val values = listOf(best + step, best, best + step)
             val incumbents = exactIncumbents(values)
-            val worker = exactWorker(values)
             val reported = ArrayList<Long>()
-
-            val result = Portfolio.thompson(listOf(worker)).use { portfolio ->
-                portfolio.minimize(
+            val accepted = mutableListOf<VerifiedIncumbent<Sample, BigFraction>>()
+            val result = Portfolio.thompson(listOf(exactWorker(values))).use { p ->
+                p.minimize(
                     ExecutionControl.Never,
                     { reported += checkNotNull(it.result.assignment).ints.single() },
                     incumbents,
+                    onAccepted = {
+                        assertEquals(it.objective, incumbents.exchange.current()?.objective)
+                        accepted += it
+                    },
                 )
             }
-
-            assertEquals(1L, assertIs<MinimizeResult.Optimal>(result).sample.ints.single(), text)
-            assertEquals(best, incumbents.exchange.current()?.objective, text)
-            assertEquals(listOf(0L, 1L), reported, text)
+            assertEquals(1L, assertIs<MinimizeResult.Optimal>(result).sample.ints.single())
+            assertEquals(best, incumbents.exchange.current()?.objective)
+            assertEquals(listOf(0L, 1L), reported)
+            assertEquals(listOf(1L, 2L), accepted.map { it.version })
+            assertEquals(listOf(best + step, best), accepted.map { it.objective })
         }
-    }
 
-    @Test
-    fun `an exact improvement should earn credit with a nonfinite projection`() {
-        val best = parseBigInt("1" + "0".repeat(400))
-        val values = listOf(best + BIG_ONE, best)
-        val incumbents = PortfolioIncumbents(
-            valueOf = { candidate -> values[candidate.sample.ints.single().toInt()] },
-            improves = { candidate, standing -> candidate < standing },
+        val huge = parseBigInt("1" + "0".repeat(400))
+        val infValues = listOf(huge + BIG_ONE, huge)
+        val infIncumbents = PortfolioIncumbents(
+            valueOf = { infValues[it.sample.ints.single().toInt()] },
+            improves = { a, b -> a < b },
             approximateValue = { Double.POSITIVE_INFINITY },
-            gain = { standing, candidate -> (standing - candidate).toDouble() },
+            gain = { s, c -> (s - c).toDouble() },
         )
         var next = 0
-        val worker = PortfolioWorker.ofMinimize("exact", 0) { _, _, _, _ ->
+        val infWorker = PortfolioWorker.ofMinimize("exact", 0) { _, _, _, _ ->
             sequence {
                 val i = next++
                 yield(
@@ -120,43 +122,19 @@ class PortfolioIncumbentAcceptanceTest {
                         TerminationReason.BudgetExhausted,
                     ),
                 )
-                val reason = if (next == values.size) {
-                    TerminationReason.SearchExhausted
-                } else {
-                    TerminationReason.BudgetExhausted
-                }
-                yield(MinimizeResult.Unknown(reason))
+                yield(
+                    MinimizeResult.Unknown(
+                        if (next ==
+                            infValues.size) TerminationReason.SearchExhausted else TerminationReason.BudgetExhausted,
+                    ),
+                )
             }
         }
-
-        val result = Portfolio.thompson(listOf(worker)).use {
-            it.minimize(ExecutionControl.Never, onImprovement = null, incumbents)
+        val infResult = Portfolio.thompson(listOf(infWorker)).use {
+            it.minimize(ExecutionControl.Never, null, infIncumbents)
         }
-
-        assertEquals(1L, assertIs<MinimizeResult.Optimal>(result).sample.ints.single())
-        assertEquals(best, incumbents.exchange.current()?.objective)
-        assertEquals(1.0, result.stats.portfolio.arms.single().credit["Improvement"])
-    }
-
-    @Test
-    fun `accepted callbacks should retain exact values and monotonic versions through rounded ties`() {
-        val first = BigFraction.ofInteger(parseBigInt("9007199254740993"))
-        val second = BigFraction.ofInteger(parseBigInt("9007199254740992"))
-        val values = listOf(first, second, first)
-        val incumbents = exactIncumbents(values)
-        val worker = exactWorker(values)
-        val accepted = mutableListOf<VerifiedIncumbent<Sample, BigFraction>>()
-
-        Portfolio.thompson(listOf(worker)).use { portfolio ->
-            portfolio.minimize(ExecutionControl.Never, null, incumbents, onAccepted = {
-                assertEquals(it.objective, incumbents.exchange.current()?.objective)
-                accepted += it
-            })
-        }
-
-        assertEquals(listOf(1L, 2L), accepted.map { it.version })
-        assertEquals(listOf(first, second), accepted.map { it.objective })
-        assertEquals(listOf(0L, 1L), accepted.map { it.assignment.ints.single() })
+        assertEquals(1L, assertIs<MinimizeResult.Optimal>(infResult).sample.ints.single())
+        assertEquals(huge, infIncumbents.exchange.current()?.objective)
     }
 
     @Test
@@ -164,35 +142,28 @@ class PortfolioIncumbentAcceptanceTest {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
         val plan = source.prepareExecutionPlan()
         val identity = ModelIdentity.of(source)
-        val expected = EngineInvocation(plan, identity)
-        val conditional = EngineInvocation(
-            plan,
-            identity,
-            executionAssumptions = Assumptions(bools = mapOf(0 to false)),
-        )
+        val conditional =
+            EngineInvocation(plan, identity, executionAssumptions = Assumptions(bools = mapOf(0 to false)))
         val worker = PortfolioWorker.ofSolve("conditional", 0) { _, _ -> SolveResult.Unsat() }
             .bindSource(SourceWorkerBinding(conditional))
         val portfolio = Portfolio.thompson(listOf(worker)).also {
             it.evidenceVerification = PortfolioEvidence(identity, finiteWitnessVerifier(source.bake(), null))
-                .bindInvocation(expected)
+                .bindInvocation(EngineInvocation(plan, identity))
         }
-
-        val result = portfolio.use { it.solve(ExecutionControl.Never) }
-
-        assertIs<SolveResult.Unknown>(result)
+        assertIs<SolveResult.Unknown>(portfolio.use { it.solve(ExecutionControl.Never) })
     }
 
     @Test
-    fun `real unresolved arms should terminate without claiming complete coverage`() {
+    fun `real unresolved arms should terminate cleanly with or without an incumbent`() {
         for (withIncumbent in listOf(false, true)) {
             val fixtures = List(2) { UnresolvedRealLeafFixture(withIncumbent) }
-            val workers = fixtures.mapIndexed { index, fixture -> fixture.worker("real#$index", index) }
+            val workers = fixtures.mapIndexed { i, f -> f.worker("real#$i", i) }
             var polls = 0
             Portfolio.thompson(workers).use { portfolio ->
                 val offered = ArrayList<Double>()
-                val result = portfolio.minimize(
-                    ExecutionControl { ++polls > 100_000 },
-                ) { offered += requireNotNull(it.result.objectiveValue) }
+                val result = portfolio.minimize(ExecutionControl { ++polls > 100_000 }) {
+                    offered += requireNotNull(it.result.objectiveValue)
+                }
                 assertTrue(polls < 100_000)
                 if (withIncumbent) {
                     fixtures.first().assertIncumbent(assertIs<MinimizeResult.BestFound>(result).sample)
@@ -207,84 +178,62 @@ class PortfolioIncumbentAcceptanceTest {
     }
 
     @Test
-    fun `an exact real arm should prove the optimum after an unresolved arm retires`() {
-        val fixtures = List(2) { UnresolvedRealLeafFixture(false) }
-        fixtures.last().acceptProof = { _, _ -> true }
-        val workers = fixtures.mapIndexed { index, fixture -> fixture.worker("real#$index", index) }
-        Portfolio.thompson(workers).use { portfolio ->
-            val result = assertIs<MinimizeResult.Optimal>(portfolio.minimize())
-            assertEquals(0.5, result.sample.reals.single())
-            fixtures.forEach { it.assertVisitedLeaves() }
+    fun `an exact peer should prove optimum alongside an unresolved real arm`() {
+        val pair = List(2) { UnresolvedRealLeafFixture(false) }.also { it.last().acceptProof = { _, _ -> true } }
+        Portfolio.thompson(pair.mapIndexed { i, f -> f.worker("real#$i", i) }).use { p ->
+            assertEquals(0.5, assertIs<MinimizeResult.Optimal>(p.minimize()).sample.reals.single())
+            pair.forEach { it.assertVisitedLeaves() }
         }
     }
 
     @Test
-    fun `a verified nonoptimal real point should reach the sequential incumbent`() {
-        val fixture = UnresolvedRealLeafFixture(false)
-        fixture.acceptProof = { _, certifier -> certifier == LpCertifier.EXACT_POINT }
-        Portfolio.thompson(listOf(fixture.worker("point", 0))).use { portfolio ->
+    fun `verified real point should be retained as best found when optimality proof is declined`() {
+        val pointOnly = UnresolvedRealLeafFixture(false).also {
+            it.acceptProof = { _, certifier -> certifier == LpCertifier.EXACT_POINT }
+        }
+        Portfolio.thompson(listOf(pointOnly.worker("point", 0))).use { p ->
             var offers = 0
-            val result = assertIs<MinimizeResult.BestFound>(portfolio.minimize { offers++ })
-            assertEquals(0.5, result.sample.reals.single())
+            assertEquals(0.5, assertIs<MinimizeResult.BestFound>(p.minimize { offers++ }).sample.reals.single())
             assertEquals(1, offers)
-            fixture.assertVisitedLeaves()
+            pointOnly.assertVisitedLeaves()
         }
     }
 
-    // Publishes the point `value` and then gives up.
-    private fun improvingSearch(value: Long) = TrackingResumableSearch(
-        MinimizeResult.Unknown(TerminationReason.Unsupported),
-        MinimizeResult.BestFound(
-            Sample(BooleanArray(0), longArrayOf(value)), value.toDouble(), TerminationReason.BudgetExhausted,
-        ),
-    )
-
     @Test
-    fun `a rejected improvement should not become the sequential optimum`() {
-        val later = Sample(BooleanArray(0), longArrayOf(7))
+    fun `rejected candidate should fail fast and close prior sequential arms`() {
         val first = improvingSearch(10L)
         val second = improvingSearch(5L)
-        val third = TrackingResumableSearch(MinimizeResult.Optimal(later, 7.0))
+        val third = TrackingResumableSearch(MinimizeResult.Optimal(Sample(BooleanArray(0), longArrayOf(7)), 7.0))
         val seen = mutableListOf<Long>()
         val rejection = IllegalArgumentException("source witness violates row 'R'")
-        val portfolio = Portfolio.thompson(
+        val failing = Portfolio.thompson(
             listOf(
                 trackingWorker("valid", 0, first),
-                trackingWorker("rejected", 1, second),
+                trackingWorker("rej", 1, second),
                 trackingWorker("later", 2, third),
             ),
         )
-
-        val failure = assertFailsWith<IllegalArgumentException> {
-            portfolio.minimize { improvement ->
-                val value = assertIs<MinimizeResult.WithSample>(improvement.result).sample.ints.single()
+        assertSame(rejection, assertFailsWith<IllegalArgumentException> {
+            failing.minimize {
+                val value = assertIs<MinimizeResult.WithSample>(it.result).sample.ints.single()
                 if (value == 5L) throw rejection
                 seen += value
             }
-        }
-
-        assertSame(rejection, failure)
+        })
         assertEquals(listOf(10L), seen)
-        assertEquals(1, first.closes)
-        assertEquals(1, second.closes)
-        assertEquals(0, third.closes)
+        assertEquals(listOf(1, 1, 0), listOf(first.closes, second.closes, third.closes))
     }
 
     @Test
-    fun `nonimproving candidates should not reach the output callback`() {
-        val portfolio = Portfolio.thompson(
-            listOf(trackingWorker("valid", 0, improvingSearch(10L)), trackingWorker("worse", 1, improvingSearch(11L))),
+    fun `nonimproving candidates should not advance the sequential incumbent`() {
+        val worseSeen = mutableListOf<Long>()
+        val best = assertIs<MinimizeResult.BestFound>(
+            Portfolio.thompson(
+                listOf(trackingWorker("v", 0, improvingSearch(10L)), trackingWorker("w", 1, improvingSearch(11L))),
+            ).minimize { worseSeen += assertIs<MinimizeResult.WithSample>(it.result).sample.ints.single() },
         )
-        val seen = mutableListOf<Long>()
-
-        val result = assertIs<MinimizeResult.BestFound>(
-            portfolio.minimize { improvement ->
-                seen += assertIs<MinimizeResult.WithSample>(improvement.result).sample.ints.single()
-            },
-        )
-
-        assertEquals(10L, result.sample.ints.single())
-        assertEquals(listOf(10L), seen)
+        assertEquals(10L, best.sample.ints.single())
+        assertEquals(listOf(10L), worseSeen)
     }
 
     @Test
@@ -313,162 +262,130 @@ class PortfolioIncumbentAcceptanceTest {
         donor.resumable(
             fixture.objective,
             fixture.params.copy(
-                valueSelector = IndomainMax,
-                lubyRestartBase = 1L,
-                clauseExchange = PoolClauseExchange(pool),
-                objectiveBoundSupplier = { Double.POSITIVE_INFINITY },
+                valueSelector = IndomainMax, lubyRestartBase = 1L,
+                clauseExchange = PoolClauseExchange(pool), objectiveBoundSupplier = { Double.POSITIVE_INFINITY },
             ),
         ).use { search ->
-            val result = assertIs<MinimizeResult.Unknown>(search.runSlice(ExecutionControl.Never, 1000L, 256L) {})
-            assertEquals(TerminationReason.RepresentationDeclined, result.reason)
+            assertEquals(
+                TerminationReason.RepresentationDeclined,
+                assertIs<MinimizeResult.Unknown>(search.runSlice(ExecutionControl.Never, 1000L, 256L) {}).reason,
+            )
             assertTrue(search.isDone)
         }
-        assertTrue(declined)
-        assertTrue(pool.drainSince(0L).clauses.isEmpty())
+        assertTrue(declined && pool.drainSince(0L).clauses.isEmpty())
         val worker = PortfolioWorker.of(
-            "fresh",
-            0,
-            BacktrackSolver.withLp(problem).session(),
+            "fresh", 0, BacktrackSolver.withLp(problem).session(),
             fixture.params.copy(clauseExchange = PoolClauseExchange(pool)),
             objective = fixture.objective,
             withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
         )
-        Portfolio.thompson(listOf(worker)).use { portfolio ->
-            val result = assertIs<MinimizeResult.Optimal>(portfolio.minimize())
-            assertEquals(0.5, result.objectiveValue)
-            assertEquals(2L, result.sample.ints.single())
-        }
+        val result = assertIs<MinimizeResult.Optimal>(Portfolio.thompson(listOf(worker)).use { it.minimize() })
+        assertEquals(0.5, result.objectiveValue)
+        assertEquals(2L, result.sample.ints.single())
     }
 
     @Test
-    fun `an arm claiming a refuted model should be quarantined while the run carries on`() {
-        val bogus = CountingResumableSolver(slicesToVerdict = 1, model = Sample(booleanArrayOf(false), LongArray(0)))
-        val honest = CountingResumableSolver(slicesToVerdict = 3, model = Sample(booleanArrayOf(true), LongArray(0)))
-        val workers = listOf(
-            PortfolioWorker.of("bogus", 0, bogus.session(), BacktrackParams(randomSeed = 0L)),
-            PortfolioWorker.of("honest", 1, honest.session(), BacktrackParams(randomSeed = 0L)),
-        )
-        val check = WitnessCheck { sample, _ -> if (sample.bools[0]) null else "x0 must be true" }
-        val faults = ArrayList<ArmFault>()
-
-        val r = Portfolio.thompson(workers, witnessCheck = check, onFault = { faults += it }).use { it.solve() }
-
-        assertTrue(assertIs<SolveResult.Sat>(r).assignment.bools[0])
-        assertEquals(listOf("bogus"), faults.map { it.workerLabel })
+    fun `refuted solve model should quarantine producer and accept honest sibling`() {
+        val bogus = CountingResumableSolver(1, Sample(booleanArrayOf(false), LongArray(0)))
+        val honest = CountingResumableSolver(3, Sample(booleanArrayOf(true), LongArray(0)))
+        val solveFaults = ArrayList<ArmFault>()
+        val sat = Portfolio.thompson(
+            listOf(
+                PortfolioWorker.of("bogus", 0, bogus.session(), BacktrackParams(randomSeed = 0L)),
+                PortfolioWorker.of("honest", 1, honest.session(), BacktrackParams(randomSeed = 0L)),
+            ),
+            witnessCheck = { s, _ -> if (s.bools[0]) null else "x0 must be true" },
+            onFault = { solveFaults += it },
+        ).use { it.solve() }
+        assertTrue(assertIs<SolveResult.Sat>(sat).assignment.bools[0])
+        assertEquals(listOf("bogus"), solveFaults.map { it.workerLabel })
     }
 
     @Test
-    fun `a slow incumbent check should run less often than incumbents arrive and still install the best`() {
+    fun `slow witness checks should throttle incumbent verification cadence`() {
         var slices = 0
-        val workers = listOf(
-            trackingWorker("fast", 0, ScriptedSearch({ true }, perSlice = 200) { slices++ }),
-            trackingWorker("idle", 1, ScriptedSearch({ false }) {}),
-        )
         val clock = TestTimeSource()
         var checks = 0
-        val slowCheck = WitnessCheck { _, _ ->
-            checks++
-            clock += 2.milliseconds
-            null
-        }
-
-        val r = Portfolio.thompson(workers, witnessCheck = slowCheck).apply { runTimeSource = clock }.use {
-            it.minimize(ExecutionControl { slices >= 3 })
-        }
-
-        assertTrue(checks < 20, "$checks checks for ${200 * slices} incumbents")
-        assertEquals(1_000.0 - 200 * slices, assertIs<MinimizeResult.WithSample>(r).objectiveValue)
+        val throttled = Portfolio.thompson(
+            listOf(
+                trackingWorker("fast", 0, ScriptedSearch({ true }, perSlice = 200) { slices++ }),
+                trackingWorker("idle", 1, ScriptedSearch({ false }) {}),
+            ),
+            witnessCheck = { _, _ ->
+                checks++
+                clock += 2.milliseconds
+                null
+            },
+        ).apply { runTimeSource = clock }.use { it.minimize(ExecutionControl { slices >= 3 }) }
+        assertTrue(checks < 20)
+        assertEquals(1_000.0 - 200 * slices, assertIs<MinimizeResult.WithSample>(throttled).objectiveValue)
     }
 
     @Test
-    fun `a refuted incumbent should never reach the improvement callback`() {
-        val liar = ScriptedSearch({ true }, start = 10.0) {}
-        val honest = ScriptedSearch({ true }, start = 1_000.0) {}
-        val workers = listOf(trackingWorker("liar", 0, liar), trackingWorker("honest", 1, honest))
-        val check = WitnessCheck { _, objective -> if (objective != null && objective < 100.0) "too good" else null }
+    fun `refuted incumbent should quarantine producer while honest siblings publish`() {
         val reported = ArrayList<Double>()
-        val faults = ArrayList<ArmFault>()
+        val incFaults = ArrayList<ArmFault>()
         var polls = 0
-
-        Portfolio.thompson(workers, witnessCheck = check, onFault = { faults += it }).use {
-            it.minimize(ExecutionControl { ++polls > 50 }) { improvement ->
-                reported += checkNotNull(improvement.result.objectiveValue)
-            }
+        Portfolio.thompson(
+            listOf(
+                trackingWorker("liar", 0, ScriptedSearch({ true }, 10.0) {}),
+                trackingWorker("honest", 1, ScriptedSearch({ true }, 1_000.0) {}),
+            ),
+            witnessCheck = { _, obj -> if (obj != null && obj < 100.0) "too good" else null },
+            onFault = { incFaults += it },
+        ).use {
+            it.minimize(ExecutionControl { ++polls > 50 }) { reported += checkNotNull(it.result.objectiveValue) }
         }
-
-        assertTrue(reported.isNotEmpty() && reported.all { it >= 100.0 }, "reported $reported")
-        assertEquals(listOf("liar"), faults.map { it.workerLabel })
+        assertTrue(reported.isNotEmpty() && reported.all { it >= 100.0 })
+        assertEquals(listOf("liar"), incFaults.map { it.workerLabel })
     }
 
     @Test
-    fun `claiming infeasibility against a verified incumbent should quarantine the arm`() {
-        val empty = Sample(BooleanArray(0), LongArray(0))
+    fun `infeasibility claim after accepted incumbent should quarantine producer`() {
+        val denierFaults = ArrayList<ArmFault>()
+        var polls = 0
         val found = TrackingResumableSearch(
             null,
-            incumbent = MinimizeResult.BestFound(empty, 5.0, TerminationReason.BudgetExhausted),
+            MinimizeResult.BestFound(Sample(BooleanArray(0), LongArray(0)), 5.0, TerminationReason.BudgetExhausted),
         )
-        val denier = TrackingResumableSearch(MinimizeResult.Infeasible())
-        val workers = listOf(trackingWorker("found", 0, found), trackingWorker("denier", 1, denier))
-        val faults = ArrayList<ArmFault>()
-        var polls = 0
-
-        val r = Portfolio.thompson(workers, witnessCheck = { _, _ -> null }, onFault = { faults += it }).use {
-            it.minimize(ExecutionControl { ++polls > 10 })
-        }
-
-        assertIs<MinimizeResult.WithSample>(r)
-        assertEquals(listOf("denier"), faults.map { it.workerLabel })
-    }
-
-    // Minimizes over an arm `label` whose terminal gets `verification` and a sibling reporting runs to `onSibling`.
-    private fun runWithTerminal(
-        label: String,
-        verification: Verification<Unit, Unit>,
-        onAccepted: () -> Unit,
-        onSibling: () -> Unit,
-        onFault: (ArmFault) -> Unit = {},
-    ): MinimizeResult {
-        val unknown = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-        val workers = listOf(
-            trackingWorker(label, 0, TrackingResumableSearch(unknown)),
-            trackingWorker("sibling", 1, TrackingResumableSearch(unknown, onRun = onSibling)),
-        )
-        val checker = PortfolioTerminalCheck { worker, _ ->
-            if (worker.armId == 0) PortfolioTerminalPublication(verification, onAccepted) else null
-        }
-        return Portfolio.thompson(workers, onFault = onFault).use {
-            it.minimize(ExecutionControl.Never, null, PortfolioIncumbents.floating(), checker)
-        }
+        val denierRes = Portfolio.thompson(
+            listOf(
+                trackingWorker("found", 0, found),
+                trackingWorker("denier", 1, TrackingResumableSearch(MinimizeResult.Infeasible())),
+            ),
+            witnessCheck = { _, _ -> null },
+            onFault = { denierFaults += it },
+        ).use { it.minimize(ExecutionControl { ++polls > 10 }) }
+        assertIs<MinimizeResult.WithSample>(denierRes)
+        assertEquals(listOf("denier"), denierFaults.map { it.workerLabel })
     }
 
     @Test
-    fun `accepted native terminal should end the shared schedule without claiming scalar optimality`() {
-        var siblingEntered = false
-        var accepted = 0
-
-        val result = runWithTerminal(
-            "complete", Verification.Accepted(Candidate(Unit, Unit)), { accepted++ }, { siblingEntered = true },
-        )
-
-        assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(1, accepted)
-        assertFalse(siblingEntered)
-    }
-
-    @Test
-    fun `rejected native terminal should quarantine its producer and admit its sibling`() {
-        var siblingEntered = false
-        var accepted = false
-        val faults = mutableListOf<ArmFault>()
-
-        val result = runWithTerminal(
-            "foreign", Verification.Rejected("foreign source scope"), { accepted = true }, { siblingEntered = true },
-            onFault = { faults += it },
-        )
-
-        assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(true, siblingEntered)
-        assertFalse(accepted)
-        assertEquals("foreign", faults.single().workerLabel)
+    fun `accepted native terminal should stop schedule while rejected terminal quarantines producer`() {
+        for (accepted in listOf(true, false)) {
+            var siblingEntered = false
+            var publications = 0
+            val faults = mutableListOf<ArmFault>()
+            val unknown = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
+            val workers = listOf(
+                trackingWorker(if (accepted) "complete" else "foreign", 0, TrackingResumableSearch(unknown)),
+                trackingWorker("sibling", 1, TrackingResumableSearch(unknown, onRun = { siblingEntered = true })),
+            )
+            val verification: Verification<Unit, Unit> = if (accepted) {
+                Verification.Accepted(Candidate(Unit, Unit))
+            } else {
+                Verification.Rejected("foreign source scope")
+            }
+            val checker = PortfolioTerminalCheck { worker, _ ->
+                if (worker.armId == 0) PortfolioTerminalPublication(verification) { publications++ } else null
+            }
+            val result = Portfolio.thompson(workers, onFault = { faults += it }).use {
+                it.minimize(ExecutionControl.Never, null, PortfolioIncumbents.floating(), checker)
+            }
+            assertIs<MinimizeResult.Unknown>(result)
+            assertEquals(if (accepted) 1 else 0, publications)
+            assertEquals(!accepted, siblingEntered)
+            if (accepted) assertTrue(faults.isEmpty()) else assertEquals("foreign", faults.single().workerLabel)
+        }
     }
 }

@@ -10,7 +10,6 @@ import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.add
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -200,7 +199,7 @@ private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt
     return if (relaxed == scaled.ceilInteger()) this else SemanticRational.of(if (upper) -relaxed else relaxed, scale)
 }
 
-internal fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSourceVariable {
+private fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSourceVariable {
     if (!binary) return this
     return copy(
         lower = maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),

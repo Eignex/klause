@@ -155,111 +155,6 @@ private fun pinUnfixedBoolsTowardLp(
     return true
 }
 
-// Solution-guided crossover: fixes discrete LP columns closest to `guide` first (adopting `guide` when within
-// 0.5 of the LP coordinate) and moves disagreeing columns toward the LP rounding with fallback to `guide`.
-@Suppress("ReturnCount")
-internal fun pinGuidedCrossover(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    primal: DoubleArray,
-    guide: Sample,
-    stop: ExecutionControl,
-): Sample? {
-    if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-    val cols = IntArrayList()
-    val limit = minOf(primal.size, relaxation.colVarId.size)
-    for (col in 0 until limit) {
-        val v = relaxation.colVarId[col]
-        if (v < 0 || relaxation.colRealId[col] >= 0 || !primal[col].isFinite()) continue
-        if (relaxation.isUnfixed(col, session)) cols.add(col)
-    }
-    val guideBoolCount = guide.numBoolVars
-    val guideIntCount = guide.numIntVars
-    val distToGuide = DoubleArray(cols.size) { i ->
-        val col = cols[i]
-        val v = relaxation.colVarId[col]
-        val x = primal[col]
-        val g = if (relaxation.colIsBool[col]) {
-            if (v in 0 until guideBoolCount && guide.boolValue(v)) 1.0 else 0.0
-        } else {
-            if (v in 0 until guideIntCount) guide.intValue(v).toDouble() else x
-        }
-        abs(x - g)
-    }
-    val order = argsortBy(cols.size) { a, b -> distToGuide[a].compareTo(distToGuide[b]) }
-    for (pos in order) {
-        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-        val col = cols[pos]
-        if (!pinCrossoverColumn(session, relaxation, col, primal[col], distToGuide[pos] < 0.5, guide)) return null
-    }
-    return pinRemainingGuidedVars(problem, session, guide, stop)
-}
-
-@Suppress("LongParameterList")
-private fun pinCrossoverColumn(
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    col: Int,
-    x: Double,
-    agreesWithGuide: Boolean,
-    guide: Sample,
-): Boolean {
-    val v = relaxation.colVarId[col]
-    if (relaxation.colIsBool[col]) {
-        if (session.boolValue(v) != null) return true
-        val guideVal = if (v in 0 until guide.numBoolVars) guide.boolValue(v) else (x >= 0.5)
-        return probeBoolWithFallback(session, v, if (agreesWithGuide) guideVal else (x >= 0.5))
-    }
-    val dom = session.intDomain(v)
-    if (dom.isFixed) return true
-    val lpTarget = round(x).toLong().coerceIn(dom.min, dom.max)
-    val guideTarget = if (v in 0 until guide.numIntVars) guide.intValue(v).coerceIn(dom.min, dom.max) else lpTarget
-    val firstRaw = if (agreesWithGuide) guideTarget else lpTarget
-    val secondRaw = if (agreesWithGuide) lpTarget else guideTarget
-    val first = if (dom.contains(firstRaw)) firstRaw else dom.min
-    val second = when {
-        secondRaw != first && dom.contains(secondRaw) -> secondRaw
-        x >= first -> first + 1L
-        else -> first - 1L
-    }
-    val r1 = session.probeInt(v, first) ?: return false
-    if (r1 !is PropagationResult.Unsat) return true
-    if (second == first || !dom.contains(second)) return false
-    return session.probeInt(v, second).holds()
-}
-
-private fun pinRemainingGuidedVars(
-    problem: Problem,
-    session: PropagationSession,
-    guide: Sample,
-    stop: ExecutionControl,
-): Sample? {
-    val guideBoolCount = guide.numBoolVars
-    for (b in 0 until problem.numBoolVars) {
-        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-        if (session.boolValue(b) != null) continue
-        val pref = b in 0 until guideBoolCount && guide.boolValue(b)
-        if (!probeBoolWithFallback(session, b, pref)) return null
-    }
-    val guideIntCount = guide.numIntVars
-    for (i in 0 until problem.numIntVars) {
-        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-        val dom = session.intDomain(i)
-        if (dom.isFixed) continue
-        val g = if (i in 0 until guideIntCount) guide.intValue(i) else dom.min
-        val first = if (dom.contains(g)) g else dom.min
-        val r1 = session.probeInt(i, first) ?: return null
-        if (r1 is PropagationResult.Unsat) {
-            val alt = if (first == dom.min) dom.max else dom.min
-            if (alt == first) return null
-            val r2 = session.probeInt(i, alt) ?: return null
-            if (r2 is PropagationResult.Unsat) return null
-        }
-    }
-    return pinnedDiscreteLeaf(session)
-}
-
 private fun preferredBoolForRounding(
     target: Double?,
     rounding: LpRoundingMode,
@@ -649,26 +544,6 @@ private fun <T> LpPrimalScope<T>.diveBelow(cutoff: Double, step: LpDiveStep, gui
     return runLpDiving(restricted.primal, guide, maxSteps)
 }
 
-// Relaxation Induced Neighborhood Search (Danna, Rothberg and Le Pape, Math. Program. 102, 2005):
-// fixes unfixed discrete LP columns whose relaxation coordinate agrees with `guide`, re-solves the restricted
-// sub-LP, prunes immediately if the restricted bound cannot beat `cutoff`, and dives on the remaining
-// disagreeing neighborhood.
-@Suppress("ReturnCount")
-internal fun <T> LpPrimalScope<T>.runLpRins(
-    primal: DoubleArray,
-    guide: Sample,
-    cutoff: Double,
-    agreementTolerance: Double,
-): T? {
-    if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-    val agreeing = discreteNeighborhood(primal, tuning.rinsMinAgreeFraction) { col, v, x ->
-        columnAgreesWithGuide(session, relaxation.colIsBool[col], v, x, guide, agreementTolerance)
-    } ?: return null
-    return fixAndDive(agreeing, guide, cutoff, tuning.rinsMaxSubLpIterations) { col, v ->
-        if (!relaxation.colIsBool[col]) guide.intValue(v) else if (guide.boolValue(v)) 1L else 0L
-    }
-}
-
 // Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014):
 // fixes unfixed discrete LP columns already integral in the node LP relaxation when at least
 // `tuning.rensMinIntegralFraction` qualify, re-solves the restricted sub-LP, prunes if the restricted
@@ -682,34 +557,6 @@ internal fun <T> LpPrimalScope<T>.runLpRens(primal: DoubleArray, guide: Sample?,
     return fixAndDive(integral, guide, cutoff, tuning.rensMaxSubLpIterations) { col, _ ->
         round(primal[col]).toLong()
     }
-}
-
-// Local Branching (Fischetti and Lodi, Math. Program. 98, 2003): appends a scoped Hamming-distance constraint
-// `Σ_{g_j=0} x_j + Σ_{g_j=1} (1 - x_j) <= radius` around `guide` over unfixed binary discrete columns,
-// re-solves the restricted LP, prunes on `cutoff`, and dives inside the neighborhood.
-internal fun <T> LpPrimalScope<T>.runLocalBranching(
-    guide: Sample,
-    cutoff: Double,
-    rowId: Long,
-    resolveWithRow: (row: LpScopedRow, iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-): T? {
-    if (stop() || session.fixpointCancelled || session.probeCancelled || tuning.localBranchingMaxDiveSteps <= 0) {
-        return null
-    }
-    val row = hammingBallRow(rowId, relaxation.colVarId.indices, tuning) { col ->
-        val v = relaxation.colVarId[col]
-        if (v < 0 || relaxation.colRealId[col] >= 0) {
-            null
-        } else if (relaxation.colIsBool[col]) {
-            if (session.boolValue(v) != null || v !in 0 until guide.numBoolVars) null else guide.boolValue(v)
-        } else {
-            val dom = session.intDomain(v)
-            val binary = !dom.isFixed && dom.min == 0L && dom.max == 1L && v in 0 until guide.numIntVars
-            if (binary) binaryValue(guide.intValue(v)) else null
-        }
-    } ?: return null
-    val step = resolveWithRow(row, tuning.localBranchingMaxSubLpIterations, stop)
-    return diveBelow(cutoff, step, guide, tuning.localBranchingMaxDiveSteps)
 }
 
 internal fun binaryValue(value: Long): Boolean? = when (value) {
@@ -801,26 +648,6 @@ private inline fun <T> LpPrimalScope<T>.fixAndDive(
 
 private fun <T> LpPrimalScope<T>.completePinnedLeaf(): T? =
     if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
-
-@Suppress("LongParameterList")
-private fun columnAgreesWithGuide(
-    session: PropagationSession,
-    isBool: Boolean,
-    varId: Int,
-    lpValue: Double,
-    guide: Sample,
-    agreementTolerance: Double,
-): Boolean? {
-    if (isBool) {
-        if (session.boolValue(varId) != null || varId !in 0 until guide.numBoolVars) return null
-        val g = if (guide.boolValue(varId)) 1.0 else 0.0
-        return abs(lpValue - g) <= agreementTolerance
-    }
-    val dom = session.intDomain(varId)
-    if (dom.isFixed || varId !in 0 until guide.numIntVars) return null
-    val g = guide.intValue(varId)
-    return g in dom.min..dom.max && dom.contains(g) && abs(lpValue - g.toDouble()) <= agreementTolerance
-}
 
 private fun probeBoolWithFallback(session: PropagationSession, v: Int, pref: Boolean): Boolean {
     val first = session.probeBool(v, pref) ?: return false

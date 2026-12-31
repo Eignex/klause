@@ -26,6 +26,7 @@ internal class LpEffortLadder(
     private val cutCostWeight: Int = LpBoundingTuning.DEFAULT.ladderCutCostWeight,
     private val reprobeBase: Int = LpBoundingTuning.DEFAULT.ladderReprobeBase,
     private val reprobeMax: Int = LpBoundingTuning.DEFAULT.ladderReprobeMax,
+    private val floor: LpEffort = LpBoundingTuning.DEFAULT.ladderFloor,
 ) {
     private val rungs = LpEffort.entries
     private var ceiling = top
@@ -88,7 +89,7 @@ internal class LpEffortLadder(
         windowSolves++
         if (pruned) windowPrunes++
         if (totalSolves >= warmup && windowSolves >= window) {
-            if (windowPrunes < minWindowPrunes * costWeight(current) && current != LpEffort.OFF) {
+            if (windowPrunes < minWindowPrunes * costWeight(current) && current > floor) {
                 current = rungs[current.ordinal - 1]
                 sinceLastProbe = 0
                 reprobeDelay = reprobeBase

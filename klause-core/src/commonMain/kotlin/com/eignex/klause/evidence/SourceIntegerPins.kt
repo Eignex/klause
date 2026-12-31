@@ -1,8 +1,9 @@
 package com.eignex.klause.evidence
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.ir.integerLowerBound
+import com.eignex.klause.ir.integerUpperBound
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 @InternalKlauseApi
@@ -42,11 +43,7 @@ fun SourceProofContext.integerPinBounds(
     val upper = linkedMapOf<SourceCoordinate, BigFraction>()
     fun bound(id: SourceCoordinate, value: BigFraction, isUpper: Boolean, strict: Boolean = false) {
         if (id.kind != SourceCoordinate.Kind.Integer) return
-        val ceiling = value.ceil()
-        val floor = value.floor()
-        val rounded = if (isUpper) {
-            if (strict) ceiling - BigFraction.ONE else floor
-        } else if (strict) floor + BigFraction.ONE else ceiling
+        val rounded = if (isUpper) value.integerUpperBound(strict) else value.integerLowerBound(strict)
         val bounds = if (isUpper) upper else lower
         val previous = bounds[id]
         if (previous == null || if (isUpper) rounded < previous else rounded > previous) bounds[id] = rounded

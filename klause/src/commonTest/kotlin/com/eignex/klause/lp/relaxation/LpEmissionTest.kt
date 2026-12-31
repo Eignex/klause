@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -151,7 +152,7 @@ class LpEmissionTest {
 
         val child = cache.refresh(domains, 1)
 
-        assertEquals(listOf(1), child.changed)
+        assertContentEquals(intArrayOf(1), child.changed)
         val cached = assertNotNull(child.emissions[1].relaxation.model.authoritativeModel())
         val fresh = assertNotNull(relaxer.build(domains).model.authoritativeModel())
             .recentered(List(cached.n) { cached.column(it).origin })
@@ -170,7 +171,7 @@ class LpEmissionTest {
         domains.pin = true
         val child = cache.refresh(domains, 1)
 
-        assertEquals(listOf(1), child.changed)
+        assertContentEquals(intArrayOf(1), child.changed)
         assertSame(root.emissions[2], child.emissions[2])
         assertEquals(-8.0, child.emissions[1].relaxation.model.doubleView!!.rhs[0])
     }

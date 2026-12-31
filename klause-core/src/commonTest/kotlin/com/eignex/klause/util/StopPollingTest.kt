@@ -13,7 +13,7 @@ class StopPollingTest {
         val worker = ExecutionControl {
             polls++
             false
-        }.bindStopControl()
+        }.withBoundedPolling()
         val nested = worker.withAccounting(ExecutionControl.Never) or ExecutionControl.Never
         assertFalse(worker.pollStop())
 
@@ -27,7 +27,7 @@ class StopPollingTest {
     @Test
     fun `full checkpoints bypass the worker countdown`() {
         var stopped = false
-        val worker = ExecutionControl { stopped }.bindStopControl()
+        val worker = ExecutionControl { stopped }.withBoundedPolling()
         assertFalse(worker.pollStop())
 
         stopped = true
@@ -36,21 +36,12 @@ class StopPollingTest {
     }
 
     @Test
-    fun `unbound controls observe each requested poll`() {
-        var polls = 0
-        val control = ExecutionControl { ++polls == 2 }
-
-        assertFalse(control.pollStop())
-        assertTrue(control.pollStop())
-    }
-
-    @Test
     fun `dynamic adapters follow the current worker countdown`() {
         var polls = 0
         var current = ExecutionControl {
             polls++
             false
-        }.bindStopControl()
+        }.withBoundedPolling()
         val adapted = cancelledWhen({ current.deadline() }, pollingOf = { current.stopPolling }) { current() }
 
         assertFalse(adapted.pollStop())
@@ -60,7 +51,7 @@ class StopPollingTest {
         current = ExecutionControl {
             polls++
             false
-        }.bindStopControl()
+        }.withBoundedPolling()
         assertFalse(adapted.pollStop())
         assertEquals(2, polls)
     }
@@ -72,8 +63,8 @@ class StopPollingTest {
             polls++
             false
         }
-        val first = control.bindStopControl()
-        val second = first.bindStopControl()
+        val first = control.withBoundedPolling()
+        val second = first.withBoundedPolling()
 
         assertFalse(first.pollStop())
         assertFalse(second.pollStop())

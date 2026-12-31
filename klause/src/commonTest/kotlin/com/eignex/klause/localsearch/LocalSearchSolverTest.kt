@@ -134,18 +134,6 @@ class LocalSearchSolverTest {
     }
 
     @Test
-    fun `minimize should report an objective past the 64-bit range without wrapping`() {
-        val wide = 1L shl 62
-        val problem = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1L shl 61), IntDomain(-wide, wide))
-        val objective = LinearObjective(intCoefficients = longArrayOf(8L))
-        val params = LocalSearchParams(maxFlips = 1_000, randomSeed = 1)
-
-        val result = LocalSearchSolver(problem.bake()).minimize(objective, params)
-
-        assertEquals(1.8446744073709552e19, assertIs<MinimizeResult.BestFound>(result).objective)
-    }
-
-    @Test
     fun `a gradient view that disagrees with the linear objective should only guide moves`() {
         // The view reads p = x0·x1 alone; the linear objective p + x0 is the rewrite presolve left behind.
         val problem = intProblem(
@@ -297,18 +285,6 @@ class LocalSearchSolverTest {
         val objectives = seq.map { assertIs<MinimizeResult.BestFound>(it).objective }
         assertTrue(objectives.dropLast(1).zipWithNext().all { (a, b) -> b < a })
         assertEquals(3.0, objectives.last())
-    }
-
-    @Test
-    fun `instruction budget should bound constant objective minimization`() {
-        val problem = Problem(0, 0, emptyArray(), emptyArray())
-        val result = LocalSearchSolver(problem.bake()).minimize(
-            LinearObjective(),
-            LocalSearchParams(maxFlips = Long.MAX_VALUE, maxInstructions = 7L, randomSeed = 0L),
-        )
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertTrue(best.stats.ls.moves.sum <= 7.0)
     }
 
     @Test

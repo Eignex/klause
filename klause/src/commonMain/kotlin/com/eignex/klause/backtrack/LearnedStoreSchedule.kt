@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.pbRowsOverCap
 import com.eignex.klause.propagation.reducePbRows
 import com.eignex.klause.propagation.sweepRetiredLearned
-import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedAdd
 
 // Reduces either learned store at node boundaries on a conflict schedule. Propagation pays for every retained

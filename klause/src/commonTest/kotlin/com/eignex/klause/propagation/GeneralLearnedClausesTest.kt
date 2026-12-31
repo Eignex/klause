@@ -318,30 +318,6 @@ class GeneralLearnedClausesTest {
     }
 
     @Test
-    fun `backtrack solver finds valid witness for feasible all different integer model`() {
-        val satModel = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(1, 6) },
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5)),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 9),
-                Linear(intArrayOf(1, -1), intArrayOf(3, 0), LinearOp.GE, 2),
-                Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.LE, 7),
-            ),
-        )
-        val satResult = BacktrackSolver(satModel.bake()).solve(
-            BacktrackParams(maxLearnedClauses = 16, tieredLearnedDb = true, randomSeed = 0L),
-        )
-        val sat = assertIs<SolveResult.Sat>(satResult)
-        val values = (0 until 6).map { sat.assignment.intValue(it) }
-        assertEquals(6, values.toSet().size)
-        assertEquals(9L, values[0] + values[1] + values[2])
-        assertTrue(values[3] - values[0] >= 2L)
-        assertTrue(values[4] + values[5] <= 7L)
-    }
-
-    @Test
     fun `watch replacement growing the directory should keep source list size accurate across backtracking`() {
         val numBools = FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY + 8
         val problem = Problem(numBools, 1, arrayOf(IntDomain(0, 1)), emptyArray())

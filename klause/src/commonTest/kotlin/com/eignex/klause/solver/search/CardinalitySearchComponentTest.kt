@@ -25,17 +25,6 @@ class CardinalitySearchComponentTest {
     }
 
     @Test
-    fun `a lower bound should imply its last literal once the others are falsified`() {
-        val session = sessionOf(Cardinality(intArrayOf(0, 2, 4), min = 1, max = 3))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
-
-        assertEquals(true, session.boolValue(2))
-    }
-
-    @Test
     fun `a literal fixed by one cardinality should propagate the cardinalities it wakes`() {
         val session = sessionOf(
             Cardinality.atMostOne(intArrayOf(0, 2)),
@@ -68,6 +57,7 @@ class CardinalitySearchComponentTest {
         assertIs<ComponentResult.Consistent>(session.initialize())
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
+        assertEquals(true, session.boolValue(2))
         session.popTo(0)
 
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(5)))

@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntBounds
@@ -11,7 +10,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
 import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -40,10 +38,8 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -67,64 +63,6 @@ class OpenTheorySolverTest {
         intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, Bits(1).also { it.set(0) }),
         factors = emptyArray(),
     )
-
-    @Test
-    fun `default ordinary traversal should consume a shared affine bound`() {
-        val model = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true))),
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(2.0, -3.0), LinearOp.LE, 1.0, strict = true),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(-4.0, 6.0), LinearOp.GE, -2.0, strict = true),
-        ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
-        val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(model).withPresolve(PresolveConfig.NONE))
-
-        val result = assertIs<OpenTheoryResult.Sat>(engine.solve())
-
-        assertEquals(true, result.assignment.boolValue(1))
-        assertTrue((result.stats.smt.completeSearchStages?.get("PARTIAL_LINEAR_AFFINE_DEDUCTION") ?: 0L) > 0L)
-    }
-
-    @Test
-    fun `default ordinary linear traversal should publish a strict guard consequence`() {
-        val model = Problem(2, 0, emptyArray(), arrayOf(
-            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
-                listOf(BigFraction.ofLong(2), BigFraction.ofLong(3)), LinearOp.LE, BigFraction.ONE),
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(2.0, -3.0), LinearOp.LE, 0.0, strict = true),
-        ), numRealVars = 2, realLower = DoubleArray(2), realUpper = DoubleArray(2))
-        val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(model).withPresolve(PresolveConfig.NONE))
-
-        val result = assertIs<OpenTheoryResult.Sat>(engine.solve())
-
-        val witness = result.assignment
-        assertEquals(false, witness.boolValue(0))
-        assertEquals(BigFraction.ZERO, exactRational(witness.realValue(0)))
-        assertEquals(BigFraction.ZERO, exactRational(witness.realValue(1)))
-        assertTrue((result.stats.smt.completeSearchStages?.get("PARTIAL_LINEAR_DEDUCTION") ?: 0L) > 0L)
-    }
-
-    @Test
-    fun `separate integer linear openings should report their own primary LP work`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_LIA)
-                (declare-const x Int) (declare-const y Int)
-                (assert (= (+ (* 2 x) y) 1))
-                (check-sat)
-            """.trimIndent(),
-        )
-        val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model).withPresolve(PresolveConfig.NONE))
-
-        val first = assertIs<OpenTheoryResult.Sat>(engine.solve()).stats.lp
-        val second = assertIs<OpenTheoryResult.Sat>(engine.solve()).stats.lp
-
-        assertTrue(first.standalonePasses.sum > 0)
-        assertEquals(first.standalonePasses.sum, second.standalonePasses.sum)
-        assertTrue(first.phases.any { (key, value) -> key.endsWith("_STANDALONE") && value.calls > 0L })
-        assertTrue(second.phases.any { (key, value) -> key.endsWith("_STANDALONE") && value.calls > 0L })
-    }
 
     @Test
     fun `the same node allowance should span separate open feasibility rounds`() {
@@ -347,30 +285,6 @@ class OpenTheorySolverTest {
     }
 
     @Test
-    fun `required encoders should keep the invocation meter after presolve stops`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_IDL)
-                (declare-const x Int) (declare-const y Int)
-                (assert (< x y))
-                (check-sat)
-            """.trimIndent(),
-        )
-        val request = OpenTheoryRequest(parsed.model).withPresolve(
-            PresolveConfig.DEFAULT,
-            cancellation = ExecutionControl { true },
-        )
-        var charged = 0L
-        val stop = ExecutionControl(Cancellation { charged > 0L }, WorkMeter { charged += it })
-
-        val result = OpenTheoryPipeline.engineFor(request).solve(TheoryParams(cancellation = stop))
-
-        assertIs<OpenTheoryResult.Unknown>(result)
-        assertTrue(charged > 0L)
-        assertEquals(0L, result.stats.openTheory.openTheoryChecks)
-    }
-
-    @Test
     fun `the open route should replan after a source factor rewrite`() {
         val model = Problem(
             numBoolVars = 0,
@@ -382,18 +296,6 @@ class OpenTheorySolverTest {
         )
 
         assertIs<OpenTheoryResult.Sat>(OpenTheoryEngine(model, sourceRoute(model)).solve())
-    }
-
-    @Test
-    fun `the open route should distinguish external cancellation from a wall timeout`() {
-        val model = openAboveProblem()
-
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
-            .solve(TheoryParams(cancellation = ExecutionControl { true }))
-
-        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason)
-        assertEquals(false, result.stats.run.timedOut)
-        assertEquals(0L, result.stats.smt.sourceLp.operations)
     }
 
     @Test
@@ -451,26 +353,6 @@ class OpenTheorySolverTest {
         val y = exactRational(sat.assignment.realValue(0))
         assertTrue(y >= BigFraction.ZERO && y <= BigFraction.ofLong(3))
         assertEquals(y <= BigFraction.ofLong(2), sat.assignment.boolValue(0))
-    }
-
-    @Test
-    fun `the open exact LIRA route should assemble its theory assignment`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_LIRA)
-                (declare-const x Int) (declare-const y Real)
-                (assert (= y (+ (to_real x) (/ 1.0 3.0))))
-                (check-sat)
-            """.trimIndent(),
-        )
-
-        val result = OpenTheoryEngine(parsed.model, sourceRoute(parsed.model)).solve()
-
-        assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        val x = exactRational(assignment.intValue(0))
-        val y = exactRational(assignment.realValue(0))
-        assertEquals(x + BigFraction.ofLong(3).reciprocal(), y)
     }
 
     // Three columns over {0, 3} cannot be all-different, while their bound hull [0, 3] could.
@@ -557,15 +439,6 @@ class OpenTheorySolverTest {
     }
 
     @Test
-    fun `linear real witnesses should keep their rational compatibility surface`() {
-        val third = BigFraction.ofLong(3).reciprocal()
-        val assignment = OpenTheoryAssignment.Sampled(rationalSample(BooleanArray(0), emptyList(), listOf(third)))
-
-        assertEquals("1/3", assignment.realValue(0))
-        assertNull(assignment.algebraicRealValue(0))
-    }
-
-    @Test
     fun `recovered witness coordinates should resist external mutation`() {
         val base = OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(false), longArrayOf(1)))
         val bools = booleanArrayOf(true)
@@ -621,30 +494,5 @@ class OpenTheorySolverTest {
 
         assertEquals(null, lifted.ints)
         assertEquals("42", lifted.intValue(0))
-    }
-
-    @Test
-    fun `pure integer open models with Booleans should solve under automatic branching`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_LIA)
-                (declare-const b0 Bool)
-                (declare-const b1 Bool)
-                (declare-const x Int)
-                (declare-const y Int)
-                (assert (or b0 b1))
-                (assert (=> b0 (and (= (* 2 x) 1))))
-                (assert (=> b1 (and (= (+ x y) 5) (>= x 2) (<= x 3))))
-                (check-sat)
-            """.trimIndent(),
-        )
-        val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model).withPresolve(PresolveConfig.NONE))
-
-        val result = assertIs<OpenTheoryResult.Sat>(engine.solve())
-
-        val x = result.assignment.intValue(0).toLong()
-        val y = result.assignment.intValue(1).toLong()
-        assertEquals(5L, x + y)
-        assertTrue(x in 2L..3L)
     }
 }

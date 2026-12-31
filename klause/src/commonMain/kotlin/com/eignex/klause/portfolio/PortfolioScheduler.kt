@@ -29,31 +29,29 @@ internal class PortfolioScheduler(
     private val standbyZeroWorkSegments = IntArray(workers.size)
     private var lpRetiredForStandby = false
     private fun isStandbyInactive(arm: Int): Boolean = workers[arm].standbyForLp && !standbyPromoted[arm]
-    private val coverage = CoveragePolicy(roster, settings, ::isStandbyInactive)
+    private val probed = BooleanArray(workers.size)
+    private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
+    private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
+    private fun isProbeTimeCompleted(arm: Int): Boolean =
+        !settings.workScheduled && probed[arm] && probeMillisLeft[arm] <= 0L
+    private val coverage = CoveragePolicy(roster, settings, ::isStandbyInactive, ::isProbeTimeCompleted)
     private val continuations = ContinuationPolicy(roster, settings)
     private val trials = AuxiliaryTrialPolicy(workers.size, settings)
     private val rewards = RewardSettlement(roster, bandit, settings)
     private val ladder = SliceLadder(roster, settings)
     private val hasRetirableLp = workers.indices.any { arm ->
         workers[arm].backtrackArm?.role == ArmRole.LpBounding && workers.indices.any { other ->
-            other != arm && workers[other].family == ArmFamily.Backtrack &&
-                !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
-                !workers[other].standbyForLp && workers[other].permitsSourceProofs &&
+            other != arm && workers[other].isPrimaryComplete() && !workers[other].standbyForLp &&
                 workers[other].backtrackArm?.role != ArmRole.LpBounding
         }
     }
-    private val hasTaperableIncomplete = workers.any { it.family.observable } && workers.any {
-        it.family == ArmFamily.Backtrack && !it.auxiliaryProof && !it.improvementOnly && !it.leads &&
-            !it.standbyForLp && it.permitsSourceProofs
-    }
+    private val hasTaperableIncomplete = workers.any { it.family.observable } &&
+        workers.any { it.isPrimaryComplete() && !it.standbyForLp }
     private val dedicated = settings.diagnostics == null && settings.lanes == workers.size &&
         workers.none { it.startAfterIncumbent || it.improvementOnly || it.auxiliaryProof || it.standbyForLp } &&
         (settings.lanes == 1 || (!hasRetirableLp && !hasTaperableIncomplete))
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
     private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
-    private val probed = BooleanArray(workers.size)
-    private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
-    private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
     private val lpRetirement = LpRetirementPolicy(roster, settings, dedicated, ::isStandbyInactive)
     private val fastStart = SingleCoreFastStart(roster, settings, dedicated)
     private var segmentIndex = 0L
@@ -294,6 +292,9 @@ internal class PortfolioScheduler(
         val wasProbed = probed[arm]
         if (claim.closedProof) credit(arm, Signal.ProofClosure, 1.0)
         val charge = coverage.charge(claim, work, failed)
+        if (!settings.workScheduled && probeMillisLeft[arm] > 0L) {
+            probeMillisLeft[arm] = (probeMillisLeft[arm] - fastStart.probeMillisCharged(claim)).coerceAtLeast(0L)
+        }
         if (claim.initialProbe) settleInitialProbe(claim, charge, failed, initializationCancelled, turnInterrupted)
         rewards.observe(arm, newSearch, stats)
         if (!failed && claim.fault == null && stats?.lp?.scheduling?.hasVariableCommit == true) {
@@ -372,10 +373,6 @@ internal class PortfolioScheduler(
         val arm = claim.arm
         val probeCharge = fastStart.probeWorkCharged(claim, charge)
         probeWorkLeft[arm] = (probeWorkLeft[arm] - probeCharge).coerceAtLeast(0L)
-        if (!settings.workScheduled) {
-            val elapsedMs = fastStart.probeMillisCharged(claim)
-            probeMillisLeft[arm] = (probeMillisLeft[arm] - elapsedMs).coerceAtLeast(0L)
-        }
         val probeExhausted = probeWorkLeft[arm] <= 0L ||
             (!settings.workScheduled && probeMillisLeft[arm] <= 0L)
         if (!turnInterrupted || failed || initializationCancelled || probeExhausted) {
@@ -390,6 +387,9 @@ internal class PortfolioScheduler(
 }
 
 private const val NANOS_PER_MILLI: Long = 1_000_000L
+
+private fun SchedulingArm.isPrimaryComplete(): Boolean =
+    family == ArmFamily.Backtrack && !auxiliaryProof && !improvementOnly && !leads && permitsSourceProofs
 
 private class LpRetirementPolicy(
     private val roster: SchedulingRoster,
@@ -409,7 +409,6 @@ private class LpRetirementPolicy(
     private val prevLpSolves = DoubleArray(workers.size)
     private val cspFirstSolveGranted = BooleanArray(workers.size)
     private val idleSharedUse = BooleanArray(workers.size)
-    private val observedBnb = BooleanArray(workers.size)
     private val lpEvidence = BooleanArray(workers.size)
 
     fun hasLpEvidence(arm: Int): Boolean = lpEvidence[arm]
@@ -445,7 +444,6 @@ private class LpRetirementPolicy(
     ): ArmRetirement? {
         if (stats == null) return null
         val arm = claim.arm
-        if (stats.run.backend == "bnb") observedBnb[arm] = true
         if (!isLpBoundingArm(arm)) return null
         if (newSearch) resetBaseline(arm)
         val declined = checkDeclined(
@@ -471,7 +469,7 @@ private class LpRetirementPolicy(
     }
 
     private fun isLpBoundingArm(arm: Int): Boolean =
-        workers[arm].backtrackArm?.role == ArmRole.LpBounding || observedBnb[arm]
+        workers[arm].backtrackArm?.role == ArmRole.LpBounding || workers[arm].lpTree
 
     @Suppress("LongParameterList")
     private fun checkDeclined(
@@ -535,10 +533,10 @@ private class LpRetirementPolicy(
         val lpProgressed = recordLpProgress(arm, claim, stats, progress)
         val bnbNodes = stats.search.nodes.sum
         val lpSolves = stats.lp.solves.sum
-        // Before a first witness, native B&B has no incumbent cutoff to prune by bound; keep its
+        // Before a first witness, an LP tree has no incumbent cutoff to prune by bound; keep its
         // pre-incumbent preference active while it continues completing nodes and node LP solves after
         // establishing LP evidence, and expire if either stops advancing.
-        val activeBnbDive = observedBnb[arm] && lpEvidence[arm] &&
+        val activeBnbDive = workers[arm].lpTree && lpEvidence[arm] &&
             bnbNodes > prevBnbNodes[arm] && lpSolves > prevLpSolves[arm]
         prevBnbNodes[arm] = maxOf(prevBnbNodes[arm], bnbNodes)
         prevLpSolves[arm] = maxOf(prevLpSolves[arm], lpSolves)
@@ -550,7 +548,7 @@ private class LpRetirementPolicy(
             if (lpStaleSegments[arm] < Int.MAX_VALUE) lpStaleSegments[arm]++
         }
         val productive = lpProgressed ||
-            (reserved && (lpEvidence[arm] || observedBnb[arm]) && progress.ordinaryReward > 0.0)
+            (reserved && (lpEvidence[arm] || workers[arm].lpTree) && progress.ordinaryReward > 0.0)
         if (productive) {
             unproductiveSegments[arm] = 0
             return null
@@ -561,7 +559,7 @@ private class LpRetirementPolicy(
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
         val threshold = when {
-            reserved && (observedBnb[arm] || stats.lp.solves.sum == 0.0) -> LP_RESERVED_UNPRODUCTIVE_SEGMENTS
+            reserved && (workers[arm].lpTree || stats.lp.solves.sum == 0.0) -> LP_RESERVED_UNPRODUCTIVE_SEGMENTS
             !reserved && isVacuousPostRootLp(arm, stats.lp) -> LP_VACUOUS_UNPRODUCTIVE_SEGMENTS
             else -> LP_UNPRODUCTIVE_SEGMENTS
         }
@@ -580,8 +578,8 @@ private class LpRetirementPolicy(
     ): Boolean {
         val lp = stats.lp
         val scheduling = stats.scheduling
-        // Native B&B records infeasibility and propagation refutations in `search.fails` without `lp.pruned`.
-        val bnbPruned = if (observedBnb[arm]) stats.search.fails.sum else 0.0
+        // An LP tree records infeasibility and propagation refutations in `search.fails` without `lp.pruned`.
+        val bnbPruned = if (workers[arm].lpTree) stats.search.fails.sum else 0.0
         val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum + bnbPruned
         val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
         val backjumps = lp.backjumps.sum
@@ -589,24 +587,24 @@ private class LpRetirementPolicy(
         val prevBound = prevRootBound[arm]
         val rootBoundSet = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
         val rootBoundImproved = prevBound.isFinite() && rootBound.isFinite() && rootBound > prevBound
-        // Native B&B increments `lp.solves` before a pausable float LP starts, whereas `search.nodes` reflects
+        // An LP tree increments `lp.solves` before a pausable float LP starts, whereas `search.nodes` reflects
         // completed node evaluations after rollback on slice pauses.
-        val firstSolveCompleted = if (observedBnb[arm]) stats.search.nodes.sum > 0.0 else lp.solves.sum > 0.0
+        val firstSolveCompleted = if (workers[arm].lpTree) stats.search.nodes.sum > 0.0 else lp.solves.sum > 0.0
         val firstPivotingSolve = !cspFirstSolveGranted[arm] && !prevBound.isFinite() && !rootBound.isFinite() &&
             firstSolveCompleted && lp.pivots.sum > 0.0
         if (firstPivotingSolve) cspFirstSolveGranted[arm] = true
         val sharedUse = idleSharedUse[arm] ||
             Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
         idleSharedUse[arm] = false
-        // In non-B&B CP-LP arms, CP propagation can raise Signal.Floor and CP search can find incumbents without
+        // In other CP-LP arms, CP propagation can raise Signal.Floor and CP search can find incumbents without
         // any LP deduction; require actual LP evidence (pruning, fixing, backjumps, bound improvement, or shared
-        // cut/bound uses) before treating CP incumbent improvements as LP productivity. Native B&B is LP-driven.
-        val floorProgress = Signal.Floor.name in progress.credit && observedBnb[arm]
+        // cut/bound uses) before treating CP incumbent improvements as LP productivity. An LP tree is LP-driven.
+        val floorProgress = Signal.Floor.name in progress.credit && workers[arm].lpTree
         val lpProgress = pruned > prevPruned[arm] || fixed > prevFixed[arm] || backjumps > prevBackjumps[arm] ||
             rootBoundImproved || floorProgress || sharedUse
         if (lpProgress) lpEvidence[arm] = true
         val incumbentProgress = (claim.improved || claim.acceptedIncumbents > 0L) &&
-            (lpEvidence[arm] || observedBnb[arm])
+            (lpEvidence[arm] || workers[arm].lpTree)
         val productive = lpProgress || firstPivotingSolve || incumbentProgress || claim.closedProof
         prevPruned[arm] = maxOf(prevPruned[arm], pruned)
         prevFixed[arm] = maxOf(prevFixed[arm], fixed)
@@ -654,10 +652,7 @@ private class LpRetirementPolicy(
 
     private fun hasNonLpCompletePeer(arm: Int): Boolean = workers.indices.any { other ->
         other != arm && !roster.retired(other) && !isStandbyInactive(other) &&
-            workers[other].family == ArmFamily.Backtrack &&
-            !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
-            workers[other].permitsSourceProofs &&
-            !isLpBoundingArm(other)
+            workers[other].isPrimaryComplete() && !isLpBoundingArm(other)
     }
 }
 
@@ -672,13 +667,9 @@ private class SingleCoreFastStart(
     private val workers = roster.workers
     val enabled: Boolean = !dedicated && settings.lanes == 1 && workers.size > 1
     private val prepLimitWork = scaledLimit(settings.slices.probeWork, FAST_START_PREPARATION_PROBES)
-    private val prepLimitNanos = millisToNanos(
-        minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, FAST_START_PREPARATION_PROBES)),
-    )
+    private val prepLimitNanos = probeLimitNanos(FAST_START_PREPARATION_PROBES)
     private val maxWork = scaledLimit(settings.slices.probeWork, FAST_START_GRACE_PROBES)
-    private val maxNanos = millisToNanos(
-        minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, FAST_START_GRACE_PROBES)),
-    )
+    private val maxNanos = probeLimitNanos(FAST_START_GRACE_PROBES)
     private var leader = -1
     private var active = false
     private var done = !enabled
@@ -725,9 +716,7 @@ private class SingleCoreFastStart(
         active = true
         val baseProbes = if (worker.family.observable) 1 else FAST_START_COMPLETE_PROBES
         searchLimitWork = scaledLimit(settings.slices.probeWork, baseProbes)
-        searchLimitNanos = millisToNanos(
-            minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, baseProbes)),
-        )
+        searchLimitNanos = probeLimitNanos(baseProbes)
         return true
     }
 
@@ -889,6 +878,9 @@ private class SingleCoreFastStart(
         val nextNanos = saturatedAdd(searchNanos, millisToNanos(settings.slices.probeMillis))
         searchLimitNanos = maxOf(searchLimitNanos, minOf(maxNanos, nextNanos))
     }
+
+    private fun probeLimitNanos(probes: Int): Long =
+        millisToNanos(minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, probes)))
 
     private fun scaledLimit(unit: Long, factor: Int): Long = unit.coerceAtMost(Long.MAX_VALUE / factor) * factor
 

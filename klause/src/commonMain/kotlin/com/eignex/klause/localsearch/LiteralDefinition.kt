@@ -5,7 +5,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
@@ -120,11 +119,7 @@ private fun unaryPredicateSpec(row: Linear, problem: Problem): Pair<LinearOp, Lo
         ) return null
         val reversed = coeff == -1L
         val value = if (reversed) -constants.bound else constants.bound
-        val op = if (reversed) when (row.op) {
-            LinearOp.LE -> LinearOp.GE
-            LinearOp.GE -> LinearOp.LE
-            else -> row.op
-        } else row.op
+        val op = if (reversed) row.op.mirrored() else row.op
         return op to value
     }
     val wide = row.wideConstants ?: return null

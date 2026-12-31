@@ -4,11 +4,9 @@ import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.cancelledNodeLp
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
-import com.eignex.klause.lp.engine.FloatFarkasCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpClaim
@@ -19,6 +17,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
+import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.lp
 import com.eignex.klause.stats.LpRoute
@@ -260,48 +259,6 @@ internal inline fun interpretFloatNodeLp(
     }
 }
 
-// Confirms an `INFEASIBLE_CANDIDATE` using numerical Farkas/ray refutation or exact contradiction
-// certification, optionally reporting the certificate for conflict clause learning, and discarding
-// retained factors when unrefuted.
-@Suppress("LongParameterList")
-internal inline fun confirmInfeasibleLp(
-    driver: BnbNodeLpDriver,
-    workingModel: LpModel?,
-    numericalMode: Boolean,
-    canLearn: Boolean,
-    iters: Int,
-    sink: SolveStatsSink,
-    stop: ExecutionControl,
-    onFloatCertificate: (LpModel, FloatFarkasCertificate) -> Unit = { _, _ -> },
-    onExactCertificate: (LpModel, CertifiedLpResult) -> Unit = { _, _ -> },
-    fallback: () -> BnbNodeLpResult.Optimal,
-): BnbNodeLpResult {
-    if (numericalMode) {
-        val cert = if (workingModel != null && canLearn && !stop()) {
-            driver.solver.floatFarkasCertificate(stop)
-        } else {
-            null
-        }
-        val refuted = cert != null || (!stop() && driver.floatRayRefutes(stop))
-        if (refuted) {
-            if (cert != null && workingModel != null) onFloatCertificate(workingModel, cert)
-            sink.lp.observeInfeasiblePrune()
-            return BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
-        }
-    } else {
-        val certified = driver.certifyContradiction(workingModel, stop)
-        if (certified != null) {
-            if (workingModel != null && canLearn && !stop()) onExactCertificate(workingModel, certified)
-            sink.lp.observeInfeasiblePrune()
-            return BnbNodeLpResult.Infeasible(exactCertified = true, iterations = iters)
-        }
-    }
-    if (stop()) return cancelledNodeLp(iters)
-    driver.forgetLiveBasis()
-    driver.solver.discardRetainedBasis()
-    return fallback()
-}
-
 // Confirms a numerical `INFEASIBLE_CANDIDATE` against an optional pre-classified `NodeInfeasibleCheck`,
 // preserving warm-basis reuse on unwidened-refuted slack-open nodes unless the driver discarded it.
 @Suppress("LongParameterList")
@@ -397,48 +354,5 @@ internal inline fun solveExactNodeLp(
             }
             fallback(floatRes, iters)
         }
-    }
-}
-
-internal sealed interface RootLpSettlement {
-    data object Infeasible : RootLpSettlement
-    class Optimal(val result: BnbNodeLpResult.Optimal) : RootLpSettlement
-    data object Unsettled : RootLpSettlement
-}
-
-// Settles a depth-0 root LP solve outcome (used on restarts and root reprocessing).
-@Suppress("LongParameterList")
-internal fun settleRootFloatLp(
-    driver: BnbNodeLpDriver,
-    certifier: BnbDualBoundCertifier,
-    outcome: NodeLpSolveOutcome,
-    hasObjective: Boolean,
-    objectiveConstant: Double,
-    sink: SolveStatsSink,
-    stop: ExecutionControl,
-): RootLpSettlement {
-    val workingModel = driver.solver.state.ownerWorkingModel()
-    return when (outcome.termination) {
-        LpFloatTermination.INFEASIBLE_CANDIDATE -> {
-            val refuted = if (certifier.numericalMode) {
-                !stop() && driver.floatRayRefutes(stop)
-            } else {
-                driver.certifyContradiction(workingModel, stop) != null
-            }
-            if (refuted) {
-                sink.lp.observeInfeasiblePrune()
-                RootLpSettlement.Infeasible
-            } else {
-                RootLpSettlement.Unsettled
-            }
-        }
-        LpFloatTermination.OPTIMAL_CANDIDATE -> {
-            val res = outcome.result ?: return RootLpSettlement.Unsettled
-            val (rawBound, rawExact) = certifier.computeDualBound(workingModel, res, hasObjective, stop)
-            RootLpSettlement.Optimal(
-                res.toNodeLp(rawBound, rawExact, outcome.pivots, objective = res.objective + objectiveConstant),
-            )
-        }
-        else -> RootLpSettlement.Unsettled
     }
 }

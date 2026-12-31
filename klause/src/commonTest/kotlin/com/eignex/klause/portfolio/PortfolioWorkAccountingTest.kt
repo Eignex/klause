@@ -8,12 +8,8 @@ import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.StatelessSession
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -21,7 +17,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -163,15 +158,6 @@ class PortfolioWorkAccountingTest {
         }
     }
 
-    private fun lsArm(problem: Problem, objective: LinearObjective): PortfolioWorker = PortfolioWorker.of(
-        "ls",
-        0,
-        LocalSearchSolver(problem.bake()).session(),
-        LocalSearchParams(randomSeed = 0L),
-        objective = objective,
-        withInstructionBudget = { p, limit -> p.copy(maxInstructions = limit) },
-    )
-
     @Test
     fun `plateau reseeding should rebuild observable searches at the stale threshold`() {
         for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
@@ -185,44 +171,6 @@ class PortfolioWorkAccountingTest {
                 }
 
                 assertEquals(if (threshold == 0) 1 else 12 / threshold, handle.closes)
-            }
-        }
-    }
-
-    @Test
-    fun `restarting complete backtracking arms should not reseed across non improving segments`() {
-        for (growth in listOf(1.0, 2.0)) {
-            for (threshold in listOf(1, 3)) {
-                var slices = 0
-                var opens = 0
-                val offers = ArrayList<Long>()
-                val source = ScriptedSearch({ it == 0 || it == 9 }) { slices++ }
-                val handle = object : ObservedSearch(source, onOffer = { _, sliceNodes -> offers += sliceNodes }) {
-                    override val work: Long get() = slices * 5_000L
-                }
-                val worker = PortfolioWorker.ofMinimize("restarting", 0, resumable = {
-                    opens++
-                    handle
-                }) { _, _, _, _ -> error("the retained handle must resume") }.also {
-                    it.restartingSearch = true
-                }
-                val workers = listOf(worker, trackingWorker("peer", 1, TrackingResumableSearch(null)))
-                val result = Portfolio(
-                    workers,
-                    fixedBandit(2, arm = 0),
-                    baseSliceWork = 5_000L,
-                    maxSliceWork = 20_000L,
-                    sliceGrowth = growth,
-                    reseedStaleThreshold = threshold,
-                ).use {
-                    it.minimize(ExecutionControl { slices >= 10 })
-                }
-
-                assertEquals(998.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
-                assertEquals(1, opens)
-                assertEquals(1, source.closes)
-                assertEquals(0L, result.stats.portfolio.arms[0].reseeds)
-                assertEquals(if (growth == 1.0) 5_000L else 20_000L, offers.max())
             }
         }
     }
@@ -282,71 +230,6 @@ class PortfolioWorkAccountingTest {
             assertTrue(arm.segments > threshold + 1, "expected proof across multiple non-improving segments")
             assertEquals(0L, arm.reseeds)
         }
-    }
-
-    private fun mixedWorkers(problem: Problem, objective: LinearObjective): List<PortfolioWorker> = listOf(
-        lsArm(problem, objective),
-        PortfolioWorker.of(
-            "bt",
-            1,
-            BacktrackSolver(problem.bake()).session(),
-            BacktrackParams(randomSeed = 1L),
-            objective = objective,
-            withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
-        ),
-    )
-
-    @Test
-    fun `mixed sequential run should bound LS work to its counted segment allowance`() {
-        val problem = Problem(0, 0, emptyArray(), emptyArray())
-        val objective = LinearObjective()
-        val r = Portfolio.thompson(
-            mixedWorkers(problem, objective),
-            baseSliceWork = 7L,
-        ).use { it.minimize() }
-
-        val best = assertIs<MinimizeResult.Optimal>(r)
-        assertTrue(best.stats.ls.moves.sum in 1.0..7 * LS_INSTRUCTIONS_PER_WORK)
-    }
-
-    @Test
-    fun `every arm should probe at the base allowance however many run before it`() {
-        val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
-        val allowances = ArrayList<Long>()
-        val arms = List(3) { i ->
-            val session = LocalSearchSolver(problem.bake()).session()
-            PortfolioWorker.ofMinimize(
-                "ls$i",
-                i,
-                countsInstructions = true,
-            ) { _, _, token, limit ->
-                allowances += requireNotNull(limit)
-                session.improvements(
-                    objective,
-                    LocalSearchParams(randomSeed = 0L, cancellation = token, maxInstructions = limit),
-                )
-            }
-        }
-
-        Portfolio.thompson(arms, baseSliceWork = 7L).use {
-            it.minimize(ExecutionControl { allowances.size >= arms.size })
-        }
-
-        assertEquals(List(3) { (7 * LS_INSTRUCTIONS_PER_WORK).toLong() }, allowances)
-    }
-
-    @Test
-    fun `a counted arm whose probe outlasts its time cap should hand the core to the next arm`() {
-        val reached = ArrayList<Int>()
-        val clock = TickingTimeSource()
-        val fallback = clock.markNow() + 10.seconds
-
-        endlessCountedPortfolio(reached, sliceMillis = 60_000L, clock = clock).use {
-            it.minimize(ExecutionControl { reached.size >= 2 || fallback.hasPassedNow() })
-        }
-
-        assertEquals(listOf(0, 1), reached)
     }
 
     @Test

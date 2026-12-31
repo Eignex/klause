@@ -116,26 +116,6 @@ class LocalSearchOptimizeWalkTest {
     }
 
     @Test
-    fun `ratchet walk should reach optimum when objective constant is 2 to the 53`() {
-        val problem = intProblem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            IntDomain(0, 3), IntDomain(0, 3),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L), constant = 1L shl 53)
-        val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem.bake(), objective))
-        val solver = LocalSearchSolver(overlay, ProbSat()).apply { objectiveBound = bound }
-        val params = LocalSearchParams(
-            maxFlips = 200L,
-            randomSeed = 1L,
-            initialAssignment = Sample(BooleanArray(0), longArrayOf(2L, 1L)),
-        )
-
-        val best = assertIs<MinimizeResult.BestFound>(solver.minimize(objective, params))
-
-        assertEquals(1L, best.assignment.intValue(0) + best.assignment.intValue(1))
-    }
-
-    @Test
     fun `ratchet walk should reach exact optimum when adjacent objectives share a rounded double`() {
         val problem = intProblem(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 0),

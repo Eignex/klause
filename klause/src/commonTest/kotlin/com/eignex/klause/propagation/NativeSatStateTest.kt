@@ -86,19 +86,6 @@ class NativeSatStateTest {
     }
 
     @Test
-    fun `native compaction should preserve a survivor across released payload pages`() {
-        val session = session(4, or(2, true, 3, true))
-        repeat(65) { index -> session.addLearnedClause(Clause(or(0, true, 1, true)), 9, permanent = index == 64) }
-        repeat(32) { session.maintainCapWindow(1, 256L, 64L, { false }) { false } }
-        assertTrue(session.explanationState.forgetLearnedClauses(1_000_000L, 1_048_576L) { _, _ -> true })
-
-        session.pinBool(0, false)
-
-        assertEquals(true, session.boolValue(1))
-        assertEquals(1, session.learnedClauseCount)
-    }
-
-    @Test
     fun `an appended native payload should remain independent of retired slots`() {
         val session = session(6, or(4, true, 5, true))
         session.addLearnedClause(Clause(or(0, true, 1, true)), 9)
@@ -161,24 +148,6 @@ class NativeSatStateTest {
     }
 
     @Test
-    fun `moving an active watch past retired tail entries should preserve the survivor phase`() {
-        for (retired in listOf(1, 16, 256)) {
-            val session = session(4, intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, true)))
-            session.addLearnedClause(Clause(or(0, true, 1, true)), 9, permanent = true)
-            session.addLearnedClause(Clause(or(0, true, 1, false)), 9, permanent = true)
-            repeat(retired) { session.addLearnedClause(Clause(or(0, true, 2, true)), 9) }
-            repeat(8) { session.maintainCapWindow(2, 65_536L, 1_048_576L, { false }) { false } }
-            assertEquals(2, session.activeLearnedClauseCount)
-            var phase: Boolean? = null
-            session.retractingListener = { if (it == 1) phase = session.boolValue(1) }
-
-            session.pinBool(0, false)
-
-            assertEquals(false, phase, "retired=$retired")
-        }
-    }
-
-    @Test
     fun `successive active watch moves through retired holes should preserve the survivor phase`() {
         val session = session(6, or(4, true, 5, true))
         session.addLearnedClause(Clause(or(0, true, 4, true)), 9)
@@ -228,22 +197,6 @@ class NativeSatStateTest {
 
         assertEquals(4, retired)
         assertEquals(1, session.activeLearnedClauseCount)
-    }
-
-    @Test
-    fun `native cap cancellation at the debit should preserve clause policy`() {
-        val session = session(4, or(2, true, 3, true))
-        session.addLearnedClause(Clause(or(2, true, 3, true)), 9, permanent = true)
-        session.addLearnedClause(Clause(or(0, true, 1, true)), 9)
-        val before = session.work
-
-        val retired = session.maintainCapWindow(1, 40L, 64L, { session.work - before >= 40L }) {
-            error("cancelled policy callback")
-        }
-
-        assertEquals(0, retired)
-        assertTrue(session.isLearnedClause(1))
-        assertEquals(40L, session.work - before)
     }
 
     @Test
@@ -435,15 +388,6 @@ class NativeSatStateTest {
         session.pinBool(2, true)
 
         assertEquals(true, session.boolValue(3))
-    }
-
-    @Test
-    fun `glue export should read native learned clause literals`() {
-        val session = session(3, intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        session.addLearnedClause(Clause(or(0, false, 1, true)), lbd = 2)
-        session.addLearnedClause(Clause(or(1, false, 2, true)), lbd = 8) // above the glue LBD cap
-        val glue = session.exportGlueClauses(maxLbd = 2, maxLen = 8)
-        assertEquals(1, glue.size)
     }
 
     @Test

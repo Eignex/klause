@@ -192,9 +192,10 @@ class LpSolveSessionTest {
                     assertEquals(fresh.verdict, actual.verdict)
                     assertEquals(fresh.lowerBound, actual.lowerBound)
                     assertEquals(fresh.exactPrimal, actual.exactPrimal)
-                    assertSame(trail.state, assertNotNull(actual.float).exactState)
-                    assertEquals(0, actual.float.refactorizations)
-                    assertTrue(actual.float.warmStarted)
+                    val actualFloat = assertNotNull(actual.float)
+                    assertSame(trail.state, actualFloat.exactState)
+                    assertEquals(0, actualFloat.refactorizations)
+                    assertTrue(actualFloat.warmStarted)
                 }
             }
             assertEquals(if (split) 2 else 1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })

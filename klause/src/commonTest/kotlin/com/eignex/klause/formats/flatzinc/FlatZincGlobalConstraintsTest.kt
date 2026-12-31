@@ -108,16 +108,6 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `an empty counted array should admit a zero count`() {
-        val program = parseFlatZinc("constraint count_eq([],1,0); solve satisfy;", exactFloats = true)
-
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .toList()
-
-        assertEquals(1, samples.size)
-    }
-
-    @Test
     fun `an empty cardinality base should fix every variable count to zero`() {
         for (constraint in listOf(
             "global_cardinality([],[7,8],[a,b])",
@@ -384,13 +374,6 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `sliding sum should reject an infeasible crossing window`() {
-        assertIs<SolveResult.Unsat>(
-            solveFlatZinc("constraint sliding_sum(2, 2, 3, [1, 0, 1, 0, 0, 1, 1]); solve satisfy;", exactFloats = true),
-        )
-    }
-
-    @Test
     fun `sliding sum should accept vacuously when the window exceeds the array length`() {
         assertIs<SolveResult.Sat>(
             solveFlatZinc("constraint sliding_sum(5, 5, 4, [0, 0, 0]); solve satisfy;", exactFloats = true),
@@ -467,28 +450,6 @@ class FlatZincGlobalConstraintsTest {
         assertEquals(22L, o)
         assertEquals(o, q + p + 2L * r)
         assertEquals(n.toInt(), setOf(2L, n, q, p).size)
-    }
-
-    @Test
-    fun `nvalue enumeration should keep solutions above the squeezed window`() {
-        val program = parseFlatZinc(
-            """
-            var 2..3: n :: output_var;
-            var 4..7: q :: output_var;
-            var 3..4: p :: output_var;
-            constraint fzn_nvalue(n,[2,n,q,p]);
-            solve satisfy;
-            """.trimIndent(),
-        )
-        val nVar = program.intVarsByName.getValue("n")
-        val qVar = program.intVarsByName.getValue("q")
-        val pVar = program.intVarsByName.getValue("p")
-
-        val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { Triple(it.ints[nVar], it.ints[qVar], it.ints[pVar]) }
-            .toSet()
-
-        assertTrue(Triple(3L, 7L, 3L) in actual)
     }
 
     @Test

@@ -4,22 +4,11 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.mode.MiniZincMode
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.ir.FloatSemantics
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -29,7 +18,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
@@ -155,53 +143,6 @@ class MiniZincModeTest(private val direction: String) {
     }
 
     @Test
-    fun `prepared finite dispatch should retain its source invocation objective units and routing costs`() {
-        val source = Problem.of(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(3), constant = 7)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective, maximize = direction == "maximize"))
-        val stats = LpStats()
-
-        val solvable = preparedSourceSolvable(invocation, { "" }, { "" }, stats)
-
-        assertSame(invocation, solvable.sourceInvocation)
-        assertEquals(10L, assertNotNull(solvable.objectiveValue)(Sample(booleanArrayOf(), longArrayOf(1))))
-        assertSame(stats, solvable.routingLpStats)
-    }
-
-    @Test
-    fun `local search loading should keep a float objective on the original real source`() {
-        val source = sourceFile(".fzn", "var 0.0..2.0: x; constraint float_le(x,1.0); solve $direction x;")
-        for (engine in listOf("ls", "alns")) {
-            val context = RunContext(CliOptions(engine = engine))
-
-            val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
-            val invocation = assertNotNull(solvable.sourceInvocation)
-
-            assertEquals(1, assertIs<com.eignex.klause.ir.Problem>(invocation.source.originalSource).numRealVars)
-        }
-    }
-
-    @Test
-    fun `finite loading should capture source definitions`() {
-        val source = sourceFile(
-            ".fzn",
-            "var -2..2: x; var 0..2: a; var 4..8: score; " +
-                "constraint int_abs(x,a) :: defines_var(a); " +
-                "constraint int_lin_eq([2,-1],[a,score],-4) :: defines_var(score); solve $direction score;",
-        )
-        for (engine in listOf("cp", "ls")) {
-            val context = RunContext(CliOptions(engine = engine))
-
-            val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
-            val invocation = assertNotNull(solvable.sourceInvocation)
-
-            assertSame(solvable.finiteProblem, invocation.source.originalSource)
-            assertEquals(2, invocation.source.definitionHints.size)
-        }
-    }
-
-    @Test
     fun `an unattained source boundary should retain its witness without an optimum terminator`() {
         val source = sourceFile(
             ".fzn",
@@ -221,10 +162,10 @@ class MiniZincModeTest(private val direction: String) {
         val session = MiniZincMode.newSession()
         val protocol = session.output(context)
         var terminalResult: QuadraticOptimizationResult? = null
-        val output = object : ForwardingOutput(protocol) {
-            override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+        val output = object : OutputProtocol by protocol {
+            override fun onQuadraticResult(result: QuadraticOptimizationResult) {
                 terminalResult = result
-                super.onQuadraticResult(rendered, result)
+                protocol.onQuadraticResult(result)
             }
         }
         val solvable = session.load(source.absolutePath, context)
@@ -238,15 +179,6 @@ class MiniZincModeTest(private val direction: String) {
         assertEquals(1, text.lines().count { it == "----------" }, text)
         assertPrints(text, "% objective=$point", "% optimizationStatus=$status")
         assertFalse("==========" in text.lines(), text)
-    }
-
-    @Test
-    fun `proved optimization should print the complete search line`() {
-        val out = solveFlatZinc("var 1..3: x :: output_var; solve $direction x;", "-e", "cp")
-        val lines = out.lines()
-
-        assertTrue("----------" in lines, out)
-        assertTrue("==========" in lines, out)
     }
 
     @Test

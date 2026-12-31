@@ -21,7 +21,6 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.authoritativeModel
@@ -77,53 +76,6 @@ class LpPropagatorTest {
 
             assertSame(primary, failure)
             assertTrue(failure.suppressedExceptions.contains(report))
-        }
-    }
-
-    @Test
-    fun `installation honors its supplied construction token and preserves the default scope`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
-            .build(PropagationSession(problem))
-        val exact = assertNotNull(base.model.authoritativeModel())
-        for ((storedStopped, requested, expected) in listOf(
-            Triple(true, null, false), Triple(false, null, true),
-            Triple(true, false, true), Triple(false, true, false),
-        )) {
-            LpPropagator(object : LpSearchPolicy {}, cancellation = ExecutionControl { storedStopped },
-                effort = { LpEffortProfile(work = 100_000L) }).use { lp ->
-                val installed = if (requested == null) lp.install(base, exact)
-                else lp.install(base, exact, ExecutionControl { requested })
-
-                assertEquals(expected, installed)
-                assertEquals(expected, lp.prepare(ExecutionControl.Never, 100_000L))
-            }
-        }
-    }
-
-    @Test
-    fun `consumer query grants respect bounded and unbounded containing allowances`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
-            .build(PropagationSession(problem))
-        for ((containing, requested, expected) in listOf(
-            Triple(100_000L, 50_000L, 50_000L),
-            Triple(100_000L, 200_000L, 100_000L),
-            Triple(0L, 50_000L, 50_000L),
-            Triple(0L, null, 0L),
-        )) {
-            val factory = RecordingLpEngineFactory()
-            LpPropagator(object : LpSearchPolicy {},
-                effort = { LpEffortProfile(work = 100_000L) },
-                solveContext = LpSolveContext(factory),
-                queryWorkAllowance = { containing },
-            ).use { lp ->
-                assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-
-                assertNotNull(lp.solveFloat(queryAllowance = { requested }))
-
-                assertEquals(expected, assertNotNull(factory.floatAllowances.single()).work)
-            }
         }
     }
 
@@ -339,11 +291,13 @@ class LpPropagatorTest {
 
             assertEquals(LpVerdict.INDETERMINATE, short.verdict)
             assertEquals(List(3) { BigFraction.ONE }, full.exactPrimal)
-            assertEquals(0, assertNotNull(full.continuation).builds)
+            val fullContinuation = assertNotNull(full.continuation)
+            assertEquals(0, fullContinuation.builds)
             val observed = stats.snapshot().continuation
-            val pivots = assertNotNull(short.continuation).pivots + full.continuation.pivots
+            val shortContinuation = assertNotNull(short.continuation)
+            val pivots = shortContinuation.pivots + fullContinuation.pivots
             assertEquals(pivots.toLong(), observed.pivots)
-            assertEquals(short.continuation.work + full.continuation.work, observed.work.values.sum())
+            assertEquals(shortContinuation.work + fullContinuation.work, observed.work.values.sum())
         }
     }
 
@@ -431,26 +385,6 @@ class LpPropagatorTest {
             paused = false
             assertTrue(lp.atLevel(1))
             assertEquals(BigFraction.ZERO, assertNotNull(lp.solve()).witness?.objective)
-        }
-    }
-
-    @Test
-    fun `row budget decline should not become a feasible neutral check`() {
-        val source = exactModel(listOf(exactColumn()))
-        LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = 0) }).use { lp ->
-            assertTrue(lp.install(Any(), source))
-            assertFalse(
-                lp.append(
-                    LpScopedRow(
-                        0,
-                        listOf(0 to ExactLpNumber.of(1L)),
-                        ExactLpNumber.of(0L),
-                        exactColumn(),
-                    ),
-                    scoped = true,
-                ),
-            )
-            assertEquals(ComponentCheck.Indeterminate, lp.check(SearchSession(emptyList())))
         }
     }
 

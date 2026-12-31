@@ -42,13 +42,6 @@ class MipGeneralConstraintModeTest {
     }
 
     @Test
-    fun `a numerical scalar extremum should retain a source accepted optimum`() {
-        val output = solveMip(lpSource("m = MAX ( 1 )", maximize = "m"), suffix = ".lp")
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-    }
-
-    @Test
     fun `a relative LP extremum should widen around a negative value`() {
         val output = solveMip(
             lpSource("m = MIN ( -8 )", "m free", minimize = "m"),

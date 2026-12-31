@@ -9,7 +9,6 @@ import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

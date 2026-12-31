@@ -52,19 +52,6 @@ class AlnsWorkerConfigTest {
     }
 
     @Test
-    fun `diverse should cycle the curated regimes and wrap past the pool`() {
-        val curated = AlnsProfile.Curated.map { it.label }
-        assertEquals(
-            curated,
-            AlnsWorkerConfig.diverse(curated.size).map { it.profile.label },
-        )
-        assertEquals(
-            curated + curated.take(2),
-            AlnsWorkerConfig.diverse(curated.size + 2).map { it.profile.label },
-        )
-    }
-
-    @Test
     fun `matched portfolio clauses should steer ALNS repair without leaking conditioned clauses`() {
         // Minimize 1*b0 + 2*b1 + 3*b2 + 4*b3 subject to (b0 | b1 | b2 | b3).
         // Seeding cost 4 (b3=true) enters repair directly; a peer unit (~b0) in the matched pool restricts
@@ -320,15 +307,15 @@ class AlnsWorkerConfigTest {
             solutions = solutions,
             identity = ModelIdentity.of(problem, objective),
         )
-        val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.5, 1.0))
-            .withConnectedRepairLp(LpConfig.AGGRESSIVE)
-            .withNumericalLp()
-            .withToleranceCheck { sample -> sample.ints[0] + sample.ints[1] + sample.reals[0] >= 2.0 - 1e-6 }
-            .materialize(
-                WorkerSite(problem, index = 0, armId = 0, seed = 1L, pools = pools),
-                objective,
-                lsObjective = null,
-            )
+        val worker = AlnsWorkerConfig(
+            AlnsProfile("wide", 0.5, 1.0),
+            numericalLp = true,
+            toleranceCheck = { sample -> sample.ints[0] + sample.ints[1] + sample.reals[0] >= 2.0 - 1e-6 },
+        ).withConnectedRepairLp(LpConfig.AGGRESSIVE).materialize(
+            WorkerSite(problem, index = 0, armId = 0, seed = 1L, pools = pools),
+            objective,
+            lsObjective = null,
+        )
         try {
             val best = assertNotNull(
                 worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 40L)

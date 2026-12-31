@@ -8,10 +8,10 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.NodeAllowance
+import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
 import com.eignex.util.numbers.BigFraction
@@ -64,7 +64,7 @@ internal fun interface NeighborhoodProposal {
 internal fun Problem.coordinateValues(sample: Sample): List<BigFraction> =
     List(numIntVars) { BigFraction.ofInteger(sample.exactIntValue(it)) } + sample.exactReals.orEmpty()
 
-internal fun alnsNativeInstructions(work: Long): Long = ceil(work.coerceAtLeast(0L) * LS_INSTRUCTIONS_PER_WORK).toLong()
+internal fun alnsNativeInstructions(work: Long): Long = instructionAllowance(work.coerceAtLeast(0L))
 
 // The native work that `instructions` pay for.
 internal fun alnsNativeWork(instructions: Long): Long =

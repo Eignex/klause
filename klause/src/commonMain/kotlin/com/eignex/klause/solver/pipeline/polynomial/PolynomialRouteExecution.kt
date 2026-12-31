@@ -38,7 +38,6 @@ import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 
 internal sealed class PolynomialRouteExecution(val preparationStats: PresolveStats?) {
     class Refuted(preparationStats: PresolveStats) : PolynomialRouteExecution(preparationStats)

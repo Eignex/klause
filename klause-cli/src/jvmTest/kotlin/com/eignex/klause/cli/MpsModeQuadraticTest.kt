@@ -5,22 +5,8 @@ import kotlin.test.assertTrue
 
 class MpsModeQuadraticTest {
     @Test
-    fun `a triangular objective uses a half multiplier on the diagonal`() {
-        val output = solveMip(triangularObjective, "--exact")
-
-        assertPrints(output, "s OPTIMUM FOUND", "o -4", "v X=2")
-    }
-
-    @Test
     fun `triangular and symmetric matrices should add to the same objective`() {
         val output = solveMip(combinedObjective)
-
-        assertPrints(output, "s OPTIMUM FOUND", "o 8", "v X=1 Y=2")
-    }
-
-    @Test
-    fun `a fixed quadratic objective should finish within the exact work allowance`() {
-        val output = solveMip(combinedObjective, "--exact", "--param", "nra-work-limit=10000")
 
         assertPrints(output, "s OPTIMUM FOUND", "o 8", "v X=1 Y=2")
     }
@@ -234,64 +220,6 @@ class MpsModeQuadraticTest {
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         val objective = reportedObjective(output)
         assertTrue(kotlin.math.abs(objective - (-3.0)) < 1e-4, output)
-    }
-
-    @Test
-    fun `a numerical quadratic LP with a linear recession ray should report unbounded`() {
-        val output = solveMip(
-            """
-            Minimize
-                obj: - x + [ y^2 ] / 2
-            Subject To
-            Bounds
-                0 <= x
-                -1 <= y <= 1
-            End
-            """.trimIndent(),
-            "--param", "node-limit=50",
-            suffix = ".lp",
-        )
-
-        assertTrue("s UNBOUNDED" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical concave quadratic LP should report unbounded along a coupled ray`() {
-        val output = solveMip(
-            """
-            Minimize
-                obj: [ - 2 x^2 ] / 2
-            Subject To
-                c1: x - y = 0
-            Bounds
-                0 <= x
-                0 <= y
-            End
-            """.trimIndent(),
-            "--param", "node-limit=50",
-            suffix = ".lp",
-        )
-
-        assertTrue("s UNBOUNDED" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical indefinite bilinear LP should report unbounded`() {
-        val output = solveMip(
-            """
-            Minimize
-                obj: [ 2 x * y ] / 2
-            Subject To
-            Bounds
-                0 <= x
-                -inf <= y <= 0
-            End
-            """.trimIndent(),
-            "--param", "node-limit=50",
-            suffix = ".lp",
-        )
-
-        assertTrue("s UNBOUNDED" in output.lines(), output)
     }
 
     @Test

@@ -43,8 +43,11 @@ private const val SEED_BOOL_FIXED = 7L
 private const val SEED_REAL_RANGE = 9L
 private const val PROFILE_ROUND_END = -1
 
-internal fun Factor.symmetryKeyWeight(): Long =
-    maxOf(structuralKeyWeight.toLong(), intVars.size.toLong() + boolVars.size + variables.reals.size)
+internal fun Factor.symmetryDegree(): Long =
+    if (this is Clause) structuralKeyWeight.toLong() else intVars.size.toLong() + boolVars.size + variables.reals.size
+
+internal fun Factor.symmetryKeyWeight(degree: Long = symmetryDegree()): Long =
+    if (this is Clause) degree else maxOf(structuralKeyWeight.toLong(), degree)
 
 // Clauses hash small literal arrays directly; non-clausal factors (Linear, AllDifferent, tables, etc.) allocate
 // and sort term buffers or materialize structural keys inside remapStructuralHash and charge full key weight.
@@ -170,39 +173,19 @@ private fun domainSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? = w
         cancellation.charge(1L)
         RefineKey(longArrayOf(SPACE_INT, SEED_DOMAIN, 1L, d.min, d.max))
     }
-    d is RunsDomain -> runsDomainSeed(d, cancellation)
     d is AbstractIntDomain -> abstractDomainSeed(d, cancellation)
     else -> fallbackDomainSeed(d, cancellation)
 }
 
-private fun runsDomainSeed(d: RunsDomain, cancellation: PresolveScan): RefineKey? {
-    val endpoints = d.storedEndpointCount
-    if (!cancellation.fitsOrStop(endpoints.toLong())) return null
-    val words = LongArray(3 + endpoints)
-    words[0] = SPACE_INT
-    words[1] = SEED_DOMAIN
-    words[2] = (endpoints ushr 1).toLong()
-    var i = 3
-    var runIndex = 0
-    val completed = d.forEachRunWhile { lo, hi ->
-        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
-        words[i++] = lo
-        words[i++] = hi
-        runIndex++
-        true
-    }
-    cancellation.charge(if (completed) endpoints.toLong() else (runIndex shl 1).toLong())
-    return if (completed) RefineKey(words) else null
-}
-
 private fun abstractDomainSeed(d: AbstractIntDomain, cancellation: PresolveScan): RefineKey? {
     val work = when (d) {
+        is RunsDomain -> d.storedEndpointCount.toLong()
         is BitsetDomain -> d.storedWordCount.toLong()
         is SurvivorsDomain -> d.size.toLong()
         else -> 1L
     }
     if (!cancellation.fitsOrStop(work)) return null
-    val runs = LongArrayList()
+    val runs = LongArrayList(if (d is RunsDomain) d.storedEndpointCount else 0)
     var runIndex = 0
     val completed = d.forEachRunWhile { lo, hi ->
         if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
@@ -359,13 +342,9 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
                 }
             }
 
-            is Clause -> {
-                for (lit in factor.literals) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
-                return true
-            }
-
-            is Cardinality -> {
-                for (lit in factor.literals) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
+            is Clause, is Cardinality -> {
+                val lits = if (factor is Clause) factor.literals else (factor as Cardinality).literals
+                for (lit in lits) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
                 return true
             }
 
@@ -673,7 +652,7 @@ internal class RefinementPartition private constructor(
         for (i in 0 until dirtyFactors.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
-            cancellation.charge(1L + factor.intVars.size + factor.boolVars.size + factor.variables.reals.size)
+            cancellation.charge(1L + factor.symmetryDegree())
             incidence.forEachVertex(factor) { markDirtyVertex(it) }
         }
         return true
@@ -684,12 +663,7 @@ internal class RefinementPartition private constructor(
         if (cellLen[cid] <= 1 || !vertexMarks.add(w)) return
         if (cellMarks.add(cid)) {
             dirtyCells.add(cid)
-            val list = dirtyCellMembers[cid]
-            if (list == null) {
-                dirtyCellMembers[cid] = IntArrayList()
-            } else {
-                list.clear()
-            }
+            (dirtyCellMembers[cid] ?: IntArrayList().also { dirtyCellMembers[cid] = it }).clear()
         }
         dirtyCellMembers[cid]!!.add(w)
     }
@@ -718,16 +692,9 @@ internal class RefinementPartition private constructor(
             cleanSig = if (allDirty) {
                 null
             } else {
-                val uClean = findCleanVertex(oldStart, len)
-                val sig = portSignature(uClean, cid, cancellation) ?: return RefineStatus.CANCELLED
-                var anyDifferent = false
-                for (i in 0 until d) {
-                    if (dirtySigs[i] != sig) {
-                        anyDifferent = true
-                        break
-                    }
-                }
-                if (!anyDifferent) return RefineStatus.EQUITABLE
+                val sig = portSignature(findCleanVertex(oldStart, len), cid, cancellation)
+                    ?: return RefineStatus.CANCELLED
+                if ((0 until d).all { dirtySigs[it] == sig }) return RefineStatus.EQUITABLE
                 sig
             }
         } finally {
@@ -834,44 +801,37 @@ internal class RefinementPartition private constructor(
     // `splitDirtyCell` call, every vertex shares `oldColour` and variable space, so a cacheable symmetric factor
     // produces the identical hash for every member with the same `portKey` (coefficient / literal polarity).
     private fun portSignature(g: Int, oldColour: Int, cancellation: ExecutionControl): RefineKey? {
-        cancellation.charge(1L)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val incident = incidence.incident[g]
         val portKeys = incidence.incidentPortKey[g]
-        val portHashes = LongArray(incident.size)
+        // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
+        val portStart = 4
+        val words = LongArray(portStart + incident.size)
         val saved = colours[g]
         colours[g] = WL_FOCAL
         try {
-            for (i in portHashes.indices) {
+            for (i in 0 until incident.size) {
                 val fi = incident[i]
+                val key = portKeys[i]
+                val existing = portHashCache[fi]
+                if (existing != null && existing.containsKey(key)) {
+                    if (cancellation.stoppedAfter()) return null
+                    words[portStart + i] = existing.getOrDefault(key, 0).toLong()
+                    continue
+                }
+                if (cancellation.stoppedAfter(incidence.factorPortWork[fi])) return null
+                val h = problem.factors[fi].remapStructuralHash(colours.remap)
                 if (incidence.factorCacheable[fi]) {
-                    val key = portKeys[i]
-                    val existing = portHashCache[fi]
-                    if (existing != null && existing.containsKey(key)) {
-                        cancellation.charge(1L)
-                        if (cancellation()) return null
-                        portHashes[i] = existing.getOrDefault(key, 0).toLong()
-                        continue
-                    }
-                    cancellation.charge(incidence.factorPortWork[fi])
-                    if (cancellation()) return null
-                    val h = problem.factors[fi].remapStructuralHash(colours.remap)
                     val map = existing ?: MutableLongIntMap().also { portHashCache[fi] = it }
                     if (map.isEmpty()) touchedCacheFactors.add(fi)
                     map.put(key, h)
-                    portHashes[i] = h.toLong()
-                } else {
-                    cancellation.charge(incidence.factorPortWork[fi])
-                    if (cancellation()) return null
-                    portHashes[i] = problem.factors[fi].remapStructuralHash(colours.remap).toLong()
                 }
+                words[portStart + i] = h.toLong()
             }
         } finally {
             colours[g] = saved
         }
-        portHashes.sort()
-        // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
-        val words = LongArray(4 + portHashes.size)
+        words.sort(fromIndex = portStart)
         words[0] = when {
             g < incidence.nInt -> SPACE_INT
             g < incidence.discreteCount -> SPACE_BOOL
@@ -879,8 +839,7 @@ internal class RefinementPartition private constructor(
         }
         words[1] = SIG_PORT
         words[2] = oldColour.toLong()
-        words[3] = portHashes.size.toLong()
-        portHashes.copyInto(words, 4)
+        words[3] = incident.size.toLong()
         return RefineKey(words)
     }
 

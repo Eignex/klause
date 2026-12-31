@@ -1,13 +1,14 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 
 // Metadata sufficient for portfolio policy admission and scheduling before an arm's concrete engine is constructed.
 internal class PortfolioWorkerDescriptor(
@@ -69,46 +70,85 @@ internal class PortfolioArmFactory(
     fun materialize(plan: PreparedSourcePlan, slot: PortfolioWorkerSlot): PortfolioWorker {
         checkPlan(plan)
         val worker = create(slot)
-        try {
+        cleanupOnFailure({ worker.close() }) {
             require(worker.armId == armId) { "portfolio factory changed its composed arm identity" }
             worker.family = family
             if (descriptor?.startAfterIncumbent == true) worker.startAfterIncumbent = true
             bind(worker, plan)
             return worker
-        } catch (failure: Throwable) {
-            failure.suppressing { worker.close() }
-            throw failure
         }
     }
 }
 
-// The arm that runs [strategy] in an engine of its own, which [route] names. Only complete search proves results of the
-// source, and [binding] ties a worker to the source with or without that authority.
-@Suppress("LongParameterList")
-internal fun strategyArmFactory(
-    preparedPlan: PreparedSourcePlan,
-    strategy: ExecutionStrategy,
-    route: String,
-    model: ModelIdentity,
-    assumptions: Assumptions,
-    binding: (provesResults: Boolean) -> SourceWorkerBinding,
-    startAfterIncumbent: Boolean = false,
-    armId: Int = strategy.arm,
-    label: String = "${strategy.labelPrefix}+$route",
-    create: (PortfolioWorkerSlot) -> PortfolioWorker,
-): PortfolioArmFactory {
-    val proves = strategy == ExecutionStrategy.COMPLETE
-    val descriptor = PortfolioWorkerDescriptor(
-        label = label,
-        armId = armId,
-        family = strategy.family,
-        withInstructions = !proves,
-        startAfterIncumbent = startAfterIncumbent,
-        permitsSourceProofs = proves,
-        evidenceModel = model,
-        executionAssumptions = assumptions,
+internal data class StrategyArmSpec(
+    val strategy: ExecutionStrategy,
+    val armId: Int,
+    val label: String,
+    val lsArm: LocalSearchArm? = null,
+) {
+    constructor(strategy: ExecutionStrategy, route: String, armId: Int = strategy.arm) :
+        this(strategy, armId, "${strategy.labelPrefix}+$route")
+
+    fun factory(
+        invocation: EngineInvocation,
+        assumptions: Assumptions = invocation.assumptions,
+        startAfterIncumbent: Boolean = false,
+        create: (PortfolioWorkerSlot) -> PortfolioWorker,
+    ): PortfolioArmFactory = factory(
+        invocation.preparedPlan, invocation.model, assumptions,
+        { SourceWorkerBinding(invocation, provesResults = it) }, startAfterIncumbent, create,
     )
-    return PortfolioArmFactory(
-        preparedPlan, armId, strategy.family, { binding(it.permitsSourceProofs) }, descriptor, create,
-    )
+
+    // Only complete search proves results of the source.
+    fun factory(
+        preparedPlan: PreparedSourcePlan,
+        model: ModelIdentity,
+        assumptions: Assumptions,
+        binding: (provesResults: Boolean) -> SourceWorkerBinding,
+        startAfterIncumbent: Boolean,
+        create: (PortfolioWorkerSlot) -> PortfolioWorker,
+    ): PortfolioArmFactory {
+        val proves = strategy == ExecutionStrategy.COMPLETE
+        val descriptor = PortfolioWorkerDescriptor(
+            label = label,
+            armId = armId,
+            family = strategy.family,
+            withInstructions = !proves,
+            startAfterIncumbent = startAfterIncumbent,
+            permitsSourceProofs = proves,
+            evidenceModel = model,
+            executionAssumptions = assumptions,
+        )
+        return PortfolioArmFactory(
+            preparedPlan, armId, strategy.family, { binding(it.permitsSourceProofs) }, descriptor, create,
+        )
+    }
+}
+
+// Fans out [ExecutionStrategy.LOCAL_SEARCH] across ranked catalog recipes when a multi-core portfolio has room for
+// multiple heuristic workers; single-core runs retain one arm with the route's default label and lead recipe.
+internal fun expandStrategyArms(
+    strategies: List<ExecutionStrategy>,
+    cores: Int,
+    suffix: String,
+    lsArms: List<LocalSearchArm>,
+): List<StrategyArmSpec> {
+    val lsCount = if (ExecutionStrategy.COMPLETE in strategies) cores - 1 else cores
+    if (lsCount <= 1 || ExecutionStrategy.LOCAL_SEARCH !in strategies || lsArms.isEmpty()) {
+        return strategies.map { StrategyArmSpec(it, suffix) }
+    }
+    var nextArmId = 0
+    return buildList {
+        for (strategy in strategies) {
+            if (strategy != ExecutionStrategy.LOCAL_SEARCH) {
+                add(StrategyArmSpec(strategy, suffix, nextArmId++))
+            } else {
+                for (i in 0 until lsCount) {
+                    val arm = lsArms[i % lsArms.size]
+                    val tag = if (i >= lsArms.size) "-${i + 1}" else ""
+                    add(StrategyArmSpec(strategy, nextArmId++, "ls/${arm.label}+$suffix$tag", lsArm = arm))
+                }
+            }
+        }
+    }
 }

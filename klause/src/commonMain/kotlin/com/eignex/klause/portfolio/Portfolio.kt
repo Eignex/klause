@@ -46,9 +46,10 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.orFailureOf
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressSafely
+import com.eignex.klause.util.withFinalizer
 import com.eignex.klause.util.withStopFlag
-import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.saturatedAdd
@@ -215,14 +216,6 @@ class Portfolio(
 
     // The pool every arm shares, when it shares one; the same object reached through any worker.
     private val contributions = workers.firstNotNullOfOrNull { it.sharedPools?.contributions }
-    private val sharedBnbTrees = workers.mapNotNull { it.sharedPools?.bnbTrees }.distinct()
-
-    private fun beginSharedBnbInvocation(): LongArray =
-        LongArray(sharedBnbTrees.size) { sharedBnbTrees[it].beginInvocation() }
-
-    private fun endSharedBnbInvocation(tokens: LongArray) {
-        for (i in sharedBnbTrees.indices) sharedBnbTrees[i].endInvocation(tokens[i])
-    }
 
     /**
      * Satisfaction: run arms in scheduled segments until one returns a definitive Sat/Unsat, which ends the run.
@@ -235,7 +228,6 @@ class Portfolio(
         }
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
-        val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
         val verdicts = ArrayList<SolveResult>()
         var decided: SolveResult? = null
@@ -356,7 +348,6 @@ class Portfolio(
                 if (closed) return
                 closed = true
                 val failure = primaryFailure.orFailureOf { run.close(primaryFailure) }
-                endSharedBnbInvocation(bnbTokens)
                 finalStats = run.folded()
                 if (primaryFailure == null && failure != null) throw failure
             }
@@ -451,7 +442,6 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
-        val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
         scorer?.takeFailure() // one an earlier run already threw
         val incumbent = incumbents.exchange
@@ -849,7 +839,6 @@ class Portfolio(
                 }
                 if (failure != null) {
                     closed = true
-                    endSharedBnbInvocation(bnbTokens)
                     finalStats = run.folded()
                     throw failure
                 }
@@ -885,7 +874,6 @@ class Portfolio(
                 try {
                     run.close()
                 } finally {
-                    endSharedBnbInvocation(bnbTokens)
                     finalStats = run.folded()
                 }
             }
@@ -975,8 +963,7 @@ class Portfolio(
             }
         }
         var faultToReport: ArmFault? = null
-        var lockFailure: Throwable? = null
-        try {
+        runFinally({ pendingDisposals?.let(run::disposeDetached) }) {
             run.locked {
                 segment.settling(outcome)
                 val stats = handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats
@@ -1013,22 +1000,6 @@ class Portfolio(
                 ) {
                     segment.retiring()
                     deferDispose(run.retire(arm, retirementCause(failure)))
-                }
-            }
-        } catch (caught: Throwable) {
-            lockFailure = caught
-            throw caught
-        } finally {
-            val disposals = pendingDisposals
-            if (disposals != null) {
-                if (lockFailure != null) {
-                    try {
-                        run.disposeDetached(disposals)
-                    } catch (disposalFailure: Throwable) {
-                        lockFailure.suppressSafely(disposalFailure)
-                    }
-                } else {
-                    run.disposeDetached(disposals)
                 }
             }
         }
@@ -1147,7 +1118,7 @@ class Portfolio(
         private val lock = Mutex(concurrent = lanes > 1)
         private val stopped = AtomicBoolean(false)
 
-        val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled()
+        val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled
         private val turnExecution = execution ?: PortfolioExecution()
         private var sliceGlobal: ExecutionControl = ExecutionControl.Never
         private val external = object : ExecutionControl() {
@@ -1392,9 +1363,15 @@ class Portfolio(
         private fun claim(lane: Int): PortfolioClaim? {
             var pending: MutableList<DetachedHandle<H>>? = null
             var claimed: PortfolioClaim? = null
-            var primaryFailure: Throwable? = null
-            var disposalFailure: Throwable? = null
-            try {
+            withFinalizer({ primary ->
+                pending?.let { disposals ->
+                    val failure = primary.orFailureOf { disposeDetached(disposals) }
+                    if (primary == null && failure != null) {
+                        claimed?.let { claim -> locked { busy[claim.arm] = false } }
+                        throw failure
+                    }
+                }
+            }) {
                 claimed = locked {
                     if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
                     for (decision in scheduler.retirements()) {
@@ -1412,25 +1389,7 @@ class Portfolio(
                     )
                     claim
                 }
-            } catch (caught: Throwable) {
-                primaryFailure = caught
-                throw caught
-            } finally {
-                val disposals = pending
-                if (disposals != null) {
-                    try {
-                        disposeDetached(disposals)
-                    } catch (caught: Throwable) {
-                        if (primaryFailure != null) {
-                            primaryFailure.suppressSafely(caught)
-                        } else {
-                            if (claimed != null) locked { busy[claimed.arm] = false }
-                            disposalFailure = caught
-                        }
-                    }
-                }
             }
-            disposalFailure?.let { throw it }
             return claimed
         }
 
@@ -1676,7 +1635,7 @@ class Portfolio(
         claim: PortfolioClaim,
         turn: ActiveTurn? = null,
     ): ExecutionControl {
-        if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
+        if (diagnostics != null || reproducible || cancellation.workScheduled) return cancellation
         if (claim.whole) {
             val left = turn?.millisLeft() ?: Long.MAX_VALUE
             return if (left == Long.MAX_VALUE) cancellation else until(left.coerceAtLeast(1L)) or cancellation
@@ -1783,6 +1742,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     constructionNanos = constructionNanos,
     restartingSearchProvider = { restartingSearch },
     constructionNanosProvider = { constructionNanos },
+    lpTreeProvider = { lpTree },
 )
 
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.

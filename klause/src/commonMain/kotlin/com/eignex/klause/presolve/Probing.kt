@@ -1656,8 +1656,7 @@ private class FiniteProbeLifter private constructor(
         val pCol = numInts + v
         if (hasNonBinaryFactor) {
             for (i in implied.boolKeys.indices) {
-                control.charge(DEFAULT_PASS_WORK_WEIGHT)
-                if (control()) return false
+                if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) return false
                 val z = implied.boolKeys[i]
                 if (z == v || matrix.columns.isBoolPinned(z)) continue
                 val oCol = numInts + z
@@ -1666,10 +1665,9 @@ private class FiniteProbeLifter private constructor(
                 if (!implications.liftBinary(v, pCol, branchVal, oCol, zVal)) return false
             }
         }
-        fun lift(y: Int, newMin: Long?, newMax: Long?): Boolean {
-            control.charge(DEFAULT_PASS_WORK_WEIGHT)
-            return !control() && liftIntBounds(v, branchVal, y, newMin, newMax, domains[y], implied, matrix)
-        }
+        fun lift(y: Int, newMin: Long?, newMax: Long?): Boolean =
+            !control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT) &&
+                liftIntBounds(v, branchVal, y, newMin, newMax, domains[y], implied, matrix)
         for (i in implied.intKeys.indices) {
             val value = implied.intValues[i]
             if (!lift(implied.intKeys[i], value, value)) return false

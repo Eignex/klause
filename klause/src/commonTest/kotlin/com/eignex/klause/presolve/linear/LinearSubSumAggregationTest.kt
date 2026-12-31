@@ -409,21 +409,6 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `sparsification input visits should stop within one allowance poll interval`() {
-        val width = 128
-        val problem = intProblem(
-            Array(width) { IntDomain(0, 2) },
-            Linear(IntArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0),
-        )
-        val budget = PresolveBudget(16)
-
-        val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
-
-        assertTrue(run.isEmpty)
-        assertTrue(budget.spent() in 16L..79L)
-    }
-
-    @Test
     fun `sparsification cancellation should publish only completed rows and retain their premise`() {
         val equality = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
         val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)

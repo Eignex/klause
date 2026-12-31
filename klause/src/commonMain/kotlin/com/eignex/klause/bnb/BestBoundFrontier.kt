@@ -68,8 +68,6 @@ internal class BestBoundFrontier(
 
     fun updateBound(bound: Double, exact: BigFraction?) = shared.updateActiveBound(slot, bound, exact)
 
-    fun raiseBounds(bound: Double, exact: BigFraction?): Boolean = shared.raiseOpenDualBounds(bound, exact, slot)
-
     fun release(requeue: BnbNode? = null) {
         // A live theory query captures its owner's arithmetic and caches. Keep both its
         // active bound and its claim until that worker resumes the query.
@@ -79,11 +77,6 @@ internal class BestBoundFrontier(
     fun pause() {
         // A joined wave keeps its owners. Other lanes can still steal an unstarted child.
         if (shared.concurrent && !config.preserveInitialPlunge) shared.releasePlunge(slot)
-    }
-
-    fun restart() {
-        shared.releasePlunge(slot)
-        plungeDepth = 0
     }
 
     override fun close() {

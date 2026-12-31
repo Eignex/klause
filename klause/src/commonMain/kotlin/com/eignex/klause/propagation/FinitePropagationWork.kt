@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
-import com.eignex.klause.util.pollStop
 
 internal class FinitePropagationInterrupted : RuntimeException()
 

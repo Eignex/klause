@@ -12,7 +12,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -262,22 +261,5 @@ class OpenTheoryMinimizeTest {
         assertEquals("27", result.assignment.intValue(parsed.intVarNames.getValue("x")))
         assertEquals("20", result.assignment.intValue(parsed.intVarNames.getValue("y")))
         assertEquals("7", result.assignment.intValue(parsed.intVarNames.getValue("z")))
-    }
-
-    @Test
-    fun `a route with no integer column should be optimal at a constant objective`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_LRA)
-                (declare-const y Real)
-                (assert (>= y 1.0))
-                (check-sat)
-            """.trimIndent(),
-        )
-
-        val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(LinearObjective(constant = 4L)))
-
-        assertEquals("4", result.value.toString())
-        assertTrue(exactRational(result.assignment.realValue(0)) >= BigFraction.ONE)
     }
 }

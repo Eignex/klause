@@ -34,7 +34,6 @@ abstract class WorkReservation(@JvmField val capacity: Int) {
     companion object {
         // Capture the settlement state in the grant itself, without a second object per reservation.
         inline operator fun invoke(capacity: Int, crossinline settlement: (Int) -> Unit): WorkReservation =
-            @InternalKlauseApi
             object : WorkReservation(capacity) {
                 override fun commit(used: Int) = settlement(used)
             }
@@ -89,7 +88,7 @@ class ArithmeticExecution(
 
     @JvmField var depth = 0
 
-    @JvmField var quantum = 8192
+    @JvmField var quantum = ARITHMETIC_QUANTUM
 
     @JvmField var untilPoll = quantum
 
@@ -104,20 +103,14 @@ class ArithmeticExecution(
     val batching: Boolean get() = depth != 0
     val admittedWork: Long get() = if (reservation == null) 0L else used.toLong()
 
-    inline fun <T> operation(quantum: Int = 8192, body: () -> T): T {
+    inline fun <T> operation(quantum: Int = ARITHMETIC_QUANTUM, body: () -> T): T {
         if (unchecked) {
             require(quantum > 0)
             return body()
         }
         val previousQuantum = this.quantum
         val entered = begin(quantum)
-        var failure: Throwable? = null
-        try {
-            return body()
-        } catch (caught: Throwable) {
-            failure = caught
-            throw caught
-        } finally {
+        return withFinalizer({ failure ->
             if (entered) {
                 end(failure)
             } else {
@@ -128,21 +121,13 @@ class ArithmeticExecution(
                         it.capacity - used))
                 }
             }
-        }
+        }, body)
     }
 
     inline fun <T> handoff(body: () -> T): T {
         if (unchecked) return body()
         checkpoint()
-        var failure: Throwable? = null
-        try {
-            return body()
-        } catch (caught: Throwable) {
-            failure = caught
-            throw caught
-        } finally {
-            finishHandoff(failure)
-        }
+        return withFinalizer(::finishHandoff, body)
     }
 
     fun finishHandoff(failure: Throwable?) {
@@ -182,7 +167,6 @@ class ArithmeticExecution(
         }
     }
 
-    @InternalKlauseApi
     inline fun step(crossinline beforeDebit: () -> Unit = {}) {
         if (cancellation === ExecutionControl.Never) {
             beforeDebit()
@@ -209,7 +193,7 @@ class ArithmeticExecution(
     internal fun reserve() {
         while (reservation == null) {
             // A sibling can temporarily hold the remaining credit without having spent it.
-            reservation = source!!.reserve(32768)
+            reservation = source!!.reserve(ARITHMETIC_RESERVATION)
             if (reservation == null) checkpoint()
         }
         admittedUntil = minOf(checkNotNull(reservation).capacity, untilPoll)
@@ -245,7 +229,6 @@ class ArithmeticExecution(
         checkpoint()
     }
 
-    @InternalKlauseApi
     inline fun advance(units: Int, beforeDebit: (Int) -> Unit) {
         require(units >= 0)
         if (unchecked) {

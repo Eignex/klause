@@ -4,7 +4,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchEngine
 import com.eignex.klause.solver.search.SearchStep
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.yieldWorker
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
@@ -13,11 +12,10 @@ import kotlin.time.TimeSource
 // Explicit-frontier worker for the common search engine.
 //
 // Owns:
-// - open-node tree (`BnbTree` via `BnbSharedTree`) with persistent global dual bound across restarts,
-//   incumbents, and parallel work-stealing workers;
+// - open-node tree (`BnbTree` via `BnbSharedTree`) with a persistent global dual bound, incumbents, and
+//   parallel work-stealing workers;
 // - node evaluation with optional warm-started LP solves;
 // - root cut separation via `BnbLpAdapter.separateRootCuts` (`lp/cut`);
-// - full in-root restarts re-running level-0 propagation, bounded root probing, and root cut rounds;
 // - reliability pseudocost branching with LP-iteration-budgeted strong-branching probes (`ReliabilityBrancher`);
 // - pluggable node domain propagation and feasibility checking (`BnbNodeAdapter`), supporting Boolean,
 //   integer, and real column `[l, u]` box updates and local linear rows.
@@ -49,10 +47,6 @@ internal class BnbEngine(
         adapter.attachPseudocosts(pseudocosts)
     }
 
-    private var nodesSinceRestart = 0L
-    private var autoInRootRestarts = 0
-    private var nextInRootRestartNodes = config.tuning.inRootRestartMinNodes
-
     val incumbentObjective: Double get() = shared.incumbentObjective
     val exactIncumbentObjective: BigFraction? get() = shared.exactIncumbentObjective
     val incumbentWitness: Any? get() = shared.incumbentWitness
@@ -61,51 +55,6 @@ internal class BnbEngine(
     val isDone: Boolean get() = shared.terminal != null
     val globalDualBound: Double get() = shared.globalDualBound
     val globalExactDualBound: BigFraction? get() = shared.globalExactDualBound
-
-    // Stops the current plunge, returns any pending plunge child to the open-node heap without
-    // discarding any open node, performs a full in-root restart (root propagation, bounded probing,
-    // and root cuts), and preserves the persistent global dual bound.
-    fun restart(stop: ExecutionControl = ExecutionControl.Never) {
-        frontier.restart()
-        nodesSinceRestart = 0L
-        stats.restarts++
-        reprocessAtRoot(stop, fullInRoot = true)
-        refreshDualBound()
-    }
-
-    private fun reprocessAtRoot(stop: ExecutionControl, fullInRoot: Boolean) {
-        val outcome = if (fullInRoot) {
-            adapter.onInRootRestart(stop).also {
-                stats.inRootRestarts++
-                stats.inRootProbeFixings += it.probeFixings
-                stats.inRootCutsAdded += it.cutsAdded
-            }
-        } else {
-            adapter.onRestart(stop)
-            BnbInRootRestartOutcome()
-        }
-        if (adapter.isRootInfeasible()) return
-        var changed = outcome.probeFixings > 0 || outcome.cutsAdded > 0
-        val cutoffForPrune = if (adapter.mayDependOnExternalCutoff()) {
-            shared.effectiveCutoffInfo(adapter).takeIf { it.externalTighter }
-        } else null
-        val pruned = shared.pruneWhere(adapter::isNodeRefutedAtRoot, cutoffForPrune) { node ->
-            stats.prunedByPropagation++
-            adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
-        }
-        if (pruned > 0) changed = true
-        adapter.consumeRestartDualBound()?.let { (rawBound, exactBound) ->
-            val eff = effectiveDualBound(rawBound, adapter.integralObjective, config.boundPruningTolerance)
-            if (eff.isFinite() || exactBound != null) {
-                if (frontier.raiseBounds(eff, exactBound)) changed = true
-            }
-        }
-        if (changed) refreshDualBound()
-        val cutoffInfo = shared.effectiveCutoffInfo(adapter)
-        if (cutoffInfo.cutoff.isFinite() || cutoffInfo.exactCutoff != null) {
-            if (pruneOpenTree(cutoffInfo) > 0) refreshDualBound()
-        }
-    }
 
     // Record an external or local incumbent improvement and prune dominated open nodes.
     fun acceptIncumbent(objective: Double, exactObjective: BigFraction?, witness: Any): Boolean =
@@ -177,30 +126,12 @@ internal class BnbEngine(
                 if (sliceNodes >= 0L && sliceProcessed >= sliceNodes) return SearchStep.Pause
                 if (workExpired?.invoke() == true || sliceDeadline?.hasPassedNow() == true) return SearchStep.Pause
             }
-            if (shared.concurrent) adapter.syncFromSharedTree(shared, frontier.workerId, sliceStop)
-            if (config.inRootRestarts && autoInRootRestarts < config.tuning.inRootRestartMaxCount &&
-                nodesSinceRestart >= nextInRootRestartNodes && adapter.shouldTriggerInRootRestart()
-            ) {
-                autoInRootRestarts++
-                val growth = config.tuning.inRootRestartGrowth.toLong()
-                nextInRootRestartNodes = if (nextInRootRestartNodes > Long.MAX_VALUE / growth) {
-                    Long.MAX_VALUE
-                } else {
-                    nextInRootRestartNodes * growth
-                }
-                return SearchStep.Restart
-            }
-            if (adapter.hasPendingRootReprocess()) reprocessAtRoot(sliceStop, fullInRoot = false)
             return SearchStep.Select
         }
 
-        override fun restart(): SearchStep {
-            this@BnbEngine.restart(sliceStop)
-            return SearchStep.Select
-        }
+        override fun restart(): SearchStep = SearchStep.Select
 
         override fun select(): SearchStep {
-            if (adapter.isRootInfeasible()) return emit(shared.finishRootInfeasible(adapter))
             checkGapClosed()?.let { return emit(it) }
             val cutoff = shared.effectiveCutoffInfo(adapter)
             if (shared.shouldPruneOpenTree(cutoff)) pruneOpenTree(cutoff)
@@ -251,7 +182,6 @@ internal class BnbEngine(
             charged = true
             stats.nodesProcessed++
             sliceProcessed++
-            nodesSinceRestart++
             if (node.depth > stats.maxDepth) stats.maxDepth = node.depth
             return transition(processNode(node, stop, sliceStop, shouldPauseLp, evaluated))
         }
@@ -353,7 +283,6 @@ internal class BnbEngine(
             if (retry && charged) {
                 stats.nodesProcessed--
                 sliceProcessed--
-                nodesSinceRestart--
             }
             charged = false
             frontier.release(if (retry) node else null)
@@ -428,7 +357,6 @@ internal class BnbEngine(
             is BnbTheoryAdapter -> adapter.evaluateNode(node, stop, shouldPauseLp)
             is BnbLpAdapter ->
                 evaluateLp(adapter, node, syncDualBoundCap, stop, sliceStop, shouldPauseLp)
-                    ?: return NodeOutcome.PauseSlice
         }
         when (evaluation) {
             is BnbNodeEvaluation.Refuted -> {
@@ -474,28 +402,6 @@ internal class BnbEngine(
                 evaluated.cap = syncDualBoundCap
                 settleBound(node, evaluation, evaluated)?.let { return it }
                 val cutoffInfo = evaluated.cutoff
-
-                if (node.depth == 0) {
-                    when (val imported = adapter.importRootClauses(sliceStop)) {
-                        is BnbPropagationOutcome.Infeasible -> {
-                            if (adapter.mayDependOnExternalCutoff() && cutoffInfo.externalTighter) {
-                                shared.recordExternalPrune(cutoffInfo)
-                                stats.prunedByBound++
-                                adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = imported.evidence)
-                            } else {
-                                stats.prunedByPropagation++
-                                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = imported.evidence)
-                            }
-                            return NodeOutcome.Continue
-                        }
-                        is BnbPropagationOutcome.Indeterminate ->
-                            return interruptNode(
-                                node, evaluated.bound, evaluated.exactBound, imported.reason, stop, sliceStop,
-                            )
-                        BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
-                        is BnbPropagationOutcome.Consistent -> Unit
-                    }
-                }
 
                 if (evaluation is BnbLpPoint && !evaluation.result.isFallback && cutoffInfo.cutoff.isFinite()) {
                     val fix = evaluation.adapter.applyReducedCostFixing(
@@ -604,7 +510,7 @@ internal class BnbEngine(
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
         shouldPauseLp: (() -> Boolean)?,
-    ): BnbNodeEvaluation? {
+    ): BnbNodeEvaluation {
         var lpResult = if (shouldPauseLp != null) {
             adapter.solveNodeLp(node, node.warmBasis, stop, shouldPauseLp)
         } else {
@@ -621,10 +527,8 @@ internal class BnbEngine(
             !lpResult.isFallback
         ) {
             publishRootBound(node, lpResult, syncDualBoundCap)
-            if (sliceStop() && !stop()) {
-                if (adapter.deferRootCutsForNextSlice()) return null
-            } else if (!stop()) {
-                val tightened = adapter.separateRootCuts(node, lpResult, stop, sliceStop)
+            if (!sliceStop() && !stop()) {
+                val tightened = adapter.separateRootCuts(node, lpResult, sliceStop)
                 if (tightened !== lpResult) {
                     stats.totalLpIterations += tightened.iterations
                     val keepPreCut = (tightened is BnbNodeLpResult.Optimal && tightened.isFallback) ||

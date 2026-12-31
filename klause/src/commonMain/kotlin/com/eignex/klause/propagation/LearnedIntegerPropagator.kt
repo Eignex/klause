@@ -325,7 +325,7 @@ internal class LearnedIntegerPropagator(
         trail: Int,
         excludedGuard: Int = Lit.NONE,
     ): IntArray {
-        val literals = ArrayList<Int>()
+        val literals = IntArrayList()
         for (guard in row.guards) {
             if (guard != excludedGuard) literals.add(guard xor 1)
         }

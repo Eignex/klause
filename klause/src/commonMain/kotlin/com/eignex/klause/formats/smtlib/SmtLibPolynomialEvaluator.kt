@@ -6,7 +6,6 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
@@ -21,6 +20,7 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.util.numbers.BIG_ONE
@@ -81,7 +81,7 @@ internal class SmtLibPolynomialEvaluator(
         val arguments = node.items.drop(1)
         val shadowed = lookup(head) != null
         val macro = if (shadowed) null else visible(head)?.macro
-        if (macro != null) return if (arguments.isEmpty()) callNullary(macro) else call(macro, arguments)
+        if (macro != null) return call(macro, arguments)
         if (shadowed && head in setOf("exp", "log", "sin", "cos", "pi")) {
             smtUnsupported("a numeric binding cannot be invoked as a function")
         }
@@ -173,7 +173,7 @@ internal class SmtLibPolynomialEvaluator(
             }
             "exp", "log", "sin", "cos" -> {
                 val capture = functions ?: smtUnsupported("real functions require source-preserving admission")
-                val function = TranscendentalFunction.valueOf(node.polynomialHead().uppercase())
+                val function = ExactRealFunction.valueOf(node.polynomialHead().uppercase())
                 PolynomialValue.Real(capture.function(function, args.single().real()))
             }
             "pi" -> PolynomialValue.Real(

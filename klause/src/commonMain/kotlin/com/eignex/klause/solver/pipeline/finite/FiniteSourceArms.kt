@@ -27,7 +27,6 @@ import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.source.SourcePool
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.solveArms
-import com.eignex.klause.util.includingStop
 
 // The searches a source brings itself, as arms beside the engines of one finite problem derived from it. A model such a
 // search finds counts only once it is completed to a checked sample of that problem.

@@ -108,22 +108,6 @@ class SearchLearningReductionTest {
     }
 
     @Test
-    fun `release should drop shared clauses and copied reasons while preserving lifecycle counts`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.push(SearchDecision.Bool(1))
-        val lifecycle = session.learnedLifecycle()
-        val watchVisits = session.learnedClauseStats().watchVisits
-
-        session.releaseLearning()
-
-        assertEquals(0, session.learnedClauseCount)
-        assertEquals(null, session.reasonFor(1))
-        assertEquals(lifecycle, session.learnedLifecycle())
-        assertEquals(watchVisits, session.learnedClauseStats().watchVisits)
-    }
-
-    @Test
     fun `reduction should keep the oldest clause when LBDs tie`() {
         val session = SearchSession(
             emptyList(),

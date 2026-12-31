@@ -92,8 +92,6 @@ import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
@@ -660,7 +658,7 @@ internal class OpenPortfolio(
         if (!localSearchSupports(searchModel, completes = needsCompletion)) return emptyList()
         val lazySeed = lazy {
             if (dropsFactors || (request != null && objective == null)) return@lazy null
-            val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
+            val seedStop = if (cancellation.workScheduled) cancellation else cancellation or
                 ExecutionControl.after(OPEN_SEED_BUDGET)
             model.lpSeed(searchModel.domains, seedStop, tuning.lp)
         }

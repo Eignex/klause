@@ -4,7 +4,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 
@@ -83,6 +82,8 @@ internal class InprocessingBudget(
         charge(count)
         return true
     }
+
+    fun visitBounded(count: Long): Boolean = count <= Int.MAX_VALUE && count <= remaining && visit(count.toInt())
 
     fun pollStopped(count: Int = 1): Boolean = remaining == 0L || session.fixpointCancelled || session.isUnsatAtRoot ||
         if (params.cancellation.stopPolling != null) {

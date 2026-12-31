@@ -2,8 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.util.collections.IntHashSet
 

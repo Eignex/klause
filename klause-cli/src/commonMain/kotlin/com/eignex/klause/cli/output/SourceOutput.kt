@@ -11,10 +11,10 @@ internal fun OutputProtocol.sourceQualified(
     emit: (String) -> Unit = ::println,
 ): OutputProtocol {
     if (semantics == null || !semantics.hasOverrides) return this
-    return object : ForwardingOutput(this) {
+    return object : OutputProtocol by this@sourceQualified {
         override fun begin(optimize: Boolean, maximize: Boolean) {
             emit("$comment klause-source-semantics: ${sourcePolicyText(sourcePolicyFields(semantics))}")
-            super.begin(optimize, maximize)
+            this@sourceQualified.begin(optimize, maximize)
         }
     }
 }

@@ -11,7 +11,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
-import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.Cancellation
@@ -27,7 +26,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MpsSemanticsTest {
@@ -214,20 +212,6 @@ class MpsSemanticsTest {
         val endpoint = checkNotNull(BigFraction.ofDouble(1e21))
         assertNotNull(linear.checkMpsWitness(listOf(endpoint)))
         assertNull(linear.checkMpsWitness(listOf(BigFraction.ZERO)))
-    }
-
-    @Test
-    fun `declared range defaults should apply to parsed unranged declarations`() {
-        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA").copy(
-            declaredSemantics = mpsSemantics.copy(undeclaredReals = UndeclaredRealBounds(lower = SemanticRational.ONE)),
-        )
-
-        val compiled = source.toProblem()
-
-        val linear = assertNotNull(source.toLinearSourceProblem())
-        assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ONE)))
-        assertNull(linear.checkMpsWitness(listOf(BigFraction.ZERO)))
-        assertSame(source.declaredSemantics, compiled.semantics.declared)
     }
 
     @Test

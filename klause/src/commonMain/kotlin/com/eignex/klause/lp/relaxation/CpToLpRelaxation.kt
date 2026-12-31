@@ -49,7 +49,7 @@ import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.attachedFactorProjections
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
@@ -164,6 +164,9 @@ internal class CpToLpRelaxation(
         factor is ReifiedCardinality ||
         factor is ReifiedPseudoBoolean ||
         (factor is Linear && factor.vars.isEmpty() && factor.realVars.isEmpty())
+
+    // Rows with fractional coefficients, which the cut pool cannot hold. Every later whole-model build carries them.
+    var globalRows: List<LpGlobalRow> = emptyList()
 
     private val linearProjection = LinearLpProjection()
     internal var preparationTemplates: LpPreparationTemplates? = null
@@ -870,6 +873,12 @@ internal class CpToLpRelaxation(
                 for (id in variables.reals) realColumn(id)
             }
             if (booleanRlt && emits(LpEmissionKind.BOOLEAN_RLT)) buildBooleanRlt()
+            if (region == null && !realResidual) {
+                for (row in globalRows) {
+                    val columns = row.columns(::intColumn, ::boolColumn, ::realColumn)
+                    builder.addRealRow(columns, row.coefficients, Relation.LE, row.rhs)
+                }
+            }
             attributeRows(-1)
 
             val kinds = BooleanArray(colIsBool.size) { colIsBool[it] == 1 }

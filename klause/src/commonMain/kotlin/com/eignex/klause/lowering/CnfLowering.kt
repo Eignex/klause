@@ -5,7 +5,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.holds
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -81,37 +80,18 @@ internal fun CnfLowering.reifyLinear(coeffs: IntArray, vars: IntArray, op: Linea
 internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int =
     reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, coeffs, vars, op, bound) }
 
-internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int =
-    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, vars, coeffs, op, bound) }
+internal fun CnfLowering.reifyLinear(row: LinRelation): Int = when (row) {
+    is LinRelation.LongRel -> reifyLinear(row.coeffs, row.vars, row.op, row.bound)
+    is LinRelation.WideRel -> reifyLinear(row.vars, { constRelationHolds(row.op, row.bound) }) {
+        Linear.reified(it, row.vars, row.coeffs, row.op, row.bound)
+    }
+}
 
 private inline fun CnfLowering.reifyLinear(vars: IntArray, constantHolds: () -> Boolean, row: (Int) -> Factor): Int {
     if (vars.isEmpty()) return constantLit(constantHolds())
     val lit = Lit.make(newBool(), true)
     factors.add(row(lit))
     return lit
-}
-
-internal fun CnfLowering.reifyDifferenceLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int {
-    val literal = Lit.make(newBool(), true)
-    val factor = Linear.reified(literal, coeffs, vars, op, bound)
-    val constants = factor.integerConstants
-    val difference = constants != null && factor.vars.size == 2 &&
-        (constants.coeff(0) == 1L || constants.coeff(0) == -1L) &&
-        constants.coeff(1) == -constants.coeff(0)
-    if (!difference || (factor.op != LinearOp.EQ && factor.op != LinearOp.NE)) {
-        factors.add(factor)
-        return literal
-    }
-    val rowConstants = requireNotNull(constants)
-    // Splitting both meanings keeps guarded disequalities within signed difference coverage.
-    tseitinAnd(
-        listOf(
-            reifyLinear(rowConstants.coeffs, factor.vars, LinearOp.LE, rowConstants.bound),
-            reifyLinear(rowConstants.coeffs, factor.vars, LinearOp.GE, rowConstants.bound),
-        ),
-        if (factor.op == LinearOp.EQ) literal else Lit.negate(literal),
-    )
-    return literal
 }
 
 // The caller allocates `intVar` with domain `{0, 1}`.

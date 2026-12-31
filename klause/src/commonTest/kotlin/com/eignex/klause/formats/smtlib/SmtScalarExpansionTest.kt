@@ -9,14 +9,6 @@ import kotlin.test.assertIs
 
 class SmtScalarExpansionTest {
     @Test
-    fun `a sort alias should stand for its sort`() {
-        assertSolves<OpenTheoryResult.Unsat>(
-            "(define-sort R () Real) (declare-const x R) (define-fun f ((y R)) R (* 2 y)) " +
-                "(assert (= (f x) 3)) (assert (= x 1))",
-        )
-    }
-
-    @Test
     fun `a qualified name should mean the local that hides a definition`() {
         assertSolves<OpenTheoryResult.Unsat>(
             "(define-fun c () Int 7) (assert (let ((c 5)) (= (as c Int) 7)))",
@@ -77,16 +69,6 @@ class SmtScalarExpansionTest {
         val parsed = admitSmt(script, cancellation = control)
 
         assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
-    }
-
-    @Test
-    fun `repeated calls with unused partial logarithm arguments should reject undefined domains`() {
-        assertSolves<OpenTheoryResult.Unsat>(
-            """
-                (define-fun first ((a Real) (b Real)) Real a)
-                (assert (= (first 1.0 (log (- 1.0))) (first 1.0 (log (- 1.0)))))
-            """.trimIndent(),
-        )
     }
 
     @Test

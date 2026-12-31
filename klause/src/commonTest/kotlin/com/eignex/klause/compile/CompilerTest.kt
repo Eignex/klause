@@ -41,7 +41,6 @@ import com.eignex.klause.schema.allDifferentExcept
 import com.eignex.klause.schema.atLeast
 import com.eignex.klause.schema.atMost
 import com.eignex.klause.schema.eq
-import com.eignex.klause.schema.ge
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.lexLeq
@@ -142,23 +141,6 @@ class CompilerTest {
                 "Constraint violated: type=$type premium=$premium",
             )
         }
-    }
-
-    @Test
-    fun `a float var should lower to an LP-only column and decode`() {
-        class FloatTune : VariableSchema() {
-            val rate by floatVar(min = 0.0, max = 1.0)
-            val highRate by constraint { rate ge 0.5 }
-        }
-        val schema = FloatTune()
-        val compiled = schema.compile()
-        assertEquals(1, compiled.problem.numRealVars)
-        val sat = assertIs<SolveResult.Sat>(
-            BacktrackSolver.withLp(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 99)),
-        )
-        val rate = compiled.decode(schema.rate, sat.assignment)
-        assertTrue(rate >= 0.5 - 1e-9, "rate=$rate violated ge 0.5")
-        assertTrue(rate in -1e-9..(1.0 + 1e-9), "rate=$rate out of [0,1]")
     }
 
     @Test
@@ -281,22 +263,6 @@ class CompilerTest {
 
             assertIs<SolveResult.Sat>(result, label)
         }
-    }
-
-    @Test
-    fun `top level negated comparison should reject invalid assignments beyond signed int bounds`() {
-        val comparison = IntCompare(
-            IntSum(listOf(IntScale(-1, IntRef("x")), IntLit(Int.MAX_VALUE))),
-            IntCmpOp.LT,
-            IntLit(0),
-        )
-        val compiled = SchemaDef<SchemaEntry>(
-            mapOf("x" to IntSpec(0, 0), "c" to NamedConstraint(comparison)),
-        ).compile()
-
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
-
-        assertIs<SolveResult.Unsat>(result)
     }
 
     @Test

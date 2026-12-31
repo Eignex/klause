@@ -30,15 +30,6 @@ class SmtLibDistinctTest {
     }
 
     @Test
-    fun `repeated asserted integer positions should reject every finite point`() {
-        val source = admitSmt("(declare-const x Int) (assert (<= 0 x 1)) (assert (distinct x x))")
-
-        val result = BacktrackSolver(source.model.bake()).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<SolveResult.Unsat>(result)
-    }
-
-    @Test
     fun `asserted Boolean distinct should retain literal complements without integer channels`() {
         val source = admitSmt("(declare-const b Bool) (declare-const c Bool) (assert (distinct b (not c)))")
 

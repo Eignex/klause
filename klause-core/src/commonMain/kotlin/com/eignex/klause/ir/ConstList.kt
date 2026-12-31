@@ -37,7 +37,7 @@ sealed interface LongConstList : ConstList {
     /** A fresh [LongArray] of every constant, for a whole-array sink; prefer [at] for indexed reads. */
     fun toLongArray(): LongArray
 
-    /** The same constants with every sign flipped — the `>=` to `<=` canonicalisation of a row. */
+    /** The same constants with every sign flipped. Throws [ArithmeticException] for [Long.MIN_VALUE]. */
     fun negated(): LongConstList
 }
 
@@ -81,7 +81,11 @@ class LongConsts(private val values: LongArray) : LongConstList {
 
     override fun toLongArray(): LongArray = values.copyOf()
 
-    override fun negated(): LongConstList = LongConsts(LongArray(values.size) { -values[it] })
+    override fun negated(): LongConstList = LongConsts(LongArray(values.size) { index ->
+        val value = values[index]
+        if (value == Long.MIN_VALUE) throw ArithmeticException("cannot negate $value at index $index")
+        -value
+    })
 }
 
 /** Integral constants beyond the 64-bit range, carried exactly. Never narrows to [LongConstList], so a

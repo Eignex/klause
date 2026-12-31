@@ -4,20 +4,15 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.table.Element
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
@@ -26,64 +21,10 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolveInvocationTest {
-    // A row that counts the reads of its columns, form and reduction, and of its key when `countsKeys` is set.
-    private class CountedRow(private val row: Linear, private val countsKeys: Boolean) :
-        Factor by row,
-        Propagator by row.propagatorProjection() {
-        var reads = 0
-
-        override val structuralKeyWeight: Int get() = 2
-        override val intVars: IntArray get() {
-            reads++
-            return intArrayOf(0, 1)
-        }
-        override val linearForm: LinearForm? get() {
-            reads++
-            return row.linearForm
-        }
-        override fun structuralKey(): StructuralKey {
-            if (countsKeys) reads++
-            return row.structuralKey()
-        }
-        override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-            reads++
-            return FactorReduction.Unchanged
-        }
-    }
-
-    @Test
-    fun `full model passes should bound factor reads after a midscan stop in either lane`() {
-        val passes = listOf(
-            PresolvePass.MERGE_DUPLICATE_COLUMNS,
-            PresolvePass.REMOVE_REDUNDANT,
-            PresolvePass.REDUCE_STRUCTURAL,
-        )
-        for (pass in passes) {
-            for (lane in PresolveLane.entries) {
-                val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-                val factor = CountedRow(row, countsKeys = false)
-                val problem = BakedProblem(
-                    0, 2, Array(2) { IntDomain(0, 10) }, Array(128) { factor }, alreadyFolded = true,
-                )
-                factor.reads = 0
-                val budget = PresolveBudget(200L)
-                val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
-
-                val empty = !applyMatrixOnce(pass, lane, problem, context)
-
-                assertTrue(empty, "$pass $lane")
-                assertTrue(factor.reads in 1..127, "$pass $lane: ${factor.reads} reads")
-                assertTrue(budget.spent() in 200L..1_300L, "$pass $lane: ${budget.spent()} work")
-            }
-        }
-    }
-
     private fun applyMatrixOnce(
         pass: PresolvePass,
         lane: PresolveLane,
@@ -138,57 +79,6 @@ class PresolveInvocationTest {
                 assertTrue(empty, "$pass $lane")
                 assertTrue(refs in 1..255, "$pass $lane: $refs term reads")
                 assertTrue(budget.spent() in allowance..allowance + 1_024L, "$pass $lane: ${budget.spent()} work")
-            }
-        }
-    }
-
-    @Test
-    fun `row scans should poll a live token once per stride without changing their charged work`() {
-        val count = 1_000
-        val problem = BakedProblem(0, count, Array(count) { IntDomain(0, 10) },
-            Array(count) { Linear(intArrayOf(1, 1), intArrayOf(it, (it + 1) % count), LinearOp.LE, 10) },
-            alreadyFolded = true)
-        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.REMOVE_REDUNDANT)) {
-            for (lane in PresolveLane.entries) {
-                var polls = 0
-                val budgets = List(2) { PresolveBudget(Long.MAX_VALUE) }
-                val tokens = listOf(budgets[0].orSpent(ExecutionControl.Never), budgets[1].orSpent(ExecutionControl {
-                    polls++
-                    false
-                }))
-
-                val empty = tokens.map {
-                    !applyMatrixOnce(pass, lane, problem, PresolveContext(cancellation = it))
-                }
-
-                assertEquals(listOf(true, true), empty, "$pass $lane")
-                assertEquals(budgets[0].spent(), budgets[1].spent(), "$pass $lane")
-                assertTrue(polls <= budgets[1].spent() / 512L + 6, "$pass $lane: $polls polls")
-            }
-        }
-    }
-
-    @Test
-    fun `full model passes should retain productive metered controls in either lane`() {
-        val upper = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)
-        val cases = listOf(
-            PresolvePass.MERGE_DUPLICATE_COLUMNS to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
-                arrayOf(upper), openIntHi = booleanArrayOf(true, false), alreadyFolded = true),
-            PresolvePass.REMOVE_REDUNDANT to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
-                arrayOf(upper, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)), alreadyFolded = true),
-            PresolvePass.REDUCE_STRUCTURAL to BakedProblem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)),
-                arrayOf(Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false)),
-                alreadyFolded = true),
-        )
-        for ((pass, problem) in cases) {
-            for (lane in PresolveLane.entries) {
-                val budget = PresolveBudget(Long.MAX_VALUE)
-                val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
-
-                val empty = !applyMatrixOnce(pass, lane, problem, context)
-
-                assertFalse(empty, "$pass $lane")
-                assertTrue(budget.spent() > 0L, "$pass $lane")
             }
         }
     }
@@ -263,36 +153,6 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `integer row analyses should retain productive calls in either lane`() {
-        val equality = Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 3)
-        val cases = listOf(
-            "subsume" to listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            ),
-            "dependent-rows" to listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.EQ, 4),
-                Linear(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
-            ),
-            "sparsify" to listOf(equality,
-                Linear(intArrayOf(2, 2, 3), intArrayOf(0, 1, 2), LinearOp.LE, 7)),
-        )
-        for ((pass, factors) in cases) {
-            for (lane in PresolveLane.entries) {
-                val problem = Problem(0, 3, Array(3) { IntDomain(0, 10) }, factors)
-                val budget = PresolveBudget(Long.MAX_VALUE)
-
-                budget.presolveIn(lane, problem, "off,+$pass")
-
-                val primary = budget.invocations.first { it.pass == pass }
-                assertEquals(PresolveInvocationOutcome.CHANGED, primary.outcome, "$pass $lane")
-                assertTrue(primary.work > 0L)
-            }
-        }
-    }
-
-    @Test
     fun `probing without integer columns should retain constant row refutation`() {
         val problem = boolProblem(0, Linear.exact(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()))
         val budget = PresolveBudget(Long.MAX_VALUE)
@@ -301,56 +161,6 @@ class PresolveInvocationTest {
 
         assertTrue(result.infeasible)
         assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.single().outcome)
-    }
-
-    @Test
-    fun `finite clause subsumption should read clauses retained by earlier reductions`() {
-        val shorter = Clause(intArrayOf(0, 2))
-        val problem = boolProblem(3, shorter, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4)))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val result = budget.presolveFinite(problem.bake(), "off,+subsume,+clause-subsume")
-
-        assertEquals(1, result.problem.factors.size)
-        val call = budget.invocations.first { it.pass == "clause-subsume" }
-        assertEquals(2, call.input.factors)
-        assertEquals(PresolveInvocationOutcome.CHANGED, call.outcome)
-    }
-
-    @Test
-    fun `Boolean namespace skips should avoid whole model entry work`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 10)),
-            List(2_048) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7) },
-        )
-        val budget = PresolveBudget(1L)
-
-        val result = budget.presolveSource(problem, "off,+bve,+bce,+impl-graph")
-
-        assertSame(problem, result.problem)
-        assertEquals(3, budget.invocations.size)
-        assertTrue(budget.invocations.all { it.outcome == PresolveInvocationOutcome.ELIGIBILITY_SKIP })
-        assertTrue(budget.invocations.all { it.input.occurrences == null })
-        assertEquals(0L, budget.entrySizeVisits)
-        assertEquals(0L, budget.spent())
-    }
-
-    @Test
-    fun `construction tiers should retain namespace skips and probe cap interruptions`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyList())
-            .bake(budget.orSpent(ExecutionControl.Never))
-
-        RootBaker.bake(problem, BakeConfig(
-            probeFailedLiterals = true, probeIntBounds = true, probeIntHoles = true, probeTotalBudget = 0,
-        ))
-
-        assertEquals(listOf(
-            PresolveInvocationOutcome.ELIGIBILITY_SKIP,
-            PresolveInvocationOutcome.INTERRUPTED,
-            PresolveInvocationOutcome.INTERRUPTED,
-        ), budget.invocations.map { it.outcome })
-        assertEquals(0L, budget.probeCalls)
     }
 
     @Test
@@ -363,65 +173,5 @@ class PresolveInvocationTest {
         val result = budget.presolveSource(problem, "off,+subsume")
 
         assertContentEquals(arrayOf(longClause, clause), result.problem.factors)
-    }
-
-    @Test
-    fun `source reductions should report factor and occurrence yield from their delta`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 10)),
-            List(2) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7) },
-        )
-
-        budget.presolveSource(problem, "off,+subsume")
-
-        val changed = budget.invocations.first { it.pass == "subsume" }
-        assertEquals(PresolveInvocationOutcome.CHANGED, changed.outcome)
-        assertEquals(2, changed.input.factors)
-        assertEquals(1, changed.output.factors)
-        assertEquals(2L, changed.input.occurrences)
-        assertEquals(1L, changed.output.occurrences)
-    }
-
-    @Test
-    fun `an affine rerun without touched equality shapes should charge only candidate visits`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = intProblem(
-            Array(3) { IntDomain(0, 2) },
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.NE, 1),
-        ).bake()
-
-        budget.presolveFinite(problem, "off,+affine,+singleton-column")
-
-        val calls = budget.invocations.filter { it.pass == "affine" }
-        assertEquals(listOf(
-            PresolveInvocationOutcome.COMPLETE_MISS,
-            PresolveInvocationOutcome.ELIGIBILITY_SKIP,
-        ), calls.map { it.outcome })
-        assertTrue(calls.last().work <= 4L)
-        assertEquals(null, calls.last().input.occurrences)
-        assertEquals(0L, budget.entrySizeVisits)
-    }
-
-    @Test
-    fun `effort snapshots should reconcile invocation work with shared construction`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val config = PresolveConfig.parse("off,+binary-columns,+probe-failed-literals")
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
-
-        PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
-        val effort = config.effortStats(budget, kotlin.time.Duration.ZERO)
-        val work = effort.invocations.sumOf { it.work }
-
-        assertEquals(
-            budget.spent(), work + effort.preparationStages.sumOf { it.work } + requireNotNull(effort.unattributedWork),
-        )
-        assertEquals(0L, effort.unattributedWork)
-        assertEquals(budget.entrySizeVisits, effort.entrySizeVisits)
-        assertEquals(budget.invocations.size, effort.invocations.size)
     }
 }

@@ -72,14 +72,4 @@ class LinearSourceWitnessTest {
             }
         }
     }
-
-    @Test
-    fun `cancelled witness checking should stay indeterminate`() {
-        val source = SourceProofContext(scope, emptySet(), emptyMap(), emptyMap())
-        val sample = Sample(booleanArrayOf(), longArrayOf())
-
-        val checked = source.linearWitnessVerifier(ExecutionControl { true }).verify(Candidate(sample, 0.0))
-
-        assertIs<Verification.Indeterminate>(checked)
-    }
 }

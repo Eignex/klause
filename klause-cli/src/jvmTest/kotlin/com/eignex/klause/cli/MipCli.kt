@@ -47,6 +47,14 @@ internal fun solveMip(
     return solveSource(suffix, text, "-p", "1", *selection, *args)
 }
 
+internal val functionWork = arrayOf("--param", "nra-work-limit=100000")
+
+internal fun solveLp(text: String, vararg args: String, engine: String = "cp"): String =
+    solveNumerical(".lp", text, *args, engine = engine)
+
+internal fun solveNumerical(suffix: String, text: String, vararg args: String, engine: String = "cp"): String =
+    solveMip(text, "--param", "node-limit=100", *args, suffix = suffix, engine = engine)
+
 // An LP source with one general constraint. A section without content is left out, except `Subject To`.
 internal fun lpSource(
     constraint: String,

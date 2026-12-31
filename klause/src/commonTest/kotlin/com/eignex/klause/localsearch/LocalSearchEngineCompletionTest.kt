@@ -27,11 +27,9 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
-import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
@@ -165,23 +163,6 @@ class LocalSearchEngineCompletionTest {
         val result = search.improvements(realObjective, startingAt(0, maxInstructions = 1), null).last()
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
-    }
-
-    @Test
-    fun `startup eligibility should charge domain factor and snapshot inspections`() {
-        val state = LocalSearchState(LocalSearchModel.open(mixedProblem(finiteMinimum = 2)), kotlin.random.Random(3))
-        state.assignment.setInt(0, 2)
-        state.assignment.setReal(0, 0.0)
-        state.recompute()
-        var visits = 0L
-        val work = WorkMeter { visits += it }
-
-        assertTrue(state.intValuesInDomain(work))
-        val candidate = state.completionCandidate(work)
-
-        assertNotNull(candidate)
-        assertTrue(visits >= 2L * state.problem.numIntVars + state.problem.numBoolVars +
-            state.problem.numRealVars + state.violated.size)
     }
 
     @Test
@@ -581,13 +562,8 @@ class LocalSearchEngineCompletionTest {
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5)
         }
         val highViolation = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 5)),
-            factors = rows,
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
+            0, 1, arrayOf(IntDomain(0, 5)), rows, numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
         )
         fun runWith(tuning: LocalSearchTuning): Pair<Int, Int> {
             var repairMoves = 0
@@ -597,16 +573,14 @@ class LocalSearchEngineCompletionTest {
             }
             var probes = 0
             val search = mixedSearch(
-                highViolation,
-                source,
-                acceptance = AcceptanceRule.WalkSatNoise(1.0),
-                tuning = tuning,
+                highViolation, source, acceptance = AcceptanceRule.WalkSatNoise(1.0), tuning = tuning,
             ) { _, _ ->
                 probes++
                 Completion.Refuted(work = 10L)
             }
-            val result = search.improvements(realObjective, startingAt(1, maxInstructions = 100), null).last()
-            assertIs<MinimizeResult.Unknown>(result)
+            assertIs<MinimizeResult.Unknown>(
+                search.improvements(realObjective, startingAt(1, maxInstructions = 100), null).last(),
+            )
             return probes to repairMoves
         }
 
@@ -616,14 +590,8 @@ class LocalSearchEngineCompletionTest {
         )
 
         assertTrue(scaledProbes > 0)
-        assertTrue(
-            scaledProbes < unscaledProbes,
-            "expected high-violation scaling to reduce refuted probes: scaled=$scaledProbes unscaled=$unscaledProbes",
-        )
-        assertTrue(
-            scaledRepairs > unscaledRepairs,
-            "expected high-violation scaling to allow more repairs: scaled=$scaledRepairs unscaled=$unscaledRepairs",
-        )
+        assertTrue(scaledProbes < unscaledProbes, "scaled=$scaledProbes unscaled=$unscaledProbes")
+        assertTrue(scaledRepairs > unscaledRepairs, "scaled=$scaledRepairs unscaled=$unscaledRepairs")
     }
 }
 

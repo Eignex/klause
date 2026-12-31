@@ -111,10 +111,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
         it.onRetraction()
         it.bcpHead = boolPinOrder.size
     }
-    attachedParities?.let { parities ->
-        val pinSize = boolPinOrder.size
-        for (i in parities.indices) parities[i].onTrailTruncated(pinSize)
-    }
+    attachedParities?.onTrailTruncated(boolPinOrder.size)
     rewindMixedBaseClauses()
     generalLearnedClauses?.onRetraction(boolPinOrder.size, levelToDecisionVar.size, mayRetractRoot = mark.ltdvSize == 0)
     basePbRows?.onRetraction(boolPinOrder.size)
@@ -150,7 +147,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolea
     val entries = undo.boolEntries
     if (native != null && entries != null &&
         assignments.denseTruth != null && booleanReasons.denseLevels != null && booleanReasons.denseFactors != null &&
-        parities == null && retracting == null
+        retracting == null
     ) {
         replayPureBoolNativeUndo(entries, undoSize, mayRetractRoot, native, unassigned)
         return
@@ -171,9 +168,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolea
                         phaseSink[v] = if (pins.valueAt(v)) 2 else 1
                     }
                     retracting?.onVariable(v)
-                    if (parities != null) {
-                        for (p in parities.indices) parities[p].onBoolUnassigned(v)
-                    }
+                    parities?.onBoolUnassigned(v)
                     val reason = reasons.factorAt(v)
                     if (mayRetractRoot && reasons.levelAt(v) == 0) {
                         native?.onRootPinRetracted(reason)
@@ -217,6 +212,7 @@ private fun PropagationState.replayPureBoolNativeUndo(
     val factors = checkNotNull(booleanReasons.denseFactors)
     val binAnts = booleanReasons.denseBinaryAntecedents
     val phaseSink = flatBoolPhaseSink
+    val parities = attachedParities
     val baseCount = baseFactorCount
     val reasons = booleanReasons
     val clearPremises = reasons.hasPremises
@@ -229,6 +225,7 @@ private fun PropagationState.replayPureBoolNativeUndo(
             truth[v] = 0
             cleared++
         }
+        parities?.onBoolUnassigned(v)
         val reason = factors[v]
         if (mayRetractRoot && levels[v] == 0) native.onRootPinRetracted(reason)
         if (reason >= baseCount || reason < -1) {

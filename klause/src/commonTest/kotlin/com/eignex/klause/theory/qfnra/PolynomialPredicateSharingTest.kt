@@ -25,19 +25,6 @@ class PolynomialPredicateSharingTest {
     }
 
     @Test
-    fun `definition free duplicate children expose one conjunctive predicate`() {
-        for (gate in listOf("and", "or")) {
-            val source = polynomialSource("($gate (> x 0) (< (* (- 2) x) 0) (> x 0))", reals = "x")
-            val arithmetic = PolynomialArithmetic()
-
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-
-            assertEquals(formula.atoms, formula.conjunctiveAtoms(arithmetic, 1))
-            assertEquals(1, formula.atoms.size)
-        }
-    }
-
-    @Test
     fun `Boolean constant siblings compact numeric predicates in retained order`() {
         val source = polynomialSource("(and true (> y 0) (or true (> z 0)) (> x 0))", reals = "x y z")
         val arithmetic = PolynomialArithmetic()

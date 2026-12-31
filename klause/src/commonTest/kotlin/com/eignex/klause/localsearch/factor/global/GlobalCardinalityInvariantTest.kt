@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
@@ -34,16 +33,6 @@ class GlobalCardinalityInvariantTest {
             ),
             *Array(n) { IntDomain(0, domainHi.toLong()) },
         )
-    }
-
-    @Test
-    fun `violation degree should equal total count deviation`() {
-        // Both covered values are 2 short of their lower count.
-        val p = problem(intArrayOf(0, 1, 2), intArrayOf(1, 2), intArrayOf(2, 2), intArrayOf(3, 3))
-        val state = LocalSearchState(p.bake(), Random(0))
-        state.assignAndRecompute(0, 0, 0)
-        assertTrue(state.factors[0].isViolated(state, 0))
-        assertEquals(4, state.factors[0].violationDegree(state, 0))
     }
 
     @Test

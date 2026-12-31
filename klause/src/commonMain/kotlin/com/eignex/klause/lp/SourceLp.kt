@@ -21,6 +21,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.engine.inequalityLpModel
+import com.eignex.klause.lp.engine.refinementCache
+import com.eignex.klause.lp.engine.solve
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExactRationalInequality
@@ -29,7 +31,6 @@ import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.nanoseconds
@@ -241,7 +242,7 @@ internal class SourceLpBudget(
         sparse: ((ExecutionControl) -> SparseSourceLpPreparation)? = null,
         resumed: SourceLpSparseAdmission? = null,
     ): T? {
-        val activeCap = if (cancellation.workScheduled()) null else maxActiveNanos
+        val activeCap = if (cancellation.workScheduled) null else maxActiveNanos
         if (cancellation() || paused) return null
         if (resumed == null && operations >= maxOperations) {
             operationDenied = true

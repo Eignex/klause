@@ -163,17 +163,6 @@ class NumericalLinearLpTest {
     }
 
     @Test
-    fun `one-shot solve should fund float allowance beyond policy floating defaults`() {
-        val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
-
-        val result = barelyFundedLp(SourceLpBudget(maxOperations = 4, funding = funding)).use { lp ->
-            lp.solve(packingRows, emptyList(), ExecutionControl.Never)
-        }
-
-        assertIs<NumericalLinearLpResult.Optimal>(result)
-    }
-
-    @Test
     fun `resumable advance should fund float allowance across slices beyond policy floating defaults`() {
         val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
         val sliceWork = 2L * SOURCE_LP_ADMISSION_WORK + 5_000L

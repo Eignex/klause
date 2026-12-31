@@ -20,7 +20,6 @@ import com.eignex.klause.solver.objective.hasUniformWeights
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction

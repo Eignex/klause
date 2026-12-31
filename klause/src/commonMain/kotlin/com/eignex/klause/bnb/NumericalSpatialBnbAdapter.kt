@@ -12,6 +12,8 @@ import com.eignex.klause.lp.bnb.confirmInfeasibleRay
 import com.eignex.klause.lp.bnb.interpretFloatNodeLp
 import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.bnb.relaxedDualBound
+import com.eignex.klause.lp.cut.RltLane
+import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -70,8 +72,7 @@ internal class NumericalSpatialBnbAdapter(
     private val singleObjPositive: Boolean =
         singleObjColumn >= 0 && (graph.objective?.coefficients?.get(singleObjColumn) ?: 0.0) > 0.0
     private var dependedOnExternalCutoff: Boolean = false
-    private val syncedBoxes = Array(graph.numColumns) { RealBox.ENTIRE }
-    private val boxUndoPrevBoxes = ArrayList<RealBox>()
+    private val estimatorBoxes = EstimatorBoxes(nodeBoxes)
     private val emittedGuardedFlags = BooleanArray(graph.guardedRows.size)
     private val emittedGuardedList = IntArrayList()
     private val emittedGuardedDepths = IntArrayList()
@@ -232,7 +233,10 @@ internal class NumericalSpatialBnbAdapter(
         val extraBounds = collectTightenedBounds()
         applyBounds(extraBounds, stop)?.let { return it }
         val activated = collectNewlyActiveGuardedIndices()
-        val refreshedCols = collectRefreshedEstimatorColumns()
+        val minShrink = config.tuning.spatialEstimatorRefreshMinShrink
+        val refreshedCols = estimatorBoxes.refreshedColumns { old, next ->
+            shouldRefreshNumericalBox(old, next, minShrink)
+        }
         val opRows = buildIncrementalEstimatorRows(refreshedCols, stop, deferUnfixed)
         val guardedLocalRows = buildActiveGuardedLocalRows(
             List(activated.size) { graph.guardedRows[activated[it]].row },
@@ -673,7 +677,7 @@ internal class NumericalSpatialBnbAdapter(
     }
 
     private fun popSyncedStateAbove(lcaDepth: Int) {
-        popBoxUndoAbove(lcaDepth) { col, last -> syncedBoxes[col] = boxUndoPrevBoxes.removeAt(last) }
+        estimatorBoxes.popAbove(lcaDepth)
         while (emittedGuardedDepths.size > 0 && emittedGuardedDepths[emittedGuardedDepths.size - 1] > lcaDepth) {
             val last = emittedGuardedDepths.size - 1
             emittedGuardedDepths.removeAtSwap(last)
@@ -702,20 +706,7 @@ internal class NumericalSpatialBnbAdapter(
         refreshedCols: IntArrayList,
         newlyActiveGuardedIndices: IntArrayList,
     ) {
-        if (!emittedRootEstimators) {
-            emittedRootEstimators = true
-            for (c in 0 until graph.numColumns) syncedBoxes[c] = nodeBoxes[c]
-        } else {
-            for (k in 0 until refreshedCols.size) {
-                val c = refreshedCols[k]
-                if (depth > 0) {
-                    boxUndoDepths.add(depth)
-                    boxUndoCols.add(c)
-                    boxUndoPrevBoxes.add(syncedBoxes[c])
-                }
-                syncedBoxes[c] = nodeBoxes[c]
-            }
-        }
+        estimatorBoxes.commit(depth, refreshedCols)
         for (k in 0 until newlyActiveGuardedIndices.size) {
             val gIdx = newlyActiveGuardedIndices[k]
             emittedGuardedFlags[gIdx] = true
@@ -752,17 +743,6 @@ internal class NumericalSpatialBnbAdapter(
             false
         }
         return loShift || hiShift
-    }
-
-    private fun collectRefreshedEstimatorColumns(): IntArrayList {
-        val cols = IntArrayList()
-        if (!emittedRootEstimators || graph.ops.isEmpty()) return cols
-        val minShrink = config.tuning.spatialEstimatorRefreshMinShrink
-        for (c in 0 until graph.numColumns) {
-            if (graph.opsByColumn[c].isEmpty()) continue
-            if (shouldRefreshNumericalBox(syncedBoxes[c], nodeBoxes[c], minShrink)) cols.add(c)
-        }
-        return cols
     }
 
     private fun collectNewlyActiveGuardedIndices(): IntArrayList {
@@ -969,31 +949,8 @@ internal class NumericalSpatialBnbAdapter(
             anchor = anchor,
         ) { stop.charge(1L) }
 
-    override fun separateQuadraticCutRows(
-        primal: DoubleArray,
-        globalCut: Boolean,
-        maxCuts: Int,
-        workLimit: Long,
-        stop: ExecutionControl,
-        bqpSeen: MutableSet<String>?,
-        rltSeen: MutableSet<String>?,
-    ): List<BnbLocalRow> {
-        val rows = ArrayList<BnbLocalRow>(maxCuts)
-        quadraticCuts.separateNumerical(
-            primal = primal,
-            boxes = nodeBoxes,
-            feasibilityTolerance = solveContext.feasibilityTolerance,
-            maxCuts = maxCuts,
-            workLimit = workLimit,
-            stop = stop,
-            tuning = cutTuning,
-            bqpSeenKeys = bqpSeen,
-            rltSeenKeys = rltSeen,
-            onBqpCut = { cut -> bqpCutToLocalRow(cut)?.let(rows::add) },
-            onRltCut = { cut -> rltCutToLocalRow(cut, globalCut)?.let(rows::add) },
-        )
-        return rows
-    }
+    override fun rltTarget(primal: DoubleArray, stop: ExecutionControl): Pair<RltSystem, RltLane>? =
+        quadraticCuts.numericalTarget(primal, nodeBoxes, solveContext.feasibilityTolerance, stop, cutTuning)
 
     private fun cutMatchesNeed(need: EstimatorNeed, cut: NumericalLinearCut): Boolean = when (need) {
         EstimatorNeed.BOTH -> true

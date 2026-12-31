@@ -15,7 +15,6 @@ import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.addTerm
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntDisjointSet
@@ -53,32 +52,14 @@ internal class SpatialQuadraticCuts private constructor(
         return RltSystem(canonical.size, combined, products).also { cachedNumericalSystem = it }
     }
 
-    @Suppress("LongParameterList")
-    fun separateNumerical(
+    fun numericalTarget(
         primal: DoubleArray,
         boxes: Array<RealBox>,
         feasibilityTolerance: Double,
-        maxCuts: Int,
-        workLimit: Long,
         stop: ExecutionControl,
         tuning: CutTuning,
-        bqpSeenKeys: MutableSet<String>?,
-        rltSeenKeys: MutableSet<String>?,
-        onBqpCut: (BqpCut) -> Unit,
-        onRltCut: (RltCut) -> Unit,
-    ): Int = separateWithLane(
-        primal = primal,
-        feasibilityTolerance = feasibilityTolerance,
-        maxCuts = maxCuts,
-        workLimit = workLimit,
-        stop = stop,
-        tuning = tuning,
-        bqpSeenKeys = bqpSeenKeys,
-        rltSeenKeys = rltSeenKeys,
-        onBqpCut = onBqpCut,
-        onRltCut = onRltCut,
-    ) {
-        val system = numericalSystem(stop) ?: return@separateWithLane null
+    ): Pair<RltSystem, RltLane>? {
+        val system = numericalSystem(stop) ?: return null
         val n = canonical.size
         val lo = DoubleArray(n) { Double.NEGATIVE_INFINITY }
         val hi = DoubleArray(n) { Double.POSITIVE_INFINITY }
@@ -88,11 +69,11 @@ internal class SpatialQuadraticCuts private constructor(
             if (b.lower > lo[rep]) lo[rep] = b.lower
             if (b.upper < hi[rep]) hi[rep] = b.upper
         }
-        system to NumericalRltLane(primal, lo, hi, isBinary, feasibilityTolerance, tuning)
+        return system to NumericalRltLane(primal, lo, hi, isBinary, feasibilityTolerance, tuning)
     }
 
     @Suppress("LongParameterList")
-    fun separateWithLane(
+    fun separate(
         primal: DoubleArray,
         feasibilityTolerance: Double,
         maxCuts: Int,
@@ -104,10 +85,10 @@ internal class SpatialQuadraticCuts private constructor(
         onBqpCut: (BqpCut) -> Unit,
         onRltCut: (RltCut) -> Unit,
         rltTarget: () -> Pair<RltSystem, RltLane>?,
-    ): Int {
-        if (!hasStructure || maxCuts <= 0 || workLimit <= 0L || stop()) return 0
+    ) {
+        if (!hasStructure || maxCuts <= 0 || workLimit <= 0L || stop()) return
         var workSpent = 0L
-        var emitted = 0
+        var remainingCuts = maxCuts
 
         if (!bqpGraph.isEmpty && !stop()) {
             val bqpBudget = if (!hasRlt) workLimit else (workLimit / 2L).coerceAtLeast(1L)
@@ -122,16 +103,13 @@ internal class SpatialQuadraticCuts private constructor(
                 tuning = tuning,
                 seenKeys = bqpSeenKeys,
             )
-            for (cut in bqpCuts) {
-                onBqpCut(cut)
-                emitted++
-            }
+            for (cut in bqpCuts) onBqpCut(cut)
+            remainingCuts -= bqpCuts.size
         }
 
-        val remainingCuts = maxCuts - emitted
         val remainingWork = workLimit - workSpent
         if (hasRlt && remainingCuts > 0 && remainingWork > 0L && !stop()) {
-            val (system, lane) = rltTarget() ?: return emitted
+            val (system, lane) = rltTarget() ?: return
             val rltCuts = system.separate(
                 lane,
                 maxCuts = remainingCuts,
@@ -139,12 +117,8 @@ internal class SpatialQuadraticCuts private constructor(
                 stop = stop,
                 seenKeys = rltSeenKeys,
             )
-            for (cut in rltCuts) {
-                onRltCut(cut)
-                emitted++
-            }
+            for (cut in rltCuts) onRltCut(cut)
         }
-        return emitted
     }
 
     companion object {

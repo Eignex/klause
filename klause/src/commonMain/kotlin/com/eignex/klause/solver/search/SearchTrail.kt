@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
@@ -415,154 +416,74 @@ internal inline fun denseIsFalseLiteral(levelAndValue: IntArray, literal: Int): 
 internal inline fun denseIsAssigned(levelAndValue: IntArray, variable: Int): Boolean =
     variable >= 0 && variable < levelAndValue.size && levelAndValue[variable] >= 0
 
-// Flat power-of-two ring buffer for pending assertions. A non-negative position stores a Boolean trail range
-// [position, end) with decisions[slot] == null; a negative position stores an explicit decision in decisions[slot].
+// Each source owns a half-open Boolean trail range or a pair of -1s for an explicit decision.
 internal class SearchAssertionQueue {
-    private var positions = IntArray(ASSERTION_QUEUE_INITIAL_CAPACITY)
-    private var ends = IntArray(ASSERTION_QUEUE_INITIAL_CAPACITY)
-    private var sources = arrayOfNulls<SearchComponent>(ASSERTION_QUEUE_INITIAL_CAPACITY)
-    private var decisions = arrayOfNulls<SearchDecision>(ASSERTION_QUEUE_INITIAL_CAPACITY)
-    private var head = 0
-    private var size = 0
+    private var ranges = IntArrayDeque(2 * ASSERTION_QUEUE_INITIAL_CAPACITY)
+    private var sources = ArrayDeque<SearchComponent?>(ASSERTION_QUEUE_INITIAL_CAPACITY)
+    private var decisions = ArrayDeque<SearchDecision>()
+    private var grown = false
     var headNextComponent: Int = 0
 
-    fun isEmpty(): Boolean = size == 0
-    fun isNotEmpty(): Boolean = size > 0
+    fun isEmpty(): Boolean = sources.isEmpty()
+    fun isNotEmpty(): Boolean = sources.isNotEmpty()
 
-    val headPosition: Int
-        get() {
-            check(size > 0)
-            return positions[head]
-        }
+    val headPosition: Int get() = ranges[0]
+    val headEnd: Int get() = ranges[1]
+    val headSource: SearchComponent? get() = sources.first()
+    val headDecision: SearchDecision get() = decisions.first()
 
-    val headEnd: Int
-        get() {
-            check(size > 0)
-            return ends[head]
-        }
-
-    val headSource: SearchComponent?
-        get() {
-            check(size > 0)
-            return sources[head]
-        }
-
-    val headDecision: SearchDecision
-        get() {
-            check(size > 0)
-            return checkNotNull(decisions[head])
-        }
-
-    // Consecutive publications by one source borrow a range of the Boolean trail. Retraction
-    // clears the queue, and any intervening theory or integer assertion ends the range.
+    // Consecutive publications by one source borrow a range of the Boolean trail.
     fun addBoolean(position: Int, source: SearchComponent?) {
-        val currentSize = size
-        if (currentSize == 0) {
-            positions[0] = position
-            ends[0] = position + 1
-            if (source != null) sources[0] = source
-            size = 1
-            return
+        if (sources.isNotEmpty() && ranges[ranges.size - 1] == position && sources.last() === source) {
+            ranges.removeLast()
+            ranges.addLast(position + 1)
+        } else {
+            append(position, position + 1, source)
         }
-        val last = (head + currentSize - 1) and (positions.size - 1)
-        if (positions[last] >= 0 && ends[last] == position && sources[last] === source) {
-            ends[last] = position + 1
-            return
-        }
-        appendBoolean(position, source)
-    }
-
-    private fun appendBoolean(position: Int, source: SearchComponent?) {
-        val currentSize = size
-        if (currentSize == positions.size) grow()
-        val tail = (head + currentSize) and (positions.size - 1)
-        positions[tail] = position
-        ends[tail] = position + 1
-        if (source != null) sources[tail] = source
-        size = currentSize + 1
     }
 
     fun addDecision(decision: SearchDecision, source: SearchComponent?) {
-        val currentSize = size
-        if (currentSize == positions.size) grow()
-        val tail = (head + currentSize) and (positions.size - 1)
-        positions[tail] = -1
-        ends[tail] = 0
-        decisions[tail] = decision
-        if (source != null) sources[tail] = source
-        size = currentSize + 1
+        decisions.addLast(decision)
+        append(-1, -1, source)
+    }
+
+    private fun append(start: Int, end: Int, source: SearchComponent?) {
+        if (sources.size == ASSERTION_QUEUE_INITIAL_CAPACITY) grown = true
+        sources.addLast(source)
+        ranges.addLast(start)
+        ranges.addLast(end)
     }
 
     fun advanceHeadPosition(position: Int) {
-        check(size > 0)
-        val slot = head
-        if (positions[slot] != position) {
-            positions[slot] = position
-            headNextComponent = 0
-        }
+        if (position == headPosition) return
+        ranges.removeFirst()
+        ranges.addFirst(position)
+        headNextComponent = 0
     }
 
     fun removeFirst() {
-        check(size > 0)
-        val slot = head
-        val next = positions[slot] + 1
-        if (next < ends[slot]) {
-            positions[slot] = next
-            headNextComponent = 0
-            return
-        }
-        popHead()
+        val next = headPosition + 1
+        if (next < headEnd) advanceHeadPosition(next) else popHead()
     }
 
     fun popHead() {
-        check(size > 0)
-        val slot = head
-        if (sources[slot] != null) sources[slot] = null
-        if (decisions[slot] != null) decisions[slot] = null
+        if (ranges.removeFirst() < 0) decisions.removeFirst()
+        ranges.removeFirst()
+        sources.removeFirst()
         headNextComponent = 0
-        val remaining = size - 1
-        size = remaining
-        head = if (remaining == 0) 0 else (slot + 1) and (positions.size - 1)
     }
 
     fun clear() {
-        if (positions.size > ASSERTION_QUEUE_INITIAL_CAPACITY) {
-            positions = IntArray(ASSERTION_QUEUE_INITIAL_CAPACITY)
-            ends = IntArray(ASSERTION_QUEUE_INITIAL_CAPACITY)
-            sources = arrayOfNulls(ASSERTION_QUEUE_INITIAL_CAPACITY)
-            decisions = arrayOfNulls(ASSERTION_QUEUE_INITIAL_CAPACITY)
-        } else if (size > 0) {
-            val mask = positions.size - 1
-            for (index in 0 until size) {
-                val slot = (head + index) and mask
-                if (sources[slot] != null) sources[slot] = null
-                if (decisions[slot] != null) decisions[slot] = null
-            }
+        if (grown) {
+            ranges = IntArrayDeque(2 * ASSERTION_QUEUE_INITIAL_CAPACITY)
+            sources = ArrayDeque(ASSERTION_QUEUE_INITIAL_CAPACITY)
+            decisions = ArrayDeque()
+            grown = false
+        } else {
+            ranges.clear()
+            sources.clear()
+            decisions.clear()
         }
-        head = 0
-        size = 0
         headNextComponent = 0
-    }
-
-    private fun grow() {
-        val oldCapacity = positions.size
-        val newCapacity = oldCapacity shl 1
-        val mask = oldCapacity - 1
-        val newPositions = IntArray(newCapacity)
-        val newEnds = IntArray(newCapacity)
-        val newSources = arrayOfNulls<SearchComponent>(newCapacity)
-        val newDecisions = arrayOfNulls<SearchDecision>(newCapacity)
-        for (index in 0 until size) {
-            val slot = (head + index) and mask
-            newPositions[index] = positions[slot]
-            newEnds[index] = ends[slot]
-            newSources[index] = sources[slot]
-            newDecisions[index] = decisions[slot]
-        }
-        positions = newPositions
-        ends = newEnds
-        sources = newSources
-        decisions = newDecisions
-        head = 0
     }
 }

@@ -1,7 +1,7 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import java.io.IOException
@@ -14,20 +14,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class ArithmeticPublicationTest {
-    @Test
-    fun `an accepted identity should suppress a final equivalent source-owned representation`() {
-        val output = RecordingOutput(SmtLibOutput())
-        val publication = ArithmeticPublication(output)
-        val first = object : SourceValue.Extension {}
-        val equivalent = object : SourceValue.Extension {}
-
-        publication.publish("first source representation", first, acceptedVersion = 1L)
-        publication.publish("equivalent final representation", equivalent, acceptedVersion = 1L)
-
-        assertEquals(1, output.incumbents.size)
-        assertEquals(1L, publication.solutions)
-    }
-
     @Test
     fun `an interrupted rendering should keep the earlier publication`() {
         val output = RecordingOutput(SmtLibOutput())
@@ -94,7 +80,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `consumer failure should propagate without recording successful publication`() {
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : OutputProtocol by SmtLibOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 error("closed output")
             }
@@ -112,7 +98,7 @@ class ArithmeticPublicationTest {
     fun `a source renderer veto should not be counted or retained as a publication`() {
         var permitted = false
         var emitted = 0
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : OutputProtocol by SmtLibOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 if (!permitted) return false
                 emitted++

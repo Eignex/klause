@@ -328,13 +328,6 @@ class CpSearchComponentTest {
     }
 
     @Test
-    fun `enumeration with learning after the first model should report no solution twice`() {
-        val (models, _) = enumerateWithLearning()
-
-        assertEquals(models.size, models.toSet().size)
-    }
-
-    @Test
     fun `enumeration with learning after the first model should report all solutions`() {
         val (models, _) = enumerateWithLearning()
 

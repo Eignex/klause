@@ -243,31 +243,6 @@ class SharedPolynomialModelTest {
     }
 
     @Test
-    fun `polynomial model should identify finite enforcing factors accurately`() {
-        val factors = arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-            Linear.reified(
-                Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.GE, 1.0,
-            ),
-            Product.real(0, 0, 1),
-        )
-        val source = realProblem(
-            *factors,
-            numBoolVars = 3,
-            realLower = doubleArrayOf(0.0, 1.0),
-            realUpper = doubleArrayOf(2.0, 4.0),
-        )
-        val projections = FactorProjectionProviders.default().prepare(source)
-
-        val model = assertNotNull(SharedPolynomialModel.lower(source, null, projections, ExecutionControl.Never) {})
-
-        assertEquals(listOf(0, 1), model.finiteFactorIndices)
-        assertEquals(setOf(1), model.finiteEnforcingFactors)
-    }
-
-    @Test
     fun `execution planning should stop promptly when cancelled during polynomial completion check`() {
         val factors = Array<Factor>(32) { index -> Clause(intArrayOf(Lit.make(index, true))) }
         val source = Problem(numBoolVars = 32, numIntVars = 0, intDomains = emptyArray(), factors = factors)

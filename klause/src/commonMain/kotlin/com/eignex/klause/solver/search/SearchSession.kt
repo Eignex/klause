@@ -551,29 +551,22 @@ class SearchSession(
     }.iterator()
 
     /** Assert [decision], then run a shared propagation round. */
-    fun push(decision: SearchDecision): ComponentResult {
-        checkBindingCurrent()
-        lastPushCreatedLevel = false
-        rootConflict?.let { return it }
-        if (!owesPropagation) return recordAndDispatch(decision)
-        val settled = settleRetraction()
-        if (settled !is ComponentResult.Consistent) return settled
-        val result = recordAndDispatch(decision)
-        // Settling may already have made the decision true, and the caller still has its subtree to search.
-        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterDecision(decision)
-        return result
-    }
+    fun push(decision: SearchDecision): ComponentResult =
+        pushInternal({ recordAndDispatch(decision) }, { enterDecision(decision) })
 
-    internal fun pushBoolean(literal: Int): ComponentResult {
+    internal fun pushBoolean(literal: Int): ComponentResult =
+        pushInternal({ recordAndDispatchLiteral(literal, recorded = null) }, { enterBooleanDecision(literal) })
+
+    private inline fun pushInternal(dispatch: () -> ComponentResult, enter: () -> Unit): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
         rootConflict?.let { return it }
-        if (!owesPropagation) return recordAndDispatchLiteral(literal, recorded = null)
+        if (!owesPropagation) return dispatch()
         val settled = settleRetraction()
         if (settled !is ComponentResult.Consistent) return settled
-        val result = recordAndDispatchLiteral(literal, recorded = null)
+        val result = dispatch()
         // Settling may already have made the decision true, and the caller still has its subtree to search.
-        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterBooleanDecision(literal)
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enter()
         return result
     }
 
@@ -1120,14 +1113,6 @@ class SearchSession(
         return published
     }
 
-    private var coordinateOwners: Map<SearchComponent, SearchCoordinateOwnership>? = null
-
-    internal fun restrictCoordinateContributions(owners: Map<SearchComponent, SearchCoordinateOwnership>) {
-        check(!initializationStarted) { "coordinate ownership is bound before initialization" }
-        check(coordinateOwners == null) { "coordinate ownership is bound once" }
-        coordinateOwners = owners.toMap()
-    }
-
     /** Assemble a complete model from the active components at the current shared level. */
     fun model(): AssembledSearchModel {
         val values = LinkedHashMap<TypedSearchValueKey<*>, Any>()
@@ -1138,11 +1123,7 @@ class SearchSession(
                 values[key] = key.capture(value)
             }
         }
-        singleComponent?.contributeModel(model, this) ?: coordinateOwners?.let { owners ->
-            components.forEach { component ->
-                component.contributeModel(owners[component]?.model(model) ?: model, this)
-            }
-        } ?: components.forEach { it.contributeModel(model, this) }
+        singleComponent?.contributeModel(model, this) ?: components.forEach { it.contributeModel(model, this) }
         return AssembledSearchModel(values, trail.boolTrail.toIntArray())
     }
 

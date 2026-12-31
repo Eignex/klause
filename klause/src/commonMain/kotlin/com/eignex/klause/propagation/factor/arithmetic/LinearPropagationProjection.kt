@@ -6,7 +6,6 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.holds
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator

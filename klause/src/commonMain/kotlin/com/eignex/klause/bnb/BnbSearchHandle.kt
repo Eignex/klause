@@ -14,7 +14,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 
 // The life cycle of one resumable search over a `BnbEngine`. The first slice opens the tree, every slice advances it
 // under the slice and node budgets, and the first terminal becomes the verdict later slices repeat. A search
@@ -49,7 +48,6 @@ internal abstract class BnbSearchHandle<A>(
         private set
 
     private var started = false
-    private var resumed = false
     private var closed = false
     private var chargedNodes = 0L
     private var retainedLpWork = 0L
@@ -68,7 +66,7 @@ internal abstract class BnbSearchHandle<A>(
     override val isDone: Boolean get() = result != null || solveResult != null
     override val work: Long get() = slice.spent()
 
-    // Attaches the tree, or returns the terminal that opening alone reached. Attaching nothing delegates every slice.
+    // Attaches the tree, or returns the terminal that opening alone reached.
     protected abstract fun openTree(stop: ExecutionControl): BnbTerminal?
     protected abstract fun lpWork(adapter: A): Long
     protected open fun propagationWork(adapter: A): Long = 0L
@@ -76,8 +74,6 @@ internal abstract class BnbSearchHandle<A>(
 
     // Runs before a slice and after each of its nodes.
     protected open fun syncPeers(engine: BnbEngine) = Unit
-    protected open fun onSliceResume(stop: ExecutionControl) = Unit
-    protected open fun onSlicePause() = Unit
 
     // Pauses inside a node LP; null finishes every node a slice starts.
     protected open fun lpPause(sliceNodes: Long, pause: Cancellation): (() -> Boolean)? = null
@@ -92,17 +88,6 @@ internal abstract class BnbSearchHandle<A>(
         engine.globalExactDualBound,
     )
 
-    protected open fun delegateSlice(
-        allowance: SliceAllowance,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = error("the branch-and-bound tree did not open")
-
-    protected open fun delegateSolveSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-    ): SolveResult? = error("the branch-and-bound tree did not open")
-
     override fun runSlice(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
@@ -110,31 +95,27 @@ internal abstract class BnbSearchHandle<A>(
         result?.let { return it }
         pendingCallback = onIncumbent
         try {
-            return advance(allowance, ::minimizeVerdict) { delegateSlice(allowance, onIncumbent) }
-                ?.also { result = it }
+            return advance(allowance, ::minimizeVerdict)?.also { result = it }
         } finally {
             pendingCallback = null
         }
     }
 
-    open fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+    fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         solveResult?.let { return it }
-        return advance(SliceAllowance(global, sliceMillis, sliceNodes), ::solveVerdict) {
-            delegateSolveSlice(global, sliceMillis, sliceNodes)
-        }?.also { solveResult = it }
+        return advance(SliceAllowance(global, sliceMillis, sliceNodes), ::solveVerdict)?.also { solveResult = it }
     }
 
     private fun <R : Any> advance(
         allowance: SliceAllowance,
         answer: (BnbTerminal, ExecutionControl) -> R,
-        delegate: () -> R?,
     ): R? {
         check(!closed) { "cannot advance a closed branch-and-bound search" }
         val pause = allowance.pause
         if (pause.isCancelled() || (allowance.nodes == 0L && !opensOnEmptySlice)) return null
         val stop = lifetimeStop.includingStop(allowance.global)
         val reached = openOnce(stop) ?: run {
-            val tree = engine ?: return delegate()
+            val tree = checkNotNull(engine) { "the branch-and-bound tree did not open" }
             if (opensOnEmptySlice && (pause.isCancelled() || allowance.nodes == 0L)) return null
             advanceTree(tree, stop, allowance) ?: return null
         }
@@ -158,14 +139,10 @@ internal abstract class BnbSearchHandle<A>(
         val pause = allowance.pause
         syncPeers(tree)
         if (processedNodes > 0L && nodeBudget?.exhausted() == true) return budgetTerminal(tree)
-        if (resumed) onSliceResume(stop)
-        resumed = true
         val group = workers
         if (group != null) {
             if (!slice.begin(allowance.millis, sliceNodes)) return null
-            val reached = advanceWorkers(group, stop, pause) { slice.expired() }
-            if (reached == null) onSlicePause()
-            return reached
+            return advanceWorkers(group, stop, pause) { slice.expired() }
         }
         // Always allow the root node (node 1, 0 search branches) even if a peer exhausted the node budget.
         val budgetedStop = if (nodeBudget != null) {
@@ -187,7 +164,6 @@ internal abstract class BnbSearchHandle<A>(
         chargeNodes(tree)
         if (reached != null) return reached
         if (nodeBudget?.exhausted() == true) return budgetTerminal(tree)
-        onSlicePause()
         return null
     }
 

@@ -534,17 +534,14 @@ class SearchRunTest {
 
     @Test
     fun `primitive Boolean splits should dispatch without boxing on observer accounting or component callbacks`() {
-        val atoms = SearchAtomRegistry(sourceBooleanCount = 0)
         var boxedCalls = 0
         var unboxedAsserts = 0
         var unboxedCommits = 0
         var unboxedConflicts = 0
         var unboxedRecorded = 0
         val component = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                boxedCalls++
-                return ComponentResult.Consistent
-            }
+            override fun assert(decision: SearchDecision, context: SearchContext) =
+                ComponentResult.Consistent.also { boxedCalls++ }
 
             override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
                 unboxedAsserts++
@@ -554,23 +551,14 @@ class SearchRunTest {
         }
         val controls = SearchExecutionControlAdapter(
             accounting = object : SearchExecutionAccounting {
-                override fun recordDecision(decision: SearchDecision): Boolean {
-                    boxedCalls++
-                    return true
-                }
-
-                override fun recordBooleanDecision(literal: Int): Boolean {
-                    unboxedRecorded++
-                    return true
-                }
+                override fun recordDecision(decision: SearchDecision) = true.also { boxedCalls++ }
+                override fun recordBooleanDecision(literal: Int) = true.also { unboxedRecorded++ }
             },
         )
-        val session = SearchSession(listOf(component), atoms = atoms, executionControls = controls)
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0), executionControls = controls)
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val x0 = checkNotNull(session.allocateBoolean())
-        val x1 = checkNotNull(session.allocateBoolean())
-        val x2 = checkNotNull(session.allocateBoolean())
-        // Permanent lemma forces branching on x0 = true first (immediate conflict), then x0 = false, then x1, x2.
+        val (x0, x1, x2) = List(3) { checkNotNull(session.allocateBoolean()) }
+        // Permanent lemmas force branching on x0 = true first (immediate conflict), then x0 = false, then x1, x2.
         assertIs<ComponentResult.Consistent>(
             session.addLemma(SearchExplanation(intArrayOf(Lit.make(x0, true), Lit.make(x1, true)))),
         )
@@ -595,14 +583,12 @@ class SearchRunTest {
             }
         }
 
-        val run = session.openRun(0, booleanBranching = BooleanBranching.None, observer = observer)
-        val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(
+            session.openRun(0, booleanBranching = BooleanBranching.None, observer = observer).next(),
+        )
 
         assertEquals(0, boxedCalls)
-        assertTrue(unboxedAsserts > 0)
-        assertTrue(unboxedCommits > 0)
-        assertTrue(unboxedConflicts > 0)
-        assertTrue(unboxedRecorded > 0)
+        assertTrue(unboxedAsserts > 0 && unboxedCommits > 0 && unboxedConflicts > 0 && unboxedRecorded > 0)
         assertEquals(false, satisfied.model.valueOf(SearchBoolValue(x0)))
         assertEquals(true, satisfied.model.valueOf(SearchBoolValue(x1)))
     }
@@ -612,11 +598,7 @@ class SearchRunTest {
         val session = initializedSession(freeBooleans(2))
         var pausedOnce = false
         val run = session.openRun(2)
-        run.pauseBeforeDecision = {
-            val shouldPause = !pausedOnce && session.decisionLevel == 1
-            if (shouldPause) pausedOnce = true
-            shouldPause
-        }
+        run.pauseBeforeDecision = { (!pausedOnce && session.decisionLevel == 1).also { if (it) pausedOnce = true } }
 
         assertEquals(SearchRunEvent.Paused, run.next())
         assertTrue(run.retainBooleanRoot(Lit.make(0, false)))
@@ -630,18 +612,16 @@ class SearchRunTest {
 
     @Test
     fun `permanent lemma over registered theory atom should still branch through theory decisions`() {
-        val atoms = SearchAtomRegistry(sourceBooleanCount = 0)
         val seenTheory = ArrayList<SearchTheoryDecision>()
         val component = object : SearchComponent {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if (decision is SearchDecision.Theory) {
-                    val registered = decision.decision as? RegisteredTheoryDecision
-                    if (registered != null) seenTheory += registered.payload
+                ((decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision)?.let {
+                    seenTheory += it.payload
                 }
                 return ComponentResult.Consistent
             }
         }
-        val session = SearchSession(listOf(component), atoms = atoms)
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
         assertIs<ComponentResult.Consistent>(session.initialize())
         val plain = checkNotNull(session.allocateBoolean())
         val atom = checkNotNull(session.registerAtom(TestTheoryTag("pos"), TestTheoryTag("neg")))
@@ -649,8 +629,9 @@ class SearchRunTest {
             session.addLemma(SearchExplanation(intArrayOf(atom.positive.literal, Lit.make(plain, true)))),
         )
 
-        val run = session.openRun(0, booleanBranching = BooleanBranching.None)
-        val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(
+            session.openRun(0, booleanBranching = BooleanBranching.None).next(),
+        )
 
         assertTrue(TestTheoryTag("pos") in seenTheory)
         assertEquals(true, satisfied.model.valueOf(SearchBoolValue(atom.positive.literal ushr 1)))

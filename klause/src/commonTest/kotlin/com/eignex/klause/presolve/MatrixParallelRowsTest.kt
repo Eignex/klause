@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.formats.mps.mpsSemantics
@@ -468,5 +469,79 @@ class MatrixParallelRowsTest {
         assertFalse(result.infeasible)
         assertTrue(isFeasible(reduced, longArrayOf(0L, 1L, 1L)))
         assertFalse(isFeasible(reduced, longArrayOf(0L, 0L, 0L)))
+    }
+
+    @Test
+    fun `parallel rows should skip clauses when subsumption is enabled and deduplicate other factors`() {
+        val problem = Problem(
+            2,
+            3,
+            Array(3) { IntDomain(0, 5) },
+            listOf<Factor>(
+                Clause(intArrayOf(pos(0), pos(1))),
+                Clause(intArrayOf(pos(0), pos(1))),
+                Increasing(intArrayOf(0, 1, 2), strict = false),
+                Increasing(intArrayOf(0, 1, 2), strict = false),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            ),
+        )
+        for (skipClauses in listOf(true, false)) {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            assertTrue(MatrixParallelRows(skipClauses).reconcile(matrix).changed)
+            assertEquals(if (skipClauses) 2 else 1, matrix.liveClauseCount)
+            assertEquals(1, matrix.liveRowCount)
+            assertEquals(if (skipClauses) 3 else 2, matrix.liveNonLinearCount)
+        }
+    }
+
+    @Test
+    fun `parallel rows should index linear rows added after skipping a clause-only matrix`() {
+        val clauses = List(8) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+            Clause(intArrayOf(pos(0), pos(1)))
+        val problem = Problem(16, 0, emptyArray(), clauses)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val parallel = MatrixParallelRows(skipClauses = true)
+        assertFalse(parallel.reconcile(matrix).changed)
+        assertEquals(clauses.size, matrix.liveClauseCount)
+
+        val row = MatrixRow.ofLong(
+            intArrayOf(Term.ofLit(pos(0)), Term.ofLit(pos(1))), longArrayOf(1L, 1L),
+            hasLower = false, lower = 0L, hasUpper = true, upper = 1L,
+        )
+        matrix.addRow(row, foldSingleVar = false)
+        matrix.addRow(row, foldSingleVar = false)
+        assertTrue(parallel.reconcile(matrix).changed)
+        assertEquals(1, matrix.liveRowCount)
+    }
+
+    @Test
+    fun `remove redundant pass skips clauses when clause subsumption is planned and deduplicates otherwise`() {
+        val clauses = List(64) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+            Clause(intArrayOf(pos(0), pos(1)))
+        val problem = Problem(128, 0, emptyArray(), clauses)
+
+        val skippedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val skippedBudget = PresolveBudget(Long.MAX_VALUE)
+        val skipped = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            skippedMatrix,
+            MatrixPassState(false, listOf(PresolvePass.REMOVE_REDUNDANT, PresolvePass.SUBSUME_CLAUSES)),
+            PresolveContext.EMPTY,
+            skippedBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(skipped.changed)
+        assertEquals(clauses.size, skippedMatrix.liveClauseCount)
+
+        val dedupedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val dedupedBudget = PresolveBudget(Long.MAX_VALUE)
+        val deduped = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            dedupedMatrix,
+            MatrixPassState(false, listOf(PresolvePass.REMOVE_REDUNDANT)),
+            PresolveContext.EMPTY,
+            dedupedBudget.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(deduped.changed)
+        assertEquals(64, dedupedMatrix.liveClauseCount)
+        assertTrue(skippedBudget.spent() < dedupedBudget.spent())
     }
 }

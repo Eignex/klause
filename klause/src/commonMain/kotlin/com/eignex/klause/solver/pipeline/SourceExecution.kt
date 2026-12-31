@@ -24,7 +24,6 @@ import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import kotlin.time.Duration
 
 /** Execute the captured route and operation while retaining the native result and containing stop. */

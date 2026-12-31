@@ -4,7 +4,6 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.withLifetime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -91,14 +90,6 @@ class SliceBudgetTest {
         slice.begin(Long.MAX_VALUE, Long.MAX_VALUE)
 
         assertEquals(Long.MAX_VALUE / LP_WORK_PER_NODE * LP_WORK_PER_NODE, slice.remainingLpWork())
-    }
-
-    @Test
-    fun `unbounded slices should supply no native LP cap`() {
-        val slice = SliceBudget({ 0L }, { 0L })
-        slice.begin(Long.MAX_VALUE, -1L)
-
-        assertEquals(null, slice.remainingLpWork())
     }
 
     @Test

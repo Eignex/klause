@@ -28,8 +28,6 @@ import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.asWorkScheduled
-import com.eignex.klause.util.includingStop
 
 internal class SourceExecutionControls(
     val theory: TheoryParams,
@@ -89,11 +87,12 @@ internal fun bindSourceExecutionControls(
     val resolvedPresolve = explicitPresolve
     val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
     val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
-    val stop = if (reproducible) rawStop.asWorkScheduled() else rawStop
+    val stop = if (reproducible) ExecutionControl.workScheduled(rawStop) else rawStop
     val accountedPresolve = presolveCancellation.withAccounting(
         if (presolveCancellation.accounting != null) presolveCancellation else stop,
     ).includingStop(stop)
-    val effectivePresolveStop = if (reproducible) accountedPresolve.asWorkScheduled() else accountedPresolve
+    val effectivePresolveStop =
+        if (reproducible) ExecutionControl.workScheduled(accountedPresolve) else accountedPresolve
     val selection = FiniteOptionSelection(invocation)
     val engineOptions by lazy {
         selection.select(options).overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))

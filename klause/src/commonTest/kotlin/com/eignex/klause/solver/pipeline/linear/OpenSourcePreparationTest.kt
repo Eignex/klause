@@ -15,7 +15,6 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentPlan
@@ -24,11 +23,8 @@ import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.source.sourceRoute
-import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
-import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline
-import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -56,16 +52,6 @@ class OpenSourcePreparationTest {
     ) = assertIs<OpenSourcePreparation.Planned>(
         prepareOpenSource(config = config, projections = projections, capturedPlan = captured),
     )
-
-    // The built-in encoders, reporting each installation of one that enforces its source factor.
-    private fun observedEncoders(onInstall: () -> Unit) =
-        FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val selected = BuiltInEncoderProvider.select(factor, target)
-            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
-                onInstall()
-                selected.install(view, encoding)
-            }
-        })
 
     @Test
     fun `certified deletion should retain immutable rows with reduced source attribution`() {
@@ -167,24 +153,6 @@ class OpenSourcePreparationTest {
 
         assertNotSame(captured, planned.plan)
         assertNull(planned.plan.encodingDecline)
-    }
-
-    @Test
-    fun `captured satisfaction plans should install once across independent executions`() {
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(unitRow),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
-        var installations = 0
-        val projections = observedEncoders { installations++ }.prepare(model)
-        val captured = model.componentPlan(projections)
-        val request = OpenTheoryRequest(model, componentPlan = captured).withPresolve(PresolveConfig.NONE)
-        val first = OpenTheoryPipeline.engineFor(request)
-        val second = OpenTheoryPipeline.engineFor(request)
-
-        assertIs<OpenTheoryResult.Unknown>(first.solve(TheoryParams(maxLeaves = 0)))
-        assertIs<OpenTheoryResult.Sat>(second.solve())
-        assertIs<OpenTheoryResult.Sat>(first.solve())
-
-        assertEquals(1, installations)
     }
 
     // Three AllDifferent columns, since structural reduction rewrites a two-column one into a disequality.

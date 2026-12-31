@@ -11,7 +11,6 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun checkRealFiniteDomains(
@@ -29,8 +28,9 @@ private fun finiteDomainCoordinates(
     sample: Sample,
     cancellation: ExecutionControl,
 ): Verification<List<BigFraction>, Unit> {
-    cancellation.charge(source.numRealVars.toLong())
-    if (cancellation()) return Verification.Indeterminate("finite real membership check cancelled")
+    if (cancellation.stoppedAfter(source.numRealVars.toLong())) {
+        return Verification.Indeterminate("finite real membership check cancelled")
+    }
     val reals = Array<BigFraction?>(source.numRealVars) { id ->
         sample.exactReals?.get(id) ?: sample.algebraicReals?.get(id)?.rational
             ?: sample.symbolicReals?.get(id)?.rational

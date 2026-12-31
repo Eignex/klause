@@ -1,7 +1,6 @@
 package com.eignex.klause.ir.intdomain
 
 import com.eignex.klause.ir.DomainStorageSettings
-import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,13 +50,6 @@ class SurvivorsDomainTest {
 
             assertEquals(values.size.toLong(), domain.valueCount)
         }
-    }
-
-    @Test
-    fun `excludeValue should return same instance when value is absent`() {
-        val d = SurvivorsDomain(1, 10, longArrayOf(1, 3, 7, 10))
-        val e = d.excludeValue(5)
-        assertTrue(e === d)
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,25 +8,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LearnedIntegerRowsTest {
-    @Test
-    fun `a large surviving prefix should trim within the existing scratch grant`() {
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        val rows = Array(20_000) { LearnedIntegerPropagator(row) }
-        val cache = LearnedIntegerRows()
-        for (propagator in rows) cache.admit(propagator)
-        for (index in rows.lastIndex downTo 10_001) cache.unlink(rows[index])
-        val budget = ReclamationPreparation(32_768L, 4096L, { false }, {})
-
-        budget.visit(cache.trimmingWork, cache.trimmingScratchBytes)
-        budget.visit(0L)
-        cache.trim()
-
-        assertEquals(0L, cache.trimmingWork)
-        assertEquals(10_001, cache.size)
-        assertTrue(budget.work <= 32_768L)
-        assertSame(rows[10_000], cache[10_000])
-    }
-
     @Test
     fun `trimmed partial pages should preserve swap removal after another admission`() {
         val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)

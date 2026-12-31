@@ -54,7 +54,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     private val sccMembers = IntArray(n)
     private val sccOffsets = IntArray(n + 1)
     private val sccNumbers = IntArray(n)
-    private val pq = MinHeap(n)
+    private val heap = IntArray(n)
     private val scratch = StrongComponentScratch(n)
     private var currentScc = 0
     private var rematch = false
@@ -160,12 +160,12 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     // needed by the SCC condensation.
     private fun stabilizeYs(): Boolean {
         while (true) {
-            if (!normalizeYs() || !matchUpper()) return false
+            if (!normalizeYs() || !match(f, upper = true)) return false
             rematch = false
             if (!tightenYsUpper()) return false
             if (rematch || !ysMonotone() || !matchingValid(f)) continue
 
-            if (!matchLower() || !tightenYsLower()) return false
+            if (!match(fPrime, upper = false) || !tightenYsLower()) return false
             if (!rematch && ysMonotone() && matchingValid(f)) return true
         }
     }
@@ -222,36 +222,35 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return true
     }
 
-    // (b1) Greedy matching f: assign each ys[j] (ascending) the available xs of smallest UB.
-    private fun matchUpper(): Boolean {
-        pq.clear()
-        for (i in 0 until n) {
-            if (intersect(0, i)) pq.add(i, xub(i))
-        }
-        f[0] = popF(0) ?: return false
-        for (j in 1 until n) {
-            for (i in 0 until n) {
-                if (xlb(i) > yub(j - 1) && xlb(i) <= yub(j)) pq.add(i, xub(i))
+    // Sweep ys upwards by smallest available upper bound, or downwards by largest lower bound.
+    // Input bounds stay fixed throughout the matching, so the heap only needs input indices.
+    private fun match(matching: IntArray, upper: Boolean): Boolean {
+        var size = 0
+        for (i in xs.indices) bounds[i] = if (upper) xub(i) else xlb(i).inv()
+        val order = if (upper) ys.indices else ys.indices.reversed()
+        for (j in order) {
+            for (i in xs.indices) {
+                val available = when {
+                    j == order.first -> intersect(j, i)
+                    upper -> xlb(i) > yub(j - 1) && xlb(i) <= yub(j)
+                    else -> xub(i) < ylb(j + 1) && xub(i) >= ylb(j)
+                }
+                if (!available) continue
+                heap[size] = i
+                siftHeapUp(size++, ::precedes, ::swap)
             }
-            f[j] = popF(j) ?: return false
+            if (size == 0 || !intersect(j, heap[0])) return false
+            matching[j] = heap[0]
+            heap[0] = heap[--size]
+            if (size > 0) siftHeapDown(0, size, ::precedes, ::swap)
         }
         return true
     }
 
-    // (b2) Greedy matching f': assign each ys[j] (descending) the available xs of largest LB.
-    private fun matchLower(): Boolean {
-        pq.clear()
-        for (i in 0 until n) {
-            if (intersect(n - 1, i)) pq.add(i, xlb(i).inv())
-        }
-        fPrime[n - 1] = popFPrime(n - 1) ?: return false
-        for (j in n - 2 downTo 0) {
-            for (i in 0 until n) {
-                if (xub(i) < ylb(j + 1) && xub(i) >= ylb(j)) pq.add(i, xlb(i).inv())
-            }
-            fPrime[j] = popFPrime(j) ?: return false
-        }
-        return true
+    private fun precedes(a: Int, b: Int): Boolean = bounds[heap[a]] < bounds[heap[b]]
+
+    private fun swap(a: Int, b: Int) {
+        heap[a] = heap[b].also { heap[b] = heap[a] }
     }
 
     private fun collectSccMembers() {
@@ -307,60 +306,5 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         val yl = ylb(y)
         val yu = yub(y)
         return (xl in yl..yu) || (xu in yl..yu) || (yl in xl..xu) || (yu in xl..xu)
-    }
-
-    // Null when no candidate reaches `ys(j).min`.
-    private fun popF(j: Int): Int? {
-        if (pq.isEmpty()) return null
-        val i = pq.pop()
-        if (xub(i) < ylb(j)) return null
-        return i
-    }
-
-    // Null when no candidate fits below `ys(j).max`.
-    private fun popFPrime(j: Int): Int? {
-        if (pq.isEmpty()) return null
-        val i = pq.pop()
-        if (xlb(i) > yub(j)) return null
-        return i
-    }
-
-    private class MinHeap(capacity: Int) {
-        private val elems = IntArray(capacity)
-        private val keys = LongArray(capacity)
-        private var size = 0
-
-        fun clear() {
-            size = 0
-        }
-
-        fun isEmpty() = size == 0
-
-        fun add(elem: Int, key: Long) {
-            val added = size++
-            elems[added] = elem
-            keys[added] = key
-            siftHeapUp(added, { a, b -> keys[a] < keys[b] }, { a, b -> swap(a, b) })
-        }
-
-        fun pop(): Int {
-            val top = elems[0]
-            size--
-            if (size > 0) {
-                elems[0] = elems[size]
-                keys[0] = keys[size]
-                siftHeapDown(0, size, { a, b -> keys[a] < keys[b] }, { a, b -> swap(a, b) })
-            }
-            return top
-        }
-
-        private fun swap(a: Int, b: Int) {
-            val e = elems[a]
-            elems[a] = elems[b]
-            elems[b] = e
-            val k = keys[a]
-            keys[a] = keys[b]
-            keys[b] = k
-        }
     }
 }

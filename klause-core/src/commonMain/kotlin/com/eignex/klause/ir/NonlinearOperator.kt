@@ -2,6 +2,7 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 
 // Elementary nonlinear operator `y = f(x_0, ..., x_{arity - 1})` shared by factors, lowering, validation, and
@@ -157,15 +158,15 @@ fun SourceElementaryFunction.toNonlinearOperator(): NonlinearOperator = when (th
 }
 
 @InternalKlauseApi
-fun TranscendentalFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
-    TranscendentalFunction.EXP -> NonlinearOperator.Exp
-    TranscendentalFunction.LOG -> NonlinearOperator.Log
-    TranscendentalFunction.SIN -> NonlinearOperator.Sin
-    TranscendentalFunction.COS -> NonlinearOperator.Cos
-    TranscendentalFunction.ATAN -> NonlinearOperator.Atan
-    TranscendentalFunction.ASIN -> NonlinearOperator.Asin
-    TranscendentalFunction.ACOS -> NonlinearOperator.Acos
-    TranscendentalFunction.LOGISTIC -> NonlinearOperator.Logistic
+fun ExactRealFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
+    ExactRealFunction.EXP -> NonlinearOperator.Exp
+    ExactRealFunction.LOG -> NonlinearOperator.Log
+    ExactRealFunction.SIN -> NonlinearOperator.Sin
+    ExactRealFunction.COS -> NonlinearOperator.Cos
+    ExactRealFunction.ATAN -> NonlinearOperator.Atan
+    ExactRealFunction.ASIN -> NonlinearOperator.Asin
+    ExactRealFunction.ACOS -> NonlinearOperator.Acos
+    ExactRealFunction.LOGISTIC -> NonlinearOperator.Logistic
 }
 
 @InternalKlauseApi

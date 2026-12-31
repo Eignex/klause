@@ -15,9 +15,6 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.children
-import com.eignex.klause.ir.complement
-import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

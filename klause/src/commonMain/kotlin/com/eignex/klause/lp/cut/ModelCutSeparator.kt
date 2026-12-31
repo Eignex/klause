@@ -28,6 +28,9 @@ import com.eignex.klause.util.exactLongOrNull
 import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.IntIntMap
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.collections.MutableIntLongMap
@@ -660,7 +663,7 @@ internal object ModelCutSeparator {
             tuning: CutTuning,
             charge: (Long) -> Boolean,
         ) {
-            val bounds = HashMap<Int, VariableUpperBound<N>>()
+            val bounds = MutableIntObjectMap<VariableUpperBound<N>>()
             for (row in rows) {
                 if (row.cols.size != 2) continue
                 if (!charge(2L)) return
@@ -684,7 +687,7 @@ internal object ModelCutSeparator {
             row: RowData,
             flow: Int,
             indicator: Int,
-            bounds: MutableMap<Int, VariableUpperBound<N>>,
+            bounds: MutableIntObjectMap<VariableUpperBound<N>>,
         ) {
             val flowCol = row.cols[flow]
             if (!isBinary[row.cols[indicator]] || !isNonNeg[flowCol]) return
@@ -693,7 +696,7 @@ internal object ModelCutSeparator {
             bounds.keepTightest(flowCol, bound, arithmetic)
         }
 
-        private fun coverOf(row: RowData, bounds: Map<Int, VariableUpperBound<N>>): FlowCover<N>? {
+        private fun coverOf(row: RowData, bounds: MutableIntObjectMap<VariableUpperBound<N>>): FlowCover<N>? {
             val cover = FlowCover(arithmetic) { if (it in primal.indices) primal[it] else 0.0 }
             for (i in row.cols.indices) {
                 val col = row.cols[i]
@@ -795,11 +798,13 @@ internal object ModelCutSeparator {
         val spec = model.column(col)
         if (!spec.integral) return false
         val cb = spec.bounds
-        if (cb.lower == null || cb.upper == null || cb.lower.strict || cb.upper.strict) return false
+        val lower = cb.lower
+        val upper = cb.upper
+        if (lower == null || upper == null || lower.strict || upper.strict) return false
         return if (numericalMode) {
-            cb.lower.number.approximation == 0.0 && cb.upper.number.approximation == 1.0
+            lower.number.approximation == 0.0 && upper.number.approximation == 1.0
         } else {
-            cb.lower.number.value.isZero && cb.upper.number.value == BigFraction.ONE
+            lower.number.value.isZero && upper.number.value == BigFraction.ONE
         }
     }
 
@@ -912,20 +917,19 @@ internal object ModelCutSeparator {
             }
             // Combine in nonnegative z-space so directed binary64 rounding stays provably sound.
             val unionCols = IntArrayList(r1.cols.size + r2.cols.size)
-            val seen = HashSet<Int>((r1.cols.size + r2.cols.size) * 2)
+            val seen = IntHashSet(r1.cols.size + r2.cols.size)
             for (c in r1.cols) if (seen.add(c)) unionCols.add(c)
             for (c in r2.cols) if (seen.add(c)) unionCols.add(c)
             if (unionCols.size > tuning.modelCutMaxRowWidth) return
 
             val k = unionCols.size
-            val colToPos = HashMap<Int, Int>(k * 2)
-            val cols = IntArray(k) { unionCols[it] }
-            for (p in 0 until k) colToPos[cols[p]] = p
+            val cols = unionCols.toIntArray()
+            val colToPos = IntIntMap.build(cols, IntArray(k) { it }, absent = -1)
             val shift = shiftToNearestBounds(model, cols, primal) ?: return
 
             // Nudge `lambda` by a few ULPs in the safe direction so the directed lower enclosure of
             // `a1Z + lambda * a2Z` on `sharedCol` lands >= 0 and drops cleanly even when `sharedCol` is open-sided.
-            val sharedPos = checkNotNull(colToPos[sharedCol])
+            val sharedPos = colToPos[sharedCol]
             val a1Z = shift.coefficient(sharedPos, a1)
             val a2Z = shift.coefficient(sharedPos, a2)
             var nudges = 0
@@ -944,13 +948,13 @@ internal object ModelCutSeparator {
             val zCoeff = DoubleArray(k)
             var zRhs1 = r1.rhs
             for (t in r1.cols.indices) {
-                val p = checkNotNull(colToPos[r1.cols[t]])
+                val p = colToPos[r1.cols[t]]
                 zRhs1 = shift.rhs(zRhs1, p, r1.coeffs[t])
                 zCoeff[p] = shift.coefficient(p, r1.coeffs[t])
             }
             var zRhs2 = r2.rhs
             for (t in r2.cols.indices) {
-                val p = checkNotNull(colToPos[r2.cols[t]])
+                val p = colToPos[r2.cols[t]]
                 zRhs2 = shift.rhs(zRhs2, p, r2.coeffs[t])
                 val termLo = (lambda * shift.coefficient(p, r2.coeffs[t])).nextDown()
                 zCoeff[p] = if (zCoeff[p] == 0.0) termLo else (zCoeff[p] + termLo).nextDown()
@@ -1078,7 +1082,7 @@ internal object ModelCutSeparator {
         if ((rhsY and 1L) == 0L) return
         val floorRhsY = floorDiv2(rhsY)
         val cols = IntArrayList()
-        val coeffs = ArrayList<Long>()
+        val coeffs = LongArrayList()
         var rhsX = floorRhsY
         var lhs = 0.0
         var normSq = 0.0

@@ -5,7 +5,6 @@ import com.eignex.klause.formats.mps.mpsMagnitudes
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceExtension
-import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -29,7 +28,6 @@ import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
-import com.eignex.klause.solver.pipeline.finite.leafToleranceModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
@@ -40,9 +38,6 @@ import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
-import com.eignex.klause.solver.source.requestsNumericalJointRepair
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -51,16 +46,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearSourceExecutionNumericalTest {
-    // Column 1 is at least 1 when column 0 is 1.
-    private val guardedRow = LinearSourceRow(
-        sourceTerms(1 to 1L), lower = SemanticRational.ONE, indicator = LinearSourceIndicator(0, true),
-    )
-
     @Test
     fun `numerical mixed MPS presolve should retain a tolerated integer equality`() {
         val preparation = prepareMixedMpsIntegerEquality(y = 9)
@@ -224,22 +212,6 @@ class LinearSourceExecutionNumericalTest {
     }
 
     @Test
-    fun `numerical MPS admits witness only repair for a continuous objective backing`() {
-        val coefficient = assertNotNull(BigFraction.ofDouble(3e-9))
-        val source = LinearSourceProblem(
-            listOf(sourceVariable("x", true, 0L, 1L)),
-            emptyList(),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(coefficient.num, coefficient.den)))),
-            mpsSemantics(SourceTolerance(absolute = oneOver(10_000_000))),
-        )
-
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-
-        assertTrue(invocation.requestsNumericalJointRepair)
-        assertFalse(invocation.requestsFiniteNumericalCompanions)
-    }
-
-    @Test
     fun `nonzero numerical underflow should decline the linear source`() {
         val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
         for (tolerance in listOf(SourceTolerance(), SourceTolerance(oneOver(10_000_000), oneOver(10_000_000)))) {
@@ -257,39 +229,6 @@ class LinearSourceExecutionNumericalTest {
             assertEquals(TerminationReason.Unsupported, assertDeclined(result))
             assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
         }
-    }
-
-    @Test
-    fun `exact integer indicators should retain their admitted numerical source execution`() {
-        val source = LinearSourceProblem(
-            listOf(sourceVariable("guard", true, 0L, 1L), sourceVariable("x", false, 0L, 2L)),
-            listOf(guardedRow),
-            LinearSourceObjective(sourceTerms(1 to 1L)),
-        )
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
-
-        val result = invocation.solveFinite()
-
-        val outcome = assertNotNull(result.linearSource)
-        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        assertEquals(BigFraction.ZERO, outcome.incumbent?.objective)
-        assertEquals(2, assertNotNull(outcome.incumbent).values.size)
-        assertSame(source, invocation.source.originalSource)
-    }
-
-    @Test
-    fun `tolerance bands should be unavailable where an indicator channel outgrows the pose`() {
-        val source = LinearSourceProblem(
-            listOf(sourceVariable("guard", true, 1L, 3L), sourceVariable("x", false, 0L, 2L)),
-            listOf(guardedRow),
-            semantics = mpsSemantics(SourceTolerance(absolute = oneOver(10_000_000))),
-        )
-        val invocation = prepareSource(source)
-        val preparation = invocation.prepareNumerically()
-
-        val bands = assertNotNull(assertNotNull(invocation.linearSource).leafToleranceModel(preparation, false))
-
-        assertNull(bands(ExecutionControl.Never))
     }
 
     @Test

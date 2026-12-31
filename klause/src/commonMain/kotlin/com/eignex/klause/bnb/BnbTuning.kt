@@ -18,15 +18,6 @@ internal const val POLISH_ENTRIES_PER_CHARGE: Int = 16
 // tolerance-coupled or A/B-tied margins remain in `BnbMargins.kt`, `LpBnbMargins.kt`, `SpatialMargins.kt`,
 // and `BnbLinearMargins.kt`.
 internal data class BnbTuning(
-    // Root cut rounds: under aggressive emphasis, separation stops after aggressiveRootCutRounds and search
-    // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice defers
-    // pending root cut rounds to the next portfolio slice. At most rootCutMaxStalledDeferrals consecutive
-    // slices may defer without appending a cut round (3 spans >3x geometric portfolio slice growth at 1.5x);
-    // exceeding it yields the root to branching while keeping pending progress for later work-funded in-root
-    // restarts so tiny or slow slices neither stall at the root nor permanently abandon root cuts.
-    val aggressiveRootCutRounds: Int = 10,
-    val rootCutSliceFraction: Double = 0.4,
-    val rootCutMaxStalledDeferrals: Int = 3,
     // Tree-node local cut separation: runs a single bounded cut round at depths 1..nodeCutMaxDepth (every node
     // up to nodeCutFullDepth, then every nodeCutCadence-th eligible node), adding at most nodeCutMaxCuts scoped
     // rows per node. Zero nodeCutMaxDepth or nodeCutMaxCuts disables tree-node cuts and proceeds directly to
@@ -35,24 +26,10 @@ internal data class BnbTuning(
     val nodeCutFullDepth: Int = 2,
     val nodeCutCadence: Long = 4L,
     val nodeCutMaxCuts: Int = 6,
-    // LP work units counted as one slice node in finite B&B (`FiniteBnbSearch`): matches `PROPAGATION_WORK_PER_NODE`
-    // (4,000) because one hypersparse simplex work op has comparable wall-time cost to one CP propagation step,
-    // keeping B&B slices proportional to pure-CP portfolio peers without starving LP arms.
+    // LP work units counted as one slice node: matches `PROPAGATION_WORK_PER_NODE` (4,000) because one hypersparse
+    // simplex work op has comparable wall-time cost to one CP propagation step, keeping B&B slices proportional to
+    // pure-CP portfolio peers without starving LP arms.
     val bnbLpWorkPerNode: Long = 4_000L,
-    // Automatic in-root restarts: after inRootRestartMinNodes processed nodes (growing geometrically by
-    // inRootRestartGrowth, capped at inRootRestartMaxCount automatic restarts) once early search produces new
-    // clauses, bounds, cuts, or an incumbent, search re-runs root propagation, bounded level-0 probing
-    // (up to inRootProbeCandidates fractional columns, capped at inRootProbeLpIterations float simplex pivots
-    // per side in numerical mode), and up to inRootCutRoundsPerRestart additional root cut rounds (capped
-    // cumulatively at inRootMaxCutRounds). Exceeding any cap stops that phase and resumes tree search with
-    // whatever tightenings and cuts were already applied.
-    val inRootRestartMinNodes: Long = 64L,
-    val inRootRestartMaxCount: Int = 3,
-    val inRootRestartGrowth: Int = 2,
-    val inRootProbeCandidates: Int = 8,
-    val inRootProbeLpIterations: Int = 50,
-    val inRootCutRoundsPerRestart: Int = 2,
-    val inRootMaxCutRounds: Int = 6,
     // Parallel work-stealing wait budget: while a sibling worker expands the root or current frontier node,
     // an idle worker yields up to parallelWaitYieldAttempts times before pausing its slice and returning
     // control to the caller or portfolio scheduler.
@@ -231,23 +208,11 @@ internal data class BnbTuning(
     val spatialExactBoundMaxBits: Int get() = 2 * spatialExactRoundingBits
 
     init {
-        require(aggressiveRootCutRounds >= 0) { "aggressiveRootCutRounds must be >= 0" }
-        require(rootCutSliceFraction.isFinite() && rootCutSliceFraction > 0.0 && rootCutSliceFraction <= 1.0) {
-            "rootCutSliceFraction must be in (0, 1]"
-        }
-        require(rootCutMaxStalledDeferrals >= 0) { "rootCutMaxStalledDeferrals must be >= 0" }
+        require(bnbLpWorkPerNode > 0L) { "bnbLpWorkPerNode must be > 0" }
         require(nodeCutMaxDepth >= 0) { "nodeCutMaxDepth must be >= 0" }
         require(nodeCutFullDepth >= 0) { "nodeCutFullDepth must be >= 0" }
         require(nodeCutCadence > 0L) { "nodeCutCadence must be > 0" }
         require(nodeCutMaxCuts >= 0) { "nodeCutMaxCuts must be >= 0" }
-        require(bnbLpWorkPerNode > 0L) { "bnbLpWorkPerNode must be > 0" }
-        require(inRootRestartMinNodes > 0L) { "inRootRestartMinNodes must be > 0" }
-        require(inRootRestartMaxCount >= 0) { "inRootRestartMaxCount must be >= 0" }
-        require(inRootRestartGrowth >= 1) { "inRootRestartGrowth must be >= 1" }
-        require(inRootProbeCandidates >= 0) { "inRootProbeCandidates must be >= 0" }
-        require(inRootProbeLpIterations >= 0) { "inRootProbeLpIterations must be >= 0" }
-        require(inRootCutRoundsPerRestart >= 0) { "inRootCutRoundsPerRestart must be >= 0" }
-        require(inRootMaxCutRounds >= 0) { "inRootMaxCutRounds must be >= 0" }
         require(parallelWaitYieldAttempts >= 0) { "parallelWaitYieldAttempts must be >= 0" }
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }

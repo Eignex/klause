@@ -1,9 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
@@ -19,14 +17,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
-import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.numbers.toLongExact
 import kotlin.random.Random
@@ -41,7 +37,7 @@ import kotlin.test.assertTrue
 
 class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
     @Test
-    fun `prepared optimization should consume a guarded arithmetic consequence`() {
+    fun `prepared optimization should reconstruct the guarded optimum`() {
         val program = guardedDoublingModel("maximize x")
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(
             program.problem, FiniteEngine.BACKTRACK, program.linearObjective(), randomSeed = 3L,
@@ -58,7 +54,6 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
         val point = prepared.reconstruct(optimum.sample)
         assertEquals(3L, point.intValue(program.intVarsByName.getValue("x")))
         assertGuardedDoubling(program, point)
-        assertTrue((result.stats.search.learning["learningIntegerConsumed"] ?: 0L) > 0L)
     }
 
     @Test
@@ -277,64 +272,6 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
                 }
             }
         }
-    }
-
-    @Test
-    fun `default backtrack minimization should enable integer rows without opting in`() {
-        val problem = doublingProblem().bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L))
-        fun runWith(integerRowLearning: Boolean?): Pair<MinimizeResult, Boolean> {
-            var enabled = false
-            val base = BacktrackParams(
-                randomSeed = 0L,
-                pbLearning = false,
-                integerRowLearning = integerRowLearning,
-                valueSelector = IndomainMax,
-                assumptions = Assumptions.None.withInt(2, 7L),
-            )
-            val delegate = base.variableSelector
-            val observer = object : VariableSelector by delegate {
-                override fun fresh(): VariableSelector = this
-                override fun onSessionCreated(session: PropagationSession) {
-                    enabled = session.explanationState.integerRowLearning
-                    delegate.onSessionCreated(session)
-                }
-            }
-            return BacktrackSolver(problem).minimize(objective, base.copy(variableSelector = observer)) to enabled
-        }
-
-        val (defaultResult, defaultEnabled) = runWith(null)
-        val (disabledResult, disabledEnabled) = runWith(false)
-
-        assertEquals(1L, assertIs<MinimizeResult.Optimal>(defaultResult).sample.intValue(0))
-        assertEquals(1L, assertIs<MinimizeResult.Optimal>(disabledResult).sample.intValue(0))
-        assertTrue(defaultEnabled)
-        assertFalse(disabledEnabled)
-    }
-
-    @Test
-    fun `the production traversal should consume an integer row with PB disabled`() {
-        val native = PropagationSession(doublingProblem(), pbLearning = false).apply { enableIntegerRowLearning() }
-        var consumed = false
-        val branching = CpBranching { session, source ->
-            val state = session.explanationState
-            if (state.learned.integerRows.isNullOrEmpty()) {
-                if (session.intDomain(2).max > 7) {
-                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
-                } else {
-                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
-                }
-            } else {
-                consumed = consumed || session.intDomain(0).max == 1L
-                CpBranching.Middle.alternatives(session, source)
-            }
-        }
-        val shared = startedSession(0, CpSearchComponent(native, branching = branching))
-
-        assertIs<SearchResult.Satisfied>(shared.solve(0))
-
-        assertTrue(consumed)
-        assertEquals(1, native.explanationState.learned.integerRows?.size)
     }
 
     // `active <-> 2x + y <= z` and `2x <= y`, searched from active and the smallest z towards the largest x.

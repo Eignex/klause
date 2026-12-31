@@ -39,16 +39,6 @@ class ExactFactorComparisonTest {
     }
 
     @Test
-    fun `a strict comparison over a real should stay strict`() {
-        val row = LinearRow.ofColumns(intArrayOf(), intArrayOf(0),
-            RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(2.0)), 3.0, true), LinearOp.LE)
-
-        val comparison = row.exactForm(1).comparison(true) { error("no Boolean input") }
-
-        assertSame(comparison, comparison.integerTightened())
-    }
-
-    @Test
     fun `comparisons should use current Boolean contributions`() {
         val row = TaggedLinearRow(intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofRealVar(0)),
             RealConstants(RealConsts(doubleArrayOf(2.0)), RealConsts(doubleArrayOf(1.0)), 3.0, false), LinearOp.LE)

@@ -25,7 +25,7 @@ import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.portfolio.labelPrefix
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -49,7 +49,6 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.CandidateCompletion
@@ -605,16 +604,13 @@ internal object NonlinearRealWorkerAdapter {
 
         @Suppress("LongParameterList")
         fun worker(
-            strategy: ExecutionStrategy,
+            spec: StrategyArmSpec,
             objective: LinearObjective?,
             slot: PortfolioWorkerSlot,
-            armId: Int = strategy.arm,
-            label: String = "${strategy.labelPrefix}+exact-nra",
-            lsArm: LocalSearchArm? = null,
-        ): PortfolioWorker = when (strategy) {
+        ): PortfolioWorker = when (spec.strategy) {
             ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
-                label,
-                armId,
+                spec.label,
+                spec.armId,
                 search.backtrack().session(),
                 backtrackParams(),
                 objective,
@@ -622,23 +618,23 @@ internal object NonlinearRealWorkerAdapter {
                 .bindEvidence(ModelIdentity.of(model.source, objective))
             ExecutionStrategy.LOCAL_SEARCH -> if (usesRealLocalSearch && objective == null) {
                 PortfolioWorker.ofSolve(
-                    label,
-                    armId,
+                    spec.label,
+                    spec.armId,
                     countsInstructions = true,
-                    resumable = { realLocalSearch(lsArm = lsArm).open() },
+                    resumable = { realLocalSearch(lsArm = spec.lsArm).open() },
                 ) { global, budget ->
-                    realLocalSearch(global, budget, lsArm = lsArm).open().runToEnd(global, cancellation) {
+                    realLocalSearch(global, budget, lsArm = spec.lsArm).open().runToEnd(global, cancellation) {
                         TerminationReason.BudgetExhausted
                     }
                 }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
             } else {
                 PortfolioWorker.of(
-                    label, armId, search.localSearch(objective != null, lsArm).session(),
+                    spec.label, spec.armId, search.localSearch(objective != null, spec.lsArm).session(),
                     localParams(), objective,
                     withInstructionBudget = { p, units -> p.withinInstructions(units) })
                     .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             }
-            ExecutionStrategy.ALNS -> retainedAlns(objective, slot, armId, label)
+            ExecutionStrategy.ALNS -> retainedAlns(objective, slot, spec.armId, spec.label)
             ExecutionStrategy.MIXED -> error("admission supplies participating arms")
         }
 
@@ -646,8 +642,8 @@ internal object NonlinearRealWorkerAdapter {
         private fun retainedAlns(
             objective: LinearObjective?,
             slot: PortfolioWorkerSlot,
-            armId: Int = ExecutionStrategy.ALNS.arm,
-            label: String = "${ExecutionStrategy.ALNS.labelPrefix}+exact-nra",
+            armId: Int,
+            label: String,
         ): PortfolioWorker {
             if (!hasDiscreteVars && objective == null) {
                 if (usesRealLocalSearch) {

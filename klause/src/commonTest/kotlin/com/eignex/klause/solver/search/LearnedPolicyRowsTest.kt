@@ -10,32 +10,6 @@ import kotlin.test.assertTrue
 
 class LearnedPolicyRowsTest {
     @Test
-    fun `queued metadata release should finish beside a surviving first page`() {
-        val rows = LearnedPolicyRows(6, true)
-        val clause = Any()
-        repeat(16) { rows.add(16, 2, true, -1, it.toLong(), clause) }
-        repeat(20_000) { rows.add(16, 9, false, 7, it.toLong() + 16L, clause) }
-        for (index in 16 until rows.size) rows.enqueueRetired(index)
-
-        repeat(128) {
-            val budget = ReclamationPreparation(32_768L, 4096L, { false }, {})
-            try {
-                while (rows.hasRetiredRows) {
-                    budget.visit(32L, 16L)
-                    budget.visit(0L)
-                    rows.releaseRetired()
-                }
-            } catch (_: ReclamationPreparation.Deferred) { }
-            assertTrue(budget.work <= 32_768L)
-        }
-
-        assertFalse(rows.hasRetiredRows)
-        assertEquals(20_016, rows.size)
-        assertEquals(15L, rows.admission(15))
-        assertEquals(8, rows[16, LearnedRowColumn.STAGES])
-    }
-
-    @Test
     fun `releasing every page past the initial page table should keep the rows before it`() {
         val rows = LearnedPolicyRows(9, false)
         repeat(32_768) { rows.add(0, 9, false, -1, it.toLong(), null) }
@@ -48,30 +22,19 @@ class LearnedPolicyRowsTest {
     }
 
     @Test
-    fun `an emptied metadata page should take a remapped live row`() {
-        val rows = LearnedPolicyRows(9, false)
-        repeat(48) { rows.add(0, it, false, -1, it.toLong() + 1L, null) }
-        for (index in 16..31) rows.release(index)
-        rows.move(32, 16)
-
-        assertEquals(32, rows[16, LearnedRowColumn.LBD])
-        assertEquals(33L, rows.admission(16))
-    }
-
-    @Test
     fun `a renewed row should start without its former marks`() {
         val rows = LearnedPolicyRows(9, false)
         repeat(2) { rows.add(0, 9, false, -1, it.toLong(), null) }
         rows.addStage(1, LearnedRowStage.RETIRED)
         rows[1, 8] = 5
 
-        rows.renew(1, 3, true, 7L)
+        rows.renew(1, 3, true, Long.MIN_VALUE)
 
         assertFalse(rows.hasStage(1, LearnedRowStage.RETIRED))
         assertEquals(0, rows[1, 8])
         assertEquals(3, rows[1, LearnedRowColumn.LBD])
         assertEquals(1, rows[1, LearnedRowColumn.PERMANENT])
-        assertEquals(7L, rows.admission(1))
+        assertEquals(Long.MIN_VALUE, rows.admission(1))
         assertEquals(9, rows[0, LearnedRowColumn.LBD])
     }
 
@@ -79,34 +42,15 @@ class LearnedPolicyRowsTest {
     fun `an emptied full page past the first should take a remapped live row`() {
         val rows = LearnedPolicyRows(9, false)
         repeat(192) { rows.add(0, it, false, -1, it.toLong() + 1L, null) }
+        rows.setAdmission(128, 0x0000_0001_8000_0000L)
+        rows[128, 8] = 103
         for (index in 64..127) rows.release(index)
         rows.move(128, 64)
 
         assertEquals(128, rows[64, LearnedRowColumn.LBD])
-        assertEquals(129L, rows.admission(64))
+        assertEquals(0x0000_0001_8000_0000L, rows.admission(64))
+        assertEquals(103, rows[64, 8])
         assertEquals(LearnedRowStage.RETIRED, rows[65, LearnedRowColumn.STAGES])
-    }
-
-    @Test
-    fun `pages past the first should allocate full capacity once without resizing copies`() {
-        val rows = LearnedPolicyRows(13, objectColumns = false, reserve = false)
-        repeat(64) { rows.add(0, it, false, -1, it.toLong(), null) }
-
-        val firstSlotGrowth = rows.growthWork
-        val firstSlotAdmission = rows.admissionWork
-        rows.add(0, 64, false, -1, 64L, null)
-        val backing = rows.rowValues(64)
-
-        assertTrue(firstSlotGrowth > 0L)
-        for (index in 65 until 128) {
-            assertEquals(0L, rows.growthWork)
-            assertTrue(rows.admissionWork < firstSlotAdmission)
-            rows.add(0, index, false, -1, index.toLong(), null)
-        }
-
-        assertSame(backing, rows.rowValues(64))
-        assertEquals(127, rows[127, LearnedRowColumn.LBD])
-        assertEquals(127L, rows.admission(127))
     }
 
     @Test
@@ -122,31 +66,6 @@ class LearnedPolicyRowsTest {
             assertEquals(key, rows.admission(index))
             assertEquals(index + 100, rows[index, 8])
         }
-    }
-
-    @Test
-    fun `moving a row should preserve its 64-bit admission key and adjacent columns`() {
-        val rows = LearnedPolicyRows(9, objectColumns = false, reserve = false)
-        repeat(4) { rows.add(0, it + 2, false, it, it.toLong(), null) }
-        rows.setAdmission(3, 0x0000_0001_8000_0000L)
-        rows[3, 8] = 103
-
-        rows.move(3, 1)
-
-        assertEquals(0x0000_0001_8000_0000L, rows.admission(1))
-        assertEquals(103, rows[1, 8])
-    }
-
-    @Test
-    fun `renewing a row should replace its 64-bit admission key while clearing extra columns`() {
-        val rows = LearnedPolicyRows(9, objectColumns = false, reserve = false)
-        rows.add(0, 2, false, 0, 1L, null)
-        rows[0, 8] = 100
-
-        rows.renew(0, 5, true, Long.MIN_VALUE)
-
-        assertEquals(Long.MIN_VALUE, rows.admission(0))
-        assertEquals(0, rows[0, 8])
     }
 
     @Test

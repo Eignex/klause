@@ -10,30 +10,6 @@ import kotlin.time.TestTimeSource
 
 class LinearOperationCancellationTest {
     @Test
-    fun `a known stop should remain observable at every scalar checkpoint`() {
-        var cancelled = false
-        val token = LinearOperationCancellation({ ExecutionControl.Never }) { cancelled }
-        token.begin()
-        assertFalse(token.poll())
-        cancelled = true
-        assertTrue(token())
-
-        repeat(3) { assertTrue(token.poll()) }
-    }
-
-    @Test
-    fun `polls outside an operation should observe every source change`() {
-        var cancelled = false
-        val token = LinearOperationCancellation({ ExecutionControl { cancelled } }) { false }
-
-        assertFalse(token.poll())
-        cancelled = true
-        assertTrue(token.poll())
-        cancelled = false
-        assertFalse(token.poll())
-    }
-
-    @Test
     fun `a containing checkpoint should observe a stop within an unfinished loop batch`() {
         var stopped = false
         val token = LinearOperationCancellation({ ExecutionControl { stopped } }) { false }

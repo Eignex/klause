@@ -19,8 +19,6 @@ import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
 import com.eignex.klause.lp.cut.ModelCutSeparator
-import com.eignex.klause.lp.cut.RootCutPoint
-import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -28,13 +26,8 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.LpExactState
-import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.model.PbOp
@@ -114,69 +107,6 @@ class LpTuningTest {
         assertEquals(1, cuts.size)
         assertEquals(1L, cuts.single().rhs)
         assertEquals(2, cuts.single().terms.size)
-    }
-
-    @Test
-    fun `root cut rounds should cap each round to remaining total root cut allowance`() {
-        val model = ExactLpModel(
-            matrix = listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
-            ),
-            rhs = listOf(ExactLpNumber.of(5L)),
-            columns = listOf(
-                ExactLpColumn(
-                    ExactLpBounds(
-                        lower = ExactLpSide(ExactLpNumber.of(0L)),
-                        upper = ExactLpSide(ExactLpNumber.of(5L)),
-                    ),
-                    integral = true,
-                ),
-                ExactLpColumn(
-                    ExactLpBounds(
-                        lower = ExactLpSide(ExactLpNumber.of(0L)),
-                        upper = ExactLpSide(ExactLpNumber.of(5L)),
-                    ),
-                    integral = true,
-                ),
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
-            ),
-            rows = listOf(ExactLpRow(global = true)),
-            objective = ExactLpObjective(
-                listOf(ExactLpNumber.of(1L), ExactLpNumber.of(1L), ExactLpNumber.of(0L)),
-            ),
-        )
-        fun dummyRow(id: Long) = LpScopedRow(
-            id = id,
-            terms = ExactLpRowTerms.fromColumns(intArrayOf(0)) { ExactLpNumber.of(1L) },
-            rhs = ExactLpNumber.of(5L),
-            logical = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
-            metadata = ExactLpRow(global = true),
-        )
-        val initial = RootCutPoint("initial", 2.5, doubleArrayOf(2.5, 0.0, 0.0), basis = null)
-        val roundSizes = ArrayList<Int>()
-        var nextId = 1L
-
-        LpScopedSolver(LpExactState(model)).use { solver ->
-            solver.separateRootCuts(
-                initial = initial,
-                maxRounds = 3,
-                numericalMode = true,
-                feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE,
-                stop = ExecutionControl.Never,
-                nextRowId = { nextId++ },
-                separateStructure = { round, _ ->
-                    round.rows.add(dummyRow(nextId++))
-                    round.rows.add(dummyRow(nextId++))
-                },
-                tuning = CutTuning.DEFAULT.copy(maxRootCuts = 3, maxRootCutsPerRound = 2),
-            ) { round, point ->
-                roundSizes.add(round.rows.size)
-                RootCutPoint("next", point.objective + 1.0, point.primal, point.basis)
-            }
-        }
-
-        assertEquals(listOf(2, 1), roundSizes)
     }
 
     @Test

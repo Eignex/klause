@@ -27,6 +27,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
+import com.eignex.klause.lp.engine.solve
+import com.eignex.klause.lp.engine.solvePartialConflict
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.relaxation.LpCutEdit
@@ -45,8 +47,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.LongHashSet
@@ -63,6 +63,7 @@ internal data class LpEffortProfile(
     val componentSplit: Boolean = false,
     val componentAdmission: LpComponentAdmission? = null,
     val monolithicPreparationWork: Long? = null,
+    val solveWork: Long? = null,
 )
 
 internal interface LpSearchPolicy {
@@ -219,6 +220,7 @@ internal class LpPropagator(
             componentSplit = profile.componentSplit,
             componentAdmission = profile.componentAdmission,
             monolithicPreparationWork = profile.monolithicPreparationWork,
+            solveWorkLimit = profile.solveWork,
             structuralPreparationAllowance = structuralPreparationAllowance,
         )
     }

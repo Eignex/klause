@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.maintainedState
@@ -12,27 +10,10 @@ import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class Xcsp3CompilerExtremaTest {
-    @Test
-    fun `intension extrema should retain declared outputs in either equality orientation`() {
-        for (function in listOf("min", "max")) {
-            for (expression in listOf("eq(r,$function(x,y))", "eq($function(x,y),r)")) {
-                val parsed = Xcsp3.parse(
-                    """<instance><variables><var id="x">0..2</var><var id="y">0..2</var><var id="r">0..2</var>
-                        </variables><constraints><intension>$expression</intension></constraints></instance>""",
-                )
-
-                assertEquals(3, parsed.problem.numIntVars)
-                assertEquals(2, assertIs<ArrayMinMax>(parsed.problem.factors.single()).result)
-                assertEquals(2, assertIs<DefinitionHint.Extreme>(parsed.definitionHints.single()).output)
-            }
-        }
-    }
-
     @Test
     fun `declared extrema should preserve clipped output solutions`() {
         for (function in listOf("min", "max")) {

@@ -6,7 +6,6 @@ import com.eignex.klause.lowering.WeightedClauseAccumulator
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 
 private const val PIN_NONE: Byte = 0

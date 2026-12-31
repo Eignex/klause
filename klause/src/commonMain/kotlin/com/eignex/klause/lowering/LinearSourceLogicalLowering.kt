@@ -10,7 +10,6 @@ import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 
 internal fun LinearSourceExtension.Logical.auxiliaryBooleans(): Int = nodes.sumOf { node ->
     when (node) {

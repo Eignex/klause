@@ -27,6 +27,8 @@ plugins {
 // Published com.eignex:klause-* library modules, in dependency order.
 val publishedLibraryModules = listOf(
     ":klause-core",
+    ":klause-simplex",
+    ":klause-simplex-exact",
     ":klause",
 )
 

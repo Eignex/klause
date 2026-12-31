@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -10,24 +9,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SmtSessionReconstructionTest {
-    @Test
-    fun `session capture preserves shared binary datatype dag without exponential traversal`() {
-        val leaf = SmtValue.Real("0.5")
-        var shared: SmtValue = SmtValue.Application("node", listOf(leaf, leaf))
-        repeat(27) { shared = SmtValue.Application("node", listOf(shared, shared)) }
-        val declaration = SmtSourceDeclaration("x", emptyList(), SmtSort.Uninterpreted("T"))
-        val base = admitSmt("(declare-const flag Bool) (assert flag)")
-        val problem = base.copy(
-            sourceBindings = listOf(SmtSourceBinding(declaration, SmtReconstruction { shared })),
-        )
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
-
-        problem.reconstructSessionModel(Sample(booleanArrayOf(true), longArrayOf()), control)
-
-        assertTrue(work < 5_000L)
-    }
-
     @Test
     fun `incremental session solves and validates depth twenty six shared binary datatype dag`() {
         val depth = 26

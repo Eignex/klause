@@ -57,16 +57,12 @@ internal fun FlatZincCompiler.emitBoolXor(c: FznConstraint) {
 }
 
 // Shared lowering for `array_bool_or` and `array_bool_and`: reify the reduction onto `r`.
-private fun FlatZincCompiler.emitArrayBoolReduction(c: FznConstraint, isOr: Boolean) {
+internal fun FlatZincCompiler.emitArrayBoolReduction(c: FznConstraint, isOr: Boolean) {
     expectArity(c, 2)
     val lits = evalBoolVarArray(c.args[0]).toList()
     val r = resolveBoolLit(c.args[1])
     if (isOr) tseitinOr(lits, r) else tseitinAnd(lits, r)
 }
-
-internal fun FlatZincCompiler.emitArrayBoolOr(c: FznConstraint) = emitArrayBoolReduction(c, isOr = true)
-
-internal fun FlatZincCompiler.emitArrayBoolAnd(c: FznConstraint) = emitArrayBoolReduction(c, isOr = false)
 
 internal fun FlatZincCompiler.emitBoolAndOr(c: FznConstraint, and: Boolean) {
     expectArity(c, 3)

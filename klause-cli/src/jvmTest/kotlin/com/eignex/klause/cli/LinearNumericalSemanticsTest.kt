@@ -1,7 +1,6 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.formats.mps.mpsSemantics
@@ -9,22 +8,8 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import kotlin.test.Test
 import kotlin.test.assertContains
-import kotlin.test.assertEquals
 
 class LinearNumericalSemanticsTest {
-    @Test
-    fun `loading MPS without statistics should emit the captured invocation policy`() {
-        val source = sourceFile(".mps", "NAME T\nROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
-        val context = RunContext(CliOptions(exact = true))
-        val text = captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
-
-        assertEquals(
-            "c numericalSemantics=${linearNumericalSemantics(checkNotNull(context.sourceSemantics))}\n" +
-                "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(context.sourceSemantics))}\n",
-            text.replace("\r\n", "\n"),
-        )
-    }
-
     @Test
     fun `zero tolerance override should preserve declared defaults separately`() {
         val policy = mpsSemantics.resolve(SemanticOverrides(feasibilityTolerance = SourceTolerance()))

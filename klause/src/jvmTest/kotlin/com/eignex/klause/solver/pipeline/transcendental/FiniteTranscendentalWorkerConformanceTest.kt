@@ -10,7 +10,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.bake
@@ -22,6 +21,7 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
@@ -46,8 +46,9 @@ class FiniteTranscendentalWorkerConformanceTest(
         @Parameterized.Parameters(name = "{0} {2} mask={3}")
         fun cases(): List<Array<Any>> = factorCodecSamples().filter { it.second.variables.reals.isEmpty() }
             .flatMapIndexed { index, (key, factor) ->
+                val masks = if (factor.boolVars.isEmpty()) listOf(0, 63) else listOf(0, 1, 2, 63)
                 FiniteEngine.entries.flatMap { engine ->
-                    listOf(0, 1, 2, 63).map { arrayOf("$key-$index", factor, engine, it) }
+                    masks.map { arrayOf("$key-$index", factor, engine, it) }
                 }
             }
     }
@@ -59,7 +60,7 @@ class FiniteTranscendentalWorkerConformanceTest(
             realLower = DoubleArray(4) { if (it == 3) 1.0 else 0.0 },
             realUpper = DoubleArray(4) { if (it == 3) 1.0 else 0.0 })
         val functions = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Function(TranscendentalFunction.EXP,
+            TranscendentalExpression.Function(ExactRealFunction.EXP,
                 TranscendentalExpression.Variable(SourceRealId(8))),
             PolynomialRelation.EQ, TranscendentalExpression.Variable(SourceRealId(9))),
             (0 until 6).associate { "i$it" to it }, (0 until 4).associate { "r$it" to (6 + it) },

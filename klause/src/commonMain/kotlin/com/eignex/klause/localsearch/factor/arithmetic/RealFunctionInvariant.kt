@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.REAL_EXACT_ROUNDING_TOLERANCE
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.arithmetic.evaluateRealFunction
 import com.eignex.klause.factor.arithmetic.realResidualUnit
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -19,8 +20,6 @@ import kotlin.math.cosh
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
-import kotlin.math.log10
-import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sin
@@ -28,32 +27,6 @@ import kotlin.math.sinh
 import kotlin.math.sqrt
 import kotlin.math.tan
 import kotlin.math.tanh
-
-@Suppress("CyclomaticComplexMethod")
-internal fun evaluateRealFunction(kind: RealFunction.Kind, arg0: Double, arg1: Double = 0.0): Double {
-    if (!arg0.isFinite()) return Double.NaN
-    return when (kind) {
-        RealFunction.Kind.SQRT -> if (arg0 >= 0.0) sqrt(arg0) else Double.NaN
-        RealFunction.Kind.EXP -> exp(arg0)
-        RealFunction.Kind.LN -> if (arg0 > 0.0) ln(arg0) else Double.NaN
-        RealFunction.Kind.LOG2 -> if (arg0 > 0.0) log2(arg0) else Double.NaN
-        RealFunction.Kind.LOG10 -> if (arg0 > 0.0) log10(arg0) else Double.NaN
-        RealFunction.Kind.SIN -> sin(arg0)
-        RealFunction.Kind.COS -> cos(arg0)
-        RealFunction.Kind.TAN -> tan(arg0)
-        RealFunction.Kind.ASIN -> if (arg0 in -1.0..1.0) asin(arg0) else Double.NaN
-        RealFunction.Kind.ACOS -> if (arg0 in -1.0..1.0) acos(arg0) else Double.NaN
-        RealFunction.Kind.ATAN -> atan(arg0)
-        RealFunction.Kind.SINH -> sinh(arg0)
-        RealFunction.Kind.COSH -> cosh(arg0)
-        RealFunction.Kind.TANH -> tanh(arg0)
-        RealFunction.Kind.ASINH -> asinh(arg0)
-        RealFunction.Kind.ACOSH -> if (arg0 >= 1.0) acosh(arg0) else Double.NaN
-        RealFunction.Kind.ATANH -> if (arg0 > -1.0 && arg0 < 1.0) atanh(arg0) else Double.NaN
-        RealFunction.Kind.LOGISTIC -> evaluateLogistic(arg0)
-        RealFunction.Kind.POW -> evaluateBinaryPow(arg0, arg1)
-    }
-}
 
 @Suppress("CyclomaticComplexMethod")
 internal fun derivativeRealFunction(
@@ -88,7 +61,7 @@ internal fun derivativeRealFunction(
         RealFunction.Kind.ACOSH -> if (arg0 > 1.0) 1.0 / sqrt(arg0 * arg0 - 1.0) else Double.NaN
         RealFunction.Kind.ATANH -> if (abs(arg0) < 1.0) 1.0 / (1.0 - arg0 * arg0) else Double.NaN
         RealFunction.Kind.LOGISTIC -> {
-            val s = evaluateLogistic(arg0)
+            val s = evaluateRealFunction(RealFunction.Kind.LOGISTIC, arg0)
             s * (1.0 - s)
         }
         RealFunction.Kind.POW -> derivativeBinaryPow(operandIndex, arg0, arg1)
@@ -202,20 +175,6 @@ internal class RealFunctionInvariant(
             if (variable >= 0) propose(variable, target)
         }
     }
-}
-
-private fun evaluateLogistic(x: Double): Double = if (x >= 0.0) {
-    1.0 / (1.0 + exp(-x))
-} else {
-    val e = exp(x)
-    e / (1.0 + e)
-}
-
-private fun evaluateBinaryPow(a: Double, b: Double): Double {
-    if (!b.isFinite()) return Double.NaN
-    if (a == 0.0 && b < 0.0) return Double.NaN
-    if (a < 0.0 && b != floor(b)) return Double.NaN
-    return a.pow(b)
 }
 
 private fun derivativeBinaryPow(operandIndex: Int, a: Double, b: Double): Double {

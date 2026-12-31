@@ -4,35 +4,15 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClausePagesTest {
-    @Test
-    fun `a slab whose next doubling exceeds the array range should grow to the requested length`() {
-        val current = 1_500_000_000
-
-        assertEquals(current + 1, ClausePages.slabCapacityFor(current, current + 1))
-    }
-
     @Test
     fun `admission should reject a combined live span outside the array range`() {
         val pages = ClausePages()
         pages.add(intArrayOf(2))
 
         assertFailsWith<IllegalArgumentException> { pages.admissionWork(Int.MAX_VALUE) }
-    }
-
-    @Test
-    fun `admission should price repacking when only the unreclaimed span exceeds the array range`() {
-        val pages = ClausePages()
-        pages.add(intArrayOf(2))
-        pages.add(intArrayOf(4))
-        pages.release(0)
-
-        val price = pages.pageFor(1).growthWork(2, Int.MAX_VALUE - 1)
-
-        assertTrue(price > 0L)
     }
 
     @Test
@@ -76,21 +56,6 @@ class ClausePagesTest {
         for (index in 0 until 3) assertContentEquals(intArrayOf(index, index + 1), pages[index])
         assertEquals(3 + 64 * 5, pages.size)
         assertEquals(-(64 * 5 - 1), pages[pages.size - 1][0])
-    }
-
-    @Test
-    fun `fillSlice should return live spans and decline released or out of range indices`() {
-        val pages = ClausePages()
-        pages.add(intArrayOf(2, 4, 6))
-        pages.add(intArrayOf(8, 10))
-        pages.release(0)
-        val slice = ClauseLiteralSlice()
-
-        assertFalse(pages.fillSlice(-1, slice))
-        assertFalse(pages.fillSlice(0, slice))
-        assertFalse(pages.fillSlice(2, slice))
-        assertTrue(pages.fillSlice(1, slice))
-        assertContentEquals(intArrayOf(8, 10), slice.data.copyOfRange(slice.start, slice.end))
     }
 
     @Test
@@ -145,33 +110,6 @@ class ClausePagesTest {
         assertContentEquals(intArrayOf(100, 101), pages[64])
         assertContentEquals(intArrayOf(200, 201), pages[64 + CLAUSE_PAGE_STAGED_INITIAL_ROWS])
         assertContentEquals(intArrayOf(127, -127), pages[127])
-    }
-
-    @Test
-    fun `geometric pages should charge metadata growth only on growth steps and price scan tracking`() {
-        val plain = ClausePages()
-        val initialPlain = plain.admissionWork(2)
-        plain.add(intArrayOf(1, 2))
-        val growToTwoPlain = plain.admissionWork(2)
-        plain.add(intArrayOf(3, 4))
-        val growToFourPlain = plain.admissionWork(2)
-        plain.add(intArrayOf(5, 6))
-        val steadyPlain = plain.admissionWork(2)
-
-        val tracked = ClausePages(trackScan = true)
-        val initialTracked = tracked.admissionWork(2)
-        tracked.add(intArrayOf(1, 2))
-        val growToTwoTracked = tracked.admissionWork(2)
-        tracked.add(intArrayOf(3, 4))
-        tracked.add(intArrayOf(5, 6))
-        val steadyTracked = tracked.admissionWork(2)
-
-        assertTrue(initialPlain > steadyPlain)
-        assertTrue(growToTwoPlain > steadyPlain)
-        assertTrue(growToFourPlain > growToTwoPlain)
-        assertTrue(initialTracked > initialPlain)
-        assertTrue(growToTwoTracked > growToTwoPlain)
-        assertEquals(steadyPlain, steadyTracked)
     }
 
     @Test

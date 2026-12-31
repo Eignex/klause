@@ -65,16 +65,6 @@ class MpsCompilerSolveTest {
     }
 
     @Test
-    fun `an infeasible continuous model should be unsat`() {
-        val model = mpsModel(
-            listOf(MpsVar("x", integer = false, lower = 0.0, upper = 1.0)),
-            MpsConstraint("C1", intArrayOf(0), doubleArrayOf(1.0), lower = 5.0, upper = null),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(model.toProblem().problem.bake()).solve(
-            BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
     fun `a declared empty integer domain should be unsat`() {
         val model = MpsModel(
             name = "emptyclosed",

@@ -4,9 +4,8 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
@@ -285,7 +284,7 @@ class SliceControl(
 
     private fun bindGlobal(token: ExecutionControl) {
         val joined = lifetime or token
-        global = if (bindGlobal) joined.bindStopControl() else joined
+        global = if (bindGlobal) joined.withBoundedPolling() else joined
     }
 
     private fun control(includeSlice: Boolean): ExecutionControl = object : ExecutionControl() {

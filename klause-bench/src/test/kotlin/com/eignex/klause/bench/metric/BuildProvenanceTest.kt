@@ -6,7 +6,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
 class BuildProvenanceTest {
     @Test
@@ -71,22 +70,6 @@ class BuildProvenanceTest {
         assertFailsWith<IllegalArgumentException> {
             InstalledBuild.capture(launcher, File(root, "jdk"), emptyMap())
         }
-    }
-
-    @Test
-    fun `harness paths should not enter runtime identity while solver options remain intact`() {
-        val options = listOf(
-            "-Dklause.workspace.root=/first -Dklause.bench.cache=false -Xmx3g",
-            "'-Dklause.workspace.root=/second path' -Dklause.bench.corpusCache='/corpus path' -Xmx3g",
-            "-Dklause.workspace.root=\"/third path\" -Dklause.bench.corpusCache=/corpus -Xmx3g",
-            "-Dklause.bench.corpus.shared=true -Dklause.bench.corpusCache=/attempt/corpus -Xmx3g",
-        )
-
-        val normalized = options.map { runtimeOptions(mapOf("JAVA_OPTS" to it)) }
-
-        assertTrue(normalized.all { it == mapOf("JAVA_OPTS" to "-Xmx3g") })
-        val inputOption = mapOf("JAVA_OPTS" to "-Dklause.bench.smtlib.strictBounds=true")
-        assertEquals(inputOption, runtimeOptions(inputOption))
     }
 
     @Test

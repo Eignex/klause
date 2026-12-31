@@ -13,7 +13,6 @@ internal class FiniteSourceAcceptance(
     val permitsToleranceOptimum: Boolean,
     // Source objectives can differ from a rounded working auxiliary even when their displays tie.
     val objective: ((Sample) -> BigFraction?)? = null,
-    val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     val leafInteriorModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     // Stricter unscaled source check (every row within declared absolute tolerance, no scaled-row slack). Used to
     // prefer unscaled-feasible leaf points over scaled-row drift without withdrawing accepted scaled optima when no
@@ -27,7 +26,6 @@ internal class LeafToleranceModel(
     val problem: Problem,
     val objective: LinearObjective?,
     val reconstruct: (Sample) -> Sample,
-    val witnessOnly: Boolean,
     val restoreReals: (Sample, DoubleArray, ExecutionControl) -> DoubleArray?,
 )
 

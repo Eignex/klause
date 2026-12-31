@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -41,7 +42,7 @@ internal class LearnedExactPbPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray = falsePremises(state)
 
     private fun falsePremises(state: PropagationState): IntArray {
-        val out = ArrayList<Int>()
+        val out = IntArrayList()
         for (literal in literals) {
             state.checkFiniteWork()
             if (state.litFalse(literal)) out.add(literal)

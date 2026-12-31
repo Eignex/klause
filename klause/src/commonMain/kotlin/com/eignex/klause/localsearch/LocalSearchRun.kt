@@ -15,9 +15,8 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.followStopControl
-import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -175,7 +174,7 @@ internal class LocalSearchRunControl(
                 ((preparing || scheduled) && inspectionBudgetExhausted) ||
                     (workScheduled && budgetWorkExhausted)
             }
-        } else timed).bindStopControl()
+        } else timed).withBoundedPolling()
         limit = instructions + minOf(offered, available, Long.MAX_VALUE - instructions)
         return offered
     }

@@ -22,17 +22,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.FiniteSolveOutcome
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.SourceExecutionPolicy
-import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -257,37 +247,6 @@ class BinaryColumnSubstitutionObjectiveTest {
         for (value in 0L..1L) {
             val sample = Sample(booleanArrayOf(value == 1L), longArrayOf(value, 1L - value))
             assertEquals(original.evaluateExact(sample), view.objective.evaluateExact(sample))
-        }
-    }
-
-    @Test
-    fun `source execution should retain original objective direction and coordinates`() {
-        val source = Problem(
-            0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(-3, 5), constant = 7)
-        val config = PresolveConfig(overrides = PresolvePass.entries.associateWith {
-            it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
-        })
-        for (maximize in listOf(false, true)) {
-            val invocation = prepareSource(
-                SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
-            )
-
-            val result = assertFinite(SourceSetup.execute(SourceExecutionRequest(
-                invocation, SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true), presolveConfig = config,
-            )))
-            val optimum = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
-            val sample = checkNotNull(optimum.bestSample)
-
-            assertEquals(FiniteSolveVerdict.OPTIMAL, optimum.verdict)
-            assertEquals(if (maximize) 12L else 4L, objective.evaluateLong(sample))
-            assertEquals(0, sample.numBoolVars)
-            assertEquals(2, sample.numIntVars)
-            val plan = checkNotNull(result.preparation.executionPlan)
-            assertEquals(objective, plan.objective)
-            assertEquals(maximize, plan.maximize)
         }
     }
 

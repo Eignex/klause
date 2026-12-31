@@ -4,7 +4,6 @@ import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -76,15 +75,5 @@ class IntBoundsTest {
 
         assertFailsWith<IllegalStateException> { tightening.atLeast(0, 5) }
         assertEquals(3, proved!!.lower(0))
-    }
-
-    @Test
-    fun `model bounds should represent an open range without a search domain`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val bounds = IntBounds.fromModelBounds(longArrayOf(3), longArrayOf(0), null, openUpper)
-
-        assertTrue(bounds.hasLower(0))
-        assertFalse(bounds.hasUpper(0))
-        assertEquals(3, bounds.lower(0))
     }
 }

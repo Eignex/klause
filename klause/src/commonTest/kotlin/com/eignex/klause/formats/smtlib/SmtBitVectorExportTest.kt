@@ -90,16 +90,6 @@ class SmtBitVectorExportTest {
     }
 
     @Test
-    fun `a word equality under a premise should need no gate`() {
-        val declarations = "(declare-const p Bool) (declare-const x (_ BitVec 8)) (declare-const y (_ BitVec 8)) "
-
-        val plain = admitSmt(declarations)
-        val conditional = admitSmt("$declarations (assert (=> p (= x y)))")
-
-        assertEquals(plain.model.numBoolVars, conditional.model.numBoolVars)
-    }
-
-    @Test
     fun `a word equality under a premise should hold with the premise`() {
         val parsed = admitSmt(
             "(declare-const p Bool) (declare-const x (_ BitVec 8)) (declare-const y (_ BitVec 8)) " +

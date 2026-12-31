@@ -7,7 +7,6 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -15,6 +14,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -28,7 +28,7 @@ class TranscendentalSearchComponentTest {
     @Test
     fun `open integer coordinate should split at integral boundaries instead of fractions`() {
         val i = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, i)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, i)
         val formula = TranscendentalFormula.And(
             listOf(
                 TranscendentalFormula.Atom(i, PolynomialRelation.GE, constant(0)),
@@ -66,7 +66,7 @@ class TranscendentalSearchComponentTest {
     @Test
     fun `strict bounds enclosing no integer should refute open integer coordinate immediately`() {
         val i = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, i)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, i)
         val source = TranscendentalProblem(
             TranscendentalFormula.Atom(exp, PolynomialRelation.GT, constant(0)),
             mapOf("i" to 0),
@@ -92,7 +92,7 @@ class TranscendentalSearchComponentTest {
     @Test
     fun `registered session should explain boolean conflicts and solve transcendental disjunction`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val b0 = TranscendentalFormula.BooleanVariable(SourceBoolId(0))
         val b1 = TranscendentalFormula.BooleanVariable(SourceBoolId(1))
         val impossibleBranch = TranscendentalFormula.And(
@@ -154,7 +154,7 @@ class TranscendentalSearchComponentTest {
     // The formula reads b0 of its two Booleans and cannot hold when that is true.
     private fun sessionOfImpossiblePremise(): SearchSession {
         val exp = TranscendentalExpression.Function(
-            TranscendentalFunction.EXP, TranscendentalExpression.Variable(SourceRealId(0)),
+            ExactRealFunction.EXP, TranscendentalExpression.Variable(SourceRealId(0)),
         )
         val source = TranscendentalProblem(
             TranscendentalFormula.Or(

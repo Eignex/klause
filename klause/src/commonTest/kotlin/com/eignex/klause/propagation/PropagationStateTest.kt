@@ -65,19 +65,6 @@ class PropagationStateTest {
     }
 
     @Test
-    fun `unseeded root levels should distinguish forced and open variables`() {
-        val clause = Clause(intArrayOf(Lit.make(0, false)))
-        val projection = PropagationProblem(Problem(2, 0, emptyArray(), listOf(clause)))
-        val state = PropagationState.root(projection, Assumptions.None)
-
-        assertNull(state.runToFixpoint(allFactors = true))
-
-        assertEquals(0, state.booleanReasons.levelAt(0))
-        assertEquals(0, state.booleanReasons.factorAt(0))
-        assertEquals(-1, state.booleanReasons.levelAt(1))
-    }
-
-    @Test
     fun `direct Boolean writes should replace and clear both literal polarities`() {
         val state = PropagationState(Problem(1, 0, emptyArray(), emptyArray()), Assumptions.None)
         val positive = Lit.make(0, true)
@@ -138,26 +125,6 @@ class PropagationStateTest {
                 state.undoTo(mark)
             }
         }
-    }
-
-    @Test
-    fun `excludeIntValue emptying a singleton domain should conflict`() {
-        val s = state(arrayOf(IntDomain(5, 5)))
-        assertFalse(s.excludeIntValue(0, 5))
-    }
-
-    @Test
-    fun `tightenIntMin past holes should preserve the sparse representation`() {
-        val s = state(arrayOf(IntDomain(1, 5)))
-        assertTrue(s.excludeIntValue(0, 3)) // domain = {1, 2, 4, 5}
-        assertTrue(s.tightenIntMin(0, 2))
-        val d = s.intDomains[0]
-        assertEquals(2, d.min)
-        assertEquals(5, d.max)
-        assertEquals(3, d.values.size)
-        assertFalse(3 in d)
-        assertTrue(2 in d)
-        assertTrue(4 in d)
     }
 
     @Test

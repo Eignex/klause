@@ -26,7 +26,6 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
     private val bestViolation = DoubleArray(roster.workers.size) { Double.NaN }
     private val catchUp = DoubleArray(roster.workers.size)
     private val completedSegments = IntArray(roster.workers.size)
-    private val observedBnb = BooleanArray(roster.workers.size)
     private val observedSpatialBnb = BooleanArray(roster.workers.size)
     private val lpProved = BooleanArray(roster.workers.size)
     private var followUp = -1
@@ -60,7 +59,6 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         val arm = progress.arm
         val worker = roster.workers[arm]
         if (worker.auxiliaryProof) return
-        if (backend == "bnb") observedBnb[arm] = true
         if (backend == "spatial-bnb" || backend == "bt/spatial-bnb") observedSpatialBnb[arm] = true
         if (lpProductive) lpProved[arm] = true
         if (progress.nanos <= 0L) return
@@ -166,7 +164,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
             else -> work
         }
         val worker = roster.workers[arm]
-        val isLpArm = worker.backtrackArm?.role == ArmRole.LpBounding || observedBnb[arm]
+        val isLpArm = worker.backtrackArm?.role == ArmRole.LpBounding || worker.lpTree
         val matureForScaling = ordinary >= limits.maxWork &&
             completedSegments[arm] >= TIMED_BACKTRACK_SCALE_MIN_SEGMENTS &&
             (!isLpArm || lpProved[arm]) &&

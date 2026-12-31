@@ -1,14 +1,23 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.columnOrder
+import com.eignex.klause.util.mergeColumns
 import com.eignex.util.collections.LongConsumer
 
 // Tables and diagrams have a known word count and can stream their payloads in declaration order.
 @InternalKlauseApi
 interface OrderedKeySink {
     fun int(value: Int)
-    fun constInts(xs: IntArray)
-    fun constLongs(xs: LongArray)
+    fun constInts(xs: IntArray) {
+        int(xs.size)
+        for (x in xs) int(x)
+    }
+
+    fun constLongs(xs: LongArray) {
+        int(xs.size)
+        constWords(xs)
+    }
 
     // A pre-built fragment with no variable ids inside, spliced verbatim.
     fun constWords(fragment: LongArray)
@@ -29,16 +38,6 @@ class StreamingKeySink(private val sink: LongConsumer) : OrderedKeySink {
     override fun intVarOrSelf(id: Int) = int(id)
     override fun intVars(ids: IntArray) = constInts(ids)
 
-    override fun constInts(xs: IntArray) {
-        int(xs.size)
-        for (x in xs) int(x)
-    }
-
-    override fun constLongs(xs: LongArray) {
-        int(xs.size)
-        constWords(xs)
-    }
-
     override fun constWords(fragment: LongArray) {
         for (word in fragment) sink.accept(word)
     }
@@ -49,8 +48,8 @@ class StreamingKeySink(private val sink: LongConsumer) : OrderedKeySink {
 @InternalKlauseApi
 interface KeySink : OrderedKeySink {
     fun long(value: Long)
-    fun bool(value: Boolean)
-    fun enum(value: Enum<*>)
+    fun bool(value: Boolean) = int(if (value) 1 else 0)
+    fun enum(value: Enum<*>) = int(value.ordinal)
 
     fun intVar(id: Int)
 
@@ -78,48 +77,13 @@ interface KeySink : OrderedKeySink {
 }
 
 @InternalKlauseApi
-fun materializeKey(kind: FactorKind, build: (KeySink) -> Unit): StructuralKey =
-    MaterializingKeySink(kind).also(build).toKey()
-
-@InternalKlauseApi
-fun materializeKey(kind: FactorKind, expectedWords: Int, build: (KeySink) -> Unit): StructuralKey =
-    MaterializingKeySink(kind, expectedWords).also(build).toKey()
+fun materializeKey(kind: FactorKind, expectedWords: Int = 0, build: (KeySink) -> Unit): StructuralKey =
+    StructuralKeyBuilder(expectedWords).also(build).build(kind)
 
 // Equals `remap(mapping).structuralKey().hashCode()` without allocating the remapped factor or key.
 @InternalKlauseApi
 inline fun hashRemappedKey(kind: FactorKind, mapping: VarRemap, build: (KeySink) -> Unit): Int =
     HashingKeySink(kind, mapping).also(build).hash()
-
-@InternalKlauseApi
-class MaterializingKeySink(private val kind: FactorKind, expectedWords: Int = 0) : KeySink {
-    private val b = StructuralKeyBuilder(expectedWords)
-
-    override fun int(value: Int) = b.int(value)
-    override fun long(value: Long) = b.long(value)
-    override fun bool(value: Boolean) = b.bool(value)
-    override fun enum(value: Enum<*>) = b.enum(value)
-    override fun constInts(xs: IntArray) = b.ints(xs)
-    override fun constLongs(xs: LongArray) = b.longs(xs)
-    override fun constWords(fragment: LongArray) = b.words(fragment)
-    override fun intVar(id: Int) = b.int(id)
-    override fun intVarOrSelf(id: Int) = b.int(id)
-    override fun intVars(ids: IntArray) = b.ints(ids)
-    override fun sortedIntVars(ids: IntArray) = b.sortedInts(ids)
-    override fun realVar(id: Int) = b.int(id)
-    override fun termVar(ref: Int) = b.int(ref)
-    override fun sortedTermVars(a: Int, b: Int) {
-        this.b.int(minOf(a, b))
-        this.b.int(maxOf(a, b))
-    }
-    override fun boolVar(id: Int) = b.int(id)
-    override fun sortedBoolVars(ids: IntArray) = b.sortedInts(ids)
-    override fun boolLit(lit: Int) = b.int(lit)
-    override fun boolLits(lits: IntArray) = b.ints(lits)
-    override fun sortedBoolLits(lits: IntArray) = b.sortedInts(lits)
-    override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) = b.pairsByKey(varKeys, valueOf)
-
-    fun toKey(): StructuralKey = b.build(kind)
-}
 
 @InternalKlauseApi
 val EMPTY_LONG_PAIRS = CoalescedLongPairs(IntArray(0), LongArray(0), 0)
@@ -144,27 +108,15 @@ inline fun coalesceMappedLongPairs(
     valueOf: (Int) -> Long,
 ): CoalescedLongPairs {
     if (vars.isEmpty()) return EMPTY_LONG_PAIRS
-    val packed = LongArray(vars.size) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or it.toLong() }
-    packed.sort()
-    val images = IntArray(packed.size)
-    val sums = LongArray(packed.size)
-    var count = 0
-    var start = 0
-    while (start < packed.size) {
-        val image = (packed[start] shr Int.SIZE_BITS).toInt()
-        var sum = 0L
-        var end = start
-        while (end < packed.size && (packed[end] shr Int.SIZE_BITS).toInt() == image) {
-            sum += valueOf(packed[end].toInt())
-            end++
-        }
-        if (sum != 0L) {
-            images[count] = image
-            sums[count] = sum
-            count++
-        }
-        start = end
-    }
+    val columns = IntArray(vars.size) { mapVar(vars[it]) }
+    val images = IntArray(vars.size)
+    val sums = LongArray(vars.size)
+    val count = mergeColumns(
+        columns, columnOrder(columns), images,
+        place = { to, from -> sums[to] = valueOf(from) },
+        add = { to, from -> sums[to] += valueOf(from) },
+        isZero = { sums[it] == 0L },
+    )
     return CoalescedLongPairs(images, sums, count)
 }
 
@@ -178,22 +130,8 @@ class HashingKeySink(private val kind: FactorKind, private val mapping: VarRemap
         h = 31 * h + (w xor (w ushr Int.SIZE_BITS)).toInt()
     }
 
-    private fun mapLit(lit: Int): Int = Lit.make(mapping.bool(Lit.variable(lit)), Lit.isPositive(lit))
-
     override fun int(value: Int) = word(value.toLong())
     override fun long(value: Long) = word(value)
-    override fun bool(value: Boolean) = word(if (value) 1L else 0L)
-    override fun enum(value: Enum<*>) = word(value.ordinal.toLong())
-
-    override fun constInts(xs: IntArray) {
-        word(xs.size.toLong())
-        for (x in xs) word(x.toLong())
-    }
-
-    override fun constLongs(xs: LongArray) {
-        word(xs.size.toLong())
-        for (x in xs) word(x)
-    }
 
     override fun constWords(fragment: LongArray) {
         for (w in fragment) word(w)
@@ -225,21 +163,20 @@ class HashingKeySink(private val kind: FactorKind, private val mapping: VarRemap
 
     override fun sortedBoolVars(ids: IntArray) = sortedImages(ids) { mapping.bool(it) }
 
-    override fun boolLit(lit: Int) = word(mapLit(lit).toLong())
+    override fun boolLit(lit: Int) = word(mapping.lit(lit).toLong())
 
     override fun boolLits(lits: IntArray) {
         word(lits.size.toLong())
-        for (l in lits) word(mapLit(l).toLong())
+        for (l in lits) word(mapping.lit(l).toLong())
     }
 
-    override fun sortedBoolLits(lits: IntArray) = sortedImages(lits) { mapLit(it) }
+    override fun sortedBoolLits(lits: IntArray) = sortedImages(lits) { mapping.lit(it) }
 
     // Mirrors `sortedInts` on the remapped array.
     private inline fun sortedImages(ids: IntArray, image: (Int) -> Int) {
-        word(ids.size.toLong())
         val images = IntArray(ids.size) { image(ids[it]) }
         images.sort()
-        for (x in images) word(x.toLong())
+        constInts(images)
     }
 
     override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) =

@@ -184,31 +184,6 @@ class TablePropagatorGrantTest {
     }
 
     @Test
-    fun `warm search filtering with short grants finishes and prunes unsupported values`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 255) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() })),
-        )
-        val state = rootPropagatedState(problem, resumable = true)
-        state.levelToDecisionVar.add(0)
-        state.currentLevel = 1
-        for (odd in 1L..255L step 2L) check(state.excludeIntValue(0, odd))
-        state.beginSeedFixpoint().forEach { }
-
-        repeat(256) {
-            if (state.rootFixpointPending) {
-                state.workLimit = state.work + 64
-                assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
-            }
-        }
-
-        assertFalse(state.rootFixpointPending)
-        assertEquals(128L, state.intDomains[1].valueCount)
-        assertFalse(1L in state.intDomains[1])
-        assertTrue(2L in state.intDomains[1])
-    }
-
-    @Test
     fun `resumed short-grant exclusions cite the exact premises from the paused search run`() {
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 255) },

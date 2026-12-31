@@ -18,8 +18,6 @@ import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
-import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.objective.LinearObjective
@@ -34,7 +32,6 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -89,34 +86,6 @@ class IndependentFiniteComponentsTest {
         val outcome = request.complete { error("partial result") }
 
         assertEquals(FiniteSolveVerdict.UNSAT, outcome.verdict)
-    }
-
-    @Test
-    fun `a shared variable keeps the solve whole and records detection work`() {
-        val problem = Problem.of(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(3, 4))))
-        val request = plainRequest(problem, null, FiniteEngine.FIXED)
-
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-
-        val report = assertNotNull(result.preparation.presolve?.components)
-        assertEquals(1, report.blocks)
-        assertTrue(report.detectionWork > 0)
-        assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
-    }
-
-    @Test
-    fun `branch and bound blocks cannot renew the parent node allowance`() {
-        val problem = Problem.of(0, 6, Array(6) { IntDomain(0, 1) }, arrayOf(
-            Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-            Linear(intArrayOf(2, 3, 4), intArrayOf(3, 4, 5), LinearOp.LE, 5),
-        ))
-        val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7))
-        val budget = NodeBudget(1L)
-
-        val outcome = lpDefaultRequest(problem, cost, budget).complete()
-
-        assertTrue(budget.spent <= budget.limit)
-        assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
     }
 
     @Test

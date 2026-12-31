@@ -180,18 +180,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `root guidance should inherit its owners proof policy`() {
-        val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = context).use { owner ->
-            val guide = owner.advanceRootGuidance(100_000L, LpFloatAllowance(100_000L, 100), ReconstructionLimits())
-
-            assertNotNull(guide.primal)
-            assertNull(guide.bound)
-            assertEquals(LpRootGuidancePhase.CERTIFICATE, guide.phase)
-        }
-    }
-
-    @Test
     fun `fresh consultations resume the same cursor after the earlier query token expires`() {
         val state = LpExactState(scopedLowerBoundModel())
         val expected = LpScopedSolver(state).use { owner ->

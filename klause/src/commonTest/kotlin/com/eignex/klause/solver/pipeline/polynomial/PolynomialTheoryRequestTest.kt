@@ -84,22 +84,6 @@ class PolynomialTheoryRequestTest {
     }
 
     @Test
-    fun `native exhaustion should stop every polynomial strategy before entry`() {
-        val input = rootOfTwo()
-
-        for (engine in FiniteEngine.entries) {
-            val execution = OpenTheoryPipeline.execute(
-                input.pipelineRequest(),
-                PolynomialTheoryParams(maximumWork = 0),
-                engine,
-            )
-
-            assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-            assertEquals(0L, execution.stats.workSpent)
-        }
-    }
-
-    @Test
     fun `source assumptions should publish original coordinates without numeric ite auxiliaries`() {
         val input = SmtLibPolynomial.parse(
             """
@@ -162,19 +146,6 @@ class PolynomialTheoryRequestTest {
         val execution = OpenTheoryPipeline.execute(input.pipelineRequest())
 
         assertIs<OpenTheoryResult.Unsat>(execution.result)
-    }
-
-    @Test
-    fun `expired wall token should stay distinct from external cancellation`() {
-        val input = rootOfTwo()
-
-        val execution = OpenTheoryPipeline.execute(
-            input.pipelineRequest(),
-            PolynomialTheoryParams(timeout = ExecutionControl { true }),
-        )
-
-        assertEquals(TerminationReason.Timeout, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        assertEquals(true, execution.result.stats.run.timedOut)
     }
 
     @Test

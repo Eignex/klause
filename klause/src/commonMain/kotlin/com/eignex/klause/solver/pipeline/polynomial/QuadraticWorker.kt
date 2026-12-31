@@ -15,6 +15,7 @@ import com.eignex.klause.meta.alns.alnsNativeWork
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -22,7 +23,6 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
@@ -119,16 +119,12 @@ internal abstract class QuadraticWorker(
         }
     }
 
-    fun worker(
-        strategy: ExecutionStrategy,
-        prepared: PreparedSourcePlan = plan,
-        armId: Int = strategy.arm,
-        labelOverride: String? = null,
-        lsArm: LocalSearchArm? = null,
-    ): PortfolioWorker {
+    fun worker(spec: StrategyArmSpec, prepared: PreparedSourcePlan = plan): PortfolioWorker {
+        val strategy = spec.strategy
         val complete = strategy == ExecutionStrategy.COMPLETE
-        localSearchArm = lsArm
-        return PortfolioWorker.ofMinimize(labelOverride ?: "${strategy.labelPrefix}+$label", armId,
+        localSearchArm = spec.lsArm
+        val workerLabel = if (spec.lsArm != null) spec.label else "${strategy.labelPrefix}+$label"
+        return PortfolioWorker.ofMinimize(workerLabel, spec.armId,
             countsInstructions = !complete,
             resumable = {
                 when (strategy) {

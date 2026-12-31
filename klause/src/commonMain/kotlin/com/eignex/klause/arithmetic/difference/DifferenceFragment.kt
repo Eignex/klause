@@ -1,7 +1,6 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal class DifferenceFragment(edges: List<DifferenceEdge>) : DifferenceSystem<DifferenceEdge>(edges, emptyList()) {

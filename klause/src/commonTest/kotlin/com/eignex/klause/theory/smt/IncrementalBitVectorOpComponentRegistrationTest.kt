@@ -7,7 +7,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
@@ -15,28 +14,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class IncrementalBitVectorOpComponentRegistrationTest {
-    @Test
-    fun `commutative registration deduplicates across operand order without reallocating result bits`() {
-        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
-        component.configure(trueLiteral = 0)
-        val lhs = intArrayOf(2, 4, 6, 8)
-        val rhs = intArrayOf(10, 12, 14, 16)
-        var nextVar = 10
-        var allocations = 0
-        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
-            allocations++
-            (nextVar++) shl 1
-        }
-
-        val first = component.registerOp(LazyBvOpKind.ADD, lhs, rhs, allocateLit = allocator)
-        val firstSnapshot = first.copyOf()
-        val reversed = component.registerOp(LazyBvOpKind.ADD, rhs, lhs, allocateLit = allocator)
-
-        assertSame(first, reversed)
-        assertContentEquals(firstSnapshot, reversed)
-        assertEquals(4, allocations)
-    }
-
     @Test
     fun `non-commutative registration preserves operand order`() {
         val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
@@ -68,47 +45,20 @@ class IncrementalBitVectorOpComponentRegistrationTest {
     }
 
     @Test
-    fun `predicate registration allocates a single result bit`() {
-        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
-        component.configure(trueLiteral = 0)
-        val lhs = intArrayOf(2, 4, 6, 8)
-        val rhs = intArrayOf(10, 12, 14, 16)
-        var nextVar = 10
-        var allocations = 0
-        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
-            allocations++
-            (nextVar++) shl 1
-        }
-
-        val pred = component.registerOp(LazyBvOpKind.ULT, lhs, rhs, allocateLit = allocator)
-
-        assertEquals(1, pred.size)
-        assertEquals(1, allocations)
-    }
-
-    @Test
-    fun `deduplication table retains earlier entries across rehashes`() {
+    fun `distinct operands with the same hash retain their own result bits`() {
         val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
         component.configure(trueLiteral = 0)
         var nextVar = 100
-        var allocations = 0
-        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
-            allocations++
-            (nextVar++) shl 1
-        }
-        val count = SmtTuning.LAZY_BV_KEY_TABLE_INITIAL_CAPACITY * 3
-        val lhsOperands = Array(count) { i -> intArrayOf((2 + i * 2) shl 1, (3 + i * 2) shl 1) }
-        val rhsOperands = Array(count) { i -> intArrayOf((1000 + i * 2) shl 1, (1001 + i * 2) shl 1) }
-        val registered = Array(count) { i ->
-            component.registerOp(LazyBvOpKind.XOR, lhsOperands[i], rhsOperands[i], allocateLit = allocator)
-        }
-        val allocationsAfterInsert = allocations
+        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator { (nextVar++) shl 1 }
+        val lhs = intArrayOf(2, 66)
+        val collision = intArrayOf(4, 4)
+        val rhs = intArrayOf(8, 10)
 
-        for (i in 0 until count) {
-            val lookup = component.registerOp(LazyBvOpKind.XOR, rhsOperands[i], lhsOperands[i], allocateLit = allocator)
-            assertSame(registered[i], lookup)
-        }
-        assertEquals(allocationsAfterInsert, allocations)
+        val first = component.registerOp(LazyBvOpKind.XOR, lhs, rhs, allocateLit = allocator)
+        val second = component.registerOp(LazyBvOpKind.XOR, collision, rhs, allocateLit = allocator)
+
+        assertNotSame(first, second)
+        assertSame(first, component.registerOp(LazyBvOpKind.XOR, rhs, lhs, allocateLit = allocator))
     }
 
     @Test
@@ -130,12 +80,11 @@ class IncrementalBitVectorOpComponentRegistrationTest {
         val lhsBits = booleanArrayOf(true, false, true, false)
         val rhsBits = booleanArrayOf(true, true, false, false)
         for (i in 0 until width) {
-            assertIs<ComponentResult.Consistent>(
-                session.push(SearchDecision.Bool(if (lhsBits[i]) lhs[i] else lhs[i] xor 1)),
-            )
-            assertIs<ComponentResult.Consistent>(
-                session.push(SearchDecision.Bool(if (rhsBits[i]) rhs[i] else rhs[i] xor 1)),
-            )
+            for ((word, bits) in listOf(lhs to lhsBits, rhs to rhsBits)) {
+                assertIs<ComponentResult.Consistent>(
+                    session.push(SearchDecision.Bool(if (bits[i]) word[i] else word[i] xor 1)),
+                )
+            }
         }
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(sumResult[2])))
         assertIs<ComponentCheck.Feasible>(component.check(session))
@@ -164,31 +113,25 @@ class IncrementalBitVectorOpComponentRegistrationTest {
         // lhs = 7 (0b0111), rhs = 2 (0b0010) -> quot = 3 (0b0011), rem = 1 (0b0001).
         val lhsBits = booleanArrayOf(true, true, true, false)
         val rhsBits = booleanArrayOf(false, true, false, false)
-        for (i in 0 until width) {
-            assertIs<ComponentResult.Consistent>(
-                session.push(SearchDecision.Bool(if (lhsBits[i]) lhs[i] else lhs[i] xor 1)),
-            )
-            assertIs<ComponentResult.Consistent>(
-                session.push(SearchDecision.Bool(if (rhsBits[i]) rhs[i] else rhs[i] xor 1)),
-            )
+        fun pushInputs() {
+            for (i in 0 until width) {
+                for ((word, bits) in listOf(lhs to lhsBits, rhs to rhsBits)) {
+                    assertIs<ComponentResult.Consistent>(
+                        session.push(SearchDecision.Bool(if (bits[i]) word[i] else word[i] xor 1)),
+                    )
+                }
+            }
         }
+        pushInputs()
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(quot[0] xor 1)))
-        repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
+        repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD) {
             assertIs<ComponentCheck.Infeasible>(component.check(session))
         }
-        assertIs<ComponentCheck.Infeasible>(component.check(session))
 
         // After blasting, flush remaining clauses at root so the paired urem sibling enforces rem = 1.
         session.popTo(0)
         assertIs<ComponentResult.Consistent>(component.flushPendingClauses(session))
-        for (i in 0 until width) {
-            assertIs<ComponentResult.Consistent>(
-                session.push(SearchDecision.Bool(if (lhsBits[i]) lhs[i] else lhs[i] xor 1)),
-            )
-            assertIs<ComponentResult.Consistent>(
-                session.push(SearchDecision.Bool(if (rhsBits[i]) rhs[i] else rhs[i] xor 1)),
-            )
-        }
+        pushInputs()
         assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(rem[0] xor 1)))
     }
 

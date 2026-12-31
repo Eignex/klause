@@ -9,8 +9,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.indices
@@ -36,7 +34,6 @@ import com.eignex.klause.lp.toStats
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.solution.snapshotValues
-import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -48,10 +45,6 @@ import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExactAlgebraicRealValue
-import com.eignex.klause.solver.search.SearchExactIntValue
-import com.eignex.klause.solver.search.SearchExactRealExpressionValue
-import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchIntegerBound
@@ -61,10 +54,8 @@ import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
-import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
-import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
@@ -74,7 +65,6 @@ import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
@@ -153,7 +143,6 @@ class ExactLiraSearchComponent internal constructor(
 ) : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
-    SourceCoordinateAgreement,
     AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
@@ -574,109 +563,11 @@ class ExactLiraSearchComponent internal constructor(
     override fun check(context: SearchContext): ComponentCheck =
         if (finiteIntVars.any { isUnfixed(it, context) }) ComponentCheck.Indeterminate else lp.check(context)
 
-    override fun shareSourcePredicates(context: SearchContext): ComponentResult {
-        beginOperation()
-        return try {
-            if (operationStop()) return ComponentResult.Indeterminate
-            // Leave out undecided disequalities: only decided directions are exact consequences of the current scope.
-            val rows = agreementSourceRows(context, skipUndirectedDisequalities = true)
-                ?: return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
-            for (row in rows) {
-                if (row.columns.any { it in sourceRealCount until model.numRealVars }) continue
-                operationAccounting?.charge(row.columns.size.toLong() + 1L)
-                if (operationStop()) return ComponentResult.Indeterminate
-                val terms = row.columns.indices.map {
-                    disjunctions.sourceBoundTerm(row.columns[it], row.coefficients[it])
-                }
-                val integral = !row.strict && row.columns.isNotEmpty() && row.columns.indices.all {
-                    row.columns[it] >= model.numRealVars && row.coefficients[it].isInteger
-                }
-                val atom = (if (integral) {
-                    SourceBoundAtom.integerSplit(context, terms, row.rhs)
-                } else {
-                    SourceBoundAtom.rationalSplit(context, terms, row.rhs, row.strict)
-                }) ?: return agreementDeclined(context)
-                if (context.litTruth(atom.positive.literal) != true) {
-                    val result = context.publish(SearchDecision.Theory(atom.positive))
-                    if (result != ComponentResult.Consistent) return result
-                }
-            }
-            ComponentResult.Consistent
-        } finally {
-            endOperation(context)
-        }
-    }
-
-    override fun checkSourceCoordinates(model: AssembledSearchModel, context: SearchContext): ComponentCheck {
-        beginOperation()
-        return try {
-            if (outcome != ComponentCheck.Feasible || operationStop() || !context.consumeCheck()) {
-                return ComponentCheck.Indeterminate
-            }
-            val point = ArrayList<BigFraction>(this.model.numRealVars + this.model.numIntVars)
-            for (variable in 0 until this.model.numRealVars) {
-                if (variable >= sourceRealCount) {
-                    point += candidate?.get(variable) ?: return coordinateDeclined(context)
-                    continue
-                }
-                operationAccounting?.charge(1L)
-                if (operationStop()) return ComponentCheck.Indeterminate
-                val id = SourceRealId(variable)
-                if (model.valueOf(SearchExactAlgebraicRealValue(id)) != null ||
-                    model.valueOf(SearchExactRealExpressionValue(id)) != null
-                ) {
-                    return coordinateDeclined(context)
-                }
-                point += model.valueOf(SearchExactRealValue(id)) ?: return coordinateDeclined(context)
-            }
-            for (variable in 0 until this.model.numIntVars) {
-                operationAccounting?.charge(1L)
-                if (operationStop()) return ComponentCheck.Indeterminate
-                point += model.valueOf(SearchExactIntValue(SourceIntId(variable)))?.asFraction()
-                    ?: return coordinateDeclined(context)
-            }
-            operationAccounting?.charge(point.size.toLong() + 1L)
-            if (operationStop()) return ComponentCheck.Indeterminate
-            val rows = agreementSourceRows(context, point) ?: return coordinateDeclined(context)
-            operationAccounting?.charge(rows.sumOf { it.columns.size.toLong() + 1L })
-            val arithmetic = MixedPointArithmetic(lpStop)
-            if (!lpStop() && arithmetic.satisfies(point, rows) && !lpStop()) {
-                ComponentCheck.Feasible
-            } else if (operationStop() || lpStop()) {
-                ComponentCheck.Indeterminate
-            } else {
-                coordinateDeclined(context)
-            }
-        } finally {
-            endOperation(context)
-        }
-    }
-
-    private fun agreementSourceRows(
-        context: SearchContext,
-        pointForDisequalities: List<BigFraction>? = null,
-        skipUndirectedDisequalities: Boolean = false,
-    ): List<ExactRationalInequality>? {
+    private fun activeSourceRows(context: SearchContext): List<ExactRationalInequality>? {
         operationAccounting?.charge(model.numIntVars.toLong() + model.numRealVars + preparedRows.size + 1L)
         if (operationStop()) return null
         val bounded = node.withPublishedBounds(model.numIntVars, context::intLowerBound, context::intUpperBound)
-        return reduction.sourceRows(
-            bools,
-            bounded,
-            lpStop,
-            pointForDisequalities = pointForDisequalities,
-            skipUndirectedDisequalities = skipUndirectedDisequalities,
-        )
-    }
-
-    private fun coordinateDeclined(context: SearchContext): ComponentCheck {
-        if (!operationStop()) context.executionControls.reportStop(SearchStopCause.RepresentationDecline)
-        return ComponentCheck.Indeterminate
-    }
-
-    private fun agreementDeclined(context: SearchContext): ComponentResult {
-        if (!operationStop()) context.executionControls.reportStop(SearchStopCause.RepresentationDecline)
-        return ComponentResult.Indeterminate
+        return reduction.sourceRows(bools, bounded, lpStop)
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -974,8 +865,7 @@ class ExactLiraSearchComponent internal constructor(
             node.sourceBranches.isNotEmpty() || node.rowAssertions.isNotEmpty() ||
             node.disequalityDirections.isNotEmpty()
         ) return true
-        lpStop.charge(preparedRows.size.toLong() + 1L)
-        if (lpStop()) return false
+        if (lpStop.stoppedAfter(preparedRows.size.toLong() + 1L)) return false
         stableSourceMatrix = true
         sourceInstalled = false
         lp.reset()
@@ -1658,7 +1548,7 @@ class ExactLiraSearchComponent internal constructor(
         observeCompleteStage("SOURCE_BRANCHERS_DONE")
         if (candidate == null) {
             if (system.hasFloatCandidate) {
-                val rows = agreementSourceRows(context)
+                val rows = activeSourceRows(context)
                 if (rows != null) {
                     when (val recovered = system.recoverFromFloatCandidate(
                         rows = rows,

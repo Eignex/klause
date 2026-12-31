@@ -23,7 +23,6 @@ import com.eignex.klause.solver.search.PreparingSearchComponent
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,7 +82,7 @@ class CoreGuidedSearchBudgetTest {
         val params = BacktrackParams(randomSeed = 0L, nativeSat = false, componentFactory = {
             listOf(object : SearchComponent {
                 override fun check(context: SearchContext): ComponentCheck {
-                    marked = context.executionControls.cancellation.workScheduled()
+                    marked = context.executionControls.cancellation.workScheduled
                     clock += 2.seconds
                     return ComponentCheck.Feasible
                 }

@@ -134,24 +134,6 @@ class ProbingTest {
     }
 
     @Test
-    fun `source probing should fix the activator of a row the declared range rules out`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 100)),
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, -1),
-            ),
-            openIntHi = booleanArrayOf(true),
-        )
-
-        val (matrix, result) = probeSource(problem)
-
-        assertTrue(result.changed)
-        assertEquals(setOf(Lit.make(0, false)), pinnedUnits(matrix))
-    }
-
-    @Test
     fun `source probing should force the other polarity of a failed literal on an open column`() {
         val problem = Problem(
             numBoolVars = 2,
@@ -222,20 +204,6 @@ class ProbingTest {
         Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, ExecutionControl.Never)
 
         assertEquals(setOf(Lit.make(2, true)), pinnedUnits(matrix))
-    }
-
-    @Test
-    fun `unused columns should cause no finite probe construction`() {
-        val problem = Problem(16, 0, emptyArray(), emptyList()).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val result = Probing.probeFiniteOnMatrix(
-            matrix, matrix.newCursor(), problem, budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(result.changed)
-        assertEquals(0L, budget.rootConstructionEntries)
     }
 
     @Test

@@ -16,7 +16,7 @@ internal abstract class BufferedBestOutput(
     protected var best: String? = null
     private var emittedWitness: String? = null
 
-    protected abstract val commentPrefix: String
+    protected open val commentPrefix: String get() = "c"
 
     protected open val streamObjective: Boolean = false
 
@@ -35,13 +35,9 @@ internal abstract class BufferedBestOutput(
 
     protected abstract fun statusLine(verdict: Verdict): String
 
-    protected abstract fun keepStat(key: String): Boolean
-
-    protected open fun onSolutionObjective(objective: Long?) = Unit
+    protected open fun keepStat(key: String): Boolean = true
 
     protected open fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> = lpStatPairs(stats)
-
-    protected open fun acceptsSourceWitness(): Boolean = true
 
     protected var context: VerdictContext = VerdictContext()
         private set
@@ -55,31 +51,26 @@ internal abstract class BufferedBestOutput(
     }
 
     final override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
-        if (!acceptsSourceWitness()) return
-        best = rendered
-        onSolutionObjective(objective)
-        val hasObjective = objective != null || continuousObjective != null
-        if (!hasObjective && streamEnumeratedWitness) {
-            emitWitness(rendered)
+        if (objective == null && continuousObjective == null) {
+            best = rendered
+            if (streamEnumeratedWitness) emitWitness(rendered)
             return
         }
-        if (!streamObjective) return
-        // A continuous contribution has no exact integer form, so it supersedes the discrete value.
-        if (continuousObjective != null) {
-            println("$objectivePrefix${formatContinuousObjective(continuousObjective)}")
-        } else if (objective != null) {
-            println("$objectivePrefix${formatObjective(objective)}")
+        // A continuous contribution is the whole value.
+        finiteIncumbent(rendered) {
+            if (continuousObjective != null) formatContinuousObjective(continuousObjective)
+            else formatObjective(requireNotNull(objective))
         }
-        if (streamFiniteWitness && hasObjective) emitWitness(rendered)
     }
 
-    final override fun onExactSolution(rendered: String, objective: BigFraction) {
-        if (!acceptsSourceWitness()) return
+    final override fun onExactSolution(rendered: String, objective: BigFraction) =
+        finiteIncumbent(rendered) { formatExactObjective(objective) }
+
+    private inline fun finiteIncumbent(rendered: String, objective: () -> String) {
         best = rendered
-        if (streamObjective) {
-            println("$objectivePrefix${formatExactObjective(objective)}")
-            if (streamFiniteWitness) emitWitness(rendered)
-        }
+        if (!streamObjective) return
+        println("$objectivePrefix${objective()}")
+        if (streamFiniteWitness) emitWitness(rendered)
     }
 
     // Lines printed before each arithmetic witness, in order.
@@ -123,11 +114,10 @@ internal abstract class BufferedBestOutput(
 
 internal abstract class BufferedArithmeticOutput(
     streamEnumeratedWitness: Boolean = false,
-) : BufferedBestOutput(streamEnumeratedWitness), ArithmeticOutput {
+) : BufferedBestOutput(streamEnumeratedWitness) {
     protected open fun formatArithmeticObjective(objective: SourceValue): String = arithmeticObjectiveText(objective)
 
     final override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-        if (!acceptsSourceWitness()) return false
         val value = formatArithmeticObjective(objective)
         best = rendered
         if (streamObjective) println("$objectivePrefix$value")

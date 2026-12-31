@@ -9,8 +9,6 @@ import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.TranscendentalFunction
-import com.eignex.klause.ir.children
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
@@ -28,6 +26,7 @@ import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.constantRationalPower
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.graph.foldGraph
 import com.eignex.util.graph.foldTree
@@ -482,7 +481,7 @@ internal class NlExpressions(
 
     private fun exponential(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         if (!exact) return numericalUnary(NlUnaryOperation.Exponential, operand)
-        return NlExpressionValue.Number(function(TranscendentalFunction.EXP, operand.expression), operand.domain)
+        return NlExpressionValue.Number(function(ExactRealFunction.EXP, operand.expression), operand.domain)
     }
 
     private fun twoArgumentArctangent(frame: Frame): NlExpressionValue.Number {
@@ -522,7 +521,7 @@ internal class NlExpressions(
         // The quotient is defined on a vertical axis too, where only the axis value is selected.
         val divisor = lowering.conditional(xZero, ONE, x.expression)
         val quotient = divide(y.expression, divisor, domain)
-        val principal = function(TranscendentalFunction.ATAN, quotient.expression)
+        val principal = function(ExactRealFunction.ATAN, quotient.expression)
         val angle = if (xNegative == FALSE) principal else sum(listOf(principal, signedAxisZero()))
         val result = if (xZero == FALSE) angle else lowering.conditional(xZero, verticalAxis(), angle)
         return NlExpressionValue.Number(result, quotient.domain, negativeZero)
@@ -530,8 +529,8 @@ internal class NlExpressions(
 
     private fun tangent(operand: LocatedValue): NlExpressionValue.Number {
         val argument = operand.number()
-        return divide(function(TranscendentalFunction.SIN, argument),
-            function(TranscendentalFunction.COS, argument), operand.domain)
+        return divide(function(ExactRealFunction.SIN, argument),
+            function(ExactRealFunction.COS, argument), operand.domain)
     }
 
     private fun circular(frame: Frame): NlExpressionValue.Number {
@@ -539,9 +538,9 @@ internal class NlExpressions(
         if (exact) {
             val operation = when (frame.opcode) {
                 38 -> return tangent(frame.values.single())
-                41 -> TranscendentalFunction.SIN
-                46 -> TranscendentalFunction.COS
-                49 -> TranscendentalFunction.ATAN
+                41 -> ExactRealFunction.SIN
+                46 -> ExactRealFunction.COS
+                49 -> ExactRealFunction.ATAN
                 else -> return inverseCircular(frame)
             }
             return NlExpressionValue.Number(function(operation, operand.expression), operand.domain)
@@ -575,7 +574,7 @@ internal class NlExpressions(
         if (!exact) return numericalElementary(SourceElementaryFunction.TANH, operand)
         val two = constant(BigFraction.ofLong(2L))
         val doubled = product(listOf(two, operand.expression))
-        val exponential = function(TranscendentalFunction.EXP, doubled)
+        val exponential = function(ExactRealFunction.EXP, doubled)
         return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
     }
 
@@ -585,7 +584,7 @@ internal class NlExpressions(
         val valid = and(listOf(relation(argument, PolynomialRelation.GE, negate(ONE)),
             relation(argument, PolynomialRelation.LE, ONE)))
         val safe = lowering.conditional(valid, argument, ZERO)
-        val operation = if (frame.opcode == 51) TranscendentalFunction.ASIN else TranscendentalFunction.ACOS
+        val operation = if (frame.opcode == 51) ExactRealFunction.ASIN else ExactRealFunction.ACOS
         return NlExpressionValue.Number(function(operation, safe), and(listOf(operand.domain, valid)))
     }
 
@@ -667,7 +666,7 @@ internal class NlExpressions(
     private fun logistic(frame: Frame): NlExpressionValue.Number {
         val operand = frame.values.single().numberValue()
         if (!exact) return numericalElementary(SourceElementaryFunction.LOGISTIC, operand)
-        return NlExpressionValue.Number(function(TranscendentalFunction.LOGISTIC, operand.expression), operand.domain)
+        return NlExpressionValue.Number(function(ExactRealFunction.LOGISTIC, operand.expression), operand.domain)
     }
 
     private fun logarithm(operand: NlExpressionValue.Number, baseTen: Boolean = false): NlExpressionValue.Number {
@@ -684,7 +683,7 @@ internal class NlExpressions(
             ?: relation(argument, PolynomialRelation.GT, ZERO)
         // A dormant graph node must leave all constraints on its operands to their active consumers.
         val safeArgument = lowering.conditional(positive, argument, ONE)
-        val log = function(TranscendentalFunction.LOG, safeArgument)
+        val log = function(ExactRealFunction.LOG, safeArgument)
         return NlExpressionValue.Number(log, and(listOf(operand.domain, positive)))
     }
 
@@ -749,7 +748,7 @@ internal class NlExpressions(
         relation(left, if (maximum) PolynomialRelation.GE else PolynomialRelation.LE, right), left, right,
     )
 
-    private fun function(op: TranscendentalFunction, value: PolynomialExpression): PolynomialExpression {
+    private fun function(op: ExactRealFunction, value: PolynomialExpression): PolynomialExpression {
         hasNativeFunctions = true
         return functions.function(op, value)
     }

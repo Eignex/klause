@@ -4,8 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
-@InternalKlauseApi
-fun sameSourceClaimKind(first: SourceClaim, second: SourceClaim): Boolean = when (first) {
+internal fun sameSourceClaimKind(first: SourceClaim, second: SourceClaim): Boolean = when (first) {
     is SourceClaim.Witness -> second is SourceClaim.Witness
     is SourceClaim.Bound -> second is SourceClaim.Bound
     is SourceClaim.Optimal -> second is SourceClaim.Optimal

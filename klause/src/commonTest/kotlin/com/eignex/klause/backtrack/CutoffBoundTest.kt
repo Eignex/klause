@@ -60,13 +60,6 @@ class CutoffBoundTest {
     }
 
     @Test
-    fun `an incumbent nothing can beat should yield no bound at all`() {
-        val bounds = objectiveCutoffBounds(problem(), objective, incumbent = 0L)
-
-        assertTrue(bounds.isEmpty())
-    }
-
-    @Test
     fun `a term against the invented box should not wrap the objective floor`() {
         // The gap to the incumbent exceeds a Long; only 128-bit accumulation reads a bound off it.
         val boxed = Problem(

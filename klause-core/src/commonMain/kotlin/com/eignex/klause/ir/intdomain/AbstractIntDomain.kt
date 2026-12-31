@@ -19,15 +19,8 @@ fun interface RunPredicate {
 @InternalKlauseApi
 abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain {
 
-    abstract fun withStorage(settings: DomainStorageSettings): IntDomain
-
-    @InternalKlauseApi
-    abstract fun includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain
-
-    @InternalKlauseApi
     abstract fun forEachRunWhile(action: RunPredicate): Boolean
 
-    @InternalKlauseApi
     fun forEachRun(action: RunConsumer) {
         forEachRunWhile { lo, hi ->
             action.accept(lo, hi)

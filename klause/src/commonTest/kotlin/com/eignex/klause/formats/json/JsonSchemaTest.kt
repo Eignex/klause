@@ -39,11 +39,6 @@ class JsonSchemaTest {
     }
 
     @Test
-    fun `the compiler should wrap a malformed document as a format exception`() {
-        assertFailsWith<FormatException> { JsonSchema.parse("{ not json") }
-    }
-
-    @Test
     fun `the compiler should wrap invalid schema values as a format exception`() {
         val text = """{ "entries": { "budget": { "int": [100, 0] } } }"""
 

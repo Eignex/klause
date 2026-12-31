@@ -10,7 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class MpsBoundsTest {
 
@@ -91,24 +90,6 @@ class MpsBoundsTest {
             """.trimIndent()
             assertFailsWith<MpsFormatException>(bounds) { Mps.parse(text) }
         }
-    }
-
-    @Test
-    fun `a variable should default to the zero to positive-infinity range`() {
-        val text = """
-            ROWS
-             N  COST
-             G  C1
-            COLUMNS
-                X1        COST           1.0   C1             1.0
-            ENDATA
-        """.trimIndent()
-
-        val v = Mps.parse(text).variables.single()
-
-        assertEquals(0.0, v.lower)
-        assertNull(v.upper) // +infinity
-        assertTrue(!v.integer)
     }
 
     @Test

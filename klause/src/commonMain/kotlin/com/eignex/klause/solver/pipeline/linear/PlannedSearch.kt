@@ -30,7 +30,6 @@ import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.countingAdmitted
 
 internal val PlannedSearch.cp: CpSearchComponent? get() = components.filterIsInstance<CpSearchComponent>().firstOrNull()
 internal val PlannedSearch.theory: SearchComponent? get() = completions.singleOrNull()

@@ -3,11 +3,9 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 

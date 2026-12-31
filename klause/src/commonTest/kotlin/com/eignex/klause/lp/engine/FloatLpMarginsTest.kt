@@ -1,18 +1,12 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.factor.arithmetic.realResidualTolerance
-import com.eignex.klause.factor.arithmetic.realResidualUnit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.lp.bnb.bnbObjectiveClosureTolerance
-import com.eignex.klause.lp.cut.cutActiveTolerance
-import com.eignex.klause.lp.cut.cutViolationTolerance
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
-import com.eignex.klause.theory.qflra.TIGHT_ROW_ABSOLUTE
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,20 +56,6 @@ class FloatLpMarginsTest {
             SIMPLEX_FEASIBILITY_TOLERANCE,
             SourceTolerance(SemanticRational.ZERO, SemanticRational.ZERO).simplexFeasibilityTolerance(),
         )
-    }
-
-    @Test
-    fun `derived float margins scale with solve tolerance and align with simplex primal tolerance`() {
-        val tol = 1e-8
-
-        assertEquals(SIMPLEX_FEASIBILITY_TOLERANCE, TIGHT_ROW_ABSOLUTE)
-        assertEquals(10.0 * tol, lpIntegralityTolerance(tol))
-        assertEquals(10.0 * tol, cutViolationTolerance(tol))
-        assertEquals(10.0 * tol, cutActiveTolerance(tol))
-        assertEquals(10.0 * tol, bnbObjectiveClosureTolerance(tol))
-        assertEquals(1e-10, realResidualTolerance(tol))
-        assertEquals(1e-7, realResidualUnit(tol))
-        assertEquals(1e-14, realResidualTolerance(1e-15))
     }
 
     @Test

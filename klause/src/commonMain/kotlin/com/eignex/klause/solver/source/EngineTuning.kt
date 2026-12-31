@@ -18,11 +18,8 @@ import com.eignex.klause.presolve.PresolveTuning
 // Parses once at plan construction via `.copy(...)` and stays hidden from the public `ExecutionOption` surface.
 internal class TuningField<T>(
     val key: String,
-    private val readEdit: (engine: String, rawValue: String) -> (T) -> T,
-) {
-    // The edit `rawValue` asks for; a value the key does not accept is rejected here.
-    fun edit(engine: String, rawValue: String): (T) -> T = readEdit(engine, rawValue)
-}
+    val edit: (engine: String, rawValue: String) -> (T) -> T,
+)
 
 // Sets one field to a parsed value. Edits of the same field to the same value are equal, so a tuning struct that
 // carries edits still compares by content.
@@ -59,240 +56,189 @@ private fun <T, P> List<TuningField<P>>.within(read: (T) -> P, write: (T, P) -> 
         }
     }
 
-internal fun <T> intTuningField(
-    key: String,
-    min: Int = Int.MIN_VALUE,
-    max: Int = Int.MAX_VALUE,
-    update: (T, Int) -> T,
-): TuningField<T> = integerTuningField(key, min, max, { it.toIntOrNull() }, update)
+private typealias ValueParser<V> = (String, String) -> V
 
-internal fun <T> longTuningField(
-    key: String,
-    min: Long = Long.MIN_VALUE,
-    max: Long = Long.MAX_VALUE,
-    update: (T, Long) -> T,
-): TuningField<T> = integerTuningField(key, min, max, { it.toLongOrNull() }, update)
+private fun <T, V> field(key: String, parse: ValueParser<V>, update: T.(V) -> T): TuningField<T> =
+    TuningField(key) { engine, raw -> TuningEdit(parse("$engine.$key", raw), update) }
 
-private fun <T, N : Comparable<N>> integerTuningField(
-    key: String,
-    min: N,
-    max: N,
-    parse: (String) -> N?,
-    update: (T, N) -> T,
-): TuningField<T> = TuningField(key) { engine, raw ->
-    val parsed = parse(raw)
-        ?: pipelineConfigError("tuning `$engine.$key` expects an integer, got `$raw`")
-    if (parsed < min || parsed > max) {
-        pipelineConfigError("tuning `$engine.$key` expects an integer in [$min, $max], got `$parsed`")
+private fun <N : Comparable<N>> integer(range: ClosedRange<N>, parse: (String) -> N?): ValueParser<N> = { key, raw ->
+    val value = parse(raw) ?: pipelineConfigError("tuning `$key` expects an integer, got `$raw`")
+    if (value !in range) {
+        pipelineConfigError(
+            "tuning `$key` expects an integer in [${range.start}, ${range.endInclusive}], got `$value`",
+        )
     }
-    TuningEdit(parsed, update)
+    value
 }
 
-internal fun <T> doubleTuningField(
-    key: String,
-    min: Double = Double.NEGATIVE_INFINITY,
+private fun intIn(range: IntRange) = integer(range, String::toIntOrNull)
+private fun longIn(range: LongRange) = integer(range, String::toLongOrNull)
+private val nonNegativeInt = intIn(0..Int.MAX_VALUE)
+private val positiveInt = intIn(1..Int.MAX_VALUE)
+private val nonNegativeLong = longIn(0L..Long.MAX_VALUE)
+private val positiveLong = longIn(1L..Long.MAX_VALUE)
+
+private fun finiteDouble(
+    min: Double = 0.0,
     max: Double = Double.POSITIVE_INFINITY,
     minInclusive: Boolean = true,
     maxInclusive: Boolean = true,
-    update: (T, Double) -> T,
-): TuningField<T> = TuningField(key) { engine, raw ->
+): ValueParser<Double> = { key, raw ->
     val parsed = raw.toDoubleOrNull()?.takeIf(Double::isFinite)
-        ?: pipelineConfigError("tuning `$engine.$key` expects a finite number, got `$raw`")
-    val normalized = if (parsed == 0.0) 0.0 else parsed
-    val lowOk = if (minInclusive) normalized >= min else normalized > min
-    val highOk = if (maxInclusive) normalized <= max else normalized < max
+        ?: pipelineConfigError("tuning `$key` expects a finite number, got `$raw`")
+    val value = if (parsed == 0.0) 0.0 else parsed
+    val lowOk = if (minInclusive) value >= min else value > min
+    val highOk = if (maxInclusive) value <= max else value < max
     if (!lowOk || !highOk) {
         val lo = if (minInclusive) "[" else "("
         val hi = if (maxInclusive) "]" else ")"
-        pipelineConfigError("tuning `$engine.$key` expects a finite number in $lo$min, $max$hi, got `$raw`")
+        pipelineConfigError("tuning `$key` expects a finite number in $lo$min, $max$hi, got `$raw`")
     }
-    TuningEdit(normalized, update)
+    value
 }
 
-internal fun <T> booleanTuningField(
-    key: String,
-    update: (T, Boolean) -> T,
-): TuningField<T> = TuningField(key) { engine, raw ->
-    val parsed = when (raw) {
-        "true" -> true
-        "false" -> false
-        else -> pipelineConfigError("tuning `$engine.$key` expects true|false, got `$raw`")
-    }
-    TuningEdit(parsed, update)
+private val nonNegativeDouble = finiteDouble()
+private val positiveDouble = finiteDouble(minInclusive = false)
+private val fraction = finiteDouble(max = 1.0)
+private val positiveFraction = finiteDouble(max = 1.0, minInclusive = false)
+private val booleanValue: ValueParser<Boolean> = { key, raw ->
+    raw.toBooleanStrictOrNull() ?: pipelineConfigError("tuning `$key` expects true|false, got `$raw`")
 }
 
 internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
     engine = "bnb",
     fields = listOf(
-        intTuningField("aggressive-root-cut-rounds", min = 0) { t, v -> t.copy(aggressiveRootCutRounds = v) },
-        doubleTuningField("root-cut-slice-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(rootCutSliceFraction = v)
-        },
-        intTuningField("rounding-heuristic-full-depth", min = 0) { t, v -> t.copy(roundingHeuristicFullDepth = v) },
-        longTuningField("rounding-heuristic-cadence", min = 1L) { t, v -> t.copy(roundingHeuristicCadence = v) },
-        intTuningField("node-lp-compact-retired-rows", min = 1) { t, v -> t.copy(nodeLpCompactRetiredRows = v) },
-        intTuningField("probe-side-node-iteration-factor", min = 1) { t, v ->
-            t.copy(probeSideNodeIterationFactor = v)
-        },
-        intTuningField("probe-min-iterations-per-side", min = 1) { t, v ->
-            t.copy(probeMinIterationsPerSide = v)
-        },
-        intTuningField("probe-node-budget-divisor", min = 1) { t, v ->
-            t.copy(probeNodeBudgetDivisor = v)
-        },
-        intTuningField("spatial-node-lp-pivot-factor", min = 0) { t, v -> t.copy(spatialNodeLpPivotFactor = v) },
-        intTuningField("spatial-node-lp-pivot-base", min = 0) { t, v -> t.copy(spatialNodeLpPivotBase = v) },
-        intTuningField("spatial-node-lp-max-restarts", min = 0) { t, v -> t.copy(spatialNodeLpMaxRestarts = v) },
-        intTuningField("spatial-max-lp-bits", min = 1) { t, v -> t.copy(spatialMaxLpBits = v) },
-        intTuningField("spatial-exact-rounding-bits", min = 1, max = 62) { t, v ->
-            t.copy(spatialExactRoundingBits = v)
-        },
-        intTuningField("spatial-max-propagation-steps", min = 1) { t, v -> t.copy(spatialMaxPropagationSteps = v) },
-        intTuningField("spatial-max-exact-propagation-steps", min = 1) { t, v ->
-            t.copy(spatialMaxExactPropagationSteps = v)
-        },
-        doubleTuningField("spatial-min-improvement", min = 0.0) { t, v -> t.copy(spatialMinImprovement = v) },
-        intTuningField("polish-max-rounds", min = 0) { t, v -> t.copy(polishMaxRounds = v) },
-        intTuningField("polish-max-iterations", min = 0) { t, v -> t.copy(polishMaxIterations = v) },
-        doubleTuningField("polish-required-decrease", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(polishRequiredDecrease = v)
-        },
-        longTuningField("max-guard-coefficient", min = 1L) { t, v -> t.copy(maxGuardCoefficient = v) },
-        intTuningField("frontier-refutation-max-entries", min = 1) { t, v ->
-            t.copy(frontierRefutationMaxEntries = v)
-        },
-        longTuningField("frontier-refutation-work-divisor", min = 1L) { t, v ->
-            t.copy(frontierRefutationWorkDivisor = v)
-        },
-        intTuningField("compact-refutation-max-depth", min = 1) { t, v -> t.copy(compactRefutationMaxDepth = v) },
-        intTuningField("compact-refutation-max-visited", min = 1) { t, v -> t.copy(compactRefutationMaxVisited = v) },
+        field("rounding-heuristic-full-depth", nonNegativeInt) { copy(roundingHeuristicFullDepth = it) },
+        field("rounding-heuristic-cadence", positiveLong) { copy(roundingHeuristicCadence = it) },
+        field("node-lp-compact-retired-rows", positiveInt) { copy(nodeLpCompactRetiredRows = it) },
+        field("probe-side-node-iteration-factor", positiveInt) { copy(probeSideNodeIterationFactor = it) },
+        field("probe-min-iterations-per-side", positiveInt) { copy(probeMinIterationsPerSide = it) },
+        field("probe-node-budget-divisor", positiveInt) { copy(probeNodeBudgetDivisor = it) },
+        field("spatial-node-lp-pivot-factor", nonNegativeInt) { copy(spatialNodeLpPivotFactor = it) },
+        field("spatial-node-lp-pivot-base", nonNegativeInt) { copy(spatialNodeLpPivotBase = it) },
+        field("spatial-node-lp-max-restarts", nonNegativeInt) { copy(spatialNodeLpMaxRestarts = it) },
+        field("spatial-max-lp-bits", positiveInt) { copy(spatialMaxLpBits = it) },
+        field("spatial-exact-rounding-bits", intIn(1..62)) { copy(spatialExactRoundingBits = it) },
+        field("spatial-max-propagation-steps", positiveInt) { copy(spatialMaxPropagationSteps = it) },
+        field("spatial-max-exact-propagation-steps", positiveInt) { copy(spatialMaxExactPropagationSteps = it) },
+        field("spatial-min-improvement", nonNegativeDouble) { copy(spatialMinImprovement = it) },
+        field("polish-max-rounds", nonNegativeInt) { copy(polishMaxRounds = it) },
+        field("polish-max-iterations", nonNegativeInt) { copy(polishMaxIterations = it) },
+        field("polish-required-decrease", positiveFraction) { copy(polishRequiredDecrease = it) },
+        field("max-guard-coefficient", positiveLong) { copy(maxGuardCoefficient = it) },
+        field("frontier-refutation-max-entries", positiveInt) { copy(frontierRefutationMaxEntries = it) },
+        field("frontier-refutation-work-divisor", positiveLong) { copy(frontierRefutationWorkDivisor = it) },
+        field("compact-refutation-max-depth", positiveInt) { copy(compactRefutationMaxDepth = it) },
+        field("compact-refutation-max-visited", positiveInt) { copy(compactRefutationMaxVisited = it) },
     ),
 )
 
 internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema(
     engine = "presolve",
     fields = listOf(
-        intTuningField("max-presolve-rounds", min = 0) { t, v -> t.copy(maxPresolveRounds = v) },
-        doubleTuningField("abort-fraction", min = 0.0, max = 1.0) { t, v -> t.copy(abortFraction = v) },
-        doubleTuningField("rerun-change-fraction", min = 0.0, max = 1.0) { t, v ->
-            t.copy(rerunChangeFraction = v)
-        },
-        intTuningField("max-pass-slice-divisor", min = 1) { t, v -> t.copy(maxPassSliceDivisor = v) },
-        intTuningField("max-non-shrinking-rounds", min = 1) { t, v -> t.copy(maxNonShrinkingRounds = v) },
-        intTuningField("fast-pass-cooldown-divisor", min = 1) { t, v -> t.copy(fastPassCooldownDivisor = v) },
-        intTuningField("max-presolve-harvest-rounds", min = 0) { t, v -> t.copy(maxPresolveHarvestRounds = v) },
-        longTuningField("pre-probing-lp-budget-divisor", min = 1L) { t, v -> t.copy(preProbingLpBudgetDivisor = v) },
-        intTuningField("max-fruitless-pre-bake-columns", min = 1) { t, v -> t.copy(maxFruitlessPreBakeColumns = v) },
-        intTuningField("underdetermined-ratio", min = 1) { t, v -> t.copy(underdeterminedRatio = v) },
-        intTuningField("occurrence-eager-remove-limit", min = 0) { t, v -> t.copy(occurrenceEagerRemoveLimit = v) },
-        longTuningField("domain-carve-span-cap", min = 0L) { t, v -> t.copy(domainCarveSpanCap = v) },
-        intTuningField("probe-per-var", min = 0) { t, v -> t.copy(probeBudgetPerVar = v) },
-        intTuningField("probe-total", min = 0) { t, v -> t.copy(probeTotalBudget = v) },
-        intTuningField("integer-probe-initial-credit", min = 0) { t, v -> t.copy(integerProbeInitialCredit = v) },
-        intTuningField("integer-probe-credit-per-refutation", min = 0) { t, v ->
-            t.copy(integerProbeCreditPerRefutation = v)
-        },
-        longTuningField("integer-probe-budget-divisor", min = 1L) { t, v -> t.copy(integerProbeBudgetDivisor = v) },
-        longTuningField("probe-source-visits-per-row", min = 1L) { t, v -> t.copy(probeSourceVisitsPerRow = v) },
-        intTuningField("affine-wide-fill-in", min = 0) { t, v -> t.copy(affineWideFillIn = v) },
-        intTuningField("fold-absorb-cap", min = 0) { t, v -> t.copy(foldAbsorbCap = v) },
-        longTuningField("sub-sum-max-scale", min = 1L) { t, v -> t.copy(subSumMaxScale = v) },
-        intTuningField("max-expanded-bins", min = 0) { t, v -> t.copy(maxExpandedBins = v) },
-        longTuningField("compact-expansion-table-cap", min = 0L) { t, v -> t.copy(compactExpansionTableCap = v) },
+        field("max-presolve-rounds", nonNegativeInt) { copy(maxPresolveRounds = it) },
+        field("abort-fraction", fraction) { copy(abortFraction = it) },
+        field("rerun-change-fraction", fraction) { copy(rerunChangeFraction = it) },
+        field("max-pass-slice-divisor", positiveInt) { copy(maxPassSliceDivisor = it) },
+        field("max-non-shrinking-rounds", positiveInt) { copy(maxNonShrinkingRounds = it) },
+        field("fast-pass-cooldown-divisor", positiveInt) { copy(fastPassCooldownDivisor = it) },
+        field("max-presolve-harvest-rounds", nonNegativeInt) { copy(maxPresolveHarvestRounds = it) },
+        field("pre-probing-lp-budget-divisor", positiveLong) { copy(preProbingLpBudgetDivisor = it) },
+        field("max-fruitless-pre-bake-columns", positiveInt) { copy(maxFruitlessPreBakeColumns = it) },
+        field("underdetermined-ratio", positiveInt) { copy(underdeterminedRatio = it) },
+        field("occurrence-eager-remove-limit", nonNegativeInt) { copy(occurrenceEagerRemoveLimit = it) },
+        field("domain-carve-span-cap", nonNegativeLong) { copy(domainCarveSpanCap = it) },
+        field("probe-per-var", nonNegativeInt) { copy(probeBudgetPerVar = it) },
+        field("probe-total", nonNegativeInt) { copy(probeTotalBudget = it) },
+        field("integer-probe-initial-credit", nonNegativeInt) { copy(integerProbeInitialCredit = it) },
+        field("integer-probe-credit-per-refutation", nonNegativeInt) { copy(integerProbeCreditPerRefutation = it) },
+        field("integer-probe-budget-divisor", positiveLong) { copy(integerProbeBudgetDivisor = it) },
+        field("probe-source-visits-per-row", positiveLong) { copy(probeSourceVisitsPerRow = it) },
+        field("affine-wide-fill-in", nonNegativeInt) { copy(affineWideFillIn = it) },
+        field("fold-absorb-cap", nonNegativeInt) { copy(foldAbsorbCap = it) },
+        field("sub-sum-max-scale", positiveLong) { copy(subSumMaxScale = it) },
+        field("max-expanded-bins", nonNegativeInt) { copy(maxExpandedBins = it) },
+        field("compact-expansion-table-cap", nonNegativeLong) { copy(compactExpansionTableCap = it) },
     ),
 )
 
 internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = TuningSchema(
     engine = "localsearch",
     fields = listOf(
-        doubleTuningField("implied-factor-initial-weight", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(impliedFactorInitialWeight = v)
-        },
-        longTuningField("schedule-window", min = 1L) { t, v -> t.copy(scheduleWindow = v) },
-        intTuningField("wide-domain-draws", min = 1) { t, v -> t.copy(wideDomainDraws = v) },
-        intTuningField("anchored-draw-bits", min = 0, max = 61) { t, v -> t.copy(anchoredDrawBits = v) },
-        intTuningField("scored-objective-max-batch", min = 1) { t, v -> t.copy(scoredObjectiveMaxBatch = v) },
-        intTuningField("repair-max-depth", min = 0) { t, v -> t.copy(repairMaxDepth = v) },
-        intTuningField("repair-max-alternatives", min = 1) { t, v -> t.copy(repairMaxAlternatives = v) },
-        longTuningField("repair-max-choice-values", min = 1L) { t, v -> t.copy(repairMaxChoiceValues = v) },
-        intTuningField("real-refresh-interval", min = 1) { t, v -> t.copy(realRefreshInterval = v) },
-        intTuningField("real-equation-newton-rounds", min = 0) { t, v -> t.copy(realEquationNewtonRounds = v) },
-        doubleTuningField("real-move-open-reach", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(realMoveOpenReach = v)
-        },
-        doubleTuningField("real-move-step-ratio", min = 1.0, minInclusive = false) { t, v ->
-            t.copy(realMoveStepRatio = v)
-        },
-        intTuningField("argmin-max-satisfied-breakpoints", min = 0) { t, v ->
-            t.copy(argminMaxSatisfiedBreakpoints = v)
-        },
-        intTuningField("argmin-fallback-random-tries", min = 0) { t, v -> t.copy(argminFallbackRandomTries = v) },
-        intTuningField("greedy-init-max-tries", min = 1) { t, v -> t.copy(greedyInitMaxTries = v) },
-        intTuningField("objective-seed-max-step", min = 1) { t, v -> t.copy(objectiveSeedMaxStep = v) },
-        intTuningField("stall-swap-attempts-per-swap", min = 1) { t, v -> t.copy(stallSwapAttemptsPerSwap = v) },
-        intTuningField("partition-relocation-proposals", min = 0) { t, v -> t.copy(partitionRelocationProposals = v) },
-        intTuningField("partition-relocation-attempts", min = 0) { t, v -> t.copy(partitionRelocationAttempts = v) },
+        field("implied-factor-initial-weight", positiveDouble) { copy(impliedFactorInitialWeight = it) },
+        field("schedule-window", positiveLong) { copy(scheduleWindow = it) },
+        field("wide-domain-draws", positiveInt) { copy(wideDomainDraws = it) },
+        field("anchored-draw-bits", intIn(0..61)) { copy(anchoredDrawBits = it) },
+        field("scored-objective-max-batch", positiveInt) { copy(scoredObjectiveMaxBatch = it) },
+        field("repair-max-depth", nonNegativeInt) { copy(repairMaxDepth = it) },
+        field("repair-max-alternatives", positiveInt) { copy(repairMaxAlternatives = it) },
+        field("repair-max-choice-values", positiveLong) { copy(repairMaxChoiceValues = it) },
+        field("real-refresh-interval", positiveInt) { copy(realRefreshInterval = it) },
+        field("real-equation-newton-rounds", nonNegativeInt) { copy(realEquationNewtonRounds = it) },
+        field("real-move-open-reach", positiveDouble) { copy(realMoveOpenReach = it) },
+        field("real-move-step-ratio", finiteDouble(min = 1.0, minInclusive = false)) { copy(realMoveStepRatio = it) },
+        field("argmin-max-satisfied-breakpoints", nonNegativeInt) { copy(argminMaxSatisfiedBreakpoints = it) },
+        field("argmin-fallback-random-tries", nonNegativeInt) { copy(argminFallbackRandomTries = it) },
+        field("greedy-init-max-tries", positiveInt) { copy(greedyInitMaxTries = it) },
+        field("objective-seed-max-step", positiveInt) { copy(objectiveSeedMaxStep = it) },
+        field("stall-swap-attempts-per-swap", positiveInt) { copy(stallSwapAttemptsPerSwap = it) },
+        field("partition-relocation-proposals", nonNegativeInt) { copy(partitionRelocationProposals = it) },
+        field("partition-relocation-attempts", nonNegativeInt) { copy(partitionRelocationAttempts = it) },
     ),
 )
 
 internal val BACKTRACK_PARAM_FIELDS = listOf<TuningField<BacktrackParams>>(
-    longTuningField("learned-memory-work", min = 0L) { t, v -> t.copy(learnedMemoryWork = v) },
-    longTuningField("learned-memory-scratch-bytes", min = 0L) { t, v -> t.copy(learnedMemoryScratchBytes = v) },
-    intTuningField("vivify-batch", min = 1) { t, v -> t.copy(vivifyBatch = v) },
-    intTuningField("subsume-batch", min = 1) { t, v -> t.copy(subsumeBatch = v) },
-    intTuningField("inprocessing-cadence", min = 1) { t, v -> t.copy(inprocessingCadence = v) },
-    intTuningField("root-simplify-batch", min = 1) { t, v -> t.copy(rootSimplifyBatch = v) },
-    intTuningField("root-probe-batch", min = 0) { t, v -> t.copy(rootProbeBatch = v) },
-    booleanTuningField("root-probe-implications") { t, v -> t.copy(rootProbeImplications = v) },
-    booleanTuningField("root-probe-binary-gate") { t, v -> t.copy(rootProbeBinaryGate = v) },
-    booleanTuningField("root-probe-general-gate") { t, v -> t.copy(rootProbeGeneralGate = v) },
-    longTuningField("root-probe-work", min = 1L) { t, v -> t.copy(rootProbeWork = v) },
-    longTuningField("inprocessing-work", min = 0L) { t, v -> t.copy(inprocessingWork = v) },
-    longTuningField("inprocessing-root-work", min = 0L) { t, v -> t.copy(inprocessingRootWork = v) },
-    longTuningField("inprocessing-probe-work", min = 0L) { t, v -> t.copy(inprocessingProbeWork = v) },
-    longTuningField("inprocessing-probe-interval", min = 0L) { t, v -> t.copy(inprocessingProbeInterval = v) },
-    longTuningField("inprocessing-subsume-work", min = 0L) { t, v -> t.copy(inprocessingSubsumeWork = v) },
-    longTuningField("inprocessing-vivify-work", min = 0L) { t, v -> t.copy(inprocessingVivifyWork = v) },
-    longTuningField("inprocessing-interval", min = 0L) { t, v -> t.copy(inprocessingInterval = v) },
-    intTuningField("inprocessing-growth", min = 0) { t, v -> t.copy(inprocessingGrowth = v) },
-    longTuningField("inprocessing-cooldown", min = 0L) { t, v -> t.copy(inprocessingCooldown = v) },
-    longTuningField("inprocessing-warmup-work", min = 0L) { t, v -> t.copy(inprocessingWarmupWork = v) },
-    longTuningField("arithmetic-learning-work", min = 0L) { t, v -> t.copy(arithmeticLearningWork = v) },
-    longTuningField("arithmetic-learning-allocation-bytes", min = 0L) { t, v ->
-        t.copy(arithmeticLearningAllocationBytes = v)
-    },
+    field("learned-memory-work", nonNegativeLong) { copy(learnedMemoryWork = it) },
+    field("learned-memory-scratch-bytes", nonNegativeLong) { copy(learnedMemoryScratchBytes = it) },
+    field("vivify-batch", positiveInt) { copy(vivifyBatch = it) },
+    field("subsume-batch", positiveInt) { copy(subsumeBatch = it) },
+    field("inprocessing-cadence", positiveInt) { copy(inprocessingCadence = it) },
+    field("root-simplify-batch", positiveInt) { copy(rootSimplifyBatch = it) },
+    field("root-probe-batch", nonNegativeInt) { copy(rootProbeBatch = it) },
+    field("root-probe-implications", booleanValue) { copy(rootProbeImplications = it) },
+    field("root-probe-binary-gate", booleanValue) { copy(rootProbeBinaryGate = it) },
+    field("root-probe-general-gate", booleanValue) { copy(rootProbeGeneralGate = it) },
+    field("root-probe-work", positiveLong) { copy(rootProbeWork = it) },
+    field("inprocessing-work", nonNegativeLong) { copy(inprocessingWork = it) },
+    field("inprocessing-root-work", nonNegativeLong) { copy(inprocessingRootWork = it) },
+    field("inprocessing-probe-work", nonNegativeLong) { copy(inprocessingProbeWork = it) },
+    field("inprocessing-probe-interval", nonNegativeLong) { copy(inprocessingProbeInterval = it) },
+    field("inprocessing-subsume-work", nonNegativeLong) { copy(inprocessingSubsumeWork = it) },
+    field("inprocessing-vivify-work", nonNegativeLong) { copy(inprocessingVivifyWork = it) },
+    field("inprocessing-interval", nonNegativeLong) { copy(inprocessingInterval = it) },
+    field("inprocessing-growth", nonNegativeInt) { copy(inprocessingGrowth = it) },
+    field("inprocessing-cooldown", nonNegativeLong) { copy(inprocessingCooldown = it) },
+    field("inprocessing-warmup-work", nonNegativeLong) { copy(inprocessingWarmupWork = it) },
+    field("arithmetic-learning-work", nonNegativeLong) { copy(arithmeticLearningWork = it) },
+    field("arithmetic-learning-allocation-bytes", nonNegativeLong) { copy(arithmeticLearningAllocationBytes = it) },
 )
 
 internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSchema(
     engine = "backtrack",
     fields = listOf<TuningField<BacktrackTuning>>(
-        intTuningField("learned-cap-admission-divisor", min = 1) { t, v -> t.copy(learnedCapAdmissionDivisor = v) },
-        longTuningField("learned-reduction-interval", min = 1L) { t, v -> t.copy(learnedReductionInterval = v) },
-        intTuningField("learned-idle-retired-per-mille", min = 0, max = 1000) { t, v ->
-            t.copy(learnedIdleRetiredPerMille = v)
-        },
-        intTuningField("probe-neighborhood-clauses", min = 0) { t, v -> t.copy(probeNeighborhoodClauses = v) },
-        intTuningField("probe-neighborhood-literals", min = 0) { t, v -> t.copy(probeNeighborhoodLiterals = v) },
-        intTuningField("root-literal-limit", min = 1) { t, v -> t.copy(rootLiteralLimit = v) },
-        intTuningField("probe-implication-limit", min = 0) { t, v -> t.copy(probeImplicationLimit = v) },
-        intTuningField("subsumption-index-clauses", min = 1) { t, v -> t.copy(subsumptionIndexClauses = v) },
-        longTuningField("parity-work-cap", min = 0L) { t, v -> t.copy(parityWorkCap = v) },
-        longTuningField("parity-max-bytes", min = 0L) { t, v -> t.copy(parityMaxBytes = v) },
-        intTuningField("parity-max-learned-binary-scan", min = 0) { t, v -> t.copy(parityMaxLearnedBinaryScan = v) },
-        longTuningField("lp-verify-work-divisor", min = 1L) { t, v -> t.copy(lpVerifyWorkDivisor = v) },
-        longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
-        longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },
-        intTuningField("lp-guidance-max-candidates", min = 0) { t, v -> t.copy(lpGuidanceMaxCandidates = v) },
-        intTuningField("directional-history-max-depth", min = 0) { t, v -> t.copy(directionalHistoryMaxDepth = v) },
-        longTuningField("checked-history-work-share", min = 1L) { t, v -> t.copy(checkedHistoryWorkShare = v) },
-        longTuningField("checked-history-min-work", min = 0L) { t, v -> t.copy(checkedHistoryMinWork = v) },
-        intTuningField("pump-rounds", min = 0) { t, v -> t.copy(pumpRounds = v) },
-        intTuningField("pump-max-restarts", min = 0) { t, v -> t.copy(pumpMaxRestarts = v) },
-        intTuningField("pump-min-flip", min = 1) { t, v -> t.copy(pumpMinFlip = v) },
-        longTuningField("pump-assembly-max-storage-units", min = 0L) { t, v ->
-            t.copy(pumpAssemblyMaxStorageUnits = v)
-        },
-        longTuningField("pump-component-storage-bytes", min = 0L) { t, v -> t.copy(pumpComponentStorageBytes = v) },
+        field("learned-cap-admission-divisor", positiveInt) { copy(learnedCapAdmissionDivisor = it) },
+        field("learned-reduction-interval", positiveLong) { copy(learnedReductionInterval = it) },
+        field("learned-idle-retired-per-mille", intIn(0..1000)) { copy(learnedIdleRetiredPerMille = it) },
+        field("probe-neighborhood-clauses", nonNegativeInt) { copy(probeNeighborhoodClauses = it) },
+        field("probe-neighborhood-literals", nonNegativeInt) { copy(probeNeighborhoodLiterals = it) },
+        field("root-literal-limit", positiveInt) { copy(rootLiteralLimit = it) },
+        field("probe-implication-limit", nonNegativeInt) { copy(probeImplicationLimit = it) },
+        field("subsumption-index-clauses", positiveInt) { copy(subsumptionIndexClauses = it) },
+        field("parity-work-cap", nonNegativeLong) { copy(parityWorkCap = it) },
+        field("parity-max-bytes", nonNegativeLong) { copy(parityMaxBytes = it) },
+        field("parity-max-learned-binary-scan", nonNegativeInt) { copy(parityMaxLearnedBinaryScan = it) },
+        field("lp-verify-work-divisor", positiveLong) { copy(lpVerifyWorkDivisor = it) },
+        field("clause-primal-initial-work", nonNegativeLong) { copy(clausePrimalInitialWork = it) },
+        field("clause-primal-work-divisor", positiveLong) { copy(clausePrimalWorkDivisor = it) },
+        field("lp-guidance-max-candidates", nonNegativeInt) { copy(lpGuidanceMaxCandidates = it) },
+        field("directional-history-max-depth", nonNegativeInt) { copy(directionalHistoryMaxDepth = it) },
+        field("checked-history-work-share", positiveLong) { copy(checkedHistoryWorkShare = it) },
+        field("checked-history-min-work", nonNegativeLong) { copy(checkedHistoryMinWork = it) },
+        field("pump-rounds", nonNegativeInt) { copy(pumpRounds = it) },
+        field("pump-max-restarts", nonNegativeInt) { copy(pumpMaxRestarts = it) },
+        field("pump-min-flip", positiveInt) { copy(pumpMinFlip = it) },
+        field("pump-assembly-max-storage-units", nonNegativeLong) { copy(pumpAssemblyMaxStorageUnits = it) },
+        field("pump-component-storage-bytes", nonNegativeLong) { copy(pumpComponentStorageBytes = it) },
     ) + BACKTRACK_PARAM_FIELDS.map { field ->
         TuningField<BacktrackTuning>(field.key) { engine, raw ->
             val edit = field.edit(engine, raw)
@@ -304,197 +250,155 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
 internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSchema(
     engine = "portfolio",
     fields = listOf(
-        longTuningField("slice-work", min = 1L) { t, v -> t.copy(sliceWork = v) },
-        longTuningField("slice-max-work", min = 1L) { t, v ->
-            t.copy(maxSliceWork = v, explicitMaxSliceWork = true)
-        },
-        doubleTuningField("slice-growth", min = 1.0) { t, v -> t.copy(sliceGrowth = v) },
-        doubleTuningField("phase-retention", min = 0.0, max = 1.0) { t, v -> t.copy(phaseRetention = v) },
-        intTuningField("reseed-stale-threshold", min = 0) { t, v -> t.copy(reseedStaleThreshold = v) },
-        longTuningField("companion-active-ms", min = 1L, max = 60_000L) { t, v -> t.copy(companionActiveMillis = v) },
+        field("slice-work", positiveLong) { copy(sliceWork = it) },
+        field("slice-max-work", positiveLong) { copy(maxSliceWork = it, explicitMaxSliceWork = true) },
+        field("slice-growth", finiteDouble(min = 1.0)) { copy(sliceGrowth = it) },
+        field("phase-retention", fraction) { copy(phaseRetention = it) },
+        field("reseed-stale-threshold", nonNegativeInt) { copy(reseedStaleThreshold = it) },
+        field("companion-active-ms", longIn(1L..60_000L)) { copy(companionActiveMillis = it) },
     ),
 )
 
 private val LP_ENGINE_FIELDS = listOf<TuningField<LpEngineTuning>>(
-    intTuningField("default-refactor-update-limit", min = 1) { t, v -> t.copy(defaultRefactorUpdateLimit = v) },
-    doubleTuningField("refactor-relative-residual-tolerance", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(refactorRelativeResidualTolerance = v)
-    },
-    intTuningField("bland-stall-base", min = 0) { t, v -> t.copy(blandStallBase = v) },
-    intTuningField("primal-refresh-interval", min = 1) { t, v -> t.copy(primalRefreshInterval = v) },
-    intTuningField("dual-stall-threshold", min = 1) { t, v -> t.copy(dualStallThreshold = v) },
-    intTuningField("dual-stall-max-threshold", min = 1) { t, v -> t.copy(dualStallMaxThreshold = v) },
-    intTuningField("dual-stall-relief", min = 0) { t, v -> t.copy(dualStallRelief = v) },
-    intTuningField("theory-sample-limit", min = 1) { t, v -> t.copy(theorySampleLimit = v) },
-    doubleTuningField("devex-weight-threshold", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-        t.copy(devexWeightThreshold = v)
-    },
-    doubleTuningField("dse-min-weight", min = 0.0, minInclusive = false) { t, v -> t.copy(dseMinWeight = v) },
-    intTuningField("dse-min-adaptive-rows", min = 1) { t, v -> t.copy(dseMinAdaptiveRows = v) },
-    doubleTuningField("dse-max-density", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-        t.copy(dseMaxDensity = v)
-    },
-    intTuningField("dse-dense-switch-count", min = 1) { t, v -> t.copy(dseDenseSwitchCount = v) },
-    intTuningField("min-indexed-leaving-rows", min = 1) { t, v -> t.copy(minIndexedLeavingRows = v) },
-    doubleTuningField("dual-pivot-row-dense-ratio", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(dualPivotRowDenseRatio = v)
-    },
-    doubleTuningField("min-crash-pivot-ratio", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-        t.copy(minCrashPivotRatio = v)
-    },
-    doubleTuningField("artificial-bound-factor", min = 1.0, minInclusive = false) { t, v ->
-        t.copy(artificialBoundFactor = v)
-    },
-    doubleTuningField("artificial-bound-floor", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(artificialBoundFloor = v)
-    },
-    doubleTuningField("artificial-bound-ceiling", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(artificialBoundCeiling = v)
-    },
-    intTuningField("perturbation-max-rounds", min = 0) { t, v -> t.copy(perturbationMaxRounds = v) },
-    doubleTuningField("perturbation-base-scale", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(perturbationBaseScale = v)
-    },
-    doubleTuningField("perturbation-max-heal-ratio", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(perturbationMaxHealRatio = v)
-    },
-    doubleTuningField("exact-dual-budget-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-        t.copy(exactDualBudgetFraction = v)
-    },
-    intTuningField("cleanup-pivots", min = 0) { t, v -> t.copy(cleanupPivots = v) },
-    intTuningField("exact-dual-first-attempt-bits", min = 1) { t, v -> t.copy(exactDualFirstAttemptBits = v) },
-    intTuningField("exact-dual-precision-margin", min = 0) { t, v -> t.copy(exactDualPrecisionMargin = v) },
-    intTuningField("exact-dual-min-gain-bits", min = 1) { t, v -> t.copy(exactDualMinGainBits = v) },
-    intTuningField("exact-dual-stall-steps", min = 1) { t, v -> t.copy(exactDualStallSteps = v) },
-    longTuningField("reconstruction-max-denominator", min = 1L) { t, v -> t.copy(reconstructionMaxDenominator = v) },
-    intTuningField("reconstruction-floor-bits", min = 1, max = 60) { t, v -> t.copy(reconstructionFloorBits = v) },
-    intTuningField("open-pivot-max-cells", min = 0) { t, v -> t.copy(openPivotMaxCells = v) },
-    intTuningField("max-point-repairs", min = 0) { t, v -> t.copy(maxPointRepairs = v) },
-    intTuningField("max-point-repair-candidates", min = 0) { t, v -> t.copy(maxPointRepairCandidates = v) },
-    intTuningField("sparse-point-recovery-min-rows", min = 0) { t, v -> t.copy(sparsePointRecoveryMinRows = v) },
-    intTuningField("default-dual-scale-bits", min = 0, max = MAX_DUAL_SCALE_BITS) { t, v ->
-        t.copy(defaultDualScaleBits = v)
-    },
-    intTuningField("max-exact-farkas-folds", min = 0) { t, v -> t.copy(maxExactFarkasFolds = v) },
-    doubleTuningField("tableau-min-violation", min = 0.0, minInclusive = false) { t, v ->
-        t.copy(tableauMinViolation = v)
-    },
-    intTuningField("max-tableau-cut-divisors", min = 0) { t, v -> t.copy(maxTableauCutDivisors = v) },
-    longTuningField("max-component-deduction-cache-bytes", min = 0L) { t, v ->
-        t.copy(maxComponentDeductionCacheBytes = v)
-    },
-    intTuningField("max-unadmitted-component-owners", min = 1) { t, v -> t.copy(maxUnadmittedComponentOwners = v) },
+    field("default-refactor-update-limit", positiveInt) { copy(defaultRefactorUpdateLimit = it) },
+    field("refactor-relative-residual-tolerance", positiveDouble) { copy(refactorRelativeResidualTolerance = it) },
+    field("bland-stall-base", nonNegativeInt) { copy(blandStallBase = it) },
+    field("primal-refresh-interval", positiveInt) { copy(primalRefreshInterval = it) },
+    field("dual-stall-threshold", positiveInt) { copy(dualStallThreshold = it) },
+    field("dual-stall-max-threshold", positiveInt) { copy(dualStallMaxThreshold = it) },
+    field("dual-stall-relief", nonNegativeInt) { copy(dualStallRelief = it) },
+    field("theory-sample-limit", positiveInt) { copy(theorySampleLimit = it) },
+    field("devex-weight-threshold", positiveFraction) { copy(devexWeightThreshold = it) },
+    field("dse-min-weight", positiveDouble) { copy(dseMinWeight = it) },
+    field("dse-min-adaptive-rows", positiveInt) { copy(dseMinAdaptiveRows = it) },
+    field("dse-max-density", positiveFraction) { copy(dseMaxDensity = it) },
+    field("dse-dense-switch-count", positiveInt) { copy(dseDenseSwitchCount = it) },
+    field("min-indexed-leaving-rows", positiveInt) { copy(minIndexedLeavingRows = it) },
+    field("dual-pivot-row-dense-ratio", positiveDouble) { copy(dualPivotRowDenseRatio = it) },
+    field("min-crash-pivot-ratio", positiveFraction) { copy(minCrashPivotRatio = it) },
+    field(
+        "artificial-bound-factor",
+        finiteDouble(min = 1.0, minInclusive = false),
+    ) { copy(artificialBoundFactor = it) },
+    field("artificial-bound-floor", positiveDouble) { copy(artificialBoundFloor = it) },
+    field("artificial-bound-ceiling", positiveDouble) { copy(artificialBoundCeiling = it) },
+    field("perturbation-max-rounds", nonNegativeInt) { copy(perturbationMaxRounds = it) },
+    field("perturbation-base-scale", positiveDouble) { copy(perturbationBaseScale = it) },
+    field("perturbation-max-heal-ratio", positiveDouble) { copy(perturbationMaxHealRatio = it) },
+    field("exact-dual-budget-fraction", positiveFraction) { copy(exactDualBudgetFraction = it) },
+    field("cleanup-pivots", nonNegativeInt) { copy(cleanupPivots = it) },
+    field("exact-dual-first-attempt-bits", positiveInt) { copy(exactDualFirstAttemptBits = it) },
+    field("exact-dual-precision-margin", nonNegativeInt) { copy(exactDualPrecisionMargin = it) },
+    field("exact-dual-min-gain-bits", positiveInt) { copy(exactDualMinGainBits = it) },
+    field("exact-dual-stall-steps", positiveInt) { copy(exactDualStallSteps = it) },
+    field("reconstruction-max-denominator", positiveLong) { copy(reconstructionMaxDenominator = it) },
+    field("reconstruction-floor-bits", intIn(1..60)) { copy(reconstructionFloorBits = it) },
+    field("open-pivot-max-cells", nonNegativeInt) { copy(openPivotMaxCells = it) },
+    field("max-point-repairs", nonNegativeInt) { copy(maxPointRepairs = it) },
+    field("max-point-repair-candidates", nonNegativeInt) { copy(maxPointRepairCandidates = it) },
+    field("sparse-point-recovery-min-rows", nonNegativeInt) { copy(sparsePointRecoveryMinRows = it) },
+    field("default-dual-scale-bits", intIn(0..MAX_DUAL_SCALE_BITS)) { copy(defaultDualScaleBits = it) },
+    field("max-exact-farkas-folds", nonNegativeInt) { copy(maxExactFarkasFolds = it) },
+    field("tableau-min-violation", positiveDouble) { copy(tableauMinViolation = it) },
+    field("max-tableau-cut-divisors", nonNegativeInt) { copy(maxTableauCutDivisors = it) },
+    field("max-component-deduction-cache-bytes", nonNegativeLong) { copy(maxComponentDeductionCacheBytes = it) },
+    field("max-unadmitted-component-owners", positiveInt) { copy(maxUnadmittedComponentOwners = it) },
 )
 
 private val LP_BOUNDING_FIELDS = listOf<TuningField<LpBoundingTuning>>(
-    intTuningField("ladder-warmup", min = 1) { t, v -> t.copy(ladderWarmup = v) },
-    intTuningField("ladder-window", min = 1) { t, v -> t.copy(ladderWindow = v) },
-    intTuningField("ladder-reprobe-base", min = 1) { t, v -> t.copy(ladderReprobeBase = v) },
-    intTuningField("ladder-reprobe-max", min = 1) { t, v -> t.copy(ladderReprobeMax = v) },
-    intTuningField("ladder-cut-cost-weight", min = 1) { t, v -> t.copy(ladderCutCostWeight = v) },
-    longTuningField("min-node-work-ops", min = 1L) { t, v -> t.copy(minNodeWorkOps = v) },
-    longTuningField("max-node-work-ops", min = 1L) { t, v -> t.copy(maxNodeWorkOps = v) },
-    longTuningField("initial-node-work-ops", min = 1L) { t, v -> t.copy(initialNodeWorkOps = v) },
-    longTuningField("size-budget-extent-factor", min = 1L) { t, v -> t.copy(sizeBudgetExtentFactor = v) },
-    doubleTuningField("work-budget-degenerate-share", min = 0.0, max = 1.0) { t, v ->
-        t.copy(workBudgetDegenerateShare = v)
-    },
-    intTuningField("work-budget-shrink-scale", min = 1) { t, v -> t.copy(workBudgetShrinkScale = v) },
-    intTuningField("gated-update-limit", min = 1) { t, v -> t.copy(gatedUpdateLimit = v) },
-    longTuningField("root-primal-guidance-bytes", min = 0L) { t, v -> t.copy(rootPrimalGuidanceBytes = v) },
-    longTuningField("root-progress-check-work", min = 0L) { t, v -> t.copy(rootProgressCheckWork = v) },
-    longTuningField("root-rounding-unproductive-work-divisor", min = 1L) { t, v ->
-        t.copy(rootRoundingUnproductiveWorkDivisor = v)
-    },
-    intTuningField("gomory-cuts-per-round", min = 0) { t, v -> t.copy(gomoryCutsPerRound = v) },
-    intTuningField("search-cut-rounds", min = 0) { t, v -> t.copy(searchCutRounds = v) },
-    intTuningField("min-row-generation-batch", min = 1) { t, v -> t.copy(minRowGenerationBatch = v) },
-    intTuningField("lp-nogood-pool-default-cap", min = 0) { t, v -> t.copy(lpNogoodPoolDefaultCap = v) },
-    intTuningField("shave-max-iters", min = 0) { t, v -> t.copy(shaveMaxIters = v) },
-    intTuningField("obbt-max-vars", min = 0) { t, v -> t.copy(obbtMaxVars = v) },
-    longTuningField("lp-harvest-max-relaxation-cost", min = 0L) { t, v -> t.copy(lpHarvestMaxRelaxationCost = v) },
-    longTuningField("min-component-cells", min = 0L) { t, v -> t.copy(minComponentCells = v) },
-    longTuningField("max-component-bytes", min = 0L) { t, v -> t.copy(maxComponentBytes = v) },
-    intTuningField("max-reuse-components", min = 0) { t, v -> t.copy(maxReuseComponents = v) },
-    longTuningField("max-component-preparation-work", min = 0L) { t, v -> t.copy(maxComponentPreparationWork = v) },
-    intTuningField("component-ladder-window", min = 1) { t, v -> t.copy(componentLadderWindow = v) },
-    intTuningField("component-checks-per-offer", min = 1) { t, v -> t.copy(componentChecksPerOffer = v) },
-    longTuningField("component-restoration-work-per-check", min = 0L) { t, v ->
-        t.copy(componentRestorationWorkPerCheck = v)
-    },
-    longTuningField("component-refutation-margin", min = 0L) { t, v -> t.copy(componentRefutationMargin = v) },
-    intTuningField("max-proof-components", min = 0) { t, v -> t.copy(maxProofComponents = v) },
-    intTuningField("max-proof-dimension", min = 0) { t, v -> t.copy(maxProofDimension = v) },
+    field("ladder-warmup", positiveInt) { copy(ladderWarmup = it) },
+    field("ladder-window", positiveInt) { copy(ladderWindow = it) },
+    field("ladder-reprobe-base", positiveInt) { copy(ladderReprobeBase = it) },
+    field("ladder-reprobe-max", positiveInt) { copy(ladderReprobeMax = it) },
+    field("ladder-cut-cost-weight", positiveInt) { copy(ladderCutCostWeight = it) },
+    field("min-node-work-ops", positiveLong) { copy(minNodeWorkOps = it) },
+    field("max-node-work-ops", positiveLong) { copy(maxNodeWorkOps = it) },
+    field("initial-node-work-ops", positiveLong) { copy(initialNodeWorkOps = it) },
+    field("size-budget-extent-factor", positiveLong) { copy(sizeBudgetExtentFactor = it) },
+    field("work-budget-degenerate-share", fraction) { copy(workBudgetDegenerateShare = it) },
+    field("work-budget-shrink-scale", positiveInt) { copy(workBudgetShrinkScale = it) },
+    field("gated-update-limit", positiveInt) { copy(gatedUpdateLimit = it) },
+    field("root-primal-guidance-bytes", nonNegativeLong) { copy(rootPrimalGuidanceBytes = it) },
+    field("root-progress-check-work", nonNegativeLong) { copy(rootProgressCheckWork = it) },
+    field("root-rounding-unproductive-work-divisor", positiveLong) { copy(rootRoundingUnproductiveWorkDivisor = it) },
+    field("gomory-cuts-per-round", nonNegativeInt) { copy(gomoryCutsPerRound = it) },
+    field("search-cut-rounds", nonNegativeInt) { copy(searchCutRounds = it) },
+    field("min-row-generation-batch", positiveInt) { copy(minRowGenerationBatch = it) },
+    field("lp-nogood-pool-default-cap", nonNegativeInt) { copy(lpNogoodPoolDefaultCap = it) },
+    field("shave-max-iters", nonNegativeInt) { copy(shaveMaxIters = it) },
+    field("obbt-max-vars", nonNegativeInt) { copy(obbtMaxVars = it) },
+    field("lp-harvest-max-relaxation-cost", nonNegativeLong) { copy(lpHarvestMaxRelaxationCost = it) },
+    field("min-component-cells", nonNegativeLong) { copy(minComponentCells = it) },
+    field("max-component-bytes", nonNegativeLong) { copy(maxComponentBytes = it) },
+    field("max-reuse-components", nonNegativeInt) { copy(maxReuseComponents = it) },
+    field("max-component-preparation-work", nonNegativeLong) { copy(maxComponentPreparationWork = it) },
+    field("component-ladder-window", positiveInt) { copy(componentLadderWindow = it) },
+    field("component-checks-per-offer", positiveInt) { copy(componentChecksPerOffer = it) },
+    field("component-restoration-work-per-check", nonNegativeLong) { copy(componentRestorationWorkPerCheck = it) },
+    field("component-refutation-margin", nonNegativeLong) { copy(componentRefutationMargin = it) },
+    field("max-proof-components", nonNegativeInt) { copy(maxProofComponents = it) },
+    field("max-proof-dimension", nonNegativeInt) { copy(maxProofDimension = it) },
 )
 
 private val LP_CUT_FIELDS = listOf<TuningField<CutTuning>>(
-    intTuningField("cut-pool-max-cuts", min = 0) { t, v -> t.copy(cutPoolMaxCuts = v) },
-    longTuningField("cut-pool-max-preparation-units", min = 0L) { t, v -> t.copy(cutPoolMaxPreparationUnits = v) },
-    doubleTuningField("cut-pool-min-orthogonality", min = 0.0, max = 1.0) { t, v ->
-        t.copy(cutPoolMinOrthogonality = v)
-    },
-    doubleTuningField("cut-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-        t.copy(cutActivityDecay = v)
-    },
-    intTuningField("cut-pool-max-consecutive-inactive", min = 1) { t, v -> t.copy(cutPoolMaxConsecutiveInactive = v) },
-    intTuningField("max-aggregation-rows", min = 0) { t, v -> t.copy(maxAggregationRows = v) },
-    intTuningField("max-aggregation-cuts", min = 0) { t, v -> t.copy(maxAggregationCuts = v) },
-    intTuningField("max-assignment-values", min = 0) { t, v -> t.copy(maxAssignmentValues = v) },
-    intTuningField("max-circuit-cuts", min = 0) { t, v -> t.copy(maxCircuitCuts = v) },
-    intTuningField("max-gcc-vars", min = 0) { t, v -> t.copy(maxGccVars = v) },
-    intTuningField("max-gcc-values", min = 0) { t, v -> t.copy(maxGccValues = v) },
-    intTuningField("max-implied-bound-candidates", min = 0) { t, v -> t.copy(maxImpliedBoundCandidates = v) },
-    longTuningField("max-cover-lift-capacity", min = 0L) { t, v -> t.copy(maxCoverLiftCapacity = v) },
-    intTuningField("model-cut-max-mir-rows", min = 0) { t, v -> t.copy(modelCutMaxMirRows = v) },
-    intTuningField("model-cut-max-row-width", min = 0) { t, v -> t.copy(modelCutMaxRowWidth = v) },
-    intTuningField("model-cut-max-pair-rows", min = 0) { t, v -> t.copy(modelCutMaxPairRows = v) },
-    intTuningField("model-cut-max-divisors-per-row", min = 0) { t, v -> t.copy(modelCutMaxDivisorsPerRow = v) },
-    intTuningField("model-cut-max-candidates", min = 0) { t, v -> t.copy(modelCutMaxCandidates = v) },
-    intTuningField("model-cut-max-cuts", min = 0) { t, v -> t.copy(modelCutMaxCuts = v) },
-    longTuningField("model-cut-max-int-coeff", min = 1L) { t, v -> t.copy(modelCutMaxIntCoeff = v) },
-    longTuningField("model-cut-max-int-rhs", min = 1L) { t, v -> t.copy(modelCutMaxIntRhs = v) },
-    intTuningField("model-cut-max-exact-bits", min = 1) { t, v -> t.copy(modelCutMaxExactBits = v) },
-    intTuningField("default-root-cut-rounds", min = 0) { t, v -> t.copy(defaultRootCutRounds = v) },
-    intTuningField("max-root-cuts-per-round", min = 0) { t, v -> t.copy(maxRootCutsPerRound = v) },
-    intTuningField("max-root-cuts", min = 0) { t, v -> t.copy(maxRootCuts = v) },
-    longTuningField("root-cut-work-limit", min = 0L) { t, v -> t.copy(rootCutWorkLimit = v) },
-    doubleTuningField("min-cut-efficacy", min = 0.0) { t, v -> t.copy(minCutEfficacy = v) },
-    doubleTuningField("cut-tailing-off-relative", min = 0.0) { t, v -> t.copy(cutTailingOffRelative = v) },
-    doubleTuningField(
+    field("cut-pool-max-cuts", nonNegativeInt) { copy(cutPoolMaxCuts = it) },
+    field("cut-pool-max-preparation-units", nonNegativeLong) { copy(cutPoolMaxPreparationUnits = it) },
+    field("cut-pool-min-orthogonality", fraction) { copy(cutPoolMinOrthogonality = it) },
+    field("cut-activity-decay", positiveFraction) { copy(cutActivityDecay = it) },
+    field("cut-pool-max-consecutive-inactive", positiveInt) { copy(cutPoolMaxConsecutiveInactive = it) },
+    field("max-aggregation-rows", nonNegativeInt) { copy(maxAggregationRows = it) },
+    field("max-aggregation-cuts", nonNegativeInt) { copy(maxAggregationCuts = it) },
+    field("max-assignment-values", nonNegativeInt) { copy(maxAssignmentValues = it) },
+    field("max-circuit-cuts", nonNegativeInt) { copy(maxCircuitCuts = it) },
+    field("max-gcc-vars", nonNegativeInt) { copy(maxGccVars = it) },
+    field("max-gcc-values", nonNegativeInt) { copy(maxGccValues = it) },
+    field("max-implied-bound-candidates", nonNegativeInt) { copy(maxImpliedBoundCandidates = it) },
+    field("max-cover-lift-capacity", nonNegativeLong) { copy(maxCoverLiftCapacity = it) },
+    field("model-cut-max-mir-rows", nonNegativeInt) { copy(modelCutMaxMirRows = it) },
+    field("model-cut-max-row-width", nonNegativeInt) { copy(modelCutMaxRowWidth = it) },
+    field("model-cut-max-pair-rows", nonNegativeInt) { copy(modelCutMaxPairRows = it) },
+    field("model-cut-max-divisors-per-row", nonNegativeInt) { copy(modelCutMaxDivisorsPerRow = it) },
+    field("model-cut-max-candidates", nonNegativeInt) { copy(modelCutMaxCandidates = it) },
+    field("model-cut-max-cuts", nonNegativeInt) { copy(modelCutMaxCuts = it) },
+    field("model-cut-max-int-coeff", positiveLong) { copy(modelCutMaxIntCoeff = it) },
+    field("model-cut-max-int-rhs", positiveLong) { copy(modelCutMaxIntRhs = it) },
+    field("model-cut-max-exact-bits", positiveInt) { copy(modelCutMaxExactBits = it) },
+    field("default-root-cut-rounds", nonNegativeInt) { copy(defaultRootCutRounds = it) },
+    field("max-root-cuts-per-round", nonNegativeInt) { copy(maxRootCutsPerRound = it) },
+    field("max-root-cuts", nonNegativeInt) { copy(maxRootCuts = it) },
+    field("root-cut-work-limit", nonNegativeLong) { copy(rootCutWorkLimit = it) },
+    field("min-cut-efficacy", nonNegativeDouble) { copy(minCutEfficacy = it) },
+    field("cut-tailing-off-relative", nonNegativeDouble) { copy(cutTailingOffRelative = it) },
+    field(
         "model-cut-min-fractional-part",
-        min = 0.0,
-        max = 0.5,
-        minInclusive = false,
-        maxInclusive = false,
-    ) { t, v ->
-        t.copy(modelCutMinFractionalPart = v)
-    },
-    doubleTuningField("scheduling-completion-min-gap", min = 0.0) { t, v -> t.copy(schedulingCompletionMinGap = v) },
+        finiteDouble(max = 0.5, minInclusive = false, maxInclusive = false),
+    ) { copy(modelCutMinFractionalPart = it) },
+    field("scheduling-completion-min-gap", nonNegativeDouble) { copy(schedulingCompletionMinGap = it) },
 )
 
 private val LP_RELAXATION_FIELDS = listOf<TuningField<LpRelaxationTuning>>(
-    intTuningField("hull-compact-max-columns", min = 0) { t, v -> t.copy(hullCompactMaxColumns = v) },
-    intTuningField("hull-expanded-max-columns", min = 0) { t, v -> t.copy(hullExpandedMaxColumns = v) },
-    intTuningField("max-rlt-row", min = 0) { t, v -> t.copy(maxRltRow = v) },
-    intTuningField("max-rlt-columns", min = 0) { t, v -> t.copy(maxRltColumns = v) },
-    intTuningField("max-ti-horizon", min = 0) { t, v -> t.copy(maxTiHorizon = v) },
-    intTuningField("max-cumulative-row-tasks", min = 0) { t, v -> t.copy(maxCumulativeRowTasks = v) },
-    intTuningField("min-makespan-cover", min = 1) { t, v -> t.copy(minMakespanCover = v) },
-    intTuningField("max-makespan-vars", min = 0) { t, v -> t.copy(maxMakespanVars = v) },
-    longTuningField("makespan-link-rounds", min = 0L) { t, v -> t.copy(makespanLinkRounds = v) },
+    field("hull-compact-max-columns", nonNegativeInt) { copy(hullCompactMaxColumns = it) },
+    field("hull-expanded-max-columns", nonNegativeInt) { copy(hullExpandedMaxColumns = it) },
+    field("max-rlt-row", nonNegativeInt) { copy(maxRltRow = it) },
+    field("max-rlt-columns", nonNegativeInt) { copy(maxRltColumns = it) },
+    field("max-ti-horizon", nonNegativeInt) { copy(maxTiHorizon = it) },
+    field("max-cumulative-row-tasks", nonNegativeInt) { copy(maxCumulativeRowTasks = it) },
+    field("min-makespan-cover", positiveInt) { copy(minMakespanCover = it) },
+    field("max-makespan-vars", nonNegativeInt) { copy(maxMakespanVars = it) },
+    field("makespan-link-rounds", nonNegativeLong) { copy(makespanLinkRounds = it) },
 )
 
 internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
     engine = "lp",
     fields = listOf<TuningField<LpTuning>>(
-        intTuningField("obbt-max-lp-rows", min = 0) { t, v -> t.copy(obbtMaxLpRows = v) },
-        intTuningField("obbt-neighborhood-rows", min = 1) { t, v -> t.copy(obbtNeighborhoodRows = v) },
-        intTuningField("fbbt-max-passes", min = 0) { t, v -> t.copy(fbbtMaxPasses = v) },
-        intTuningField("max-refutation-rounds", min = 0) { t, v -> t.copy(maxRefutationRounds = v) },
-        intTuningField("max-refutation-eliminations", min = 0) { t, v -> t.copy(maxRefutationEliminations = v) },
-        intTuningField("max-refutation-row-terms", min = 1) { t, v -> t.copy(maxRefutationRowTerms = v) },
-        longTuningField("source-lp-work-quantum", min = 1L) { t, v -> t.copy(sourceLpWorkQuantum = v) },
-        intTuningField("source-lp-operations", min = 0) { t, v -> t.copy(sourceLpMaxOperations = v) },
+        field("obbt-max-lp-rows", nonNegativeInt) { copy(obbtMaxLpRows = it) },
+        field("obbt-neighborhood-rows", positiveInt) { copy(obbtNeighborhoodRows = it) },
+        field("fbbt-max-passes", nonNegativeInt) { copy(fbbtMaxPasses = it) },
+        field("max-refutation-rounds", nonNegativeInt) { copy(maxRefutationRounds = it) },
+        field("max-refutation-eliminations", nonNegativeInt) { copy(maxRefutationEliminations = it) },
+        field("max-refutation-row-terms", positiveInt) { copy(maxRefutationRowTerms = it) },
+        field("source-lp-work-quantum", positiveLong) { copy(sourceLpWorkQuantum = it) },
+        field("source-lp-operations", nonNegativeInt) { copy(sourceLpMaxOperations = it) },
     ) + LP_ENGINE_FIELDS.within(LpTuning::engine) { t, v -> t.copy(engine = v) } +
         LP_BOUNDING_FIELDS.within(LpTuning::bounding) { t, v -> t.copy(bounding = v) } +
         LP_CUT_FIELDS.within(LpTuning::cut) { t, v -> t.copy(cut = v) } +
@@ -562,51 +466,37 @@ internal data class EngineTuning(
                 )
                 tuning = update(tuning, key, value)
             }
-            validateLp(tuning.lp)
-            validatePortfolio(tuning.portfolio)
+            tuning.validate()
             return tuning
         }
 
-        private fun validatePortfolio(portfolio: PortfolioTuning) {
-            if (portfolio.maxSliceWork < portfolio.sliceWork) {
-                pipelineConfigError(
-                    "tuning `portfolio.slice-max-work` (${portfolio.maxSliceWork}) must be >= " +
-                        "`portfolio.slice-work` (${portfolio.sliceWork})",
-                )
-            }
+        private fun <N : Comparable<N>> atLeast(key: String, value: N, lowerKey: String, lower: N) {
+            if (value < lower) pipelineConfigError("tuning `$key` ($value) must be >= `$lowerKey` ($lower)")
         }
 
-        private fun validateLp(lp: LpTuning) {
-            if (lp.engine.artificialBoundCeiling < lp.engine.artificialBoundFloor) {
+        private fun EngineTuning.validate() {
+            atLeast(
+                "lp.artificial-bound-ceiling", lp.engine.artificialBoundCeiling,
+                "lp.artificial-bound-floor", lp.engine.artificialBoundFloor,
+            )
+            val bounds = lp.bounding
+            atLeast("lp.max-node-work-ops", bounds.maxNodeWorkOps, "lp.min-node-work-ops", bounds.minNodeWorkOps)
+            if (bounds.initialNodeWorkOps !in bounds.minNodeWorkOps..bounds.maxNodeWorkOps) {
                 pipelineConfigError(
-                    "tuning `lp.artificial-bound-ceiling` (${lp.engine.artificialBoundCeiling}) must be >= " +
-                        "`lp.artificial-bound-floor` (${lp.engine.artificialBoundFloor})",
+                    "tuning `lp.initial-node-work-ops` (${bounds.initialNodeWorkOps}) must be in " +
+                        "[${bounds.minNodeWorkOps}, ${bounds.maxNodeWorkOps}]",
                 )
             }
-            if (lp.bounding.maxNodeWorkOps < lp.bounding.minNodeWorkOps) {
-                pipelineConfigError(
-                    "tuning `lp.max-node-work-ops` (${lp.bounding.maxNodeWorkOps}) must be >= " +
-                        "`lp.min-node-work-ops` (${lp.bounding.minNodeWorkOps})",
-                )
-            }
-            if (lp.bounding.initialNodeWorkOps !in lp.bounding.minNodeWorkOps..lp.bounding.maxNodeWorkOps) {
-                pipelineConfigError(
-                    "tuning `lp.initial-node-work-ops` (${lp.bounding.initialNodeWorkOps}) must be in " +
-                        "[${lp.bounding.minNodeWorkOps}, ${lp.bounding.maxNodeWorkOps}]",
-                )
-            }
-            if (lp.bounding.ladderReprobeMax < lp.bounding.ladderReprobeBase) {
-                pipelineConfigError(
-                    "tuning `lp.ladder-reprobe-max` (${lp.bounding.ladderReprobeMax}) must be >= " +
-                        "`lp.ladder-reprobe-base` (${lp.bounding.ladderReprobeBase})",
-                )
-            }
+            atLeast(
+                "lp.ladder-reprobe-max", bounds.ladderReprobeMax, "lp.ladder-reprobe-base", bounds.ladderReprobeBase,
+            )
             if (lp.cut.maxRootCutsPerRound > lp.cut.maxRootCuts) {
                 pipelineConfigError(
                     "tuning `lp.max-root-cuts-per-round` (${lp.cut.maxRootCutsPerRound}) must be <= " +
                         "`lp.max-root-cuts` (${lp.cut.maxRootCuts})",
                 )
             }
+            atLeast("portfolio.slice-max-work", portfolio.maxSliceWork, "portfolio.slice-work", portfolio.sliceWork)
         }
     }
 }

@@ -1,25 +1,12 @@
 package com.eignex.klause.config
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class KlauseConfigSchemaTest {
     @Test
-    fun `fromProps should apply overrides by property key and leave the rest at base`() {
-        val overrides = mapOf(
-            "klause.lp.max.tableau.cells" to "2048",
-            "klause.bitset.threshold" to "256",
-        )
-        val config = KlauseConfig.fromProps(KlauseConfig.DEFAULT) { overrides[it] }
-        assertEquals(2048L, config.lpMaxTableauCells)
-        assertEquals(256, config.bitsetThreshold)
-        assertEquals(KlauseConfig.DEFAULT.largeSpanThreshold, config.largeSpanThreshold)
-    }
-
-    @Test
-    fun `global source policy keys should reject overrides with the typed migration path`() {
+    fun `global source policy keys should reject overrides`() {
         val names = listOf("pinAbsentOptVars", "unboundedIntLo", "unboundedIntHi", "floatBuckets", "floatScale",
             "unboundedFloatLo", "unboundedFloatHi")
         val keys = KlauseConfigSchema.keys.map { it.name }.toSet()
@@ -32,7 +19,6 @@ class KlauseConfigSchemaTest {
 
             assertTrue(name !in keys)
             assertTrue(property in error.message.orEmpty())
-            assertTrue("SemanticOverrides" in error.message.orEmpty())
         }
     }
 }

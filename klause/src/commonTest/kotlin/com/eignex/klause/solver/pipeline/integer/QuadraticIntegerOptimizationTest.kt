@@ -18,6 +18,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialStrategyParams
@@ -98,7 +99,8 @@ class QuadraticIntegerOptimizationTest {
             QuadraticNativeScope(params.polynomial), source.pipelineRequest().preparedPlan,
         )
         val handle = assertIs<QuadraticPortfolioSearch>(
-            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(StrategyArmSpec(ExecutionStrategy.COMPLETE, "quadratic"))
+                .newResumableSearch { Double.POSITIVE_INFINITY },
         )
 
         val result = handle.use {
@@ -195,25 +197,6 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
-    fun `parallel integer traversal should preserve the exact fractional relaxation optimum`() {
-        val source = integerProblem(PolynomialRealFormula.Constant(true))
-
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            squareMinusSelf(),
-            NonlinearIntegerTheoryParams(),
-            FiniteEngine.MIXED,
-            ObjectiveSense.MINIMIZE,
-            4,
-        )
-
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        assertEquals(BigFraction.ZERO, optimum.incumbent.value.rational)
-        assertEquals(BigFraction.ZERO, optimum.bound.value.rational)
-        assertTrue(optimum.stats.portfolio.arms.size >= 4)
-    }
-
-    @Test
     fun `the last permitted decision should retain its checked integer incumbent`() {
         val source = NonlinearIntegerProblem(
             PolynomialRealFormula.Not(PolynomialRealFormula.BooleanVariable(SourceBoolId(0))),
@@ -290,7 +273,8 @@ class QuadraticIntegerOptimizationTest {
             request.preparedPlan,
         )
         val handle = assertIs<QuadraticPortfolioSearch>(
-            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(StrategyArmSpec(ExecutionStrategy.COMPLETE, "quadratic"))
+                .newResumableSearch { Double.POSITIVE_INFINITY },
         )
         var slices = 0
 
@@ -368,7 +352,8 @@ class QuadraticIntegerOptimizationTest {
             source, squareMinusSelf(), params, FiniteEngine.ALNS, ObjectiveSense.MINIMIZE, native,
             source.pipelineRequest().preparedPlan,
         )
-        val handle = adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY }
+        val handle = adapter.worker(StrategyArmSpec(ExecutionStrategy.ALNS, "quadratic"))
+            .newResumableSearch { Double.POSITIVE_INFINITY }
         var turns = 0
         assertIs<InstructionSlicedSearch>(handle).use {
             while (!it.isDone && turns < 1024) {

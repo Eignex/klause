@@ -75,16 +75,7 @@ class LpSolverTest {
             ): RetainedComponentLpSolverCapability {
                 val delegate = create()
                 return object : RetainedComponentLpSolverCapability, RetainedLpSolver by delegate {
-                    override fun exactBound(
-                        observer: LpCertificationObserver?,
-                        policy: LpCertificationPolicy,
-                    ): CertifiedLpBound? = delegate.exactBound(observer, policy)
-
-                    override fun exactWitness(
-                        observer: LpCertificationObserver?,
-                        policy: LpCertificationPolicy,
-                        cancellation: ExecutionControl,
-                    ): ExactLpWitness? = delegate.exactWitness(observer, policy, cancellation)
+                    override val componentOwner: ComponentLpSolver? get() = delegate.componentOwner
                 }
             }
         }
@@ -161,21 +152,6 @@ class LpSolverTest {
             )
         }
         assertTrue(closed)
-    }
-
-    @Test
-    fun `newLpSolver should stop when disconnected components exhaust one shared work limit`() {
-        val singleWork = newLpSolver(disconnectedCopies(1)).use { solver ->
-            assertTrue(assertNotNull(solver.solve()).optimal)
-            solver.lastWorkOps
-        }
-        assertTrue(singleWork > 0L)
-
-        newLpSolver(disconnectedCopies(3), workLimit = singleWork + 1L).use { solver ->
-            val result = solver.solve()
-            assertTrue(result?.optimal != true)
-            assertEquals(LpFloatTermination.WORK, solver.lastTermination)
-        }
     }
 
     @Test

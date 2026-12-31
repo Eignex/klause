@@ -149,7 +149,7 @@ class DivMod private constructor(
         )
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIV_MOD, ::buildKey)
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIV_MOD, build = ::buildKey)
 
     override fun remapStructuralHash(mapping: VarRemap): Int = when (storage) {
         is DivModStorage.WideAffine -> remap(mapping).structuralKey().hashCode()

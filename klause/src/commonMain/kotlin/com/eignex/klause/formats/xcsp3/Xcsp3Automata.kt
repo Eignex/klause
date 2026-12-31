@@ -41,7 +41,7 @@ private fun trimEnd(s: String, from: Int, to: Int): Int {
 // multi-million-transition MDD.
 private fun internTransitions(text: String, firstState: String? = null): InternedTransitions {
     val n = text.length
-    val states = NameIds(n / 8) // ~1 state per short transition tuple, an over-estimate
+    val states = NameIds()
     if (firstState != null) states.intern(firstState) // the start state must hold id 1
     val srcIds = IntArrayList()
     val symbols = LongArrayList()

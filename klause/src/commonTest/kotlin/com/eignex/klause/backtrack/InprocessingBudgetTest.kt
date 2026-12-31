@@ -15,23 +15,6 @@ import kotlin.test.assertTrue
 
 class InprocessingBudgetTest {
     @Test
-    fun `containing exhaustion should withhold optional work without creating class debt`() {
-        val session = PropagationSession(boolProblem(2, Clause(intArrayOf(0, 2))).bake())
-        val spending = InprocessingSpending(InprocessingKind.Root)
-        val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 10L)
-        spending.run(session, params, null, containingWork = 3L) { budget ->
-            budget.charge(5)
-            assertEquals(0L, budget.remaining)
-            assertTrue(budget.stopped())
-        }
-
-        var remaining = 0L
-        spending.run(session, params, null, containingWork = 3L) { remaining = it.remaining }
-
-        assertEquals(3L, remaining)
-    }
-
-    @Test
     fun `remaining work should include class debt before a containing grant`() {
         val session = PropagationSession(boolProblem(2, Clause(intArrayOf(0, 2))).bake())
         val spending = InprocessingSpending(InprocessingKind.Root)

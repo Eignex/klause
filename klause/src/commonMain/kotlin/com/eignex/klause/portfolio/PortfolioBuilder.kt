@@ -1,8 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
@@ -120,7 +118,6 @@ object PortfolioBuilder {
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
-        bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
         lpTuning: LpTuning = LpTuning.DEFAULT,
@@ -142,8 +139,7 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
-        val configs = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
+        val configs = plan.arms
         val standbyConfigs = if (scenario.cores > 1) plan.standbyArms else emptyList()
         require(!scenario.earlyCoreAdmission || configs.any { it is CoreGuidedWorkerConfig }) {
             "core-early requires a roster that seats an eligible Boolean objective core worker"
@@ -233,16 +229,23 @@ object PortfolioBuilder {
                     }
                     else -> config
                 }
-                val tuned = (budget?.let(admitted::withNodeBudget) ?: admitted)
-                    .withCoreRefinement(scenario.coreRefinement)
-                val configured = when (tuned) {
-                    is BacktrackWorkerConfig -> tuned
-                        .withBnbTuning(bnbTuning).withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
-                    is CoreGuidedWorkerConfig -> tuned.withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
-                    is LocalSearchWorkerConfig -> tuned.withLocalSearchTuning(localSearchTuning)
-                        .withLpEngineTuning(lpTuning.engine)
-                    is AlnsWorkerConfig -> tuned.withLocalSearchTuning(localSearchTuning)
-                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
+                val configured = when (admitted) {
+                    is BacktrackWorkerConfig -> admitted.copy(
+                        recipe = admitted.recipe.spending(budget), coreRefinement = scenario.coreRefinement,
+                        backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                    )
+                    is CoreGuidedWorkerConfig -> admitted.copy(
+                        nodeBudget = budget ?: admitted.nodeBudget, coreRefinement = scenario.coreRefinement,
+                        backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                    )
+                    is LocalSearchWorkerConfig -> admitted.copy(
+                        nodeBudget = budget ?: admitted.nodeBudget,
+                        localSearchTuning = localSearchTuning, lpEngineTuning = lpTuning.engine,
+                    )
+                    is AlnsWorkerConfig -> admitted.copy(
+                        nodeBudget = budget ?: admitted.nodeBudget, localSearchTuning = localSearchTuning,
+                        backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                    )
                 }
                 val worker = if (weighted != null) {
                     weighted.materialize(configured, index, armId, seed, onEvent)
@@ -350,7 +353,6 @@ object PortfolioBuilder {
             acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
             rootLpPoint = if (linear) SharedRootLpPoint() else null,
-            bnbTrees = if (linear && concurrent) SharedBnbTrees(Mutex(true)) else null,
             buildLocalSearchProjection = {
                 LocalSearchPreparation(
                     problem,

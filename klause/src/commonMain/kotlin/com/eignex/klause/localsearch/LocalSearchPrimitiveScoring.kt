@@ -137,43 +137,27 @@ private fun LocalSearchState.refinedNetDelta(key: Long, operand: Long, useWeight
     val v = MoveSink.varOf(key)
     var sum = 0.0
     when {
-        MoveSink.isIntSet(key) -> {
-            val occurrences = projection.intOccurrences[v]
-            try {
-                for (fid in occurrences) {
-                    checkScoringWork()
-                    val f = factors[fid]
-                    val d = if (f is RefinedViolationInvariant) {
-                        f.refinedDeltaIfIntSet(this, fid, v, operand)
-                    } else {
-                        f.deltaIfIntSet(this, fid, v, operand).toDouble()
-                    }
-                    if (d != 0.0) sum += if (w != null) w[fid] * d else d
-                }
-            } finally {
-                probe.recordPickWork(occurrences.size)
+        MoveSink.isIntSet(key) -> forEachFactorOccurrence(projection.intOccurrences[v]) { fid ->
+            val f = factors[fid]
+            val d = if (f is RefinedViolationInvariant) {
+                f.refinedDeltaIfIntSet(this, fid, v, operand)
+            } else {
+                f.deltaIfIntSet(this, fid, v, operand).toDouble()
             }
+            if (d != 0.0) sum += if (w != null) w[fid] * d else d
         }
         MoveSink.isRealSet(key) -> forEachRealFactorDelta(v, Double.fromBits(operand)) { fid, delta ->
             val d = delta.toDouble()
             if (d != 0.0) sum += if (w != null) w[fid] * d else d
         }
-        else -> {
-            val occurrences = projection.boolOccurrences[v]
-            try {
-                for (fid in occurrences) {
-                    checkScoringWork()
-                    val f = factors[fid]
-                    val d = if (f is RefinedViolationInvariant) {
-                        f.refinedDeltaIfBoolFlipped(this, fid, v)
-                    } else {
-                        f.deltaIfBoolFlipped(this, fid, v).toDouble()
-                    }
-                    if (d != 0.0) sum += if (w != null) w[fid] * d else d
-                }
-            } finally {
-                probe.recordPickWork(occurrences.size)
+        else -> forEachFactorOccurrence(projection.boolOccurrences[v]) { fid ->
+            val f = factors[fid]
+            val d = if (f is RefinedViolationInvariant) {
+                f.refinedDeltaIfBoolFlipped(this, fid, v)
+            } else {
+                f.deltaIfBoolFlipped(this, fid, v).toDouble()
             }
+            if (d != 0.0) sum += if (w != null) w[fid] * d else d
         }
     }
     return sum

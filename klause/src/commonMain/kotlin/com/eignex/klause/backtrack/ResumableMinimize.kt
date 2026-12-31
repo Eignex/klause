@@ -50,6 +50,8 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.validation.checkPointRestrictions
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
@@ -60,7 +62,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.floorDouble
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.toLongOrNull
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -786,7 +787,7 @@ internal class ResumableMinimize(
         val primal = ensureClausePrimal() ?: return false
         val allowance = clausePrimalAllowance()
         if (allowance <= 0L) return false
-        val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
+        val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled }?.let {
             (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
         } ?: Long.MAX_VALUE
         val sliceNodes = if (pausable) slice.remainingNodes() else -1L
@@ -835,6 +836,7 @@ internal class ResumableMinimize(
                 slice.untilWorkExpires { rootPrimalWork() }?.let {
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
+                finite.rootOutcome?.let { return terminalAtRoot(it) }
             }
             RootStage.Complete -> Unit
         }
@@ -1258,7 +1260,7 @@ internal class ResumableMinimize(
         if (session.projection.discreteFloatRows.violatedBy(sample, token)?.isEmpty() != true) {
             return decline("ROWS_REJECTED")
         }
-        val leaf = if (problem.numRealVars == 0)
+        val leaf = if (problem.numRealVars == 0 || carriesAcceptedReals(sample))
             sample else {
             val realWorkLimit = remainingWork()?.also { if (it <= 0L) return decline("CANCELLED") } ?: 0L
             val real = realLeaf.complete(sample, token, realWorkLimit)
@@ -1277,6 +1279,14 @@ internal class ResumableMinimize(
             }
         }
         return if (token()) decline("CANCELLED") else leaf
+    }
+
+    // A point that already holds in the source needs no leaf LP. Under a declared tolerance the strict reading of the
+    // rows decides, so a point that only drifts within the scaled rows is still polished.
+    private fun carriesAcceptedReals(sample: Sample): Boolean {
+        if (sample.numRealVars != problem.numRealVars || !params.toleranceCheck.permitsToleranceOptimum()) return false
+        val check = params.toleranceCheck.unscaledOptimumAcceptance() ?: params.toleranceCheck
+        return check?.invoke(sample) == true
     }
 
     private fun prepareRootLayout(pause: ExecutionControl) {
@@ -1382,6 +1392,7 @@ internal class ResumableMinimize(
             return null
         }
         val outcome = rootRelaxation.runPrimal(rootHost)
+        if (outcome.refuted) finite.rootOutcome = SearchOutcome.Exhausted()
         rootStage = if (outcome.roundingPending) RootStage.RoundingPending else RootStage.Complete
         return if (outcome.roundingPending) null else outcome.incumbent
     }

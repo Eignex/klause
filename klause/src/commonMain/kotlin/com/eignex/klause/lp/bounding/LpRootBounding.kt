@@ -29,7 +29,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.lowerBoundDouble
-import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -305,8 +305,11 @@ internal fun LpEngine.harvestRootCuts(
         }
         var simplex = dualSimplex(relaxation.model, cancellation)
         var ownedSimplex: TableauCutSolver? = simplex
-        var primaryFailure: Throwable? = null
-        try {
+        runFinally({
+            val owned = ownedSimplex
+            ownedSimplex = null
+            sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() }
+        }) {
             val initial = try {
                 simplex.solve()
             } finally {
@@ -382,13 +385,6 @@ internal fun LpEngine.harvestRootCuts(
             // Trim the inherited pool to the cuts most active at the final LP point.
             if (!resultObserved) pool.observe(result.primal)
             pool.retainMostActive()
-        } catch (failure: Throwable) {
-            primaryFailure = failure
-            throw failure
-        } finally {
-            val owned = ownedSimplex
-            ownedSimplex = null
-            primaryFailure.suppressing { sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() } }
         }
     } catch (_: CheckedLongOverflowException) {
         return pool.cuts()

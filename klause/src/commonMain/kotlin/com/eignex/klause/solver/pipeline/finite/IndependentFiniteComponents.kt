@@ -60,7 +60,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.floorDouble
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
@@ -1141,7 +1140,7 @@ private fun FiniteExecutionRequest.evaluateExact(sample: Sample): BigFraction? =
 private fun FiniteExecutionRequest.separable(): Boolean {
     // Leaf recovery and scoped controls use the parent's original coordinates.
     val source = toleranceCheck as? FiniteSourceAcceptance
-    if (source?.leafInteriorModel != null || source?.leafToleranceModel != null) return false
+    if (source?.leafInteriorModel != null) return false
     if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
     val weighted = preparedPlan.weightedClauses
     val invalidObjective = if (weighted != null) {

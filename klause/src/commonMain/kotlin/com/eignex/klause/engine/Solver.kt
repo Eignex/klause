@@ -1,17 +1,13 @@
 package com.eignex.klause.engine
 
-import com.eignex.klause.count.AnytimeCounter
 import com.eignex.klause.count.ApproxCountConfig
-import com.eignex.klause.count.ApproxMC
 import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
+import com.eignex.klause.count.Counting
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.combineCounts
-import com.eignex.klause.count.scopedApproximateCount
-import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
@@ -119,8 +115,7 @@ interface Solver<P : SolverParams> {
      * leaves remain undecided.
      */
     fun approximateCount(config: ApproxCountConfig = ApproxCountConfig()): Count =
-        if (problem.sourceLayout == null) ApproxMC.run(problem, config)
-        else problem.scopedApproximateCount(Assumptions.None, config)
+        Counting(problem).approximate(config)
 
     /**
      * Anytime exact (projected) model counting: a lazy stream of [Count]s whose interval tightens until
@@ -128,8 +123,7 @@ interface Solver<P : SolverParams> {
      * Models with continuous variables require a solver configured with continuous relaxation or completion.
      */
     fun exactCount(config: ExactCountConfig = ExactCountConfig()): Sequence<Count> =
-        if (problem.sourceLayout == null) AnytimeCounter.run(problem, config)
-        else problem.scopedExactCount(Assumptions.None, config)
+        Counting(problem).exact(config)
 
     /**
      * Best-effort count: the exact counter for up to [CountConfig.exactBudget] feasibility checks, otherwise
@@ -149,7 +143,7 @@ interface Solver<P : SolverParams> {
      */
     fun samples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)
-        SampleQuality.ACCURATE -> problem.accurateSamples(
+        SampleQuality.ACCURATE -> Counting(problem).accurateSamples(
             params.assumptions,
             config.withEffectiveCancellation(params.cancellation),
         )

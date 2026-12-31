@@ -23,14 +23,12 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.children
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchArm
-import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -138,20 +136,12 @@ internal fun OpenTheoryPipeline.minimize(
                 val scoped = controls.copy(strategy = controls.strategy.copy(
                     backtrack = controls.strategy.backtrack.copy(nodeBudget = budget),
                     localSearch = controls.strategy.localSearch.copy(nodeBudget = budget)))
-                fun local(slot: PortfolioWorkerSlot, scope: QuadraticNativeScope): NonlinearIntegerTheoryParams =
-                    params.copy(nodeBudget = slot.nodeBudget,
-                        maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
-                        maximumMoves = slot.heuristicAllowance(params.maximumMoves),
-                        polynomial = controls.copy(maximumWork = null, cancellation = scope.polynomial,
-                            strategy = controls.strategy.copy(
-                                backtrack = slot.backtrack(controls.strategy.backtrack),
-                                localSearch = slot.localSearch(controls.strategy.localSearch))))
                 val sources = QuadraticSourceArms(
                     sourceArms, minOf(params.maximumCandidates, controls.strategy.backtrack.decisionLimit),
                 ) { slot, scope ->
                     val binding = EngineInvocation(prepared.withoutObjective(), ModelIdentity.of(request.problem))
                     val completing = NonlinearIntegerInvocation(
-                        request, local(slot, scope), FiniteEngine.BACKTRACK, binding, tuning,
+                        request, params.forWorker(slot, scope), FiniteEngine.BACKTRACK, binding, tuning,
                     )
                     slot.own(AutoCloseable { scope.observe(completing.nativeStats) })
                     completing.pointCompletion()
@@ -164,16 +154,10 @@ internal fun OpenTheoryPipeline.minimize(
                     ) { spec, slot, scope, read ->
                         val strategy = spec.strategy
                         val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective,
-                            local(slot, scope), strategy.engine, sense, scope, request.preparedPlan,
+                            params.forWorker(slot, scope), strategy.engine, sense, scope, request.preparedPlan,
                             slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), tuning))
                         worker.readIncumbent = read
-                        worker.worker(
-                            strategy,
-                            operation,
-                            armId = spec.armId,
-                            labelOverride = if (spec.lsArm != null) spec.label else null,
-                            lsArm = spec.lsArm,
-                        )
+                        worker.worker(spec, operation)
                     }
             }
         }

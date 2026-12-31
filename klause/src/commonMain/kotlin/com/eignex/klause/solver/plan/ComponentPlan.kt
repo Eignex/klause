@@ -35,8 +35,6 @@ import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.CompactIntList
 import com.eignex.util.collections.IntArrayList
 

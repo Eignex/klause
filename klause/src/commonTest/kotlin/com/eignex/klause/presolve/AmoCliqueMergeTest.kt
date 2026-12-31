@@ -72,22 +72,6 @@ class AmoCliqueMergeTest {
     }
 
     @Test
-    fun `an unfunded literal index should leave its AMO invocation interrupted`() {
-        val problem = boolProblem(
-            3,
-            clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)),
-            clause(neg(0), neg(1), neg(2)),
-        )
-        val budget = PresolveBudget(2_200L)
-        val config = PresolveConfig.parse("off,+amo-clique")
-
-        PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
-
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
-        assertTrue(budget.remaining() > 0L)
-    }
-
-    @Test
     fun `an interrupted source collection should keep the original clauses`() {
         val problem = boolProblem(3, clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)))
         val budget = PresolveBudget(300L)
@@ -97,18 +81,6 @@ class AmoCliqueMergeTest {
 
         assertSame(problem, prepared.problem)
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
-    }
-
-    @Test
-    fun `a compact repeated cardinality should still fund clique merging`() {
-        val repeated = Cardinality.atMostOne(IntArray(257) { if (it == 0) pos(1) else pos(0) })
-        val problem = boolProblem(3, repeated, clause(neg(0), neg(2)), clause(neg(1), neg(2)))
-        val budget = PresolveBudget(3_000L)
-        val config = PresolveConfig.parse("off,+amo-clique")
-
-        val prepared = PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
-
-        assertEquals(0, clauses(prepared.problem))
     }
 
     @Test

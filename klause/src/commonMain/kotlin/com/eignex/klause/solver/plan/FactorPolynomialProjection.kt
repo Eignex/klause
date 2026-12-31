@@ -24,7 +24,6 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -69,8 +68,7 @@ internal fun Problem.integerPolynomialProjection(
     val stop = cancellation.encodingPreparationScope()
     var activeFactor: Int? = null
     fun checkpoint() {
-        stop.charge(1)
-        if (stop()) throw PolynomialSourceInterrupted()
+        if (stop.stoppedAfter()) throw PolynomialSourceInterrupted()
     }
     require(numIntVars > 0)
     if (stop() || numIntVars > Int.MAX_VALUE - numRealVars) {

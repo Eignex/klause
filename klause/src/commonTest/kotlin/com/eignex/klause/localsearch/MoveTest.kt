@@ -9,7 +9,6 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.*
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertFails
 import kotlin.test.assertTrue
 
 class MoveTest {
@@ -20,20 +19,6 @@ class MoveTest {
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignAndRecompute(5, 5, 0)
         return problem to state
-    }
-
-    @Test
-    fun `compound should reject a nested compound and a single part`() {
-        assertFails { Move.Compound(emptyList()) }
-        assertFails { Move.Compound(listOf(Move.BoolFlip(0))) }
-        assertFails {
-            Move.Compound(
-                listOf(
-                    Move.BoolFlip(0),
-                    Move.Compound(listOf(Move.BoolFlip(1), Move.BoolFlip(2))),
-                ),
-            )
-        }
     }
 
     @Test

@@ -14,16 +14,13 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.concurrent.Mutex
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNotSame
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PropagationPreparationTest {
@@ -105,32 +102,6 @@ class PropagationPreparationTest {
         val preparation = PropagationPreparation(Problem(6, 0, emptyArray(), factors), ExecutionControl.Never, 0, true,
             allowMixedClauseWatches = true)
         return assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
-    }
-
-    @Test
-    fun `workers sharing occurrence indexes should keep independent domains`() {
-        val problem = Problem(
-            2,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-            ),
-        )
-        val shared = SharedPropagationIndexes(problem, Mutex(false))
-        val first = PropagationPreparation(problem, ExecutionControl.Never, 0, false, sharedIndexes = shared)
-        val second = PropagationPreparation(problem, ExecutionControl.Never, 0, false, sharedIndexes = shared)
-
-        assertNull(first.advance())
-        val one = assertNotNull((1..1000).firstNotNullOfOrNull { first.advance() })
-        val two = assertNotNull((1..1000).firstNotNullOfOrNull { second.advance() })
-        one.pinInt(0, 2)
-
-        assertSame(one.projection.boolOccurrences[0], two.projection.boolOccurrences[0])
-        assertNotSame(one.projection.propagators[0], two.projection.propagators[0])
-        assertEquals(IntDomain(2, 2), one.intDomain(0))
-        assertEquals(IntDomain(0, 3), two.intDomain(0))
     }
 
     @Test

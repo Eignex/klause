@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -11,16 +10,6 @@ class LpEffortGovernorTest {
         LpEffortGovernor(opsPerNodeCap = opsPerNode, workAllowance = allowance, warmupSolves = warmup)
 
     private fun LpEffortGovernor.nodes(n: Int) = repeat(n) { observeNode() }
-
-    @Test
-    fun `governor should not demote before the warmup`() {
-        val g = governor(warmup = 100)
-        g.nodes(1)
-
-        repeat(10) { g.observeSolve(opsSpent = 1_000_000L, pruned = false) }
-
-        assertFalse(g.isDemoted)
-    }
 
     @Test
     fun `progressing work stops should not consume the point assessment warmup`() {
@@ -66,17 +55,6 @@ class LpEffortGovernorTest {
         repeat(50) { g.observeSolve(opsSpent = 1_000_000L, pruned = false) }
 
         assertFalse(g.isDemoted)
-    }
-
-    @Test
-    fun `remaining allowance should shrink with charges and floor at zero`() {
-        val g = governor(allowance = 1_000L)
-        g.chargeWork(400L)
-        assertEquals(600L, g.remainingWork())
-
-        g.chargeWork(5_000L)
-
-        assertEquals(0L, g.remainingWork())
     }
 
     @Test

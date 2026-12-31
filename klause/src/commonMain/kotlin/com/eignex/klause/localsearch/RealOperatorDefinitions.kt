@@ -14,6 +14,7 @@ import com.eignex.klause.localsearch.factor.arithmetic.proposeRealFunctionInvers
 import com.eignex.klause.solution.Move
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.heapInsert
 import com.eignex.util.collections.heapRemoveLeast
@@ -43,8 +44,7 @@ internal class RealOperatorDefinitions private constructor(
     val size: Int get() = outputs.size
 
     // Reusable per-state min-heap and visit stamps for zero-allocation cone traversal.
-    private var stamp = 0
-    private val nodeStamp = IntArray(outputs.size)
+    private val enqueued = GenerationMarks(outputs.size)
     private val heap = IntArray(maxOf(8, outputs.size + 1))
     private var heapSize = 0
 
@@ -285,7 +285,7 @@ internal class RealOperatorDefinitions private constructor(
         net: InvariantNetwork?,
         affected: IntArrayList?,
     ) {
-        nextStamp()
+        enqueued.clear()
         heapSize = 0
         fun seedMove(part: Move) {
             probe.checkWork()
@@ -310,21 +310,10 @@ internal class RealOperatorDefinitions private constructor(
         }
     }
 
-    private fun nextStamp() {
-        stamp++
-        if (stamp == Int.MAX_VALUE) {
-            nodeStamp.fill(0)
-            stamp = 1
-        }
-    }
-
     private fun enqueueConsumers(probe: LocalSearchProbe, consumers: IntArray) {
         for (idx in consumers) {
             probe.checkWork()
-            if (nodeStamp[idx] != stamp) {
-                nodeStamp[idx] = stamp
-                heapInsert(heap, heapSize++, idx) { it }
-            }
+            if (enqueued.add(idx)) heapInsert(heap, heapSize++, idx) { it }
         }
     }
 

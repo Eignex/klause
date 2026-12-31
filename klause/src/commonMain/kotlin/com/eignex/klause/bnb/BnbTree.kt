@@ -148,29 +148,12 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         for (i in write until count) heap[i] = null
         if (pruned > 0) {
             count = write
-            restoreOrder(hasExact = exactNodesCount > 0)
+            val hasExact = exactNodesCount > 0
+            exactNodesCount = 0
+            for (i in (count / 2) - 1 downTo 0) siftDown(i)
+            if (hasExact) rebuildExactHeap()
         }
         return pruned
-    }
-
-    // Raise every open node's dual bound to at least `(floor, exactFloor)` after root reprocessing.
-    fun raiseOpenDualBounds(floor: Double, exactFloor: BigFraction? = null): Boolean {
-        if (count == 0 || (!floor.isFinite() && exactFloor == null)) return false
-        var anyChanged = false
-        for (i in 0 until count) {
-            val node = checkNotNull(heap[i])
-            if (node.raiseDualBound(floor, exactFloor)) {
-                anyChanged = true
-            }
-        }
-        if (anyChanged) restoreOrder(hasExact = exactNodesCount > 0 || exactFloor != null)
-        return anyChanged
-    }
-
-    private fun restoreOrder(hasExact: Boolean) {
-        exactNodesCount = 0
-        for (i in (count / 2) - 1 downTo 0) siftDown(i)
-        if (hasExact) rebuildExactHeap()
     }
 
     fun clear() {

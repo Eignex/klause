@@ -4,16 +4,12 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
-import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.terminationReason
-import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.factor.scheduling.Diffn
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
@@ -56,7 +52,6 @@ import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceFiniteControls
-import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -78,8 +73,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -137,7 +131,6 @@ private fun ((Sample) -> Boolean)?.adjustedFor(adjustment: ObjectiveAdjustment?)
         acceptance,
         acceptance.permitsToleranceOptimum,
         objective = { sample -> objective(sample)?.let(adjustment::reducedValue) },
-        leafToleranceModel = acceptance.leafToleranceModel,
         leafInteriorModel = acceptance.leafInteriorModel,
         unscaledAccept = acceptance.unscaledAccept,
     )
@@ -154,7 +147,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
     val weighted = request.preparedPlan.weightedClauses
     if (request.objective == null && weighted == null) return null
     if (request.engine == FiniteEngine.FIXED && weighted != null) {
-        val plan = planFixedBacktrack(request.fixedPlan())
+        val plan = planFixedBacktrack(request)
         if (plan.dryRun) return null
         val relaxation = WeightedClauseRelaxation.prepare(
             request.problem, WeightedClauseObjective(weighted), request.cancellation,
@@ -192,7 +185,7 @@ private fun <H : ResumableHandle> FinitePipeline.openBlock(
     openPortfolio: (PortfolioInvocation) -> H,
 ): ResumableBlock<H>? {
     if (request.engine == FiniteEngine.FIXED) {
-        val plan = planFixedBacktrack(request.fixedPlan())
+        val plan = planFixedBacktrack(request)
         if (plan.dryRun) return null
         val params = plan.params.copy(
             toleranceCheck = request.toleranceCheck,
@@ -202,11 +195,8 @@ private fun <H : ResumableHandle> FinitePipeline.openBlock(
     }
     val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
     val executor = prepared.executor
-    return try {
+    return cleanupOnFailure({ executor.close() }) {
         executor.owning(openPortfolio(executor))
-    } catch (failure: Throwable) {
-        failure.suppressing { executor.close() }
-        throw failure
     }
 }
 
@@ -347,20 +337,13 @@ private fun executeSourceWeightedMinimum(
     }
 }
 
-// This route promises the annotation's own branching and value order, so it drops the guidance,
-// phase saving, and restarts that portfolio arms add.
-private fun FiniteExecutionRequest.fixedAnnotation(): BacktrackParams? =
-    searchHints?.copy(solutionGuided = false)
-        ?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
-        ?.copy(lubyRestartBase = null, phaseSaving = false)
-
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteSolveCallbacks): FiniteExecution {
     val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
     val relaxation = weighted?.let {
         WeightedClauseRelaxation.prepare(request.problem, it, request.cancellation)
             ?: return FiniteExecution(undecided(TerminationReason.Cancelled))
     }
-    val plan = FinitePipeline.planFixedBacktrack(request.fixedPlan())
+    val plan = FinitePipeline.planFixedBacktrack(request)
     val solver = request.backtrackSolver(relaxation?.problem ?: request.problem)
     if (plan.dryRun) return FiniteExecution(
         FiniteSolveOutcome.DryRun("solver dry-run:", solver.describe(plan.params).lines()),
@@ -391,20 +374,6 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteSolve
 
         else -> executeFixedSatisfy(solver, params, request, callbacks, start)
     }
-}
-
-private fun Problem.fixedCumulativeScheduling(): Boolean {
-    if (numRealVars != 0) return false
-    var found = false
-    for (factor in factors) {
-        if (factor is Diffn) return false
-        if (factor !is Cumulative) continue
-        if (factor.presents.isNotEmpty() || factor.durationVars.isNotEmpty() ||
-            factor.resourceVars.isNotEmpty() || factor.capacityVar >= 0
-        ) return false
-        found = true
-    }
-    return found
 }
 
 private fun executeFixedSatisfy(
@@ -501,23 +470,7 @@ private sealed class PreparedPortfolioExecution {
 }
 
 private fun preparePortfolioExecution(request: FiniteExecutionRequest): PreparedPortfolioExecution {
-    val plan = FinitePipeline.planPortfolio(
-        PortfolioPlanRequest(
-            engine = request.engine,
-            optimize = request.optimize,
-            cores = request.cores,
-            executionOptions = request.executionOptions,
-            randomSeed = request.randomSeed,
-            defaultArms = request.defaultArms,
-            lpCeiling = request.lpConfig,
-            nodeBudget = request.nodeBudget,
-            annotationArm = request.searchHints?.toBacktrackParams(
-                request.problem.numBoolVars,
-                request.problem.numIntVars,
-            ),
-            toleranceCheck = request.toleranceCheck,
-        ),
-    )
+    val plan = FinitePipeline.planPortfolio(request)
     when (plan) {
         is PortfolioPlan.LocalSearchDryRun ->
             return PreparedPortfolioExecution.Immediate(FiniteExecution(localSearchDryRun(plan.pool)))
@@ -576,10 +529,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         cancellation = request.cancellation,
         numericalCompanions = request.numericalCompanionParams?.let {
             FiniteNumericalOptions(it,
-                numericalRepairCheck = request.numericalRepairCheck?.let { check ->
-                    NumericalRepairValidation(check, (request.toleranceCheck as? FiniteSourceAcceptance)
-                        ?.leafToleranceModel)
-                })
+                numericalRepairCheck = request.numericalRepairCheck)
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->
@@ -784,15 +734,3 @@ private fun AttributedImprovement.toFiniteImprovement(): FiniteSolveImprovement 
         improvement.sample, workerLabel, elapsed.inWholeMilliseconds, improvement.objective,
     )
 }
-
-private fun FiniteExecutionRequest.fixedPlan() = FixedBacktrackPlanRequest(
-    annotatedParams = fixedAnnotation(),
-    executionOptions = executionOptions,
-    randomSeed = randomSeed,
-    cancellation = cancellation,
-    nodeBudget = nodeBudget,
-    solveBudgetMillis = solveBudgetMillis,
-    lpConfig = lpConfig,
-    onEvent = onEvent,
-    costAwarePropagation = optimize && problem.fixedCumulativeScheduling(),
-)

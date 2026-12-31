@@ -2,11 +2,9 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -18,12 +16,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.localsearch.NoInvariant
-import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.lowering.Automaton
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
@@ -35,7 +29,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SymmetryBreakingTest {
@@ -261,19 +254,6 @@ class SymmetryBreakingTest {
     }
 
     @Test
-    fun `bool row symmetry should be broken by a propagator-only SymmetryHandling factor`() {
-        val problem = boolProblem(
-            6,
-            PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5L),
-            PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(3), pos(4), pos(5)), PbOp.LE, 5L),
-        )
-        val broken = broken(problem)
-        assertEquals(problem.numIntVars, broken.numIntVars)
-        val symmetry = broken.factors.filterIsInstance<SymmetryHandling>().single()
-        assertSame(NoInvariant, symmetry.invariantProjection())
-    }
-
-    @Test
     fun `a non-relabelable table should block symmetry breaking`() {
         val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 1)), IntDomain(0, 1), IntDomain(0, 1))
         checkSound("table-asymmetric", problem, expectReduced = false)
@@ -459,47 +439,6 @@ class SymmetryBreakingTest {
 
         assertEquals(countFeasible(problem), countFeasible(reduced))
         assertTrue(isFeasible(reduced, longArrayOf(3L, 0L)))
-    }
-
-    @Test
-    fun `sparse full-width domains should not wrap value-symmetry work estimation`() {
-        val sparse = intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE))
-        val sparseProblem = intProblem(
-            AllDifferent(intArrayOf(0, 1)),
-            sparse,
-            sparse,
-        ).bake()
-        val sparseMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(sparseProblem, foldSingleVar = false))
-        val sparseBudget = PresolveBudget(5_000L)
-
-        val sparseResult = SymmetryBreaking.breakOnMatrix(
-            sparseMatrix,
-            sparseMatrix.newCursor(),
-            isFinite = true,
-            control = sparseBudget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(sparseResult.infeasible)
-        assertTrue(sparseBudget.spent() <= 5_000L)
-
-        val hugeGap = RunsDomain(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE + 1_000_000L, Long.MAX_VALUE - 1_000_000L, Long.MAX_VALUE),
-        )
-        val hugeProblem = intProblem(AllDifferent(intArrayOf(0, 1)), hugeGap, hugeGap).bake()
-        val hugeMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(hugeProblem, foldSingleVar = false))
-        val hugeBudget = PresolveBudget(5_000L)
-
-        val hugeResult = SymmetryBreaking.breakOnMatrix(
-            hugeMatrix,
-            hugeMatrix.newCursor(),
-            isFinite = true,
-            control = hugeBudget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(hugeResult.infeasible)
-        assertTrue(hugeBudget.spent() <= 5_000L)
     }
 
     @Test

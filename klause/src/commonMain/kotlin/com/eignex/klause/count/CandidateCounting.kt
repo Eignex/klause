@@ -13,7 +13,6 @@ import com.eignex.klause.backtrack.NoOpBacktrackRealLeaf
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpSearchComponent
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
@@ -32,50 +31,8 @@ internal fun interface LeafCandidateCompleter {
     fun complete(candidate: Sample, cancellation: ExecutionControl): LeafCandidateDecision
 }
 
-internal fun BakedProblem.approximateCountWithCompleter(
-    config: ApproxCountConfig,
-    completer: LeafCandidateCompleter?,
-): Count {
-    val relaxation = countingRelaxation(completer)
-    return if (sourceLayout == null) ApproxMC.run(this, config, relaxation)
-    else scopedApproximateCount(Assumptions.None, config, relaxation)
-}
-
-internal fun BakedProblem.exactCountWithCompleter(
-    config: ExactCountConfig,
-    completer: LeafCandidateCompleter?,
-): Sequence<Count> {
-    val relaxation = countingRelaxation(completer)
-    return if (sourceLayout == null) AnytimeCounter.run(this, config, relaxation)
-    else scopedExactCount(Assumptions.None, config, relaxation)
-}
-
-internal fun BakedProblem.scopedApproximateCountWithCompleter(
-    assumptions: Assumptions,
-    config: ApproxCountConfig,
-    completer: LeafCandidateCompleter?,
-): Count = scopedApproximateCount(assumptions, config, countingRelaxation(completer))
-
-internal fun BakedProblem.scopedExactCountWithCompleter(
-    assumptions: Assumptions,
-    config: ExactCountConfig,
-    completer: LeafCandidateCompleter?,
-): Sequence<Count> = scopedExactCount(assumptions, config, countingRelaxation(completer))
-
-internal fun BakedProblem.scopedCountWithCompleter(
-    assumptions: Assumptions,
-    config: CountConfig,
-    completer: LeafCandidateCompleter?,
-): Count = scopedCount(assumptions, config, countingRelaxation(completer))
-
-internal fun BakedProblem.accurateSamplesWithCompleter(
-    assumptions: Assumptions,
-    config: SamplingConfig,
-    completer: LeafCandidateCompleter?,
-): Sequence<Sample> = accurateSamples(assumptions, config, countingRelaxation(completer))
-
-private fun BakedProblem.countingRelaxation(completer: LeafCandidateCompleter?): BacktrackRelaxationProvider? =
-    completer?.let { CandidateCountingRelaxationProvider(it, numBoolVars, numIntVars) }
+internal fun BakedProblem.countingWith(completer: LeafCandidateCompleter?): Counting =
+    Counting(this, completer?.let { CandidateCountingRelaxationProvider(it, numBoolVars, numIntVars) })
 
 private class CandidateCountingRelaxationProvider(
     private val completer: LeafCandidateCompleter,

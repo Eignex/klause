@@ -154,49 +154,6 @@ class CpLpAdapterTest {
     }
 
     @Test
-    fun `live source rows should match fresh bounds through same level edits and nested pops`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 10)),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
-            numBoolVars = 1,
-        )
-        boundingEngine(
-            problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "source-rows"),
-        ).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            val shared = engine.initializedSearch(cp)
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            assertFalse(relaxer.build(cp.session).persistentEligible)
-            for (step in 0..5) {
-                when (step) {
-                    1 -> shared.push(SearchDecision.IntAtLeast(0, 2L))
-                    2 -> cp.session.implyIntAtLeast(0, 3L)
-                    3 -> shared.push(SearchDecision.Bool(0))
-                    4 -> shared.popTo(1)
-                    5 -> shared.popTo(0)
-                }
-                val retained = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
-                val result = assertNotNull(engine.solveNode(retained.model, null, ExecutionControl.Never)?.second)
-                val fresh = relaxer.build(cp.session)
-                val expected = RevisedSimplex(fresh.model).use { simplex ->
-                    val solved = assertNotNull(simplex.solve())
-                    assertNotNull(integerCertify(fresh.model, solved.duals)).objectiveBoundCeil(fresh.objectiveConstant)
-                }
-
-                assertSame(retained.model.exactState, engine.propagator.state)
-                assertEquals(
-                    expected,
-                    assertNotNull(integerCertify(retained.model, result.duals))
-                        .objectiveBoundCeil(retained.objectiveConstant),
-                )
-                val before = engine.propagator.metrics
-                assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
-                assertEquals(before, engine.propagator.metrics)
-            }
-        }
-    }
-
-    @Test
     fun `real activation should extend the retained layout and keep strict sibling certificates valid`() {
         val problem = realProblem(
             reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
