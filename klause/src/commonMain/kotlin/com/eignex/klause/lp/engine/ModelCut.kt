@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -100,12 +101,19 @@ internal class NumericalCutRow(rhs: Double, private val primal: DoubleArray, cap
         ) {
             return null
         }
-        val efficacy = cutEfficacy(lhs, rhs, normSquared, minEfficacy) ?: return null
+        // Soundly relax subnormal right-hand sides upward (`a·x <= rhs`) so rounding near zero
+        // never emits 1074-bit exact rationals or subnormal scaling inputs.
+        val relaxedRhs = if (rhs != 0.0 && abs(rhs) < MIN_NORMAL) {
+            if (rhs < 0.0) 0.0 else NEGLIGIBLE_DUAL
+        } else {
+            rhs
+        }
+        val efficacy = cutEfficacy(lhs, relaxedRhs, normSquared, minEfficacy) ?: return null
         val order = argsortByIntKey(columns.size) { columns[it] }
         return ModelCut(
             columns = IntArray(order.size) { columns[order[it]] },
             coefficients = DoubleArray(order.size) { coefficients[order[it]] },
-            rhs = rhs,
+            rhs = relaxedRhs,
             efficacy = efficacy,
             global = global,
         )

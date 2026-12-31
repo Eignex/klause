@@ -304,8 +304,28 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
     private val members = if (keepMembers) Array(exact.m) { IntArrayList() } else null
 
     init {
-        for (i in 0 until exact.m) add(i, exact.n + i, 1.0)
-        for (j in 0 until exact.n) exact.forEachInColumn(j) { row, a -> add(row, j, a) }
+        val rowNeeded = if (!keepMembers) {
+            BooleanArray(exact.m).also { needed ->
+                for (i in 0 until exact.m) {
+                    if (!lower[exact.n + i].isFinite() || !upper[exact.n + i].isFinite()) needed[i] = true
+                }
+                for (j in 0 until exact.n) {
+                    if (!lower[j].isFinite() || !upper[j].isFinite()) {
+                        exact.forEachInColumn(j) { row, _ -> needed[row] = true }
+                    }
+                }
+            }
+        } else {
+            null
+        }
+        for (i in 0 until exact.m) {
+            if (rowNeeded == null || rowNeeded[i]) add(i, exact.n + i, 1.0)
+        }
+        for (j in 0 until exact.n) {
+            exact.forEachInColumn(j) { row, a ->
+                if (rowNeeded == null || rowNeeded[row]) add(row, j, a)
+            }
+        }
     }
 
     class Implied(val row: Int, val coefficient: Double, val value: Double)
@@ -608,11 +628,16 @@ internal class FloatNodeView(
     model: LpModel,
     internal val cancellation: ExecutionControl = ExecutionControl.Never,
     internal val retainCitations: Boolean = true,
+    knownIntegralObjective: Boolean? = null,
 ) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
     val rows = lazy { RowView(evidence, keepMembers = retainCitations) }
-    val integralObjectiveRows = lazy { floatIntegralObjectiveRows(evidence, cancellation) }
+    val integralObjectiveRows: Lazy<IntArray?> = when (knownIntegralObjective) {
+        true -> lazyOf(EMPTY_INTEGRAL_ROWS)
+        false -> lazyOf(null)
+        null -> lazy { floatIntegralObjectiveRows(evidence, cancellation) }
+    }
 }
 
 // For `LpSolveContext.numericalDeductions`. L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ bounds the objective for any
@@ -758,8 +783,11 @@ internal class FloatDeductionCertificate private constructor(
             cancellation: ExecutionControl = node?.cancellation ?: ExecutionControl.Never,
             onWork: ((Long) -> Unit)? = null,
             retainCitations: Boolean = node?.retainCitations ?: true,
+            knownIntegralObjective: Boolean? = null,
         ): FloatDeductionCertificate? {
-            val viewNode = node ?: FloatNodeView(model, cancellation, retainCitations = retainCitations)
+            val viewNode = node ?: FloatNodeView(
+                model, cancellation, retainCitations = retainCitations, knownIntegralObjective = knownIntegralObjective,
+            )
             val keepCitations = retainCitations && viewNode.retainCitations
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
@@ -1072,7 +1100,7 @@ internal class FloatDeductionCertificate private constructor(
             val sides = if (retainCitations) ByteArray(view.numVars) else null
             val citedRows = if (retainCitations) BooleanArray(view.m) else null
             val cache = if (retainCitations) IntArray(2 * view.m) { NONE_CITED } else null
-            val openSideArithmetic = ExactDoubleArithmetic()
+            var openSideArithmetic: ExactDoubleArithmetic? = null
 
             // An open side is priced at the tightest bound one row implies; that row and each side the implied bound
             // reads are cited.
@@ -1134,7 +1162,8 @@ internal class FloatDeductionCertificate private constructor(
                 val low = if (lower.isFinite()) lower else implied(j, true) ?: Double.NaN
                 val high = if (upper.isFinite()) upper else implied(j, false) ?: Double.NaN
                 if (low.isNaN() || high.isNaN()) {
-                    if (view.residualIsZeroWithoutRounding(j, duals, openSideArithmetic, objectiveScale)) continue
+                    val arith = openSideArithmetic ?: ExactDoubleArithmetic().also { openSideArithmetic = it }
+                    if (view.residualIsZeroWithoutRounding(j, duals, arith, objectiveScale)) continue
                     declined[0] = "OPEN_SIDE_ROUNDING"
                     return null
                 }
@@ -1227,8 +1256,11 @@ private inline fun computeReducedCost(
         terms++
     } else {
         view.forEachInColumn(j) { row, a ->
-            d -= y[row] * a
-            magnitude += abs(y[row] * a)
+            val dual = y[row]
+            if (dual == 0.0) return@forEachInColumn
+            val prod = dual * a
+            d -= prod
+            magnitude += abs(prod)
             terms++
         }
     }

@@ -53,7 +53,6 @@ internal class CoveragePolicy(
     private var incompleteEpochElapsed: DoubleArray? = null
     private var incompleteStaleSegments = 0
     private var pendingObservableArm = -1
-    private var pendingIncompleteArm = -1
     private var pendingIncompleteImproved = false
     private var incompleteEpochResetArm = -1
 
@@ -140,7 +139,6 @@ internal class CoveragePolicy(
             arm !in settings.incumbentProbeArms && !failed && !preparationOnly &&
             !claim.turnCapped && claim.fault == null
         pendingObservableArm = if (observableEligible) arm else -1
-        pendingIncompleteArm = if (observableEligible && canTaperIncomplete()) arm else -1
         pendingIncompleteImproved = claim.improved || claim.acceptedIncumbents > 0L
         settings.diagnostics?.onEvent?.invoke(
             PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed),
@@ -209,15 +207,6 @@ internal class CoveragePolicy(
         return withinIncompleteShare(afterLeading)
     }
 
-    // Before feasibility, pool-wide violation reward only credits a new team record; with multiple active
-    // pre-incumbent walks a catching-up walk can lower its own violation with zero reward, so pre-incumbent
-    // tapering applies only when at most one pre-incumbent incomplete arm is live.
-    private fun canTaperIncomplete(): Boolean = incumbentElapsed != null ||
-        workers.indices.count {
-            !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable &&
-                !workers[it].improvementOnly && !workers[it].startAfterIncumbent
-        } <= 1
-
     private fun hasSubstantialViolationProgress(arm: Int): Boolean {
         val initial = initialViolation[arm]
         val best = bestViolation[arm]
@@ -226,7 +215,6 @@ internal class CoveragePolicy(
     }
 
     private fun incompleteShareCap(): Double? {
-        if (!canTaperIncomplete()) return null
         val excess = incompleteStaleSegments - INCOMPLETE_TAPER_STALE_SEGMENTS + 1
         if (excess <= 0 || workers.indices.none {
                 !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable
@@ -254,9 +242,12 @@ internal class CoveragePolicy(
         val lag = if (workScheduled) baseSliceWork.toDouble()
         else settings.slices.probeMillis.milliseconds.inWholeNanoseconds.toDouble()
         if (!hasCompleteProofPeer || total <= lag || incomplete <= cap * total) return eligible
+        // Pre-incumbent arms that recently lowered their own violation (or just completed their opening baseline
+        // turn) stay untapered so a stalled peer cannot starve a catching-up walk.
         val filtered = eligible.filter {
             !workers[it].family.observable || armWork[it] == 0.0 ||
-                it in settings.incumbentProbeArms
+                it in settings.incumbentProbeArms ||
+                (incumbentElapsed == null && armStaleSegments[it] <= PRE_INCUMBENT_ACTIVE_OBSERVABLE_MAX_STALE)
         }
         return if (filtered.any(roster::free)) filtered else eligible
     }
@@ -312,13 +303,14 @@ internal class CoveragePolicy(
         }
         if (arm == pendingObservableArm) {
             pendingObservableArm = -1
-            if (pendingIncompleteImproved || reward > 0.0 || loweredViolation) {
+            val progressed = pendingIncompleteImproved || reward > 0.0 || loweredViolation
+            if (progressed) {
                 armStaleSegments[arm] = 0
             } else if (armStaleSegments[arm] < Int.MAX_VALUE) {
                 armStaleSegments[arm]++
             }
+            observeIncompleteProgress(arm, progressed)
         }
-        observeIncompleteProgress(arm, reward, loweredViolation)
         if (arm != preIncumbentReservedLp || lp == null) return
         // Engines price LP operations differently. Measure in charged work and allow startup probe work before
         // judging how much of a complete peer's descent each relaxation costs, including opening solves that
@@ -358,10 +350,8 @@ internal class CoveragePolicy(
             eligibleArms.any { other -> other != arm && eligibleTaperBeneficiary(other, requireFree = false) }
     }
 
-    private fun observeIncompleteProgress(arm: Int, reward: Double, loweredViolation: Boolean) {
-        if (arm != pendingIncompleteArm) return
-        pendingIncompleteArm = -1
-        if (pendingIncompleteImproved || reward > 0.0 || loweredViolation) {
+    private fun observeIncompleteProgress(arm: Int, progressed: Boolean) {
+        if (progressed) {
             incompleteStaleSegments = 0
             incompleteEpochElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
             incompleteEpochResetArm = arm

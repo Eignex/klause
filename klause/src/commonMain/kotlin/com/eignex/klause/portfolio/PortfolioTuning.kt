@@ -113,6 +113,12 @@ internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
 // while giving LP startup and post-root search multiple segments to prove value.
 internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
 
+// Tighter consecutive unproductive segment threshold for an unreserved post-root LP arm with zero LP evidence
+// whose root bound is vacuous (0.0) or whose node LP template preparation declined without preparing a template;
+// exceeding it retires the unproductive arm one segment earlier than LP_UNPRODUCTIVE_SEGMENTS while preserving its
+// opening probe and one full post-probe segment to produce pruning or bound progress.
+internal const val LP_VACUOUS_UNPRODUCTIVE_SEGMENTS: Int = LP_UNPRODUCTIVE_SEGMENTS - 1
+
 // Consecutive non-improving, zero-reward completed segments before retiring a reserved LP-bounding arm
 // (minShares > 0.0, without real columns) alongside an active non-LP complete peer, and consecutive
 // completed segments without fresh LP deductions before expiring a reserved LP arm's pre-incumbent
