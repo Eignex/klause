@@ -280,7 +280,7 @@ class CongruenceClosureComponentMergeTest {
     }
 
     @Test
-    fun `empty survivor aliasing across levels should preserve late disequalities on partial and full undo`() {
+    fun `merging into an empty disequality survivor across levels should preserve late disequalities on partial and full undo`() {
         val cc = CongruenceClosureComponent()
         val a = cc.addConstant()
         val b = cc.addConstant()
@@ -340,7 +340,7 @@ class CongruenceClosureComponentMergeTest {
     }
 
     @Test
-    fun `late disequality during a paused watch pass after empty survivor aliasing should survive resume and undo`() {
+    fun `late disequality during a paused watch pass after empty survivor merge should survive resume and undo`() {
         val cc = CongruenceClosureComponent()
         val a = cc.addConstant()
         val b = cc.addConstant()
