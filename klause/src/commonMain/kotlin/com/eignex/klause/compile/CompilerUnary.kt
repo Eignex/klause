@@ -63,7 +63,7 @@ private fun Lowering.postGuardedUnary(tasks: UnaryTasks, gate: Int) {
 // the witness otherwise. Differences avoid storing a potentially overflowing end time.
 private fun Lowering.witnessOverlap(tasks: UnaryTasks): Int {
     val index = newIntVar(IntDomain(0L, tasks.starts.lastIndex.toLong()))
-    val gate = reifySingleVar(index, 1L, LinearOp.EQ, 0L)
+    val gate = reifySingleVar(index, LinearOp.EQ, 0L)
     val start = newIntVar(selectionBounds(tasks.starts, intDomains))
     val duration = newIntVar(IntDomain(tasks.durations.min(), tasks.durations.max()))
     val starts = LongArray(tasks.starts.size) { tasks.starts[it].toLong() }
@@ -77,12 +77,12 @@ private fun Lowering.witnessOverlap(tasks: UnaryTasks): Int {
         val included = when (i) {
             0 -> trueLit()
             starts.lastIndex -> gate
-            else -> tseitinOr(listOf(gate, reifySingleVar(index, 1L, LinearOp.GE, i + 1L)))
+            else -> tseitinOr(listOf(gate, reifySingleVar(index, LinearOp.GE, i + 1L)))
         }
         active[i] = if (tasks.presents.isEmpty()) included else {
             val present = tasks.presents[i]
             if (i > 0) {
-                val selected = reifySingleVar(index, 1L, LinearOp.EQ, i.toLong())
+                val selected = reifySingleVar(index, LinearOp.EQ, i.toLong())
                 factors += Clause(intArrayOf(Lit.negate(selected), present))
             }
             tseitinAnd(listOf(included, present))

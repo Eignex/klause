@@ -21,7 +21,6 @@ import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.assertDisjoint
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
-import com.eignex.klause.lowering.columns
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.reifyDisjoint
 import com.eignex.klause.lowering.reifyExactRealLinear
@@ -29,7 +28,6 @@ import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
-import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.tseitinIff
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.AllDifferent
@@ -212,7 +210,10 @@ private fun Lowering.lowerBoolean(expr: BoolExpr, reified: Boolean): Int {
             factors += if (ids == null) AllDifferentFactor(distinctOperands(terms)) else AllDifferentFactor(ids)
         }
 
-        is AllDifferentOpt -> if (reified) return reifyAllDifferentOpt(expr) else assertAllDifferentOpt(expr)
+        is AllDifferentOpt -> {
+            if (reified) return reifyAllDifferent(expr.terms.map { lift(it) }, expr.presents)
+            assertAllDifferentOpt(expr)
+        }
         is CircuitExpr -> return lowerCircuit(expr.succ, expr.valueOffset, sub = false, reified = reified)
         is SubcircuitExpr -> return lowerCircuit(expr.succ, expr.valueOffset, sub = true, reified = reified)
         is CumulativeExpr -> return lowerCumulative(
@@ -374,7 +375,7 @@ private fun expandTableLifted(lifted: List<IntExpr>, rawTuples: List<List<Int>>,
 
 internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     val form = affine(expr)
-    return form.columns.none(problemBuilder::isOpen) && linearDomain(form, intDomains) != null
+    return form.coeffs.keys.none(problemBuilder::isOpen) && linearDomain(form, intDomains) != null
 }
 
 internal fun Lowering.lowerCardinality(lits: IntArray, min: Long, max: Long, reified: Boolean): Int {
@@ -624,22 +625,17 @@ internal fun Lowering.lowerIntCompare(expr: IntCompare, reified: Boolean): Int {
     if (reified && row is LinRelation.WideRel) return reifyLinear(row)
     row.constantOutcome()?.let { return lowerTruth(it, reified) }
     if (row is LinRelation.LongRel) {
-        if (row.vars.size == 1) {
-            if (reified) return reifySingleVar(row.vars[0], row.coeffs[0], row.op, row.bound)
-            emitSingleVar(row.vars[0], row.coeffs[0], row.op, row.bound)
+        row.withUnitCoefficient { variable, op, bound ->
+            if (reified) return reifySingleVar(variable, op, bound)
+            factors += Linear(longArrayOf(1L), intArrayOf(variable), op, bound)
             return Lit.NONE
         }
-        if (reified || row.op == LinearOp.NE) return reifyRow(row.coeffs, row.vars, row.op, row.bound)
+        // A non-unit disequality is the negation of the reified equality, except for a directly posted unary row.
+        if (row.op == LinearOp.NE && (reified || row.vars.size > 1)) {
+            return Lit.negate(reifyLinear(row.coeffs, row.vars, LinearOp.EQ, row.bound))
+        }
+        if (reified) return reifyLinear(row)
     }
     factors += row.factor()
     return Lit.NONE
-}
-
-private fun Lowering.emitSingleVar(varId: Int, coeff: Long, op: LinearOp, bound: Long) {
-    // For c ≠ ±1 a Linear factor avoids dividing the bound by c.
-    factors += if (coeff == -1L && bound != Long.MIN_VALUE) {
-        Linear(longArrayOf(1L), intArrayOf(varId), op.mirrored(), -bound)
-    } else {
-        Linear(longArrayOf(coeff), intArrayOf(varId), op, bound)
-    }
 }

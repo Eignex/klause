@@ -61,10 +61,10 @@ private fun Lowering.reifyCounts(expr: GccExprOpt, terms: List<IntExpr>): Int {
         val low = expr.low[i].toLong()
         val high = expr.high[i].toLong()
         if (low == high) {
-            checks += reifySingleVar(count, 1L, LinearOp.EQ, low)
+            checks += reifySingleVar(count, LinearOp.EQ, low)
         } else {
-            if (low > 0L) checks += reifySingleVar(count, 1L, LinearOp.GE, low)
-            if (high < terms.size) checks += reifySingleVar(count, 1L, LinearOp.LE, high)
+            if (low > 0L) checks += reifySingleVar(count, LinearOp.GE, low)
+            if (high < terms.size) checks += reifySingleVar(count, LinearOp.LE, high)
         }
     }
     if (expr.closed) {

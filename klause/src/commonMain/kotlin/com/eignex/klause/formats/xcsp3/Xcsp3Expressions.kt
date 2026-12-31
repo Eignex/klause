@@ -12,17 +12,13 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lowering.IntComb
-import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
-import com.eignex.klause.lowering.constProduct
 import com.eignex.klause.lowering.intRelation
 import com.eignex.klause.lowering.intVariableTerm
-import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.reifyLinear
-import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.trueLit
@@ -44,26 +40,25 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
     if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("sum: empty <list>")
     val condText = requireNotNull(e.child("condition")).textContent.trim()
     val targetName = equalityTargetName(condText)
+    fun readsTarget(tokens: List<String>): Boolean =
+        targetName != null && tokens.any { tokenReadsVariable(it, targetName) }
     val coeffsText = e.child("coeffs")?.textContent
     val constCoeffs = if (coeffsText == null) IntArray(termVars.size) { 1 } else parseInts(coeffsText)
     if (constCoeffs != null) {
         require(constCoeffs.size == termVars.size) { "sum: <coeffs> length != term count" }
-        val cyclic = targetName != null && termTokens.any { tokenReadsVariable(it, targetName) }
-        postCondition(constCoeffs, termVars, condText, allowDefined = !cyclic)
+        postCondition(constCoeffs, termVars, condText, allowDefined = !readsTarget(termTokens))
         return
     }
     // A variable coefficient is multiplied by its matching term before the condition reads the sum.
     val coeffTokens = listNames(requireNotNull(coeffsText))
     val coeffVars = IntArray(coeffTokens.size) { termVar(coeffTokens[it]) }
     require(coeffVars.size == termVars.size) { "sum: <coeffs> length != term count" }
-    val cyclic = targetName != null &&
-        (termTokens.any { tokenReadsVariable(it, targetName) } ||
-            coeffTokens.any { tokenReadsVariable(it, targetName) })
+    val cyclic = readsTarget(termTokens) || readsTarget(coeffTokens)
     val products = termVars.indices.map { i ->
         productTerm(intVariableTerm(coeffVars[i]), intVariableTerm(termVars[i]))
     }
     if (products.all { it is IntComb.Narrow }) {
-        val columns = products.map { (it as IntComb.Narrow).lin.coeffs.keys.single() }.toIntArray()
+        val columns = IntArray(products.size) { products[it].coeffs.keys.single() }
         postCondition(IntArray(columns.size) { 1 }, columns, condText, allowDefined = !cyclic)
     } else {
         postTermCondition(sumIntCombs(products), condText, allowDefined = !cyclic)
@@ -83,39 +78,35 @@ private fun Compiler.Builder.tokenReadsVariable(tok: String, name: String): Bool
 
 // With `shareIndicators`, a unit equality reads the shared eqValue01 indicator of its pair; callers that keep
 // positions distinct (`allDifferent`, `circuit`, channels) leave it off.
-internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = false): Int {
-    varIds[tok]?.let { return it }
-    val node = FExpr.parse(tok)
-    return when {
-        node is FExpr.Ref -> ref(node.name)
-
-        node is FExpr.Num -> constVar(node.value.toLong())
-
-        node is FExpr.Call && node.fn == "eq" && node.args.size > 2 ->
-            // n-ary eq as a sum term: reify the all-equal conjunction to a 0/1 int.
-            litTo01(reifyRel(node))
-
-        node is FExpr.Call && node.fn in REL -> {
-            val r = relationParts(node)
-            val constant = r.constantOutcome()
-            if (constant != null) {
-                val v = if (constant) 1L else 0L
-                newAuxVar(v, v)
-            } else {
-                val shared = if (shareIndicators) unitEquality(r) else null
-                if (shared != null) eqValue01(shared.first, shared.second) else litTo01(reifyLinear(r))
+internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = false): Int =
+    resolveTerm(tok) { node ->
+        if (node is FExpr.Call && node.fn in REL) {
+            if (node.fn == "eq" && node.args.size > 2) return@resolveTerm litTo01(reifyRel(node))
+            val row = relationParts(node)
+            row.constantOutcome()?.let {
+                val value = if (it) 1L else 0L
+                return@resolveTerm newAuxVar(value, value)
             }
-        }
-
-        else -> {
-            val lin = linear(node)
-            val narrow = (lin as? IntComb.Narrow)?.lin
-            if (narrow != null && narrow.coeffs.isEmpty()) {
-                newAuxVar(narrow.constant, narrow.constant)
-            } else {
-                materializeVar(lin)
+            if (shareIndicators && row is LinRelation.LongRel && row.op == LinearOp.EQ) {
+                row.withUnitCoefficient { variable, _, bound -> return@resolveTerm eqValue01(variable, bound) }
             }
+            return@resolveTerm litTo01(reifyLinear(row))
         }
+        val term = linear(node)
+        if (term is IntComb.Narrow && term.coeffs.isEmpty()) newAuxVar(term.constant, term.constant)
+        else materializeVar(term)
+    }
+
+internal fun Compiler.Builder.singleTermVar(text: String): Int = resolveTerm(text.trim()) {
+    throw UnsupportedXcsp3Exception("expected a single variable/constant, got '$text'")
+}
+
+private inline fun Compiler.Builder.resolveTerm(token: String, expression: (FExpr) -> Int): Int {
+    varIds[token]?.let { return it }
+    return when (val node = FExpr.parse(token)) {
+        is FExpr.Ref -> ref(node.name)
+        is FExpr.Num -> constVar(node.value.toLong())
+        else -> expression(node)
     }
 }
 
@@ -134,7 +125,7 @@ internal fun Compiler.Builder.postCondition(
 ) {
     val (opTok, operand) = splitCondition(condText)
     if (opTok == "in" || opTok == "notin") {
-        val term = IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L))
+        val term = IntComb.Narrow(linMap(coeffs, vars), 0L)
         postSetCondition(term, operand, negated = opTok == "notin")
         return
     }
@@ -165,12 +156,12 @@ private fun Compiler.Builder.postTermCondition(term: IntComb, text: String, allo
 }
 
 private fun IntComb.containsVar(varId: Int): Boolean = when (this) {
-    is IntComb.Narrow -> (lin.coeffs[varId] ?: 0L) != 0L
-    is IntComb.Wide -> lin.coeffs[varId]?.let { it.signum() != 0 } ?: false
+    is IntComb.Narrow -> (coeffs[varId] ?: 0L) != 0L
+    is IntComb.Wide -> coeffs[varId]?.let { it.signum() != 0 } ?: false
 }
 
 private fun termBound(term: IntComb, op: LinearOp, bound: Long): LinRelation =
-    intRelation(term, IntComb.Narrow(LinComb(emptyMap(), bound)), op)
+    intRelation(term, IntComb.Narrow(emptyMap(), bound), op)
 
 private fun Compiler.Builder.postTermBound(term: IntComb, op: LinearOp, bound: Long) {
     postRel(termBound(term, op, bound))
@@ -296,15 +287,6 @@ private fun Compiler.Builder.postDistanceDisequality(distance: FExpr, constant: 
     return true
 }
 
-private fun unitEquality(rel: LinRelation): Pair<Int, Long>? {
-    if (rel !is LinRelation.LongRel || rel.op != LinearOp.EQ || rel.vars.size != 1) return null
-    return when (rel.coeffs[0]) {
-        1L -> rel.vars[0] to rel.bound
-        -1L -> if (rel.bound == Long.MIN_VALUE) null else rel.vars[0] to -rel.bound
-        else -> null
-    }
-}
-
 private fun Compiler.Builder.postComparisonClause(node: FExpr): Boolean {
     val comparisons = ClauseComparisons()
     if (!collectClauseLiterals(node, negated = false, comparisons)) return false
@@ -343,51 +325,13 @@ private fun Compiler.Builder.collectClauseLiterals(
             if (node.args.size != 2) return false
             val (op, delta) = namedComparison(node.fn) ?: return false
             // Evaluate purely affine operands so a rejected disjunction never emits speculative factors.
-            val lhs = tryPureLinear(node.args[0]) ?: return false
-            val rhs = tryPureLinear(node.args[1]) ?: return false
+            val lhs = foldLinear(node.args[0], pure = true) ?: return false
+            val rhs = foldLinear(node.args[1], pure = true) ?: return false
             return comparisons.add(intRelation(lhs, rhs, op, delta.toLong()), negated)
         }
 
         else -> return false
     }
-}
-
-private fun Compiler.Builder.tryPureLinear(e: FExpr): IntComb? = when (e) {
-    is FExpr.Num -> IntComb.Narrow(LinComb(emptyMap(), e.value.toLong()))
-
-    is FExpr.Ref -> varIds[e.name]?.let(::intVariableTerm)
-
-    is FExpr.SetLit -> null
-
-    is FExpr.Call -> when (e.fn) {
-        "add" -> tryPureOperands(e.args)?.let { sumIntCombs(it) }
-
-        "sub" -> tryPureOperands(e.args)?.let { sumIntCombs(it, negateTail = true) }
-
-        "neg" -> if (e.args.size == 1) tryPureLinear(e.args[0])?.let { scaleIntComb(it, -1L) } else null
-
-        "mul" -> tryPureOperands(e.args)?.let { parts -> foldProduct(parts) { it.singleOrNull() } }
-
-        else -> null
-    }
-}
-
-// Constant factors scale the product of the varying ones, which [multiply] forms or declines.
-internal inline fun foldProduct(parts: List<IntComb>, multiply: (List<IntComb>) -> IntComb?): IntComb? {
-    val varying = parts.filter { !it.isConstant() }
-    val scale = constProduct(parts.filter { it.isConstant() })
-    return when {
-        scale is IntComb.Narrow && scale.lin.constant == 0L -> IntComb.Narrow(LinComb(emptyMap(), 0L))
-        varying.isEmpty() -> scale
-        else -> multiply(varying)?.let { scaleByConst(it, scale) }
-    }
-}
-
-private fun Compiler.Builder.tryPureOperands(args: List<FExpr>): List<IntComb>? {
-    if (args.isEmpty()) return null
-    val parts = ArrayList<IntComb>(args.size)
-    for (arg in args) parts.add(tryPureLinear(arg) ?: return null)
-    return parts
 }
 
 private class ClauseComparisons {
@@ -405,17 +349,12 @@ private class ClauseComparisons {
         val op = relation.op
         when (relation) {
             is LinRelation.LongRel -> {
-                val variable = relation.vars[0]
-                val bound = relation.bound
-                when (relation.coeffs[0]) {
-                    1L -> add(variable, op, bound, negated)
-                    -1L -> if (bound == Long.MIN_VALUE) {
-                        addOutsideRange(op.mirrored(), above = true, negated = negated)
-                    } else {
-                        add(variable, op.mirrored(), -bound, negated)
-                    }
-                    else -> return false
+                relation.withUnitCoefficient { variable, direction, bound ->
+                    add(variable, direction, bound, negated)
+                    return true
                 }
+                if (relation.coeffs[0] != -1L) return false
+                addOutsideRange(op.mirrored(), above = true, negated = negated)
             }
             is LinRelation.WideRel -> {
                 val reverse = when (relation.coeffs[0]) {

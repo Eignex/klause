@@ -1,7 +1,6 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
@@ -14,10 +13,11 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.ImpliedFactors
+import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
-import com.eignex.klause.lowering.WideLinComb
 import com.eignex.klause.lowering.channelBoolTo01
+import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
@@ -91,7 +91,7 @@ internal class Lowering(
     internal val liftedIntegers = HashMap<IdentityKey, IntExpr>()
     internal val integerColumns = HashMap<IdentityKey, Int>()
     internal val continuousColumns = HashMap<IdentityKey, Int>()
-    internal val divModOperands = HashMap<WideLinComb, Int>()
+    internal val divModOperands = HashMap<IntComb.Wide, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
     internal val materializedSets = HashMap<IdentityKey, MaterializedSet>()
     internal val setMemberships = HashMap<SetMembership, Int>()
@@ -166,25 +166,8 @@ internal class Lowering(
 
     fun reifyIntCompare(expr: IntCompare): Int = lowerIntCompare(expr, reified = true)
 
-    // A disequality is the negation of the reified equality.
-    internal fun reifyRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long): Int {
-        val aux = newBool()
-        val negated = op == LinearOp.NE
-        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, if (negated) LinearOp.EQ else op, bound)
-        return Lit.make(aux, positive = !negated)
-    }
-
-    internal fun reifySingleVar(varId: Int, coeff: Long, op: LinearOp, bound: Long): Int {
-        // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
-        val negated = coeff == -1L && bound != Long.MIN_VALUE
-        if (coeff != 1L && !negated) return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
-        return reifyWith {
-            Linear.reified(
-                Lit.make(it, true), longArrayOf(1L), intArrayOf(varId),
-                if (negated) op.mirrored() else op, if (negated) -bound else bound,
-            )
-        }
-    }
+    internal fun reifySingleVar(varId: Int, op: LinearOp, bound: Long): Int =
+        reifyLinear(longArrayOf(1L), intArrayOf(varId), op, bound)
 
     fun tseitinAnd(children: List<BoolExpr>): Int = tseitinAnd(lowerAllBool(children).asList())
 
@@ -313,7 +296,7 @@ private fun Lowering.emitOptVarPins(def: SchemaDef<SchemaEntry>) {
                 val id = intVarIdByName.getValue(base)
                 val d = intDomains[id]
                 val default = d.ceilingOrNull(0L) ?: d.max
-                val equality = reifySingleVar(id, 1L, LinearOp.EQ, default)
+                val equality = reifySingleVar(id, LinearOp.EQ, default)
                 factors += Clause(intArrayOf(Lit.make(boolVarIdByName.getValue(name), true), equality))
             }
 

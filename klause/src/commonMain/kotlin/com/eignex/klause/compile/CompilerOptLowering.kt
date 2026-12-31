@@ -6,12 +6,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
-import com.eignex.klause.lowering.columns
-import com.eignex.klause.lowering.exactLinearBounds
+import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.reifyAllDifferentWitness
-import com.eignex.klause.lowering.toWide
-import com.eignex.klause.lowering.withoutZeroTerms
-import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.DisjunctiveExpr
 import com.eignex.klause.model.DisjunctiveExprOpt
@@ -23,88 +19,52 @@ import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 
-// Distinct bare columns can use a collision witness. Affine operands have their own equivalence literal.
-internal fun Lowering.reifyAllDifferent(terms: List<IntExpr>): Int {
-    witnessAllDifferent(terms)?.let { return it }
-    if (terms.any { it !is IntColumn }) return reifyWith { AllDifferent(distinctOperands(terms), it) }
+internal fun Lowering.reifyAllDifferent(terms: List<IntExpr>, presents: List<BoolExpr>? = null): Int {
+    val presentLits = presents?.let(::lowerAllBool)
+    witnessAllDifferent(terms, presentLits)?.let { return it }
+    if (presents == null && terms.any { it !is IntColumn }) {
+        return reifyWith { AllDifferent(distinctOperands(terms), it) }
+    }
     val pairs = mutableListOf<BoolExpr>()
     for (i in terms.indices) {
         for (j in i + 1 until terms.size) {
-            pairs += IntCompare(terms[i], IntCmpOp.NE, terms[j])
+            val distinct = IntCompare(terms[i], IntCmpOp.NE, terms[j])
+            pairs += if (presents == null) distinct else Or(listOf(Not(presents[i]), Not(presents[j]), distinct))
         }
     }
     return tseitinAnd(pairs)
 }
 
-internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
-    val terms = expr.terms.map { lift(it) }
-    val presentLits = lowerAllBool(expr.presents)
-    witnessAllDifferentOpt(terms, presentLits)?.let { return it }
-    val pairs = mutableListOf<BoolExpr>()
-    for (i in terms.indices) {
-        for (j in i + 1 until terms.size) {
-            pairs += Or(
-                listOf(
-                    Not(expr.presents[i]),
-                    Not(expr.presents[j]),
-                    IntCompare(terms[i], IntCmpOp.NE, terms[j]),
-                ),
-            )
-        }
-    }
-    return tseitinAnd(pairs)
-}
-
-// Null unless the operands are distinct bare variables (the matching filter assumes distinct columns) over
-// a value window that fits an Int.
-private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
-    if (terms.size < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
-    val ids = distinctColumnIdsOrNull(terms) ?: return null
-    var lo = Long.MAX_VALUE
-    var hi = Long.MIN_VALUE
-    for (id in ids) {
-        if (problemBuilder.isOpen(id)) return null
-        val d = intDomains[id]
-        if (d.min < lo) lo = d.min
-        if (d.max > hi) hi = d.max
-    }
-    val size = allDifferentWindowSize(lo, hi) ?: return null
-    return reifyAllDifferentWitness(ids, lo, size) { min, max -> newIntVar(IntDomain(min, max)) }
-}
-
-// Presence folds into the value, since the reification already claims the global's presence literals: an
-// absent position takes a position-unique sentinel above the window, so only present positions can collide.
-private fun Lowering.witnessAllDifferentOpt(terms: List<IntExpr>, presentLits: IntArray): Int? {
+private fun Lowering.witnessAllDifferent(terms: List<IntExpr>, presentLits: IntArray?): Int? {
     val n = terms.size
     if (n < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
-    // Sentinels in [hi + 1, hi + n] are IntLit values, so the window must fit in Int.
-    val window = affineWindow(terms, Int.MIN_VALUE.toLong(), Int.MAX_VALUE - n.toLong()) ?: return null
-    val lo = window.min
-    val hi = window.max
-    val size = allDifferentWindowSize(lo, hi + n) ?: return null
-    val ids = IntArray(n) { i -> presenceSubstituted(terms[i], presentLits[i], lo, hi + n, (hi + 1 + i).toInt()) }
-    return reifyAllDifferentWitness(ids, lo, size) { min, max -> newIntVar(IntDomain(min, max)) }
-}
-
-// The hull of already lifted terms, or null when some term can leave [least, most].
-private fun Lowering.affineWindow(terms: List<IntExpr>, least: Long, most: Long): IntDomain? {
-    var lo = bigIntOf(most)
-    var hi = bigIntOf(least)
+    var lo = Long.MAX_VALUE
+    var hi = Long.MIN_VALUE
     for (term in terms) {
-        val form = affine(term).withoutZeroTerms()
-        if (form.columns.any(problemBuilder::isOpen)) return null
-        val (termLo, termHi) = exactLinearBounds(form.toWide(), intDomains)
-        if (termLo < bigIntOf(least) || termHi > bigIntOf(most)) return null
-        if (termLo < lo) lo = termLo
-        if (termHi > hi) hi = termHi
+        val domain = if (term is IntColumn) {
+            if (problemBuilder.isOpen(term.id)) return null
+            intDomains[term.id]
+        } else {
+            if (presentLits == null) return null
+            val form = affine(term).withoutZeroTerms()
+            if (form.coeffs.keys.any(problemBuilder::isOpen)) return null
+            linearDomain(form, intDomains) ?: return null
+        }
+        lo = minOf(lo, domain.min)
+        hi = maxOf(hi, domain.max)
+        // Each absent position takes a unique IntLit in [hi + 1, hi + n].
+        if (presentLits != null && (lo < Int.MIN_VALUE || hi > Int.MAX_VALUE - n.toLong())) return null
     }
-    return IntDomain(lo.toLongExact(), hi.toLongExact())
+    val top = if (presentLits == null) hi else hi + n
+    val size = allDifferentWindowSize(lo, top) ?: return null
+    // Matching needs distinct columns. Optional operands get fresh ones for their sentinels.
+    val ids = if (presentLits == null) {
+        distinctColumnIdsOrNull(terms) ?: return null
+    } else {
+        IntArray(n) { i -> presenceSubstituted(terms[i], presentLits[i], lo, top, (hi + 1 + i).toInt()) }
+    }
+    return reifyAllDifferentWitness(ids, lo, size) { min, max -> newIntVar(IntDomain(min, max)) }
 }
 
 // Both directions are pinned: a free absent case would let two absent positions fake a duplicate.
