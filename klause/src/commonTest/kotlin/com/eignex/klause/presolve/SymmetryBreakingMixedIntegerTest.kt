@@ -149,20 +149,13 @@ class SymmetryBreakingMixedIntegerTest {
             for (i in 0 until rows) {
                 add(
                     Linear(
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0, i + 1),
-                        doubleArrayOf(1.0, -1.0),
-                        LinearOp.LE,
-                        0.0,
+                        intArrayOf(), doubleArrayOf(), intArrayOf(0, i + 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0,
                     ),
                 )
-                val gridVars = IntArray(cols) { j -> i * cols + j }
-                val gridCoeffs = DoubleArray(cols) { -1.0 }
                 add(
                     Linear(
-                        gridVars,
-                        gridCoeffs,
+                        IntArray(cols) { i * cols + it },
+                        DoubleArray(cols) { -1.0 },
                         intArrayOf(i + 1),
                         doubleArrayOf(2.0),
                         LinearOp.EQ,
@@ -171,7 +164,7 @@ class SymmetryBreakingMixedIntegerTest {
                 )
             }
             for (j in 0 until cols) {
-                add(Linear(IntArray(rows) { 1 }, IntArray(rows) { i -> i * cols + j }, LinearOp.EQ, 2))
+                add(Linear(IntArray(rows) { 1 }, IntArray(rows) { it * cols + j }, LinearOp.EQ, 2))
             }
         }
         val problem = Problem.of(
@@ -185,8 +178,6 @@ class SymmetryBreakingMixedIntegerTest {
         ).bake()
         val objective = LinearObjective(realCoefficients = DoubleArray(rows + 1) { if (it == 0) -1.0 else 0.0 })
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-        val budget = PresolveBudget(250_000L)
-
         val result = SymmetryBreaking.breakOnMatrix(
             matrix = matrix,
             cursor = matrix.newCursor(),
@@ -194,17 +185,17 @@ class SymmetryBreakingMixedIntegerTest {
             objectiveRealVars = setOf(0),
             objective = objective,
             useObjectiveSymmetry = true,
-            control = budget.orSpent(ExecutionControl.Never),
+            control = PresolveBudget(250_000L).orSpent(ExecutionControl.Never),
         )
 
-        assertTrue(result.changed, "expected SymmetryHandling on coupled b-ball grid within budget")
+        assertTrue(result.changed)
         assertFalse(result.interrupted)
-        val addedSymmetry = (0 until matrix.slotCount)
+        val symmetry = (0 until matrix.slotCount)
             .mapNotNull { slot ->
                 if (matrix.isLive(slot) && matrix.isNonLinear(slot)) matrix.factorOrNull(slot) else null
             }
             .filterIsInstance<SymmetryHandling>()
-        assertTrue(addedSymmetry.isNotEmpty(), "expected posted SymmetryHandling factor")
-        assertTrue(addedSymmetry.single().generators.size >= (rows - 1) + (cols - 1))
+            .single()
+        assertTrue(symmetry.generators.size >= (rows - 1) + (cols - 1))
     }
 }

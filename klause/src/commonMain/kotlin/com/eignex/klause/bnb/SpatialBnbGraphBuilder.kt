@@ -960,16 +960,15 @@ internal object SpatialBnbGraphBuilder {
             makeRow(lo, hi, lStrict, uStrict, withSlack = readsSlack && !lStrict && !uStrict)
         }
 
-        fun below(bound: BigFraction, strict: Boolean): SpatialLinearRow {
+        fun oneSided(bound: BigFraction, strict: Boolean, upper: Boolean): SpatialLinearRow {
             val margin = strictShift(bound, strict)
             val usesRealMargin = !margin.isZero && !rowStrictMargin.isZero && !(integerActivity && bound.isInteger)
-            return shiftedRow(null, bound - margin, lStrict = false, uStrict = strict && margin.isZero, usesRealMargin)
-        }
-
-        fun above(bound: BigFraction, strict: Boolean): SpatialLinearRow {
-            val margin = strictShift(bound, strict)
-            val usesRealMargin = !margin.isZero && !rowStrictMargin.isZero && !(integerActivity && bound.isInteger)
-            return shiftedRow(bound + margin, null, lStrict = strict && margin.isZero, uStrict = false, usesRealMargin)
+            val isStrict = strict && margin.isZero
+            return if (upper) {
+                shiftedRow(null, bound - margin, lStrict = false, uStrict = isStrict, usesRealMargin)
+            } else {
+                shiftedRow(bound + margin, null, lStrict = isStrict, uStrict = false, usesRealMargin)
+            }
         }
 
         fun guard(lit: Int, row: SpatialLinearRow) {
@@ -998,8 +997,8 @@ internal object SpatialBnbGraphBuilder {
         when (accepted) {
             is LinearRowSet.Excluded -> {
                 // `a^T x != p` -> disjunction via auxiliary Boolean selector (left: < p, right: > p).
-                val left = below(accepted.point, strict = true)
-                val right = above(accepted.point, strict = true)
+                val left = oneSided(accepted.point, strict = true, upper = true)
+                val right = oneSided(accepted.point, strict = true, upper = false)
                 when (factor.reification) {
                     Linear.Reification.NONE -> {
                         val sel = addAuxBool()
@@ -1042,8 +1041,8 @@ internal object SpatialBnbGraphBuilder {
                 }
                 if (factor.reification == Linear.Reification.EQUIVALENT) {
                     // !(lo <= a^T x <= hi) <=> a^T x < lo OR a^T x > hi
-                    val left = accepted.lower?.let { below(it, strict = !accepted.lowerStrict) }
-                    val right = accepted.upper?.let { above(it, strict = !accepted.upperStrict) }
+                    val left = accepted.lower?.let { oneSided(it, strict = !accepted.lowerStrict, upper = true) }
+                    val right = accepted.upper?.let { oneSided(it, strict = !accepted.upperStrict, upper = false) }
                     val inactive = Lit.negate(activator)
                     if (left != null && right != null) guardSides(inactive, left, right)
                     else (left ?: right)?.let { guard(inactive, it) }
@@ -1053,7 +1052,7 @@ internal object SpatialBnbGraphBuilder {
         return true
     }
 
-    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    @Suppress("LongParameterList", "ReturnCount")
     private fun tryEmitQuotientLinearRow(
         colA: Int,
         colB: Int,
@@ -1064,51 +1063,36 @@ internal object SpatialBnbGraphBuilder {
         policyRel: BigFraction,
         linearRows: MutableList<SpatialLinearRow>,
     ): Boolean {
-        fun fixedExact(col: Int): BigFraction? {
-            val spec = columns[col]
-            val lo = spec.exactLower ?: return null
-            val hi = spec.exactUpper ?: return null
-            return if (!spec.strictLower && !spec.strictUpper && lo == hi) lo else null
+        fun fixedExact(col: Int): BigFraction? = columns[col].let { s ->
+            val lo = s.exactLower ?: return null
+            if (!s.strictLower && !s.strictUpper && lo == s.exactUpper) lo else null
         }
         // Keep constant-divisor quotient products as ops so their relaxed McCormick band matches the dual bound.
         if (fixedExact(colA) != null) return false
         val fixed = fixedExact(colB) ?: return false
-        val divCol = if (readsSlack) colA else -1
-        val absTol = if (readsSlack) policyAbs else BigFraction.ZERO
         val baseRel = if (readsSlack) policyRel else BigFraction.ZERO
         val rowCols: IntArray
-        val rowCoeffs: DoubleArray
         val rowExact: List<BigFraction>
-        val relTol: BigFraction
+        var relTol = baseRel
         when {
             colA == colR -> {
                 val merged = fixed - BigFraction.ONE
                 if (merged.isZero) return true
-                val mergedDouble = merged.toDouble()
-                if (!mergedDouble.isFinite()) return false
                 rowCols = intArrayOf(colA)
-                rowCoeffs = doubleArrayOf(mergedDouble)
                 rowExact = listOf(merged)
-                relTol = if (baseRel.isZero) {
-                    BigFraction.ZERO
-                } else {
-                    baseRel * (fixed.abs() + BigFraction.ONE) * merged.abs().reciprocal()
-                }
+                if (!baseRel.isZero) relTol = baseRel * (fixed.abs() + BigFraction.ONE) * merged.abs().reciprocal()
             }
             fixed.isZero -> {
                 rowCols = intArrayOf(colR)
-                rowCoeffs = doubleArrayOf(-1.0)
                 rowExact = listOf(BigFraction.MINUS_ONE)
-                relTol = baseRel
             }
             else -> {
-                val fixedDouble = fixed.toDouble()
-                if (!fixedDouble.isFinite()) return false
                 rowCols = intArrayOf(colA, colR)
-                rowCoeffs = doubleArrayOf(fixedDouble, -1.0)
                 rowExact = listOf(fixed, BigFraction.MINUS_ONE)
-                relTol = baseRel
             }
+        }
+        val rowCoeffs = DoubleArray(rowExact.size) {
+            rowExact[it].toDouble().also { d -> if (!d.isFinite()) return false }
         }
         linearRows += SpatialLinearRow(
             columns = rowCols,
@@ -1119,9 +1103,9 @@ internal object SpatialBnbGraphBuilder {
             exactLower = BigFraction.ZERO,
             exactUpper = BigFraction.ZERO,
             readsSlack = readsSlack,
-            exactRowAbsTol = absTol,
+            exactRowAbsTol = if (readsSlack) policyAbs else BigFraction.ZERO,
             exactRowRelTol = relTol,
-            quotientDivisorCol = divCol,
+            quotientDivisorCol = if (readsSlack) colA else -1,
         )
         return true
     }

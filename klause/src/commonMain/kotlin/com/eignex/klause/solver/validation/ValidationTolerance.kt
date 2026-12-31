@@ -118,20 +118,10 @@ internal class MeasuredTolerance(policy: SourceTolerance?) {
     ): MeasuredReal {
         if (exact) return MeasuredReal.ZERO
         val floor = rowSlack(exponent)
-        return when {
-            !readsRelative -> floor
-            !bound.isDecided || !magnitude.isDecided || !floor.isDecided -> MeasuredReal.UNDECIDED
-            else -> {
-                val boundMagnitude = bound.magnitude()
-                val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
-                val scaled = relative * scale
-                when {
-                    !scaled.isDecided -> MeasuredReal.UNDECIDED
-                    floor > scaled -> floor
-                    else -> scaled
-                }
-            }
-        }
+        if (!readsRelative) return floor
+        if (!bound.isDecided || !magnitude.isDecided) return MeasuredReal.UNDECIDED
+        val boundMagnitude = bound.magnitude()
+        return combineWithRelative(floor, if (boundMagnitude > magnitude) boundMagnitude else magnitude)
     }
 
     fun residualSlack(result: MeasuredReal, expected: MeasuredReal, exact: Boolean = false): MeasuredReal =
@@ -148,20 +138,17 @@ internal class MeasuredTolerance(policy: SourceTolerance?) {
         if (exact) return MeasuredReal.ZERO
         val divisorMag = divisor.magnitude()
         if (!divisorMag.isDecided) return MeasuredReal.UNDECIDED
-        val scale = if (divisorMag < MeasuredReal.ONE) divisorMag else MeasuredReal.ONE
-        val floor = absolute * scale
-        val magnitude = if (readsRelative) numerator.magnitude() + product.magnitude() else MeasuredReal.ZERO
+        val floor = absolute * (if (divisorMag < MeasuredReal.ONE) divisorMag else MeasuredReal.ONE)
+        return if (!readsRelative) floor else combineWithRelative(floor, numerator.magnitude() + product.magnitude())
+    }
+
+    private fun combineWithRelative(floor: MeasuredReal, scale: MeasuredReal): MeasuredReal {
+        if (!scale.isDecided || !floor.isDecided) return MeasuredReal.UNDECIDED
+        val scaled = relative * scale
         return when {
-            !readsRelative -> floor
-            !magnitude.isDecided || !floor.isDecided -> MeasuredReal.UNDECIDED
-            else -> {
-                val scaled = relative * magnitude
-                when {
-                    !scaled.isDecided -> MeasuredReal.UNDECIDED
-                    floor > scaled -> floor
-                    else -> scaled
-                }
-            }
+            !scaled.isDecided -> MeasuredReal.UNDECIDED
+            floor > scaled -> floor
+            else -> scaled
         }
     }
 }

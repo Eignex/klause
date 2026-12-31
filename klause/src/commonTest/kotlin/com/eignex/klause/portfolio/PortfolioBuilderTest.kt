@@ -35,13 +35,11 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.PortfolioPlan
-import com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest
-import com.eignex.klause.solver.pipeline.finite.planPortfolio
 import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
 import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -124,16 +122,14 @@ class PortfolioBuilderTest {
     @Test
     fun `source heuristic views should be skipped for backtrack only pools and fetched lazily for heuristic pools`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
-        for ((engine, params) in listOf(FiniteEngine.BACKTRACK to emptyList(),
-            FiniteEngine.MIXED to listOf("ls=0", "bt=1"))) {
-            val plan = assertIs<PortfolioPlan.Execute>(
-                FinitePipeline.planPortfolio(
-                    PortfolioPlanRequest(engine, false, 1, params, 3, 1, LpConfig.OFF, null, null),
-                ),
+        for ((engine, params) in listOf(EngineMix.BACKTRACK to emptyList(),
+            EngineMix.MIXED to listOf("ls=0", "bt=1"))) {
+            val scenario = buildPortfolioScenario(
+                ExecutionOptions.parse(params).reader(), 3L, 1, Kind.CSP, engine, 1, LpConfig.OFF,
             )
             var views = 0
             val factories = PortfolioBuilder.factories(
-                problem, plan.scenario, null, null, null, null, problemProfileOf(problem, false),
+                problem, scenario, null, null, null, null, problemProfileOf(problem, false),
                 sourceHints = {
                     views++
                     null

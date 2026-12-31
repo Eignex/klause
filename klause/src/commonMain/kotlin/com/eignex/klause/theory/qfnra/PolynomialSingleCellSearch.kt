@@ -247,14 +247,18 @@ private class SingleCellCadSolver(
         return ready
     }
 
-    // Checks a subset of [levelAtoms] at [level] whose other variables are all assigned in [0 until conflictLevel].
-    // Returns [conflictLevel] when feasible, or the backjump target (negative on root refutation) on conflict.
+    // Evaluates [atoms] at [level] (whose other variables are assigned in [0 until conflictLevel]). When [assignValue]
+    // is true, assigns the chosen feasible value and advances to `level + 1`; otherwise returns [conflictLevel] when
+    // feasible or the backjump target (negative on root refutation) on conflict.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.checkReadyLevel(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.evaluateLevel(
         level: Int,
-        ready: List<ActiveAtom>,
+        atoms: List<ActiveAtom>,
+        activeLearned: List<LearnedCell>,
         conflictLevel: Int,
+        assignValue: Boolean,
     ): Int {
+        fun accept(value: AlgebraicReal): Int = if (assignValue) assign(level, value) else conflictLevel
         val variable = activeOrder[level]
         val fixedValue = fixed[variable]
         if (fixedValue != null) {
@@ -265,100 +269,24 @@ private class SingleCellCadSolver(
                 return -1
             }
             val fixedReal = algebraic.rational(fixedValue)
-            val rejector = findRejectorAtPoint(level, fixedReal, ready, emptyList())
-            if (rejector != null) {
-                return explainFixedConflict(level, variable, fixedValue, rejector, conflictLevel)
-            }
-            return conflictLevel
+            val rejector = findRejectorAtPoint(level, fixedReal, atoms, activeLearned)
+            return if (rejector == null) accept(fixedReal)
+            else explainFixedConflict(level, variable, fixedValue, rejector, conflictLevel)
         }
-        val constantFail = findConstantFailure(level, ready)
-        if (constantFail != null) {
-            return explainSingleAtomConflict(level, constantFail, conflictLevel)
-        }
-        val eq = selectSimplestEquation(level, ready)
-        if (eq != null) {
-            val eqSpec = specializePoly(level, eq.polynomial)
-            val eqRoots = ensureRoots(level, eqSpec)
-            if (eqRoots.isEmpty()) {
-                return explainSingleAtomConflict(level, eq, conflictLevel)
-            }
-            val enforceInteger = isIntegerVar(variable) && allowIntegerGap
-            val rejectors = arrayOfNulls<RootRejector>(eqRoots.size)
-            for (rootIdx in eqRoots.indices) {
-                arithmetic.step()
-                val candidate = eqRoots[rootIdx]
-                val rej = findRejectorAtPoint(level, candidate, ready, emptyList(), skipAtom = eq)
-                    ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
-                        RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
-                    } else {
-                        null
-                    }
-                if (rej == null) return conflictLevel
-                rejectors[rootIdx] = rej
-            }
-            return explainEquationalConflict(level, eq, eqSpec, rejectors, conflictLevel)
-        }
-        if (tryQuickRationalSamples(level, ready, emptyList()) != null) return conflictLevel
-        val enforceInteger = isIntegerVar(variable) && allowIntegerGap
-        val collected = collectInfeasibleIntervals(level, ready, emptyList())
-        if (collected.fullLineAtom != null) {
-            return explainSingleAtomConflict(level, collected.fullLineAtom, conflictLevel)
-        }
-        val intervals = collected.intervals
-        val fullLine = covering.selectSimplestFullLine(intervals)
-        if (fullLine != null) {
-            return explainFullLineInterval(level, fullLine, conflictLevel)
-        }
-        if (covering.findFeasibleSampleFromIntervals(intervals, requireInteger = enforceInteger) != null) {
-            return conflictLevel
-        }
-        val coverSource = if (enforceInteger) covering.withIntegerGaps(variable, intervals) else intervals
-        val cover = covering.computeMinimalCover(coverSource)
-        return explainCoverConflict(level, cover, conflictLevel)
-    }
-
-    // Assigns the coordinate of [level], or learns from its conflict. Answers the level to continue at, which is
-    // negative once the region is refuted.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.advance(level: Int): Int {
-        val variable = activeOrder[level]
-        val fixedValue = fixed[variable]
-        if (fixedValue != null) {
-            if (isIntegerVar(variable) && !fixedValue.isInteger) {
-                val coreSet = IntArrayList()
-                for (id in fixedAtomIdsByLevel[level]) coreSet.add(id)
-                lastRootCore = deduplicateSorted(coreSet)
-                return -1
-            }
-            val fixedReal = algebraic.rational(fixedValue)
-            val activeLearned = activeLearnedCellsAt(level)
-            val rejector = findRejectorAtPoint(level, fixedReal, levelAtoms[level], activeLearned)
-            if (rejector == null) {
-                return assign(level, fixedReal)
-            }
-            return explainFixedConflict(level, variable, fixedValue, rejector)
-        }
-        val atoms = levelAtoms[level]
-        val constantFail = findConstantFailure(level, atoms)
-        if (constantFail != null) {
-            return explainSingleAtomConflict(level, constantFail)
-        }
-        val activeLearned = activeLearnedCellsAt(level)
+        findConstantFailure(level, atoms)?.let { return explainSingleAtomConflict(level, it, conflictLevel) }
         val eq = selectSimplestEquation(level, atoms)
         if (eq != null) {
-            work.equationalRootLevels?.let { work.equationalRootLevels = countOne(it) }
+            if (assignValue) work.equationalRootLevels?.let { work.equationalRootLevels = countOne(it) }
             val eqSpec = specializePoly(level, eq.polynomial)
             val eqRoots = ensureRoots(level, eqSpec)
-            if (eqRoots.isEmpty()) {
-                return explainSingleAtomConflict(level, eq)
-            }
+            if (eqRoots.isEmpty()) return explainSingleAtomConflict(level, eq, conflictLevel)
             val integerVar = isIntegerVar(variable)
             val enforceInteger = integerVar && allowIntegerGap
-            val orderedRoots = orderCandidateRoots(eqRoots, preferIntegers = integerVar)
+            val orderedRoots = if (assignValue) orderCandidateRoots(eqRoots, preferIntegers = integerVar) else null
             val rejectors = arrayOfNulls<RootRejector>(eqRoots.size)
-            var chosen: AlgebraicReal? = null
-            for (rootIdx in orderedRoots) {
+            for (idx in eqRoots.indices) {
                 arithmetic.step()
+                val rootIdx = orderedRoots?.get(idx) ?: idx
                 val candidate = eqRoots[rootIdx]
                 val rej = findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
                     ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
@@ -366,39 +294,30 @@ private class SingleCellCadSolver(
                     } else {
                         null
                     }
-                if (rej == null) {
-                    chosen = candidate
-                    break
-                }
+                if (rej == null) return accept(candidate)
                 rejectors[rootIdx] = rej
             }
-            if (chosen != null) {
-                return assign(level, chosen)
-            }
-            return explainEquationalConflict(level, eq, eqSpec, rejectors)
+            return explainEquationalConflict(level, eq, eqSpec, rejectors, conflictLevel)
         }
-        val trial = tryQuickRationalSamples(level, atoms, activeLearned)
-        if (trial != null) {
-            return assign(level, trial)
-        }
+        tryQuickRationalSamples(level, atoms, activeLearned)?.let { return accept(it) }
         val enforceInteger = isIntegerVar(variable) && allowIntegerGap
         val collected = collectInfeasibleIntervals(level, atoms, activeLearned)
-        if (collected.fullLineAtom != null) {
-            return explainSingleAtomConflict(level, collected.fullLineAtom)
-        }
+        collected.fullLineAtom?.let { return explainSingleAtomConflict(level, it, conflictLevel) }
         val intervals = collected.intervals
-        val fullLine = covering.selectSimplestFullLine(intervals)
-        if (fullLine != null) {
-            return explainFullLineInterval(level, fullLine)
-        }
-        val sample = covering.findFeasibleSampleFromIntervals(intervals, requireInteger = enforceInteger)
-        if (sample != null) {
-            return assign(level, sample)
-        }
+        covering.selectSimplestFullLine(intervals)?.let { return explainFullLineInterval(level, it, conflictLevel) }
+        covering.findFeasibleSampleFromIntervals(intervals, requireInteger = enforceInteger)?.let { return accept(it) }
         val coverSource = if (enforceInteger) covering.withIntegerGaps(variable, intervals) else intervals
-        val cover = covering.computeMinimalCover(coverSource)
-        return explainCoverConflict(level, cover)
+        return explainCoverConflict(level, covering.computeMinimalCover(coverSource), conflictLevel)
     }
+
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.checkReadyLevel(
+        level: Int,
+        ready: List<ActiveAtom>,
+        conflictLevel: Int,
+    ): Int = evaluateLevel(level, ready, emptyList(), conflictLevel, assignValue = false)
+
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.advance(level: Int): Int =
+        evaluateLevel(level, levelAtoms[level], activeLearnedCellsAt(level), level, assignValue = true)
 
     private var lastRootCore: IntArray = EMPTY_INT_ARRAY
 

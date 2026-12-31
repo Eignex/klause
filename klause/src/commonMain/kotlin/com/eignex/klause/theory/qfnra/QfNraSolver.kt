@@ -820,52 +820,12 @@ internal class QfNraQuery(
         store.record(coreAtoms, usedFixed, arithmetic)
     }
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    private suspend fun SequenceScope<QfNraResult?>.solveRegionComponent(
-        reducedFormula: PolynomialFormula,
-        region: PolynomialBooleanRegion,
-        regionAtomIds: IntArray,
-        regionalAtoms: List<PolynomialAtom>,
-        fixed: Map<Int, BigFraction>,
-        algebraic: AlgebraicArithmetic,
-    ): RegionComponentOutcome {
-        val activeRegionalAtoms: List<PolynomialAtom>
-        var tightenedChanged = false
-        val tightenedAtomIds: IntArrayList?
-        if (integerCoordinates.isNotEmpty()) {
-            val tightened = ArrayList<PolynomialAtom>(regionalAtoms.size)
-            val ids = IntArrayList(regionalAtoms.size)
-            for (idx in regionalAtoms.indices) {
-                val raw = regionalAtoms[idx]
-                when (val step = tightenPureIntegerAtom(raw, integerCoordinates, arithmetic)) {
-                    PureIntegerAtomTightening.Infeasible -> {
-                        val core = intArrayOf(regionAtomIds[idx])
-                        recordSharedCore(reducedFormula, region, core)
-                        return RegionComponentOutcome.Refuted(core)
-                    }
-                    PureIntegerAtomTightening.Tautology -> tightenedChanged = true
-                    PureIntegerAtomTightening.Unchanged -> {
-                        tightened.add(raw)
-                        ids.add(regionAtomIds[idx])
-                    }
-                    is PureIntegerAtomTightening.Tightened -> {
-                        tightenedChanged = true
-                        tightened.add(step.atom)
-                        ids.add(regionAtomIds[idx])
-                    }
-                }
-            }
-            activeRegionalAtoms = if (tightenedChanged) tightened else regionalAtoms
-            tightenedAtomIds = if (tightenedChanged) ids else null
-        } else {
-            activeRegionalAtoms = regionalAtoms
-            tightenedAtomIds = null
-        }
+    private fun checkRegionLpCore(atoms: List<PolynomialAtom>): IntArray? {
         val beforeLp = work.spentWork
-        val lpCore = try {
+        return try {
             work.envelope(regionEnvelopeAllowance()) {
                 checkExactPolynomialRegionInfeasibleCore(
-                    atoms = activeRegionalAtoms,
+                    atoms = atoms,
                     variables = realCount,
                     arithmetic = arithmetic,
                     work = work,
@@ -878,7 +838,63 @@ internal class QfNraQuery(
         } finally {
             regionEnvelopeSpent += work.spentWork - beforeLp
         }
-        if (lpCore != null) {
+    }
+
+    // Tightens pure-integer atoms in [atoms]. Returns -1 on no change, -2 on change (with kept items added to
+    // [outAtoms] via [onKeep]), or the offending index >= 0 when an atom is infeasible.
+    private inline fun tightenIntegerAtoms(
+        atoms: List<PolynomialAtom>,
+        outAtoms: ArrayList<PolynomialAtom>,
+        onKeep: (Int) -> Unit,
+    ): Int {
+        var changed = false
+        for (idx in atoms.indices) {
+            val raw = atoms[idx]
+            when (val step = tightenPureIntegerAtom(raw, integerCoordinates, arithmetic)) {
+                PureIntegerAtomTightening.Infeasible -> return idx
+                PureIntegerAtomTightening.Tautology -> changed = true
+                PureIntegerAtomTightening.Unchanged -> {
+                    outAtoms.add(raw)
+                    onKeep(idx)
+                }
+                is PureIntegerAtomTightening.Tightened -> {
+                    changed = true
+                    outAtoms.add(step.atom)
+                    onKeep(idx)
+                }
+            }
+        }
+        return if (changed) -2 else -1
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    private suspend fun SequenceScope<QfNraResult?>.solveRegionComponent(
+        reducedFormula: PolynomialFormula,
+        region: PolynomialBooleanRegion,
+        regionAtomIds: IntArray,
+        regionalAtoms: List<PolynomialAtom>,
+        fixed: Map<Int, BigFraction>,
+        algebraic: AlgebraicArithmetic,
+    ): RegionComponentOutcome {
+        var activeRegionalAtoms = regionalAtoms
+        var tightenedChanged = false
+        var tightenedAtomIds: IntArrayList? = null
+        if (integerCoordinates.isNotEmpty()) {
+            val tightened = ArrayList<PolynomialAtom>(regionalAtoms.size)
+            val ids = IntArrayList(regionalAtoms.size)
+            val status = tightenIntegerAtoms(regionalAtoms, tightened) { ids.add(regionAtomIds[it]) }
+            if (status >= 0) {
+                val core = intArrayOf(regionAtomIds[status])
+                recordSharedCore(reducedFormula, region, core)
+                return RegionComponentOutcome.Refuted(core)
+            }
+            if (status == -2) {
+                tightenedChanged = true
+                activeRegionalAtoms = tightened
+                tightenedAtomIds = ids
+            }
+        }
+        checkRegionLpCore(activeRegionalAtoms)?.let { lpCore ->
             work.envelopeRefutations++
             val mapped = if (tightenedAtomIds != null) {
                 IntArray(lpCore.size) { tightenedAtomIds[lpCore[it]] }
@@ -924,53 +940,20 @@ internal class QfNraQuery(
             if (integerCoordinates.isNotEmpty()) {
                 val tightened = ArrayList<PolynomialAtom>(postAtoms.size)
                 val tightenedSources = ArrayList<IntArray>(postAtoms.size)
-                var postTightened = false
-                for (idx in postAtoms.indices) {
-                    val raw = postAtoms[idx]
-                    val src = postSources[idx]
-                    when (val step = tightenPureIntegerAtom(raw, integerCoordinates, arithmetic)) {
-                        PureIntegerAtomTightening.Infeasible -> {
-                            val core = src.takeIf { it.isNotEmpty() } ?: regionAtomIds
-                            recordSharedCore(reducedFormula, region, core)
-                            return RegionComponentOutcome.Refuted(core)
-                        }
-                        PureIntegerAtomTightening.Tautology -> postTightened = true
-                        PureIntegerAtomTightening.Unchanged -> {
-                            tightened.add(raw)
-                            tightenedSources.add(src)
-                        }
-                        is PureIntegerAtomTightening.Tightened -> {
-                            postTightened = true
-                            tightened.add(step.atom)
-                            tightenedSources.add(src)
-                        }
-                    }
+                val status = tightenIntegerAtoms(postAtoms, tightened) { tightenedSources.add(postSources[it]) }
+                if (status >= 0) {
+                    val core = postSources[status].takeIf { it.isNotEmpty() } ?: regionAtomIds
+                    recordSharedCore(reducedFormula, region, core)
+                    return RegionComponentOutcome.Refuted(core)
                 }
-                if (postTightened) {
+                if (status == -2) {
                     postAtoms = tightened
                     postSources = tightenedSources
                     postChanged = true
                 }
             }
             if (postAtoms.isNotEmpty()) {
-                val beforePostLp = work.spentWork
-                val postLpCore = try {
-                    work.envelope(regionEnvelopeAllowance()) {
-                        checkExactPolynomialRegionInfeasibleCore(
-                            atoms = postAtoms,
-                            variables = realCount,
-                            arithmetic = arithmetic,
-                            work = work,
-                            bnbTuning = bnbTuning,
-                            lpEngineTuning = lpEngineTuning,
-                            integerColumns = integerCoordinates,
-                            requireProducts = integerCoordinates.isEmpty(),
-                        )
-                    }
-                } finally {
-                    regionEnvelopeSpent += work.spentWork - beforePostLp
-                }
-                if (postLpCore != null) {
+                checkRegionLpCore(postAtoms)?.let { postLpCore ->
                     work.envelopeRefutations++
                     var mapped = EMPTY_ATOM_SOURCES
                     for (idx in postLpCore) {
