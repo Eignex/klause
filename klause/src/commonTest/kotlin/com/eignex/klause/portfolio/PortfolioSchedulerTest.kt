@@ -7,6 +7,7 @@ import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PortfolioSchedulerTest {
@@ -313,5 +314,149 @@ class PortfolioSchedulerTest {
         scheduler.startImprovementPhase()
 
         assertEquals(3, checkNotNull(scheduler.claim(0)).arm)
+    }
+
+    @Test
+    fun `wall clock completed initial probe should unlock auxiliary proof arms without reaching probe work`() {
+        val limits = SliceLimits(2_000, 60_000, 5_000, 150_000, 1.5, probeMillis = 300, probeWork = 5_000)
+        for (earlyCoreTrial in listOf(false, true)) {
+            val clock = TestTimeSource()
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.DomWdeg),
+                SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+                SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS, improvementOnly = true),
+                SchedulingArm(
+                    ArmFamily.Backtrack,
+                    emptySet(),
+                    auxiliaryProof = true,
+                    earlyCoreTrial = earlyCoreTrial,
+                    retainInitialProofCoverage = true,
+                    improvementOnly = !earlyCoreTrial,
+                ),
+            )
+            val roster = SchedulingRoster(
+                arms,
+                Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(arms.size),
+                BooleanArray(arms.size),
+            )
+            val scheduler = PortfolioScheduler(
+                roster,
+                SchedulerSettings(limits, clock, lanes = 1, workScheduled = false),
+                fixedBandit(arms.size, 0),
+            )
+            repeat(FAST_START_COMPLETE_PROBES) { turn ->
+                val claim = checkNotNull(scheduler.claim(0))
+                assertEquals(0, claim.arm)
+                clock += 300.milliseconds
+                scheduler.settle(claim, null, newSearch = turn == 0, work = 5_000L, false, false)
+                scheduler.finish(claim, 300_000_000L)
+            }
+            val slowProbe = checkNotNull(scheduler.claim(0))
+            assertEquals(1, slowProbe.arm)
+            assertTrue(slowProbe.initialProbe)
+            clock += 300.milliseconds
+            scheduler.settle(slowProbe, null, newSearch = true, work = 500L, false, false)
+            scheduler.finish(slowProbe, 300_000_000L)
+            if (!earlyCoreTrial) {
+                val ls = checkNotNull(scheduler.claim(0) { it == 2 })
+                clock += 300.milliseconds
+                scheduler.settle(ls, null, newSearch = true, work = 5_000L, false, false)
+                scheduler.finish(ls, 300_000_000L)
+                scheduler.endFeasibilityCoverage()
+                scheduler.incumbentImproved(2)
+                scheduler.startImprovementPhase()
+            }
+
+            assertEquals(4, checkNotNull(scheduler.claim(0)).arm, "earlyCoreTrial=$earlyCoreTrial")
+        }
+    }
+
+    @Test
+    fun `partial initial probe below wall clock cap should wait until probe time or work completes`() {
+        val limits = SliceLimits(2_000, 60_000, 5_000, 150_000, 1.5, probeMillis = 300, probeWork = 5_000)
+        for (workScheduled in listOf(false, true)) {
+            val clock = TestTimeSource()
+            val arms = listOf(
+                complete,
+                SchedulingArm(
+                    ArmFamily.Backtrack,
+                    emptySet(),
+                    auxiliaryProof = true,
+                    earlyCoreTrial = true,
+                    retainInitialProofCoverage = true,
+                ),
+            )
+            val roster = SchedulingRoster(
+                arms,
+                Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(arms.size),
+                BooleanArray(arms.size),
+            )
+            val scheduler = PortfolioScheduler(
+                roster,
+                SchedulerSettings(limits, clock, lanes = 1, workScheduled = workScheduled),
+                fixedBandit(arms.size, 0),
+            )
+            val first = checkNotNull(scheduler.claim(0))
+            assertEquals(0, first.arm)
+            clock += (if (workScheduled) 300L else 100L).milliseconds
+            scheduler.settle(first, null, newSearch = true, work = 500L, false, false)
+            scheduler.finish(first, 0L)
+
+            val second = checkNotNull(scheduler.claim(0))
+            assertEquals(0, second.arm, "workScheduled=$workScheduled")
+            clock += 200.milliseconds
+            scheduler.settle(second, null, newSearch = false, work = 500L, false, false)
+            scheduler.finish(second, 0L)
+
+            if (workScheduled) {
+                val third = checkNotNull(scheduler.claim(0))
+                assertEquals(0, third.arm)
+                scheduler.settle(third, null, newSearch = false, work = 4_000L, false, false)
+                scheduler.finish(third, 0L)
+            }
+            assertEquals(1, checkNotNull(scheduler.claim(0)).arm, "workScheduled=$workScheduled")
+        }
+    }
+
+    @Test
+    fun `fast start preparation time should not satisfy wall clock probe coverage before leader searches`() {
+        val limits = SliceLimits(2_000, 60_000, 5_000, 150_000, 1.5, probeMillis = 300, probeWork = 5_000)
+        val clock = TestTimeSource()
+        val arms = listOf(
+            complete,
+            SchedulingArm(
+                ArmFamily.Backtrack,
+                emptySet(),
+                auxiliaryProof = true,
+                earlyCoreTrial = true,
+                retainInitialProofCoverage = true,
+            ),
+        )
+        val snapshots = Array(arms.size) { ArmSnapshot(preparationPending = it == 0, hasResumableSearch = true) }
+        val roster = SchedulingRoster(arms, snapshots, BooleanArray(arms.size), BooleanArray(arms.size))
+        val scheduler = PortfolioScheduler(
+            roster,
+            SchedulerSettings(limits, clock, lanes = 1, workScheduled = false),
+            fixedBandit(arms.size, 0),
+        )
+        val prep = checkNotNull(scheduler.claim(0))
+        assertEquals(0, prep.arm)
+        prep.preparing = true
+        prep.preparationPendingAfter = false
+        snapshots[0] = ArmSnapshot(preparationPending = false, hasResumableSearch = true)
+        clock += 300.milliseconds
+        scheduler.settle(prep, null, newSearch = true, work = 0L, false, false)
+        scheduler.finish(prep, 300_000_000L)
+
+        val search = checkNotNull(scheduler.claim(0))
+        assertEquals(0, search.arm)
+        clock += 300.milliseconds
+        scheduler.settle(search, null, newSearch = false, work = 500L, false, false)
+        scheduler.finish(search, 300_000_000L)
+
+        assertEquals(1, checkNotNull(scheduler.claim(0)).arm)
     }
 }

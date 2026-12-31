@@ -29,7 +29,12 @@ internal class PortfolioScheduler(
     private val standbyZeroWorkSegments = IntArray(workers.size)
     private var lpRetiredForStandby = false
     private fun isStandbyInactive(arm: Int): Boolean = workers[arm].standbyForLp && !standbyPromoted[arm]
-    private val coverage = CoveragePolicy(roster, settings, ::isStandbyInactive)
+    private val probed = BooleanArray(workers.size)
+    private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
+    private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
+    private fun isProbeTimeCompleted(arm: Int): Boolean =
+        !settings.workScheduled && probed[arm] && probeMillisLeft[arm] <= 0L
+    private val coverage = CoveragePolicy(roster, settings, ::isStandbyInactive, ::isProbeTimeCompleted)
     private val continuations = ContinuationPolicy(roster, settings)
     private val trials = AuxiliaryTrialPolicy(workers.size, settings)
     private val rewards = RewardSettlement(roster, bandit, settings)
@@ -51,9 +56,6 @@ internal class PortfolioScheduler(
         (settings.lanes == 1 || (!hasRetirableLp && !hasTaperableIncomplete))
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
     private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
-    private val probed = BooleanArray(workers.size)
-    private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
-    private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
     private val lpRetirement = LpRetirementPolicy(roster, settings, dedicated, ::isStandbyInactive)
     private val fastStart = SingleCoreFastStart(roster, settings, dedicated)
     private var segmentIndex = 0L
@@ -294,6 +296,7 @@ internal class PortfolioScheduler(
         val wasProbed = probed[arm]
         if (claim.closedProof) credit(arm, Signal.ProofClosure, 1.0)
         val charge = coverage.charge(claim, work, failed)
+        chargeProbeMillis(claim)
         if (claim.initialProbe) settleInitialProbe(claim, charge, failed, initializationCancelled, turnInterrupted)
         rewards.observe(arm, newSearch, stats)
         if (!failed && claim.fault == null && stats?.lp?.scheduling?.hasVariableCommit == true) {
@@ -372,15 +375,19 @@ internal class PortfolioScheduler(
         val arm = claim.arm
         val probeCharge = fastStart.probeWorkCharged(claim, charge)
         probeWorkLeft[arm] = (probeWorkLeft[arm] - probeCharge).coerceAtLeast(0L)
-        if (!settings.workScheduled) {
-            val elapsedMs = fastStart.probeMillisCharged(claim)
-            probeMillisLeft[arm] = (probeMillisLeft[arm] - elapsedMs).coerceAtLeast(0L)
-        }
         val probeExhausted = probeWorkLeft[arm] <= 0L ||
             (!settings.workScheduled && probeMillisLeft[arm] <= 0L)
         if (!turnInterrupted || failed || initializationCancelled || probeExhausted) {
             probed[arm] = true
         }
+    }
+
+    private fun chargeProbeMillis(claim: PortfolioClaim) {
+        if (settings.workScheduled) return
+        val arm = claim.arm
+        if (probeMillisLeft[arm] <= 0L) return
+        val elapsedMs = fastStart.probeMillisCharged(claim)
+        probeMillisLeft[arm] = (probeMillisLeft[arm] - elapsedMs).coerceAtLeast(0L)
     }
 
     fun foldedLp(lp: LpStats): LpStats = continuations.folded(lp)
