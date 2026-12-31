@@ -6,7 +6,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.factor.bool.ClausePropagator
-import com.eignex.klause.propagation.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
@@ -21,14 +20,12 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.awaitResult
-import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.prepared
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.PagedByteColumn
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -1889,218 +1886,21 @@ class PropagationSession private constructor(
         cancelled: () -> Boolean,
     ): List<SharedClause>? {
         if (cancelled()) return null
-        val out = ArrayList<SharedClause>()
-        if (withholdsExports) return out
-        val improved = state.lbdImprovedAdmissions
-        if (minAdmissionKey > 0L && state.nextLearnedAdmissionKey <= minAdmissionKey && improved.isEmpty()) {
-            return out
-        }
-        val native = state.nativeEngine
-        val count = learnedClauseCount
-        val startIdx = firstLearnedIndexAtLeast(minAdmissionKey, count)
-        var tokens = emptyLongArray()
-        val skipPerm = skipPermanent || skipPermanentExports
-        if (minAdmissionKey > 0L && !improved.isEmpty() && startIdx > 0) {
-            val visited = if (improved.size > 1) LongHashSet(improved.size) else null
-            for (k in 0 until improved.size) {
-                if (cancelled()) return null
-                val key = improved[k]
-                if (visited != null && !visited.add(key)) continue
-                val idx = findLearnedIndexByAdmission(key, startIdx)
-                if (idx >= 0) {
-                    tokens = exportGlueClauseAt(idx, native, maxLbd, maxLen, skipPerm, tokens, alreadyShared, out)
-                        ?: return null
-                }
-            }
-        }
-        for (i in startIdx until count) {
-            if (cancelled()) return null
-            tokens = exportGlueClauseAt(i, native, maxLbd, maxLen, skipPerm, tokens, alreadyShared, out)
-                ?: return null
-        }
-        val nativePb = native?.pbRows
-        if (nativePb != null && !nativePb.exportGlue(
-                maxLbd, maxLen, skipPerm, tokens, alreadyShared, cancelled, out, minAdmissionKey,
-            )
-        ) return null
-        if (cancelled()) return null
-        if (exportBoolVarLimit < numBoolVars) {
-            out.retainAll { clause -> clause.boolLits.all { Lit.variable(it) < exportBoolVarLimit } }
-        }
-        state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
-        improved.clear()
-        return out
-    }
-
-    private fun firstLearnedIndexAtLeast(minAdmissionKey: Long, count: Int): Int {
-        if (minAdmissionKey <= 0L || count == 0) return 0
-        if (learnedClauseAdmission(count - 1) < minAdmissionKey) return count
-        return partitionPoint(0, count) { learnedClauseAdmission(it) < minAdmissionKey }
-    }
-
-    private fun findLearnedIndexByAdmission(admissionKey: Long, endExclusive: Int): Int {
-        val index = partitionPoint(0, endExclusive) { learnedClauseAdmission(it) < admissionKey }
-        return if (index < endExclusive && learnedClauseAdmission(index) == admissionKey) index else -1
-    }
-
-    private fun exportGlueClauseAt(
-        i: Int,
-        native: NativeSatState?,
-        maxLbd: Int,
-        maxLen: Int,
-        skipPerm: Boolean,
-        initialTokens: LongArray,
-        alreadyShared: ((Long) -> Boolean?)?,
-        out: MutableList<SharedClause>,
-    ): LongArray? {
-        // Permanent clauses are search-conditioned assertions (the incumbent objective bound, blocking
-        // nogoods), not globally valid resolvents; a caller learning under assumptions must skip them.
-        if (skipPerm && learnedClausePermanent(i)) return initialTokens
-        // Another arm's clause, or one inprocessing derived from it, is that arm's to publish.
-        if (learnedClauseOrigin(i) != OWN_ORIGIN) return initialTokens
-        val lbd = learnedClauseLbd(i)
-        if (lbd > maxLbd) return initialTokens
-        var tokens = initialTokens
-        if (native != null) {
-            if (native.policy.retiredOf(i)) return tokens
-            val length = native.literalCountOf(i)
-            if (length > maxLen) return tokens
-            if (tokens.size < length) tokens = LongArray(length)
-            for (offset in 0 until length) tokens[offset] = native.literalOf(i, offset).toLong()
-            val key = SharedClause.contentKey(tokens, length)
-            val proceed = exportUnlessShared(key, alreadyShared, out) {
-                val exported = native.literalsOf(i)
-                if (exported.isNotEmpty()) SharedClause(exported, emptyLongArray(), lbd, key)
-                else asSharedClause(exported, lbd, key)
-            }
-            return if (proceed) tokens else null
-        }
-        if (state.learned.retiredOf(i)) return tokens
-        when (val prop = state.learnedClauses[i]) {
-            FlatLearnedClausePropagator -> {
-                val flat = checkNotNull(state.generalLearnedClauses)
-                val length = flat.literalCountOf(i)
-                if (length == 0 || length > maxLen) return tokens
-                if (tokens.size < length) tokens = LongArray(length)
-                for (offset in 0 until length) {
-                    val lit = flat.literalOf(i, offset)
-                    val variable = Lit.variable(lit)
-                    tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
-                        val atom = variable - problem.numBoolVars
-                        SharedClause.atomToken(state.atoms.intVar[atom].toLong(),
-                            state.atoms.kind[atom].ordinal.toLong(),
-                            state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
-                    }
-                }
-                val key = SharedClause.contentKey(tokens, length)
-                val proceed = exportUnlessShared(key, alreadyShared, out) {
-                    asSharedClause(flat.literalsCopy(i), lbd, key)
-                }
-                if (!proceed) return null
-            }
-
-            is WatchedPseudoBooleanPropagator -> {
-                val need = minOf(prop.literals.size, maxLen.coerceAtLeast(0))
-                if (tokens.size < need) tokens = LongArray(need)
-                if (!exportCompactPbRow(
-                        prop.literals, prop.weights, prop.boundValue, prop.limit,
-                        lbd, maxLen, tokens, alreadyShared, out,
-                    )
-                ) return null
-            }
-
-            is LearnedExactPbPropagator -> {
-                val need = minOf(prop.literals.size, maxLen.coerceAtLeast(0))
-                if (tokens.size < need) tokens = LongArray(need)
-                if (!exportExactPbRow(
-                        prop.literals, prop.weights, prop.degree, prop.limit,
-                        lbd, maxLen, tokens, alreadyShared, out,
-                    )
-                ) return null
-            }
-
-            else -> Unit
-        }
-        return tokens
+        if (withholdsExports) return emptyList()
+        return state.exportGlueClauses(
+            maxLbd, maxLen, skipPermanent || skipPermanentExports, alreadyShared, minAdmissionKey,
+            cancelled, exportBoolVarLimit,
+        )
     }
 
     // Also publishes globally valid nogoods (LP Farkas certificates) outside the glue filter.
-    internal fun asSharedClause(lits: IntArray, lbd: Int): SharedClause = asSharedClause(lits, lbd, null)
-
-    private fun asSharedClause(lits: IntArray, lbd: Int, key: Long?): SharedClause {
-        val numBool = numBoolVars
-        var boolCount = 0
-        for (lit in lits) if (Lit.variable(lit) < numBool) boolCount++
-        val bools = if (boolCount == 0) emptyIntArray() else IntArray(boolCount)
-        val quads = if (boolCount == lits.size) {
-            emptyLongArray()
-        } else LongArray((lits.size - boolCount) * SharedClause.QUAD)
-        var bi = 0
-        var qi = 0
-        for (lit in lits) {
-            val v = Lit.variable(lit)
-            if (v < numBool) {
-                bools[bi++] = lit
-            } else {
-                val atomId = v - numBool
-                quads[qi++] = state.atoms.intVar[atomId].toLong()
-                quads[qi++] = state.atoms.kind[atomId].ordinal.toLong()
-                quads[qi++] = state.atoms.threshold[atomId]
-                quads[qi++] = if (Lit.isPositive(lit)) 0L else 1L
-            }
-        }
-        return if (key == null) SharedClause(bools, quads, lbd) else SharedClause(bools, quads, lbd, key)
-    }
+    internal fun asSharedClause(lits: IntArray, lbd: Int): SharedClause = state.asSharedClause(lits, lbd, null)
 
     // Registers a nogood from another arm of the same problem, translating its atom literals into this session's atom
     // space. Call at a restart or the post-assumption root of a compatible search scope; the next fixpoint evaluates it
     // against existing root facts. `origin` is credited each time the clause is used; see drainImportUses.
-    internal fun tryImportClause(shared: SharedClause, origin: Int = OWN_ORIGIN): Boolean {
-        val pb = shared.pb
-        if (pb != null) {
-            state.work += shared.boolLits.size.toLong() * 2L
-            val compact = pb.compactWeights
-            state.finiteWork.cancellation = cancellation
-            val fid = try {
-                if (compact != null) {
-                    state.addLearnedPb(compact, shared.boolLits, pb.compactDegree, shared.lbd, permanent = false,
-                        origin = origin)
-                } else {
-                    state.addLearnedPb(checkNotNull(pb.exactWeights), shared.boolLits, checkNotNull(pb.exactDegree),
-                        shared.lbd, permanent = false, origin = origin)
-                }
-            } catch (_: FinitePropagationInterrupted) {
-                state.runCancelled = true
-                return false
-            }
-            if (state.nativeEngine == null) state.deferLearnedAttachment(fid)
-            return true
-        }
-        state.work += shared.boolLits.size.toLong() + shared.atomQuads.size
-        val lits = if (shared.atomQuads.isEmpty()) shared.boolLits else {
-            val translated = IntArray(shared.boolLits.size + shared.atomQuads.size / SharedClause.QUAD)
-            var j = 0
-            for (l in shared.boolLits) translated[j++] = l
-            var i = 0
-            while (i < shared.atomQuads.size) {
-                val intVar = shared.atomQuads[i].toInt()
-                val kind = shared.atomQuads[i + 1].toInt()
-                val threshold = shared.atomQuads[i + 2]
-                val positive = shared.atomQuads[i + 3] == 0L
-                val virtualVar = when (kind) {
-                    0 -> state.atomVarGe(intVar, threshold)
-                    1 -> state.atomVarLe(intVar, threshold)
-                    else -> state.atomVarEq(intVar, threshold)
-                }
-                translated[j++] = Lit.make(virtualVar, positive)
-                i += SharedClause.QUAD
-            }
-            translated
-        }
-        val fid = state.addLearnedClause(Clause(lits), shared.lbd, permanent = false, origin = origin)
-        if (state.nativeEngine == null) state.deferLearnedAttachment(fid)
-        return true
-    }
+    internal fun tryImportClause(shared: SharedClause, origin: Int = OWN_ORIGIN): Boolean =
+        state.importSharedClause(shared, origin, cancellation)
 
     /**
      * Hand [action] how often clauses imported from each origin were used since the last drain, and reset the

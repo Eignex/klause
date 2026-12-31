@@ -29,7 +29,6 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.ExponentialAttemptBackoff
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
@@ -44,7 +43,6 @@ import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
-import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.engine.support
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -66,96 +64,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import kotlin.math.abs
-
-internal enum class MarginPosition {
-    // Structural column 0 is reserved for the strict-feasibility margin `e in [0, 1]`.
-    Leading,
-
-    // Margin column `e in [0, 1]` follows all pre-registered static columns.
-    Trailing,
-
-    // No auxiliary margin column; strict bounds use exact LP sides directly.
-    None,
-}
-
-internal data class DeclaredColumnBounds(
-    val lower: BigFraction?,
-    val upper: BigFraction?,
-    val integral: Boolean,
-)
-
-internal data class NormalizedLinearRelation(
-    val ordered: ExactOrderedTerms,
-    val op: LinearOp,
-    val rhs: BigFraction,
-    val strict: Boolean,
-    val allInteger: Boolean,
-    val integerReduced: Boolean = false,
-) {
-    fun complemented(): NormalizedLinearRelation = when (op) {
-        LinearOp.LE -> copy(op = LinearOp.GE, strict = !strict, integerReduced = false)
-        LinearOp.GE -> copy(op = LinearOp.LE, strict = !strict, integerReduced = false)
-        LinearOp.EQ -> copy(op = LinearOp.NE, strict = false, integerReduced = false)
-        LinearOp.NE -> copy(op = LinearOp.EQ, strict = false, integerReduced = false)
-    }
-}
-
-internal sealed interface ReducedIntegerRelation {
-    data class Relation(val relation: NormalizedLinearRelation) : ReducedIntegerRelation
-    data object Tautology : ReducedIntegerRelation
-    data object Contradiction : ReducedIntegerRelation
-}
-
-internal data class ActiveDisequality(
-    val relation: NormalizedLinearRelation,
-    val premise: SearchAtomPremise,
-    val level: Int,
-)
-
-internal data class PremisedSmtComparison(val comparison: ExactComparison, val premise: SearchAtomPremise)
-
-internal data class DerivedDisequalitySide(val direction: LinearOp, val premise: SearchAtomPremise)
-
-internal data class EqualityKey(val ordered: ExactOrderedTerms, val rhs: BigFraction)
-
-internal sealed interface RelaxationSolveOutcome {
-    data class Conflict(
-        val explanation: SearchExplanation?,
-        val certified: CertifiedLpResult? = null,
-    ) : RelaxationSolveOutcome
-
-    data class Feasible(
-        val primal: List<BigFraction>,
-        val certified: CertifiedLpResult,
-        val marginSatisfied: Boolean,
-    ) : RelaxationSolveOutcome
-
-    data class Indeterminate(val certified: CertifiedLpResult? = null) : RelaxationSolveOutcome
-}
-
-internal sealed interface LatticeReductionOutcome {
-    data class Infeasible(val explanation: SearchExplanation?) : LatticeReductionOutcome
-    data class FoundPoint(val point: List<BigFraction>) : LatticeReductionOutcome
-    data class Split(val alternatives: List<SearchDecision>) : LatticeReductionOutcome
-    data object Unavailable : LatticeReductionOutcome
-}
-
-internal sealed interface MixedRecoveryOutcome {
-    data class FoundPoint(val point: List<BigFraction>) : MixedRecoveryOutcome
-    data class Conflict(val explanation: SearchExplanation?, val stage: String) : MixedRecoveryOutcome
-    data class Split(val alternatives: List<SearchDecision>) : MixedRecoveryOutcome
-    data object Unavailable : MixedRecoveryOutcome
-}
-
-internal sealed interface PointVerificationResult {
-    data object Valid : PointVerificationResult
-    data object Invalid : PointVerificationResult
-    class ViolatedDisequality(val disequality: ActiveDisequality) : PointVerificationResult
-}
 
 // Shared exact linear-arithmetic core backing both IncrementalLiraComponent and ExactLiraSearchComponent.
 // Owns structural and slack column layout, canonical term interning and fixed-column substitution,
@@ -244,13 +154,7 @@ internal class IncrementalLiraCore(
     private val activeStrictLevels = IntArrayList()
     private val intBranchLevels = IntArrayList()
 
-    private var checkedPoint: List<BigFraction>? = null
-    private val pointChecks = PointChecks()
-    private var checkedFloatPoint: DoubleArray? = null
-    private val floatPointChecks = PointChecks()
-    private var pendingPointProof: PendingPointProof? = null
-    private var definitionPoint = HashMap<Int, BigFraction>()
-    private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
+    val points = LiraPointChecks(this, slackTermsByRowIndex)
 
     private val latticeFunding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
     private val completionBudget = SourceLpBudget(
@@ -499,21 +403,9 @@ internal class IncrementalLiraCore(
         if (current != null && current.depth == depth) return true
         val ok = if (stop == null) lp.atLevel(depth) else lp.atLevel(depth, stop)
         if (ok) {
-            lp.state?.let(::syncCheckedStatesAfterLevelChange)
+            lp.state?.let(points::changeLevel)
         }
         return ok
-    }
-
-    // Empty scope pushes keep the exact same model, and pops below a checked state move to an ancestor whose active
-    // bounds are a subset of the certified state. Updating the cached state token preserves O(changed)
-    // incremental rechecks across scope pushes and backtracks.
-    private fun syncCheckedStatesAfterLevelChange(updated: LpExactState) {
-        pointChecks.changeLevel(updated)
-        floatPointChecks.changeLevel(updated)
-        val prevProof = pendingPointProof
-        if (prevProof != null && (updated.model === prevProof.state.model || updated.depth < prevProof.state.depth)) {
-            pendingPointProof = PendingPointProof(prevProof.point, updated)
-        }
     }
 
     fun addUnconditionalRow(relation: NormalizedLinearRelation) {
@@ -569,13 +461,12 @@ internal class IncrementalLiraCore(
             if (!lp.atLevel(decisionLevel, ExecutionControl.Never)) {
                 declined = true
             } else {
-                lp.state?.let(::syncCheckedStatesAfterLevelChange)
+                lp.state?.let(points::changeLevel)
             }
         } else if (installed) {
-            lp.state?.let(::syncCheckedStatesAfterLevelChange)
+            lp.state?.let(points::changeLevel)
         }
-        pointChecks.retract(decisionLevel)
-        floatPointChecks.retract(decisionLevel)
+        points.retract(decisionLevel)
         latticeInfeasible = false
         if (!changed) return false
         onRestart()
@@ -595,13 +486,7 @@ internal class IncrementalLiraCore(
     fun releasePoint() {
         retainedGmiBasis = null
         floatCandidate = null
-        checkedPoint = null
-        pointChecks.accept(null)
-        checkedFloatPoint = null
-        floatPointChecks.accept(null)
-        pendingPointProof = null
-        definitionPoint = HashMap()
-        sourcePoint = HashMap()
+        points.release()
     }
 
     override fun close() {
@@ -1119,206 +1004,6 @@ internal class IncrementalLiraCore(
     private fun repeatsDeclinedRefutation(result: CertifiedLpResult): Boolean =
         result.float == null && result.exactPrimal == null &&
             lp.floatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
-
-    fun retainCertifiedPoint(witness: ExactLpWitness): List<BigFraction> {
-        val point = witness.primal.take(structuralCount)
-        val state = lp.state
-        pendingPointProof = if (state != null && witness.primal.size == structuralCount &&
-            witness.certifiesBounds(state, Int.MAX_VALUE)
-        ) PendingPointProof(point, state) else null
-        return point
-    }
-
-    fun acceptsPoint(
-        point: List<BigFraction>,
-        stop: ExecutionControl,
-        immutable: Boolean = false,
-    ): Boolean {
-        if (hasPendingColumns && !flushPendingColumns(stop)) return false
-        val state = lp.state ?: return false
-        if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
-        val samePoint = if (immutable) point === checkedPoint else point == checkedPoint
-        if (samePoint && pointChecks.stillRejectedIn(state)) return false
-        val arithmetic = MixedPointArithmetic(stop)
-        stop.charge(point.size.toLong())
-        if (!samePoint) {
-            if (!point.all(arithmetic::admitted)) return false
-            checkedPoint = if (immutable) point else point.toList()
-            pointChecks.accept(null)
-            definitionPoint.clear()
-            sourcePoint.clear()
-        }
-        val proof = pendingPointProof?.takeIf { it.point === point }
-        val previousState = proof?.state ?: pointChecks.state
-        fun accept(): Boolean {
-            if (stop()) return false
-            pointChecks.accept(state)
-            if (proof != null) pendingPointProof = null
-            return true
-        }
-        if (state.model === previousState?.model) return accept()
-        val previous = previousState?.model
-        val baseStructural = state.model.n
-        fun holds(column: Int, value: BigFraction): Boolean {
-            stop.charge(2L)
-            if (stop.pollStop()) return false
-            val metadata = state.model.column(column)
-            if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
-            val bounds = metadata.bounds
-            if (bounds.lower?.let { !arithmetic.admitted(it.number.value) } == true ||
-                bounds.upper?.let { !arithmetic.admitted(it.number.value) } == true
-            ) return false
-            return bounds.lower?.let { side ->
-                value > side.number.value || (value == side.number.value && !side.strict)
-            } != false && bounds.upper?.let { side ->
-                value < side.number.value || (value == side.number.value && !side.strict)
-            } != false
-        }
-
-        var failedColumn = -1
-
-        // Every auxiliary column is defined by its source affine term; retraction changes only its bounds.
-        fun acceptsColumn(column: Int): Boolean {
-            val ok = if (column < baseStructural) {
-                holds(column, point[column])
-            } else {
-                stop.charge(2L)
-                if (stop.pollStop()) return false
-                val metadata = state.model.column(column)
-                if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
-                if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
-                val rowIndex = column - baseStructural
-                val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
-                val value = definitionPoint[rowIndex]
-                    ?: term.valueAt(point, arithmetic)?.also { definitionPoint[rowIndex] = it } ?: return false
-                holds(column, value)
-            }
-            if (!ok) failedColumn = column
-            return ok
-        }
-        if (holdsAtColumns(state, previousState, pointChecks.failedColumn, ::acceptsColumn)) return accept()
-        if (!stop()) pointChecks.reject(state, failedColumn)
-        return false
-    }
-
-    // An accepted predecessor for the same point covers unchanged sides, including reusable affine definitions.
-    // Only an incompatible layout transition needs a full column scan, [failedHint] first because it rejected this
-    // point last.
-    private fun holdsAtColumns(
-        state: LpExactState,
-        previous: LpExactState?,
-        failedHint: Int,
-        accepts: (Int) -> Boolean,
-    ): Boolean {
-        previous?.let { state.checkChangedBounds(it, accepts) }?.let { return it }
-        val firstSlack = state.model.n
-        if (failedHint in 0 until firstSlack + slackTermsByRowIndex.size && !accepts(failedHint)) return false
-        return (0 until structuralCount).all(accepts) &&
-            slackTermsByRowIndex.indices.all { accepts(firstSlack + it) }
-    }
-
-    // Partial-node fast path: checks whether a retained float LP primal still satisfies all active LP bounds.
-    fun acceptsFloatPoint(point: DoubleArray, stop: ExecutionControl): Boolean {
-        if (hasPendingColumns && !flushPendingColumns(stop)) return false
-        val state = lp.state ?: return false
-        if (point.size != structuralCount || state.conflict != null || stop()) return false
-        if (usesStrictMargin && activeStrictCount > 0) {
-            val margin = point[marginColumnIndex]
-            if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return false
-        }
-        if (point === checkedFloatPoint && floatPointChecks.stillRejectedIn(state)) return false
-        stop.charge(point.size.toLong())
-        if (point !== checkedFloatPoint) {
-            for (v in point) if (!v.isFinite()) return false
-            checkedFloatPoint = point
-            floatPointChecks.accept(null)
-        }
-        val previousState = floatPointChecks.state
-        if (state.model === previousState?.model) {
-            if (stop()) return false
-            floatPointChecks.accept(state)
-            return true
-        }
-        val previous = previousState?.model
-        val baseStructural = state.model.n
-        fun holds(column: Int, value: Double, absSum: Double): Boolean {
-            stop.charge(1L)
-            if (stop.pollStop() || !value.isFinite()) return false
-            val metadata = state.model.column(column)
-            if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
-            val bounds = metadata.bounds
-            bounds.lower?.let { side ->
-                val lo = side.number.value.toDouble()
-                if (!lo.isFinite()) return false
-                val scale = 1.0 + absSum + abs(lo)
-                val ok = if (side.strict) {
-                    value > lo + FLOAT_HINT_MIN_STRICT_MARGIN * scale
-                } else {
-                    value >= lo - FLOAT_HINT_INTEGER_TOLERANCE * scale
-                }
-                if (!ok) return false
-            }
-            bounds.upper?.let { side ->
-                val hi = side.number.value.toDouble()
-                if (!hi.isFinite()) return false
-                val scale = 1.0 + absSum + abs(hi)
-                val ok = if (side.strict) {
-                    value < hi - FLOAT_HINT_MIN_STRICT_MARGIN * scale
-                } else {
-                    value <= hi + FLOAT_HINT_INTEGER_TOLERANCE * scale
-                }
-                if (!ok) return false
-            }
-            return true
-        }
-        var failedColumn = -1
-        fun acceptsColumn(column: Int): Boolean {
-            val ok = if (column < baseStructural) {
-                holds(column, point[column], abs(point[column]))
-            } else {
-                stop.charge(1L)
-                if (stop.pollStop()) return false
-                val metadata = state.model.column(column)
-                if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
-                if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
-                val rowIndex = column - baseStructural
-                val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
-                var sum = 0.0
-                var absSum = 0.0
-                for (i in 0 until term.size) {
-                    val prod = term.coefficientAt(i).toDouble() * point[term.columnAt(i)]
-                    if (!prod.isFinite()) return false
-                    sum += prod
-                    absSum += abs(prod)
-                }
-                if (!sum.isFinite() || !absSum.isFinite()) return false
-                holds(column, sum, absSum)
-            }
-            if (!ok) failedColumn = column
-            return ok
-        }
-        val satisfied = holdsAtColumns(state, previousState, floatPointChecks.failedColumn, ::acceptsColumn)
-        if (stop()) return false
-        if (satisfied) floatPointChecks.accept(state) else floatPointChecks.reject(state, failedColumn)
-        return satisfied
-    }
-
-    fun checkedPointSatisfies(
-        comparison: ExactComparison,
-        direction: LinearOp?,
-        stop: ExecutionControl,
-    ): Boolean {
-        val point = checkedPoint ?: return false
-        val ordered = comparison.ordered
-        val arithmetic = MixedPointArithmetic(stop)
-        if (!arithmetic.admitted(comparison.bound)) return false
-        val value = sourcePoint[ordered] ?: ordered.valueAt(point, arithmetic)?.also { sourcePoint[ordered] = it }
-            ?: return false
-        val order = value.compareTo(comparison.bound)
-        val side = direction.takeIf { comparison.op == LinearOp.NE }
-        return if (side == LinearOp.LE || side == LinearOp.GE) side.holds(order, strict = true)
-        else comparison.op.holds(order, comparison.strict)
-    }
 
     fun affineInputSides(comparison: ExactComparison, stop: ExecutionControl): List<PartialLinearSide?>? {
         stop.charge(comparison.ordered.size.toLong() + 1L)
@@ -2142,44 +1827,6 @@ internal class IncrementalLiraCore(
         }
     }
 
-    private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
-
-    // The state one candidate point was last accepted in, and the depth and column that last rejected it.
-    private class PointChecks {
-        var state: LpExactState? = null
-            private set
-        var failedColumn: Int = -1
-            private set
-        private var failedDepth: Int = -1
-
-        // Bounds only tighten at equal or deeper scopes, so a rejected point cannot become feasible again until
-        // retraction pops below the depth that rejected it.
-        fun stillRejectedIn(state: LpExactState): Boolean = failedDepth >= 0 && state.depth >= failedDepth
-
-        fun accept(state: LpExactState?) {
-            this.state = state
-            failedDepth = -1
-            failedColumn = -1
-        }
-
-        fun reject(state: LpExactState, column: Int) {
-            failedDepth = state.depth
-            if (column >= 0) failedColumn = column
-        }
-
-        fun changeLevel(updated: LpExactState) {
-            val previous = state
-            if (previous != null && (updated.model === previous.model || updated.depth < previous.depth)) {
-                state = updated
-            }
-            retract(updated.depth)
-        }
-
-        fun retract(decisionLevel: Int) {
-            if (failedDepth > decisionLevel) failedDepth = -1
-        }
-    }
-
     private class UnconditionalRow(val relation: NormalizedLinearRelation, var assertedDepth: Int)
 
     private data class AssertedRelation(
@@ -2193,83 +1840,6 @@ internal class IncrementalLiraCore(
         var inputLower: LpBoundAssertion? = null
         var inputUpper: LpBoundAssertion? = null
         var inputSides: List<PartialLinearSide?>? = null
-    }
-}
-
-private class PremisedBoundBatch {
-    val bounds = ArrayList<LpPremisedBound>()
-    private var leastColumn = Int.MAX_VALUE
-
-    fun hasBoundsBelow(columns: Int): Boolean = leastColumn < columns
-
-    fun add(bound: LpPremisedBound) {
-        bounds += bound
-        leastColumn = minOf(leastColumn, bound.column)
-    }
-
-    fun clear() {
-        bounds.clear()
-        leastColumn = Int.MAX_VALUE
-    }
-}
-
-private class CoreSourceBoundBatch(
-    private val lp: LpPropagator,
-    private val defineRows: () -> Boolean,
-    private val committed: (Int, Boolean) -> Unit,
-) {
-    private val pending = PremisedBoundBatch()
-    private val completedComparisons = IntArrayList()
-    private val completedBoundEnds = IntArrayList()
-    private val completedStrict = IntArrayList()
-    private val lower = MutableIntObjectMap<ExactLpSide>(initialCapacity = 2)
-    private val upper = MutableIntObjectMap<ExactLpSide>(initialCapacity = 2)
-    var conflict = false
-        private set
-
-    fun hasBoundsBelow(columns: Int): Boolean = pending.hasBoundsBelow(columns)
-
-    private fun activeSide(column: Int, upperSide: Boolean): ExactLpSide? =
-        (if (upperSide) upper[column] else lower[column])
-            ?: if (hasColumn(column)) lp.state?.activeSide(column, upperSide)?.side else null
-
-    private fun hasColumn(column: Int): Boolean = lp.state.let { it != null && column < it.model.numVars }
-
-    fun add(bound: LpPremisedBound): Boolean {
-        val column = bound.column
-        val previous = activeSide(column, bound.upper)
-        if (previous != null && !bound.side.strongerThan(previous, bound.upper)) return true
-        pending.add(bound)
-        val sides = if (bound.upper) upper else lower
-        sides.put(column, bound.side)
-        return ExactLpBounds(activeSide(column, false), activeSide(column, true)).consistent
-    }
-
-    fun complete(index: Int, strict: Boolean) {
-        completedComparisons.add(index)
-        completedBoundEnds.add(pending.bounds.size)
-        completedStrict.add(if (strict) 1 else 0)
-    }
-
-    fun flush(): Boolean {
-        // Refused definitions leave the bounds that come before the first of them in force.
-        val defined = defineRows()
-        val bounds = if (defined) pending.bounds else pending.bounds.takeWhile { hasColumn(it.column) }
-        val result = lp.assertBounds(bounds)
-        if (result is LpBoundBatchResult.Declined) return false
-        // Counts address strengthened sides, including both sides of an equality, rather than source rows.
-        for (index in 0 until completedComparisons.size) {
-            if (completedBoundEnds[index] > result.count) break
-            committed(completedComparisons[index], completedStrict[index] != 0)
-        }
-        pending.clear()
-        completedComparisons.clear()
-        completedBoundEnds.clear()
-        completedStrict.clear()
-        lower.clear()
-        upper.clear()
-        conflict = result is LpBoundBatchResult.Conflict
-        return defined && !conflict
     }
 }
 
@@ -2288,14 +1858,6 @@ private fun IntArrayList.dropAbove(level: Int): Boolean {
     val before = size
     while (size > 0 && this[size - 1] > level) truncateTo(size - 1)
     return size < before
-}
-
-private fun ExactOrderedTerms.valueAt(point: List<BigFraction>, arithmetic: MixedPointArithmetic): BigFraction? {
-    var negative = BigFraction.ZERO
-    for (index in 0 until size) {
-        negative = arithmetic.subtractProduct(negative, coefficientAt(index), point[columnAt(index)]) ?: return null
-    }
-    return negative.negated()
 }
 
 private val EMPTY_AFFINE_INPUTS: List<PartialLinearSide?> = listOf(null, null)

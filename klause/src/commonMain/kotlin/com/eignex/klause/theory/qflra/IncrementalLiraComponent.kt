@@ -524,7 +524,7 @@ class IncrementalLiraComponent : SearchComponent,
             }
             if (partial) {
                 val floatPt = retainedFloatPoint
-                if (floatPt != null && core.acceptsFloatPoint(floatPt, lpStop)) {
+                if (floatPt != null && core.points.acceptsFloatPoint(floatPt, lpStop)) {
                     return@withinOperation settled(null, exactPending = true)
                 }
             }
@@ -833,7 +833,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private fun acceptsRetainedPoint(): Boolean {
         val exact = retainedExactPoint
-        if (exact == null || !core.acceptsPoint(exact, lpStop, immutable = true)) return false
+        if (exact == null || !core.points.acceptsPoint(exact, lpStop, immutable = true)) return false
         core.clearFloatCandidate()
         settled(exact, exactPending = false)
         return true
@@ -939,7 +939,9 @@ class IncrementalLiraComponent : SearchComponent,
                     settledOnFloat(solved.certified.float)
                 } else {
                     core.clearFloatCandidate()
-                    retainedExactPoint = solved.certified.witness?.let(core::retainCertifiedPoint) ?: solved.primal
+                    retainedExactPoint =
+                        solved.certified.witness?.let(core.points::retainCertifiedPoint)
+                        ?: solved.primal
                     retainedFloatPoint = null
                     settled(solved.primal, exactPending = false)
                 }

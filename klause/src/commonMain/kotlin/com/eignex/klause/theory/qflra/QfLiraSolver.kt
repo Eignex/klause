@@ -11,10 +11,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.floatAccepts
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
@@ -61,7 +59,6 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelKey
-import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
@@ -84,7 +81,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
 import com.eignex.util.collections.valueAtMaxKey
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
@@ -192,8 +188,6 @@ class ExactLiraSearchComponent internal constructor(
     private val boolLevels = IntArray(model.numBoolVars) { -1 }
     private val boolTrail = IntArrayList()
     private val root = SearchNode()
-    private val disjunctionAtoms = HashMap<Int, List<DisjunctAtom>>()
-    private val disjunctOwner = Any()
     private val hasSourceDisjunctions = model.factors.any { it.linearForm is LinearForm.Disjunction }
     private val exactForms = preparedSource.exactForms
     private val preparedRows = preparedSource.preparedRows
@@ -202,12 +196,12 @@ class ExactLiraSearchComponent internal constructor(
     private var incrementalSourceRows = false
     private var assertedRootFixings: List<BigFraction?>? = null
     private var sourceRowVisits = 0L
-    private var impliedDisjunct = false
+    private val disjunctions = LiraDisjunctions(model, bools, rowIndex)
     private val reductionDelegate = lazy {
         ExactLiraReductionCache(
             model,
             exactForms,
-            disjunctionAtoms,
+            disjunctions.atoms,
             rowIndex.indexGuardedByFactor,
             { solveContext },
             lpTuning = lpTuning,
@@ -268,7 +262,7 @@ class ExactLiraSearchComponent internal constructor(
         preparedRows = preparedRows,
         exactForms = exactForms,
         bools = bools,
-        disjunctOwner = disjunctOwner,
+        disjunctOwner = disjunctions.owner,
         operationStop = { operationStop },
         operationAccounting = { operationAccounting },
         parentStop = { parentStop },
@@ -475,7 +469,7 @@ class ExactLiraSearchComponent internal constructor(
         nodesByLevel.put(0, root)
         for ((index, factor) in model.factors.withIndex()) {
             if ((factor.linearForm as? LinearForm.Disjunction)?.rows?.isEmpty() == true) {
-                disjunctionAtoms[index] = emptyList()
+                disjunctions.atoms[index] = emptyList()
             }
         }
     }
@@ -593,7 +587,9 @@ class ExactLiraSearchComponent internal constructor(
                 if (row.columns.any { it in sourceRealCount until model.numRealVars }) continue
                 operationAccounting?.charge(row.columns.size.toLong() + 1L)
                 if (operationStop()) return ComponentResult.Indeterminate
-                val terms = row.columns.indices.map { sourceBoundTerm(row.columns[it], row.coefficients[it]) }
+                val terms = row.columns.indices.map {
+                    disjunctions.sourceBoundTerm(row.columns[it], row.coefficients[it])
+                }
                 val integral = !row.strict && row.columns.isNotEmpty() && row.columns.indices.all {
                     row.columns[it] >= model.numRealVars && row.coefficients[it].isInteger
                 }
@@ -735,158 +731,16 @@ class ExactLiraSearchComponent internal constructor(
         )
     }
 
-    private fun registerDisjunction(index: Int, context: SearchContext): List<DisjunctAtom>? {
-        val rows = model.factors[index].linearRows
-        val disjuncts = ArrayList<DisjunctAtom>(rows.size)
-        for ((rowOffset, row) in rows.withIndex()) {
-            val address = RowAddress(index, rowOffset)
-            disjuncts += registerDisjunct(row, context, address) ?: return null
-        }
-        disjunctionAtoms[index] = disjuncts
-        return disjuncts
-    }
-
-    private fun nameableDisjunct(row: LinearRow): Boolean {
-        if (row.booleanVariables().isNotEmpty() || (0 until row.size).any { term ->
-                val ref = row.ref(term)
-                Term.isReal(ref) && Term.realVar(ref) >= sourceRealCount
-            }
-        ) {
-            return false
-        }
-        val comparison = row.exactComparison(model.numRealVars, truth = true) { false }
-        return comparison.ordered.isNotEmpty() && (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE)
-    }
-
-    private fun sourceBoundTerm(column: Int, coefficient: BigFraction): SourceBoundTerm {
-        val source = if (column < model.numRealVars) {
-            SearchRealValue(column)
-        } else {
-            SearchIntValue(column - model.numRealVars)
-        }
-        return SourceBoundTerm(source, coefficient)
-    }
-
-    private fun registerDisjunct(row: LinearRow, context: SearchContext, address: RowAddress): DisjunctAtom? {
-        if (!nameableDisjunct(row)) {
-            val atom = context.registerAtom(
-                NamedDisjunctDecision(disjunctOwner, address, holds = true),
-                NamedDisjunctDecision(disjunctOwner, address, holds = false),
-            ) ?: return null
-            return DisjunctAtom(atom.positive, atom.negative, address)
-        }
-        val comparison = row.exactComparison(model.numRealVars, truth = true) { false }
-        val ordered = comparison.ordered
-        val terms = List(ordered.size) { sourceBoundTerm(ordered.columnAt(it), ordered.coefficientAt(it)) }
-        // An integral activity has no value strictly between consecutive integers, so the row and its
-        // complement are both non-strict and share their names with source integer branching.
-        var integral = !comparison.strict
-        if (integral) {
-            for (index in 0 until ordered.size) {
-                if (ordered.columnAt(index) < model.numRealVars || !ordered.coefficientAt(index).isInteger) {
-                    integral = false
-                    break
-                }
-            }
-        }
-        return when (comparison.op) {
-            LinearOp.LE -> {
-                val split = if (integral) {
-                    SourceBoundAtom.integerSplit(context, terms, comparison.bound)
-                } else {
-                    SourceBoundAtom.rationalSplit(context, terms, comparison.bound, comparison.strict)
-                }
-                split?.let { DisjunctAtom(it.positive, it.negative, address) }
-            }
-
-            LinearOp.GE -> {
-                val split = if (integral) {
-                    val ceiling = comparison.bound.ceilInteger()
-                    SourceBoundAtom.integerSplit(context, terms, (ceiling - BIG_ONE).asFraction())
-                } else {
-                    SourceBoundAtom.rationalSplit(context, terms, comparison.bound, !comparison.strict)
-                }
-                split?.let { DisjunctAtom(it.negative, it.positive, address) }
-            }
-
-            // An equality is two bounds and a disequality a union of two, so neither is one exact pair.
-            LinearOp.EQ, LinearOp.NE -> null
-        }
-    }
-
-    // The shared engine sees each disjunct only as an atom, so the disjunction itself is held here; a
-    // learned clause carrying it could be forgotten by a database reduction. Reports whether it implied a disjunct,
-    // whose row reaches this component only when the engine delivers the implication.
-    private fun enforceDisjunctions(context: SearchContext): ComponentResult {
-        impliedDisjunct = false
-        for ((factorIndex, disjuncts) in disjunctionAtoms) {
-            val rows = model.factors[factorIndex].linearRows
-            if (rows.any { pureBoolRowHolds(it, bools) == true }) continue
-            if (disjuncts.any { context.truth(it.holds) == true }) continue
-            val undecided = disjuncts.filter {
-                context.truth(it.holds) == null && pureBoolRowHolds(rows[it.address.row], bools) != false
-            }
-            if (undecided.size > 1) continue
-            val open = undecided.singleOrNull()
-            val reason = disjunctionReason(rows, disjuncts, open, context) ?: return ComponentResult.Indeterminate
-            if (open == null) {
-                smtStats?.observeConflict(reason.literals.size)
-                outcome = ComponentCheck.Infeasible(reason)
-                return ComponentResult.Conflict(reason)
-            }
-            val implied = context.imply(open.holds.literal, reason)
-            if (implied !is ComponentResult.Consistent) return implied
-            impliedDisjunct = true
-        }
-        return ComponentResult.Consistent
-    }
-
-    private fun disjunctionReason(
-        rows: List<LinearRow>,
-        disjuncts: List<DisjunctAtom>,
-        open: DisjunctAtom?,
-        context: SearchContext,
-    ): SearchExplanation? {
-        val leaves = ArrayList<SearchAtomPremise>(disjuncts.size)
-        for (disjunct in disjuncts) {
-            if (disjunct === open) continue
-            if (context.truth(disjunct.fails) == true) {
-                leaves.add(SearchAtomPremise.Asserted(SearchDecision.Theory(disjunct.fails)))
-            } else if (pureBoolRowHolds(rows[disjunct.address.row], bools) == false) {
-                for (variable in rows[disjunct.address.row].booleanVariables()) {
-                    leaves.add(
-                        SearchAtomPremise.Asserted(
-                            SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)),
-                        ),
-                    )
-                }
-            } else {
-                leaves.add(SearchAtomPremise.Asserted(SearchDecision.Theory(disjunct.fails)))
-            }
-        }
-        return context.explainAtoms(
-            SearchAtomPremise.All(leaves),
-            open?.let { SearchDecision.Theory(it.holds) },
-        )
-    }
-
-    private fun isIndexGuardedResolved(guarded: IndexGuardedDisjunction, context: SearchContext): Boolean {
-        val lo = context.intLowerBound(guarded.intVar) ?: return false
-        val hi = context.intUpperBound(guarded.intVar) ?: return false
-        return lo > guarded.value || hi < guarded.value ||
-            (lo == guarded.value && hi == guarded.value && rowIndex.sourceAssertionLevels[guarded.preparedIndex] >= 0)
-    }
-
     private fun disjunctionBranch(context: SearchContext): List<SearchDecision>? {
         var registered = false
         for ((index, factor) in model.factors.withIndex()) {
             if (factor.linearForm !is LinearForm.Disjunction) continue
-            rowIndex.indexGuardedByFactor[index]?.let { if (isIndexGuardedResolved(it, context)) continue }
+            rowIndex.indexGuardedByFactor[index]?.let { if (disjunctions.isIndexGuardedResolved(it, context)) continue }
             rowIndex.boolGuardedByFactor[index]?.let { if (it.isResolved(bools)) continue }
             val rows = factor.linearRows
             if (rows.any { pureBoolRowHolds(it, bools) == true }) continue
-            val disjuncts = disjunctionAtoms[index] ?: run {
-                val created = registerDisjunction(index, context)
+            val disjuncts = disjunctions.atoms[index] ?: run {
+                val created = disjunctions.register(index, context)
                 if (created == null) {
                     outcome = ComponentCheck.Indeterminate
                     return null
@@ -916,7 +770,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             if (outcome != null) return null
             if (open != null) return listOf(SearchDecision.Theory(open.holds), SearchDecision.Theory(open.fails))
-            val reason = disjunctionReason(rows, disjuncts, null, context)
+            val reason = disjunctions.reason(rows, disjuncts, null, context)
             outcome = if (reason == null) {
                 ComponentCheck.Indeterminate
             } else {
@@ -946,7 +800,7 @@ class ExactLiraSearchComponent internal constructor(
                 val variable = decision.literal ushr 1
                 if (incrementalSourceRows) rowIndex.markChangedSourceBoolean(variable)
                 partialLinear.markBool(variable)
-                val value = if (decision.literal and 1 == 0) LIRA_TRUE else FALSE
+                val value = if (decision.literal and 1 == 0) LIRA_TRUE else LIRA_FALSE
                 val priorValue = bools[variable]
                 if (priorValue == LIRA_UNASSIGNED) {
                     boolTrail.add(variable)
@@ -983,7 +837,7 @@ class ExactLiraSearchComponent internal constructor(
             is SearchDecision.Theory -> when (val payload = decision.decision) {
                 is RegisteredTheoryDecision -> {
                     val disjunct = payload.payload as? NamedDisjunctDecision
-                    if (disjunct != null && disjunct.owner === disjunctOwner) {
+                    if (disjunct != null && disjunct.owner === disjunctions.owner) {
                         if (context.atomLiteral(decision) == null) return ComponentResult.Indeterminate
                         if (incrementalSourceRows) rowIndex.markPendingAddress(disjunct.address)
                         sourceCheckedPoint = null
@@ -996,7 +850,7 @@ class ExactLiraSearchComponent internal constructor(
                         return ComponentResult.Consistent
                     }
                     val privateDirection = payload.payload as? NamedPrivateDisequality
-                    if (privateDirection != null && privateDirection.owner === disjunctOwner) {
+                    if (privateDirection != null && privateDirection.owner === disjunctions.owner) {
                         if (context.atomLiteral(decision) == null) return ComponentResult.Indeterminate
                         if (incrementalSourceRows) rowIndex.markPendingAddress(privateDirection.address)
                         sourceCheckedPoint = null
@@ -1464,10 +1318,13 @@ class ExactLiraSearchComponent internal constructor(
         ) {
             return ComponentResult.Consistent
         }
-        val enforced = enforceDisjunctions(context)
+        val enforced = disjunctions.enforce(context) { reason ->
+            smtStats?.observeConflict(reason.literals.size)
+            outcome = ComponentCheck.Infeasible(reason)
+        }
         if (enforced !is ComponentResult.Consistent) return enforced
         // The implied row is not asserted yet; solving now would only be repeated once it is delivered.
-        if (impliedDisjunct) return ComponentResult.Consistent
+        if (disjunctions.impliedDisjunct) return ComponentResult.Consistent
         tryIntegerDifference(context)?.let { return it }
         tryRealDifference(context)?.let { return it }
         if (model.numIntVars > 0 && unassignedBooleans > 0 && rowIndex.indexGuardedDisjunctions.isEmpty() &&
@@ -1539,7 +1396,7 @@ class ExactLiraSearchComponent internal constructor(
         val retained = retainedLpPoint
         if (retained != null &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
-            system.acceptsPoint(retained, lpStop)
+            system.points.acceptsPoint(retained, lpStop)
         ) {
             candidate = retained.take(model.numRealVars + model.numIntVars)
             dirty = false
@@ -1637,7 +1494,7 @@ class ExactLiraSearchComponent internal constructor(
             ?.primal
             ?.take(model.numRealVars + model.numIntVars)
         if (candidate != null) {
-            retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
+            retainedLpPoint = system.points.retainCertifiedPoint(checkNotNull(result.witness))
             retainedFloatPoint = null
             floatSourceCheckedPoint = null
             pointHints.useSourcePolarityForRetainedPoint = sourcePolarity
@@ -1671,12 +1528,12 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun selectsEveryDisjunction(context: SearchContext?): Boolean = node.selectsEveryDisjunction(
-        model, disjunctionAtoms, rowIndex.indexGuardedByFactor,
+        model, disjunctions.atoms, rowIndex.indexGuardedByFactor,
         { context?.intLowerBound(it) }, { context?.intUpperBound(it) }, rowIndex.boolGuardedByFactor, bools,
     )
 
     private fun nextDisequality(context: SearchContext?): RowAddress? = node.nextDisequality(
-        model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor,
+        model, disjunctions.atoms, bools, rowIndex.indexGuardedByFactor,
         { context?.intLowerBound(it) }, { context?.intUpperBound(it) }, rowIndex.boolGuardedByFactor,
     )
 
@@ -1762,7 +1619,7 @@ class ExactLiraSearchComponent internal constructor(
     private fun acceptsRetainedSourcePoint(): Boolean {
         val point = retainedLpPoint ?: return false
         if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.acceptsPoint(point, lpStop)
+            !system.points.acceptsPoint(point, lpStop)
         ) return false
         val starts = rowIndex.sourceRowBoolStarts
         // With the checked point unchanged, only rows reading Booleans assigned past the retained trail
@@ -1791,7 +1648,7 @@ class ExactLiraSearchComponent internal constructor(
             val comparison = prepared.form.comparison(truth, isTrue)
             val direction = node.disequalityDirections[prepared.address]
             (comparison.op != LinearOp.NE || direction != null) &&
-                system.checkedPointSatisfies(comparison, direction, lpStop)
+                system.points.checkedPointSatisfies(comparison, direction, lpStop)
         }
         if (!accepted) return false
         operationAccounting?.charge(1L)
@@ -1936,8 +1793,8 @@ class ExactLiraSearchComponent internal constructor(
             observeCompleteStage(if (isPrivate) "DISEQUALITY_PRIVATE_BRANCH" else "DISEQUALITY_SOURCE_BRANCH")
             val split = if (isPrivate) {
                 context.registerAtom(
-                    NamedPrivateDisequality(disjunctOwner, address, LinearOp.LE),
-                    NamedPrivateDisequality(disjunctOwner, address, LinearOp.GE),
+                    NamedPrivateDisequality(disjunctions.owner, address, LinearOp.LE),
+                    NamedPrivateDisequality(disjunctions.owner, address, LinearOp.GE),
                 )
             } else {
                 system.disequalitySplitAtom(comparison.ordered, comparison.bound, comparison.hasReals, context)
@@ -2156,7 +2013,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         val complete = bounded.forEachSelectedRow(
             model,
-            disjunctionAtoms,
+            disjunctions.atoms,
             rowIndex.indexGuardedByFactor,
             intLowerBound = intLo,
             intUpperBound = intHi,
@@ -2295,47 +2152,6 @@ class ExactLiraSearchComponent internal constructor(
             model.contribute(assignmentKey, value)
             modelContribution?.invoke(value, model)
         }
-    }
-}
-
-internal const val LIRA_UNASSIGNED = -1
-private const val FALSE = 0
-internal const val LIRA_TRUE = 1
-
-private fun IntArray.toCompleteValues(): BooleanArray = BooleanArray(size) { variable ->
-    when (this[variable]) {
-        LIRA_TRUE -> true
-        FALSE -> false
-        else -> error("exact LIRA witness requested before Boolean assignment was complete")
-    }
-}
-
-internal fun LinearRow.booleanVariables(): Set<Int> = buildSet {
-    if (activator != LinearRow.ALWAYS) add(activator)
-    for (k in 0 until this@booleanVariables.size) {
-        if (Term.isBool(ref(k))) add(Lit.variable(Term.lit(ref(k))))
-    }
-}
-
-internal fun LinearRow.truthUnder(bools: IntArray): Boolean? {
-    for (k in 0 until size) {
-        val reference = ref(k)
-        if (Term.isBool(reference) && bools[Lit.variable(Term.lit(reference))] == LIRA_UNASSIGNED) return null
-    }
-    return activationUnder(bools)
-}
-
-internal fun PreparedSourceRow.truthUnder(bools: IntArray): Boolean? {
-    if (booleans.any { bools[it] == LIRA_UNASSIGNED }) return null
-    return row.activationUnder(bools)
-}
-
-private fun LinearRow.activationUnder(bools: IntArray): Boolean? {
-    if (activator == LinearRow.ALWAYS) return true
-    return when (bools[activator]) {
-        LIRA_TRUE -> true
-        FALSE -> false
-        else -> null
     }
 }
 

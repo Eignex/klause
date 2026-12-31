@@ -3,10 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisFactorCopy
 import com.eignex.klause.simplex.basis.BasisOperationWork
-import com.eignex.klause.simplex.basis.BasisPhaseWork
-import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisRepairStop
-import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
@@ -18,36 +15,10 @@ import com.eignex.klause.util.immediateWork
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
-
-// Double-precision guides only; the authoritative bound comes from exact certification of `basis`.
-internal class FloatLpResult(
-    val basis: Basis,
-    val objective: Double,
-    val duals: DoubleArray,
-    // Unshifted, length n.
-    val primal: DoubleArray,
-    val pivots: Int = 0,
-    // Max (nnz factors) / nnz(B) across this solve's factorizations.
-    val luMaxFill: Double = 0.0,
-    // Max (nnz factors) / m².
-    val luMaxDensity: Double = 0.0,
-    // Density alone hides whether the dense basis was tiny or large.
-    val luMaxDim: Int = 0,
-    // 1 for a monolithic solve.
-    val blocks: Int = 1,
-    val warmStarted: Boolean = false,
-    // 0 when the solve continued on kept factors.
-    val refactorizations: Int = 0,
-    // False for an iterate stopped short: dual feasibility still makes it a valid bound and its coordinates can guide
-    // a checked candidate, but no reduced-cost fixing, tableau cut or infeasibility claim rests on it.
-    val optimal: Boolean = true,
-    val exactState: LpExactState? = null,
-)
 
 // Bounded-variable dual simplex in revised form: a `BasisSolver` owns the factors and updates, and the columns stay
 // in sparse CSC. May return null (non-convergence, dual unboundedness, singular basis); candidates need independent
@@ -62,33 +33,33 @@ internal class FloatLpResult(
 // https://doi.org/10.1007/BF01581089. Bound-flipping ratio test: I. Maros, "A generalized dual phase-2 simplex
 // algorithm", Eur. J. Oper. Res. 149 (2003), https://doi.org/10.1016/S0377-2217(02)00448-4.
 internal class RevisedSimplex(
-    private var model: LpModel,
+    model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    private val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
-    private val iterationLimit: Int = 0,
-    private val workLimit: Long = 0L,
+    refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
+    iterationLimit: Int = 0,
+    workLimit: Long = 0L,
     private val trackDegeneracy: Boolean = false,
-    private val basisSolverFactory: ((SparseMatrix) -> BasisSolver)? = null,
-    private val pricing: LpPricingOptions = LpPricingOptions(),
+    basisSolverFactory: ((SparseMatrix) -> BasisSolver)? = null,
+    pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
-    private val scalingOptions: LpScalingOptions = LpScalingOptions(),
-    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    scalingOptions: LpScalingOptions = LpScalingOptions(),
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     private val primalPricingTolerance: Double = simplexDualTolerance(feasibilityTolerance),
-    private val syntheticWorkEnabled: Boolean = false,
+    syntheticWorkEnabled: Boolean = false,
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
     private val singletonStart: Boolean = true,
     initialScaling: LpScalingView? = null,
     initialMatrix: SimplexMatrixView? = null,
-    private val allowUnscaledFallback: Boolean = true,
-    private var initialFactorCopy: SimplexFactorCopy? = null,
-    internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-    private val numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
-) : TableauCutSolver,
-    PersistentLpSolver,
-    ResumableLpSolver,
-    LpDirectionalCostSolver,
-    LpDirectionalBoundSolver {
+    allowUnscaledFallback: Boolean = true,
+    initialFactorCopy: SimplexFactorCopy? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
+) : SimplexBasisKernel(
+    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, basisSolverFactory, pricing,
+    scalingOptions, feasibilityTolerance, syntheticWorkEnabled, initialScaling, initialMatrix,
+    allowUnscaledFallback, initialFactorCopy, tuning, numericalMode,
+), TableauCutSolver, PersistentLpSolver, ResumableLpSolver, LpDirectionalCostSolver, LpDirectionalBoundSolver {
     private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
@@ -105,7 +76,6 @@ internal class RevisedSimplex(
         get() = observations.lastTheoryPricingEstimatedFtranWorkOps
     internal val lastTheoryPricingSelections: Int get() = observations.lastTheoryPricingSelections
     internal val lastTheorySelectedColumn: Int get() = observations.lastTheorySelectedColumn
-    private val observations = SimplexObservations()
     internal var progressTrace: SimplexProgressTrace? =
         if (pricing.basisEntryLimit != Long.MAX_VALUE) SimplexProgressTrace() else null
         private set
@@ -121,8 +91,6 @@ internal class RevisedSimplex(
         enableProgressTrace(profile = true)
         profileSink = sink
     }
-
-    private inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T = phaseMonitor.profiled(phase, block)
 
     private inline fun profiledCheckpoint(block: () -> Unit) {
         val trace = progressTrace?.takeIf { it.profile } ?: return block()
@@ -167,64 +135,19 @@ internal class RevisedSimplex(
     }
     internal val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
     override val lastTermination: LpFloatTermination? get() = observations.termination
-    private var numericalFailure = false
-    private val tolerance = simplexDualTolerance(feasibilityTolerance)
-    private fun cost(column: Int): Double = numerical.costD(column)
-    private val solveControl = SimplexSolveControl(iterationLimit, workLimit, cancellation)
-    private val m = model.m
-    private val n = model.n
-    private val numVars = model.numVars
-    private val constructionState = model.exactState
-    private var objectiveCostColumn: Int? = null
-    private var numerical = initialScaling?.also {
-        require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions.copy(numericalMode = numericalMode))
-        set(value) {
-            if (!field.sharesCostsWith(value)) objectiveCostColumn = null
-            field = value
-        }
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
-    private val pricingState = SimplexPricingState(m, numVars, tuning)
-    private val workspace = SimplexWorkspace(m, numVars)
-    private val dualBoundPresence = SimplexDualBoundPresence()
-    private val dualRhs = workspace.dualRhs
-    private val dualValues = workspace.dualValues
-    private val qualityRhs = workspace.qualityRhs
-    private val basicRhs = workspace.basicRhs
     private val dualBeta = workspace.dualBeta
     private val primalBeta = workspace.primalBeta
     private val alphaValues = workspace.alphaValues
     private val reconcileQueue = workspace.reconcileQueue
 
-    // Logical columns explicit, so `basicVar` names exactly what the basis solver factorizes.
-    private var columns: SparseMatrix = initialMatrix?.also {
-        require(initialScaling != null && it.matches(numerical))
-    }?.columns ?: lpColumns(numerical)
-
-    // The CSC the seam holds, read for pricing rather than copied.
-    private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.colPointers
-    private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.rowIndices
-    private var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
-    private val columnProductValues = DoubleArray(numVars)
-
-    // `columns` by row in flat CSR, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only touched rows.
-    private lateinit var rowPtr: IntArray
-    private lateinit var rowCols: IntArray
-    private lateinit var rowVals: DoubleArray
-    private lateinit var rowMaxAbs: DoubleArray
-    private var maxColNnz: Int = 0
-
-    private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
-    private val basicVar = basisLifecycle.basicVar
-    private val status = basisLifecycle.status
-
     // Basis capture cannot recover an imported general status declaration, so it stays off through reuse.
     private var basisCaptureEligible = model.exactState == null
     override var solvedExactState: LpExactState? = null
         private set
-    private val phaseMonitor = object : SimplexPhaseMonitor() {
+    override val phaseMonitor = object : SimplexPhaseMonitor() {
         override val trace: SimplexProgressTrace? get() = progressTrace
 
         override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
@@ -234,79 +157,11 @@ internal class RevisedSimplex(
         }
     }
 
-    private val primalOperations = object : PrimalBasisOperations {
-        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
-        override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
-            btranDense(gradient, out, dualVec)
-        }
-        override fun objectiveDuals(): DoubleArray = duals()
-        override fun columnProducts(values: DoubleArray): DoubleArray = this@RevisedSimplex.columnProducts(values)
-        override fun chargeColumn(column: Int) = this@RevisedSimplex.chargeColumn(column)
-        override fun pivotalRow(row: Int): IndexedVector {
-            this@RevisedSimplex.pivotalRow(row)
-            return pivotEtaVec
-        }
-        override fun spike(column: Int): IndexedVector {
-            this@RevisedSimplex.spike(column)
-            return spikeVec
-        }
-        override fun foldPivot(row: Int, entering: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
-            pricingState.invalidateWeights()
-            return this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = withPivotEta).let { fold ->
-                if (fold == PivotFold.REBUILT && lastSafePointTrigger == EngineRefactorTrigger.RESIDUAL) {
-                    PivotFold.RESIDUAL_REBUILT
-                } else {
-                    fold
-                }
-            }
-        }
-
-        override fun refactorAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
-            null -> null
-            SimplexBasisRefactor.UNCHANGED -> if (routineRefactor) {
-                PrimalPhaseRefactor.UNCHANGED
-            } else {
-                PrimalPhaseRefactor.RESTART
-            }
-            SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseRefactor.BASIS_CHANGED
-            SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
-        }
-    }
     private val primalPhases = PrimalSimplexPhases(
         basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
         tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
     )
 
-    private val artificialBounds = SimplexArtificialBounds(status, observations, tuning)
-    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed, tolerance, tuning)
-    private val dualOperations = object : DualBasisOperations {
-        override val updateCount: Int get() = solver().updateCount
-        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
-        override fun objectiveDuals(): DoubleArray = duals()
-        override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
-        override fun columnProducts(values: DoubleArray): DoubleArray = this@RevisedSimplex.columnProducts(values)
-        override fun chargeColumn(column: Int) = this@RevisedSimplex.chargeColumn(column)
-        override fun pivotalRow(row: Int): IndexedVector {
-            this@RevisedSimplex.pivotalRow(row)
-            return pivotEtaVec
-        }
-        override fun weightFtran(pivotRow: IndexedVector): IndexedVector = this@RevisedSimplex.weightFtran(pivotRow)
-        override fun spike(column: Int): IndexedVector {
-            this@RevisedSimplex.spike(column)
-            return spikeVec
-        }
-        override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? =
-            this@RevisedSimplex.flipDelta(columns, count)
-        override fun refactorAtSafePoint(): SimplexBasisRefactor? = refactorAtQualitySafePoint()
-        override fun pivotalRowResidualAcceptable(row: Int): Boolean =
-            this@RevisedSimplex.pivotalRowResidualAcceptable(row)
-        override fun recoverNumerically(): SimplexBasisRefactor = refactorize(LpRefactorReason.NUMERICAL_RECOVERY)
-        override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
-            this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = true)
-        override fun columnNnz(column: Int): Int = this@RevisedSimplex.columnNnz(column)
-        override fun sampleBoundSupport(column: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe =
-            probeTheorySupport(column, leavingRow, enforced)
-    }
     private val dualPhase = DualSimplexPhase(
         basisLifecycle, workspace, pricingState, artificialBounds, costPerturbation, solveControl, observations,
         dualOperations, phaseMonitor, pricing,
@@ -314,17 +169,6 @@ internal class RevisedSimplex(
     )
 
     private val basicValueCache = SimplexBasicValues()
-    private var dualValuesCached = false
-    private var cachedDualObjective: ExactLpObjective? = null
-    private var cachedDualScaleVersion = 0L
-    private var cachedDualCostExponent = 0
-
-    private val work = solveControl.work
-
-    // Building a scaling view is preparation the next solve reports, apart from the iterations its work limit caps.
-    private val pendingNumericalWork = LpWork().apply { add(numerical.metrics.work) }
-
-    private val cancellation: ExecutionControl = solveControl.cancellation
 
     private var deferUnscaledSourceDiagnostics = false
 
@@ -339,19 +183,6 @@ internal class RevisedSimplex(
             sourceBasicDualResidual = observations.sourceBasicDualResidual,
         )
     internal val scaleVersion: Long get() = numerical.version
-
-    private val basisRepairer = EngineBasisRepairer()
-    private val refactorPolicyConfig = RefactorPolicyConfig(
-        hardUpdateCap = refactorUpdateLimit,
-        relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
-        maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
-        syntheticWorkEnabled = syntheticWorkEnabled,
-    )
-    private var refactorPolicy = RefactorPolicy(refactorPolicyConfig)
-    private var pendingSolveQuality: BasisSolveQuality? = null
-    private var qualitySampleDue = false
-
-    internal val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
 
     override val exactBasisCache = ExactBasisCache(if (reuseRationalOrder) ::proposedRationalOrder else null)
     private var rejectedExactBasis: IntArray? = null
@@ -445,23 +276,6 @@ internal class RevisedSimplex(
         return true
     }
 
-    // One carrier per role: a solver may reuse the form it kept when its own vector comes back to
-    // `BasisSolver.update`, which keeps an update at one FTRAN; a shared vector would defeat that.
-    private val spikeVec = workspace.spikeVec
-    private val pricingSpikeVec = workspace.pricingSpikeVec
-    private val pivotEtaVec = workspace.pivotEtaVec
-    private val rhsVec = workspace.rhsVec
-    private val dualVec = workspace.dualVec
-
-    // The work meter charges from this rather than the solver's fill, which differs between basis solvers; this
-    // depends only on the model and the pivot path.
-    private var nnzB = 0
-
-    // Fed from the previous iteration's FTRAN and BTRAN results to steer the solver's sweep choice.
-    private var ftranDensity = 0.0
-    private var btranDensity = 0.0
-    private var dseFtranDensity = 0.0
-
     // Null on any failure other than dual unboundedness, so the caller only prunes on a genuine infeasibility.
     override var infeasibleBasis: Basis? = null
         private set
@@ -535,106 +349,6 @@ internal class RevisedSimplex(
         }
     }
 
-    init {
-        if (initialMatrix == null) rebuildRowView() else {
-            rowPtr = initialMatrix.rowPtr
-            rowCols = initialMatrix.rowCols
-            rowVals = initialMatrix.rowVals
-            rowMaxAbs = initialMatrix.rowMaxAbs
-            maxColNnz = initialMatrix.maxColNnz
-        }
-    }
-
-    private fun matrixView(): SimplexMatrixView =
-        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz)
-
-    private fun rebuildRowView() {
-        // Counting-sort the column view by row into flat CSR for hypersparse pivotal-row assembly.
-        val counts = IntArray(m)
-        for (k in rowIdx.indices) counts[rowIdx[k]]++
-        val ptr = IntArray(m + 1)
-        var offset = 0
-        for (i in 0 until m) {
-            ptr[i] = offset
-            offset += counts[i]
-            counts[i] = ptr[i]
-        }
-        ptr[m] = offset
-        val cols = IntArray(offset)
-        val vals = DoubleArray(offset)
-        val maxAbs = DoubleArray(m)
-        var widestCol = 0
-        for (j in 0 until numVars) {
-            val start = colPtr[j]
-            val end = colPtr[j + 1]
-            val nnz = end - start
-            if (nnz > widestCol) widestCol = nnz
-            for (k in start until end) {
-                val i = rowIdx[k]
-                val at = counts[i]++
-                val v = colVal[k]
-                cols[at] = j
-                vals[at] = v
-                val mag = abs(v)
-                if (mag > maxAbs[i] || mag.isNaN()) maxAbs[i] = mag
-            }
-        }
-        rowPtr = ptr
-        rowCols = cols
-        rowVals = vals
-        rowMaxAbs = maxAbs
-        maxColNnz = widestCol
-    }
-
-    private fun columnNnz(j: Int): Int = colPtr[j + 1] - colPtr[j]
-
-    // Costs the column's nonzeros rather than m, since an indexed vector clears only what it stored.
-    private fun scatterColumn(j: Int, into: IndexedVector) {
-        work.add(columnNnz(j))
-        into.scatterStored(rowIdx, colPtr[j], colVal, colPtr[j], columnNnz(j))
-    }
-
-    // Uncharged pricing reads the current owner so an unscaled fallback cannot retain a retired CSC generation.
-    internal fun columnDot(y: DoubleArray, j: Int): Double {
-        if (j >= n) return y[j - n]
-        var sum = 0.0
-        for (k in colPtr[j] until colPtr[j + 1]) sum += colVal[k] * y[rowIdx[k]]
-        return sum
-    }
-
-    private fun dotColumn(y: DoubleArray, j: Int): Double {
-        chargeColumn(j)
-        return columnDot(y, j)
-    }
-
-    private fun chargeColumn(j: Int) {
-        work.add(columnNnz(j))
-    }
-
-    // One transposed pass gives each column the bits `columnDot` would; a logical's unit entry makes it yᵢ.
-    private fun columnProducts(y: DoubleArray): DoubleArray {
-        val out = columnProductValues
-        for (j in 0 until n) {
-            var sum = 0.0
-            for (k in colPtr[j] until colPtr[j + 1]) sum += colVal[k] * y[rowIdx[k]]
-            out[j] = sum
-        }
-        for (i in 0 until m) out[n + i] = y[i]
-        return out
-    }
-
-    private fun solver(): BasisSolver = basisLifecycle.solver(
-        columns,
-        basisSolverFactory,
-        refactorUpdateLimit,
-        pricing.basisEntryLimit,
-        pricing.basisWorkLimit,
-    ) { cancellation() }
-
-    internal var hasImportedFactors: Boolean = false
-        private set
-    private var factorCopyFailed = false
-
     override fun close() {
         initialFactorCopy = null
         val pending = activeSolve
@@ -654,514 +368,6 @@ internal class RevisedSimplex(
         }) {
             // An advancing operation unwinds through its own failure path.
             if (pending?.isAdvancing != true) pending?.close()
-        }
-    }
-
-    private var repairStop: BasisRepairStop? = null
-    private var repairCallbackFailure: Throwable? = null
-
-    // A singular factorization goes to basis repair; `SimplexBasisRefactor.FAILED` leaves this engine unable to solve
-    // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
-        invalidateDualCache()
-        if (repairStop != null) {
-            observations.termination = repairTermination()
-            return@profiled SimplexBasisRefactor.FAILED
-        }
-        val copied = initialFactorCopy
-        initialFactorCopy = null
-        if (copied != null) {
-            nnzB = 0
-            for (slot in basicVar.indices) nnzB += columnNnz(basicVar[slot])
-            work.add(nnzB)
-            if (reason != LpRefactorReason.WARM_START ||
-                !copied.install(basisLifecycle, columns, n, pricing.basisEntryLimit, pricing.basisWorkLimit) {
-                    cancellation()
-                }
-            ) {
-                factorCopyFailed = true
-                observations.termination = if (cancellation()) LpFloatTermination.CANCELLED
-                else LpFloatTermination.NUMERICAL
-                return@profiled SimplexBasisRefactor.FAILED
-            }
-            hasImportedFactors = true
-            refactorPolicy.importResidualBackoff(copied.residualBackoff)
-            recordFactorization(checkNotNull(basisLifecycle.current), basisChanged = false)
-            val weights = copied.dualWeights
-            if (weights != null && weights.size == m) {
-                pricingState.installSteepestEdge(weights)
-            } else if (!pricingState.weightsValid) {
-                pricingState.initDevex()
-            }
-            return@profiled SimplexBasisRefactor.UNCHANGED
-        }
-        observations.refactorizations++
-        when (reason) {
-            LpRefactorReason.INITIAL -> observations.initialRefactorizations++
-            LpRefactorReason.WARM_START -> observations.warmStartRefactorizations++
-            LpRefactorReason.SINGULAR_RECOVERY -> observations.singularRecoveryRefactorizations++
-            LpRefactorReason.UPDATE_LIMIT -> observations.updateLimitRefactorizations++
-            LpRefactorReason.BACKEND_REQUESTED -> observations.backendRequestedRefactorizations++
-            LpRefactorReason.RECONCILE_RECOVERY -> observations.reconcileRecoveryRefactorizations++
-            LpRefactorReason.NUMERICAL_RECOVERY -> observations.numericalRecoveryRefactorizations++
-            LpRefactorReason.PRIMAL -> observations.primalRefactorizations++
-        }
-        nnzB = 0
-        for (t in 0 until m) nnzB += columnNnz(basicVar[t])
-        // The entries the elimination reads, not the fill it produces.
-        work.add(nnzB)
-        val solver = solver()
-        val buildBefore = operationWork(solver)
-        try {
-            basisLifecycle.factorized = try {
-                solver.refactorize(basicVar)
-            } catch (_: ArithmeticException) {
-                false
-            }
-            if (!basisLifecycle.factorized) {
-                observations.singularRefactorizations++
-                val remaining = solveControl.effectiveWorkLimit.takeIf { it > 0 }?.let { maxOf(0, it - work.ops) }
-                val control = BasisRepairControl(cancellation, remaining)
-                val recovery = try {
-                    basisRepairer.recover(
-                        solver,
-                        basicVar,
-                        n,
-                        model.basisBoundStates(numericalMode),
-                        status,
-                        cancellation,
-                        control,
-                    )
-                } finally {
-                    work.add(control.spentWork)
-                    repairStop = control.stop
-                    repairCallbackFailure = control.callbackFailure
-                    if (repairStop != null) observations.termination = repairTermination()
-                }
-                return@profiled when (recovery) {
-                    is BasisRecoveryResult.Failed -> {
-                        numericalFailure = true
-                        if (recovery.decline == BasisRepairDecline.CANCELLED) {
-                            repairStop = BasisRepairStop.CANCELLED
-                            observations.termination = LpFloatTermination.CANCELLED
-                        }
-                        invalidateBasisDependentState()
-                        SimplexBasisRefactor.FAILED
-                    }
-
-                    is BasisRecoveryResult.Recovered -> {
-                        installRecoveredBasis(recovery.state)
-                        recordFactorization(solver, basisChanged = true)
-                        SimplexBasisRefactor.BASIS_CHANGED
-                    }
-                }
-            }
-            basisLifecycle.columns = basicVar.copyOf()
-            basisLifecycle.unitRows = IntArray(m) { -1 }
-            recordFactorization(solver, basisChanged = false)
-            return@profiled SimplexBasisRefactor.UNCHANGED
-        } finally {
-            val buildAfter = operationWork(solver)
-            val measured = if (buildBefore == null || buildAfter == null ||
-                buildAfter.refactorization.attempts <= buildBefore.refactorization.attempts
-            ) null else operationDelta(buildBefore, buildAfter) { it.refactorization.mergedWith(it.repair) }
-            if (measured == null) observations.basisBuildUnmeasured++ else observations.basisBuildWork += measured
-            if (buildBefore != null && buildAfter != null) {
-                observations.basisBuildDeclines += maxOf(0L,
-                    buildAfter.refactorization.declines - buildBefore.refactorization.declines) + maxOf(0L,
-                    buildAfter.repair.declines - buildBefore.repair.declines)
-            }
-        }
-    }
-
-    private fun recordFactorization(solver: BasisSolver, basisChanged: Boolean) {
-        numericalFailure = false
-        observations.factorEntriesBuilt += solver.nnz.toLong()
-        // Read off the solver, so unlike the work meter this measures the basis solver in play.
-        if (m > 0 && nnzB > 0) {
-            val held = solver.nnz.toDouble()
-            val fill = held / nnzB
-            if (fill > observations.maxLuFill) observations.maxLuFill = fill
-            val density = held / (m.toDouble() * m.toDouble())
-            if (density > observations.maxLuDensity) {
-                observations.maxLuDensity = density
-                observations.maxLuDim = m
-            }
-        }
-        refactorPolicy.recordFactorization(
-            solver.nnz,
-            solver.basisWork?.build?.installedBuildUnits,
-            solver.rcond,
-            basisChanged,
-        )
-        if (basisChanged) pricingState.invalidateWeights()
-        pendingSolveQuality = null
-        qualitySampleDue = false
-    }
-
-    private fun installRecoveredBasis(recovered: EngineBasisState) {
-        recovered.headings.copyInto(basicVar)
-        recovered.statuses.copyInto(status)
-        basisLifecycle.columns = recovered.ownerColumns
-        basisLifecycle.unitRows = recovered.ownerUnitRows
-        basisLifecycle.factorized = true
-        nnzB = 0
-        for (slot in 0 until m) nnzB += columnNnz(basicVar[slot])
-        invalidateBasisDependentState()
-        basisLifecycle.factorized = true
-        basisLifecycle.kept = true
-    }
-
-    private fun invalidateDualCache() {
-        dualValuesCached = false
-        cachedDualObjective = null
-    }
-
-    private fun invalidateBasisDependentState() {
-        exactBasisCache.clear()
-        clearNumericalPublication()
-        invalidateDualCache()
-        ftranDensity = 0.0
-        btranDensity = 0.0
-        dseFtranDensity = 0.0
-        pricingState.invalidateWeights()
-        basisLifecycle.kept = false
-    }
-
-    // Dense FTRAN/BTRAN traverses the full basis and folded updates; an empty right-hand side traverses nothing.
-    private fun chargeSolve(rhs: IndexedVector, operation: SimplexBasisOperation) {
-        if (rhs.count == 0) return
-        val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
-        work.add(charge)
-        progressTrace?.basisSolve(operation, charge)
-    }
-
-    // Hypersparse FTRAN/BTRAN cost from input/output support, average column density, and folded updates,
-    // capped by the dense sweep. Depends only on the mathematical basis and pivot path, never on backend LU fill.
-    private fun chargeSparseSolve(rhsCount: Int, resultCount: Int, operation: SimplexBasisOperation) {
-        if (rhsCount == 0) return
-        val updates = (basisLifecycle.current?.updateCount ?: 0).toLong()
-        val support = rhsCount.toLong() + resultCount.toLong()
-        val avgCol = if (m > 0) (nnzB / m).coerceAtLeast(1).toLong() else 1L
-        val sparse = support * (avgCol + 1L) + updates + 1L
-        val dense = nnzB.toLong() + updates * m.toLong()
-        val charge = minOf(sparse, dense).coerceAtLeast(1L)
-        work.add(charge)
-        progressTrace?.basisSolve(operation, charge)
-    }
-
-    private fun operationDelta(
-        before: BasisOperationWork?,
-        after: BasisOperationWork?,
-        phase: (BasisOperationWork) -> BasisPhaseWork,
-    ): Long? {
-        if (before == null || after == null || !before.complete || !after.complete || before.saturated ||
-            after.saturated
-        ) {
-            return null
-        }
-        val start = phase(before).units
-        val end = phase(after).units
-        return if (end >= start) end - start else null
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun operationWork(solver: BasisSolver): BasisOperationWork? = try {
-        solver.basisOperationWork
-    } catch (_: Throwable) {
-        null
-    }
-
-    private fun sampleSolveQuality(
-        solver: BasisSolver,
-        rhs: DoubleArray,
-        solution: IndexedVector,
-        transpose: Boolean,
-        cadenceChecked: Boolean = false,
-    ) {
-        if ((!cadenceChecked && !shouldSampleQuality(transpose)) || (cadenceChecked && cancellation())) return
-        val quality = try {
-            solver.solveQuality(rhs, solution, transpose)
-        } catch (_: ArithmeticException) {
-            BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
-        }
-        if (solver.updateCount == 0) {
-            refactorPolicy.recordFreshResidual(quality, transpose)
-            return
-        }
-        val pending = pendingSolveQuality
-        if (pending == null || quality.relativeResidual > pending.relativeResidual ||
-            !quality.relativeResidual.isFinite()
-        ) {
-            pendingSolveQuality = quality
-        }
-    }
-
-    private fun shouldSampleQuality(transpose: Boolean = false): Boolean =
-        refactorPolicy.shouldSample(
-            cancelled = false,
-            updateCount = basisLifecycle.current?.updateCount ?: 0,
-            transpose = transpose,
-        ) && !cancellation()
-
-    private fun denseColumn(column: Int): DoubleArray = qualityRhs.also { dense ->
-        dense.fill(0.0)
-        for (k in colPtr[column] until colPtr[column + 1]) dense[rowIdx[k]] = colVal[k]
-    }
-
-    internal fun sparseAxpy(destination: DoubleArray, alpha: Double, column: Int) {
-        if (alpha == 0.0) return
-        for (k in colPtr[column] until colPtr[column + 1]) destination[rowIdx[k]] += alpha * colVal[k]
-    }
-
-    private fun ftranDense(
-        b: DoubleArray,
-        out: DoubleArray,
-        carrier: IndexedVector,
-        boundUpdateFtran: Boolean = false,
-    ): DoubleArray {
-        requireFiniteRhs(b)
-        carrier.scatter(b)
-        chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
-        val solver = solver()
-        val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(carrier, expectedDensity = 1.0) }
-        refactorPolicy.recordBasisSolve(
-            operationDelta(before, operationWork(solver)) { it.ftran },
-            boundUpdateFtran,
-        )
-        if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
-            qualitySampleDue = false
-            sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
-        }
-        return carrier.gather(out)
-    }
-
-    private fun requireFiniteRhs(b: DoubleArray) {
-        for (x in b) if (!x.isFinite()) throw BasisArithmeticException("nonfinite basis right-hand side")
-    }
-
-    private fun btranDense(
-        b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean = false,
-    ): DoubleArray {
-        requireFiniteRhs(b)
-        carrier.scatter(b)
-        return btranPrepared(b, out, carrier, objective)
-    }
-
-    private fun btranPrepared(
-        b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
-    ): DoubleArray {
-        chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
-        val solver = solver()
-        val before = operationWork(solver)
-        if (objective) observations.objectiveTransposeSolves++
-        profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (qualitySampleDue || shouldSampleQuality(transpose = true)) {
-            qualitySampleDue = false
-            sampleSolveQuality(solver, b, carrier, transpose = true, cadenceChecked = true)
-        }
-        return carrier.gather(out)
-    }
-
-    // Left exactly as the solver filled it, so `foldPivot` can hand it back without another solve.
-    private fun spike(q: Int) {
-        scatterColumn(q, spikeVec)
-        val rhsCount = spikeVec.count
-        val solver = solver()
-        val before = operationWork(solver)
-        try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
-        } finally {
-            chargeSparseSolve(rhsCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
-        }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
-            qualitySampleDue = false
-            sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
-        }
-        ftranDensity = spikeVec.density
-    }
-
-    // Ratio tests choosing by strictly better step, or lowest index under Bland's rule, resolve near-ties in visit
-    // order; reading densely keeps that ascending by row. `spikeVec` keeps the indexed form for `foldPivot`.
-    private fun spikeDense(q: Int, out: DoubleArray): DoubleArray {
-        spike(q)
-        return spikeVec.gather(out)
-    }
-
-    // Δβ = B⁻¹ Σ_{f flipped} (s_f − s_f') A_f in the pre-pivot factorization.
-    @Suppress("ReturnCount")
-    private fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? {
-        rhsVec.clear()
-        for (f in 0 until count) {
-            val column = columns[f]
-            val delta = when (status[column]) {
-                VarStatus.AT_LOWER -> lowerAt(column) - upperAt(column)
-                VarStatus.AT_UPPER -> upperAt(column) - lowerAt(column)
-                else -> return null
-            }
-            if (!delta.isFinite()) return null
-            val nnz = columnNnz(column)
-            work.add(nnz)
-            rhsVec.addScaledStored(delta, rowIdx, colPtr[column], colVal, colPtr[column], nnz)
-        }
-        var finite = true
-        rhsVec.forEachStored { _, value -> if (!value.isFinite()) finite = false }
-        if (!finite) return null
-        val rhsCount = rhsVec.count
-        if (rhsCount == 0) return rhsVec
-        val solver = solver()
-        val before = operationWork(solver)
-        try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(rhsVec, maxOf(ftranDensity, rhsVec.density)) }
-        } finally {
-            chargeSparseSolve(rhsCount, rhsVec.count, SimplexBasisOperation.FLIP_FTRAN)
-        }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        return rhsVec
-    }
-
-    // ρ = B⁻ᵀeᵣ, left as the solver filled it. Defer residual sampling to the following FTRAN where
-    // quality verification visits only the spike's support instead of scanning all n columns of B.
-    private fun pivotalRow(r: Int) {
-        pivotEtaVec.unit(r)
-        val solver = solver()
-        val before = operationWork(solver)
-        try {
-            profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
-        } finally {
-            chargeSparseSolve(1, pivotEtaVec.count, SimplexBasisOperation.PIVOTAL_BTRAN)
-        }
-        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (solver.updateCount > 0 && shouldSampleQuality(transpose = true)) qualitySampleDue = true
-        btranDensity = pivotEtaVec.density
-    }
-
-    // τ = B⁻¹ ρ for exact dual steepest-edge updates, charged by hypersparse support without triggering quality
-    // samples.
-    private fun weightFtran(pivotRow: IndexedVector): IndexedVector {
-        val rhsCount = pivotRow.count
-        pricingSpikeVec.copyFrom(pivotRow)
-        val solver = solver()
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, dseFtranDensity) }
-        val charge = 2L * (rhsCount + pricingSpikeVec.count) + solver.updateCount.toLong() + 1L
-        work.add(charge)
-        progressTrace?.basisSolve(SimplexBasisOperation.WEIGHT_FTRAN, charge)
-        dseFtranDensity = pricingSpikeVec.density
-        return pricingSpikeVec
-    }
-
-    // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
-    // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
-    private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
-        invalidateDualCache()
-        work.add(m)
-        nnzB += columnNnz(q) - columnNnz(leaving)
-        val solver = solver()
-        val before = operationWork(solver)
-        val outcome = profiled(SimplexProfilePhase.UPDATE) {
-            solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
-        }
-        if (outcome != BasisUpdate.SINGULAR) {
-            refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationWork(solver)) { it.update })
-        }
-        // APPLIED leaves the factors fit to carry on; REFACTORIZE leaves them fit but worn, and SINGULAR
-        // parted them from the basis so only a rebuild recovers. The policy rebuilds on either of the
-        // latter, and on an APPLIED once its update cap, cost or residual trigger fires.
-        if (outcome != BasisUpdate.SINGULAR) {
-            exactBasisCache.clear()
-            basisLifecycle.columns[r] = q
-            basisLifecycle.unitRows[r] = -1
-        }
-        val trigger = refactorPolicy.chooseAtSafePoint(
-            solver.updateCount,
-            solver.nnz,
-            backendRequested = outcome == BasisUpdate.REFACTORIZE,
-            backendSingular = outcome == BasisUpdate.SINGULAR,
-            quality = pendingSolveQuality.also { pendingSolveQuality = null },
-        )
-        if (trigger == null) return PivotFold.UPDATED
-        lastSafePointTrigger = trigger
-        val reason = trigger.refactorReason()
-        return when (refactorize(reason)) {
-            SimplexBasisRefactor.UNCHANGED -> PivotFold.REBUILT
-            SimplexBasisRefactor.BASIS_CHANGED -> PivotFold.BASIS_CHANGED
-            SimplexBasisRefactor.FAILED -> PivotFold.FAILED
-        }
-    }
-
-    private fun duals(): DoubleArray {
-        if (costPerturbation.active) {
-            invalidateDualCache()
-            for (i in 0 until m) dualRhs[i] = costPerturbation.costAt(numerical, basicVar[i])
-            return btranDense(dualRhs, dualValues, dualVec, objective = true)
-        }
-        val column = objectiveCostColumn()
-        // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
-        // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
-        if (column == NO_OBJECTIVE_COST) {
-            dualValues.fill(0.0)
-            return dualValues
-        }
-        if (column >= 0 && status[column] != VarStatus.BASIC) {
-            // The transpose call still supplies basis accounting and numerical quality checks.
-            dualRhs.fill(0.0)
-            dualVec.clear()
-            return btranPrepared(dualRhs, dualValues, dualVec, objective = true)
-        }
-        for (i in 0 until m) dualRhs[i] = cost(basicVar[i])
-        return btranDense(dualRhs, dualValues, dualVec, objective = true)
-    }
-
-    private fun objectiveCostColumn(): Int =
-        objectiveCostColumn ?: numerical.objectiveCostColumn().also { objectiveCostColumn = it }
-
-    private fun captureBasis(captureEligible: Boolean): Basis = Basis(
-        basicVar.copyOf(),
-        status.copyOf(),
-        captureEligible = captureEligible,
-        dualWeights = pricingState.exportWeights(),
-        weightScaleVersion = numerical.prefixScaleVersion(),
-        weightPrefixRows = m,
-        weightPrefixCols = n,
-        residualBackoff = refactorPolicy.exportResidualBackoff(),
-    )
-
-    private fun isAllLogicalBasis(): Boolean {
-        for (i in 0 until m) if (basicVar[i] != model.slackCol(i)) return false
-        return true
-    }
-
-    private fun completePendingDualWeights() {
-        val prefix = pricingState.pendingWeightPrefix
-        if (prefix < 0) return
-        if (!basisLifecycle.factorized) {
-            pricingState.initDevex()
-        } else {
-            val solver = solver()
-            var completed = true
-            for (row in prefix until m) {
-                if (cancellation() || solveControl.workExhausted()) {
-                    completed = false
-                    break
-                }
-                pricingSpikeVec.unit(row)
-                profiled(SimplexProfilePhase.BTRAN) { solver.btran(pricingSpikeVec, btranDensity) }
-                val charge = 2L * (1 + pricingSpikeVec.count) + solver.updateCount.toLong() + 1L
-                work.add(charge)
-                val norm = pricingSpikeVec.nrm2()
-                pricingState.setPendingWeight(row, norm * norm)
-            }
-            if (completed) pricingState.finishSteepestEdge() else pricingState.initDevex()
-        }
-    }
-
-    private fun ensureDualPricingWeights() {
-        completePendingDualWeights()
-        if (!pricingState.weightsValid) {
-            if (isAllLogicalBasis()) pricingState.initSteepestEdge() else pricingState.initDevex()
         }
     }
 
@@ -1436,52 +642,9 @@ internal class RevisedSimplex(
         installUnscaledFallback(next)
     }
 
-    private fun installUnscaledFallback(next: LpModel) {
-        val fallback = LpScalingView.identityAfterFallback(next, numerical.metrics, numericalMode)
-        val failure = basisLifecycle.retire()
-        replaceModel(next)
-        numerical = fallback
-        pendingNumericalWork.add(fallback.metrics.work)
-        columns = lpColumns(numerical)
-        colPtr = columns.colPointers
-        rowIdx = columns.rowIndices
-        colVal = columns.values
-        rebuildRowView()
-        refactorPolicy = RefactorPolicy(refactorPolicyConfig)
-        // Artificial sides and perturbed costs are scaled values of the retired view.
-        artificialBounds.clear()
-        costPerturbation.clear()
-        invalidateBasisDependentState()
-        if (failure != null) throw failure
-    }
-
-    private fun restoreScaledView(savedNumerical: LpScalingView, savedMatrix: SimplexMatrixView) {
-        val failure = basisLifecycle.retire()
-        numerical = savedNumerical.withFallbacks(numerical.metrics.fallbacks)
-        columns = savedMatrix.columns
-        colPtr = savedMatrix.colPtr
-        rowIdx = savedMatrix.rowIdx
-        colVal = savedMatrix.colVal
-        rowPtr = savedMatrix.rowPtr
-        rowCols = savedMatrix.rowCols
-        rowVals = savedMatrix.rowVals
-        rowMaxAbs = savedMatrix.rowMaxAbs
-        maxColNnz = savedMatrix.maxColNnz
-        refactorPolicy = RefactorPolicy(refactorPolicyConfig)
-        artificialBounds.clear()
-        costPerturbation.clear()
-        invalidateBasisDependentState()
-        if (failure != null) throw failure
-    }
-
     private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = allowUnscaledFallback): Boolean =
         allowFallback && numerical.applied && numerical.unscaledFallbackSafe &&
             !solveControl.restartsExhausted(progress)
-
-    private fun replaceModel(next: LpModel) {
-        dualBoundPresence.adopt(model, next)
-        model = next
-    }
 
     private fun invalidateUncertainBasisState() {
         continuationAvailable = false
@@ -1492,25 +655,6 @@ internal class RevisedSimplex(
 
     override val basisLifecycleWork: BasisOperationWork?
         get() = basisLifecycle.operationWork
-
-    private fun trackedHeadingsConsistent(): Boolean {
-        if (basisLifecycle.columns.size != m || basisLifecycle.unitRows.size != m) return false
-        if (!basisStatusConsistent(model, basicVar, status)) return false
-        return basicVar.indices.all { slot ->
-            val column = basisLifecycle.columns[slot]
-            val unit = basisLifecycle.unitRows[slot]
-            (column >= 0) != (unit >= 0) &&
-                (if (column >= 0) column else n + unit) == basicVar[slot]
-        }
-    }
-
-    private fun basisStatusConsistent(source: LpModel, headings: IntArray, seats: Array<VarStatus>): Boolean =
-        headings.size == source.m && seats.size == source.numVars && headingsMatchStatuses(headings, seats) &&
-            seats.indices.all { column ->
-                seats[column].fits(source.hasFiniteLower(column), source.hasFiniteUpper(column)) {
-                    source.fixed(column)
-                }
-            }
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
         withFloatAllowance(allowance) {
@@ -1545,7 +689,7 @@ internal class RevisedSimplex(
         floatRecession = null
     }
 
-    private fun clearNumericalPublication() {
+    override fun clearNumericalPublication() {
         clearSolveOutcome()
         basicValueCache.invalidate()
     }
@@ -1557,16 +701,6 @@ internal class RevisedSimplex(
         solveControl.workExhausted() -> LpFloatTermination.WORK
         progress.iterations >= solveControl.maxIterations -> LpFloatTermination.PIVOTS
         else -> null
-    }
-
-    private fun repairTermination(): LpFloatTermination = if (cancellation()) {
-        LpFloatTermination.CANCELLED
-    } else {
-        when (repairStop) {
-            BasisRepairStop.CANCELLED -> LpFloatTermination.CANCELLED
-            BasisRepairStop.WORK -> LpFloatTermination.WORK
-            BasisRepairStop.UNKNOWN_WORK, null -> LpFloatTermination.OTHER
-        }
     }
 
     private fun resourcesRemain(progress: SolveProgress): Boolean {
@@ -2348,105 +1482,6 @@ internal class RevisedSimplex(
         return true
     }
 
-    private fun pivotalRowResidualAcceptable(row: Int): Boolean {
-        val solver = solver()
-        if (solver.updateCount == 0) return true
-        val rhs = qualityRhs.also {
-            it.fill(0.0)
-            it[row] = 1.0
-        }
-        val quality = try {
-            solver.solveQuality(rhs, pivotEtaVec, transpose = true)
-        } catch (_: ArithmeticException) {
-            BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
-        }
-        qualitySampleDue = false
-        return refactorPolicy.checkPivotalRowResidual(quality, solver.updateCount)
-    }
-
-    private fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
-        val current = solver()
-        val trigger = refactorPolicy.chooseAtSafePoint(
-            current.updateCount,
-            current.nnz,
-            quality = pendingSolveQuality.also { pendingSolveQuality = null },
-        ) ?: return null
-        lastSafePointTrigger = trigger
-        return refactorize(trigger.refactorReason())
-    }
-
-    // The trigger of the latest safe-point refactor: a routine cost trigger that leaves the basis unchanged needs no
-    // recovery, while a residual one spends the shared restart budget.
-    private var lastSafePointTrigger: EngineRefactorTrigger? = null
-
-    private val routineRefactor: Boolean
-        get() = when (lastSafePointTrigger) {
-            EngineRefactorTrigger.HARD_UPDATE_CAP,
-            EngineRefactorTrigger.FILL_GROWTH,
-            EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-            EngineRefactorTrigger.SYNTHETIC_WORK,
-            -> true
-
-            else -> false
-        }
-
-    // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
-        work.add(m)
-        for (i in 0 until m) out[i] = numerical.rhsD(i)
-        for (j in 0 until numVars) {
-            if (status[j] == VarStatus.BASIC) continue
-            val u = currentSeat(status[j], j)
-            if (u == 0.0) continue
-            work.add(2 * (colPtr[j + 1] - colPtr[j]))
-            sparseAxpy(out, -u, j)
-        }
-    }
-
-    // Reads an artificial side where one is installed.
-    private fun currentSeat(side: VarStatus, column: Int): Double = artificialBounds.seat(numerical, side, column)
-
-    private fun defaultStatus(column: Int, columnCost: Double = cost(column)): VarStatus = when {
-        model.exactState != null && model.fixed(column) -> VarStatus.FIXED
-
-        model.hasFiniteLower(column) && (columnCost >= 0.0 || !model.hasFiniteUpper(column)) -> VarStatus.AT_LOWER
-
-        model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
-
-        else -> VarStatus.FREE
-    }
-
-    private fun repairNonbasicStatuses() {
-        for (j in 0 until numVars) {
-            if (status[j] == VarStatus.BASIC) continue
-            status[j] = when {
-                model.fixed(j) -> VarStatus.FIXED
-                status[j] == VarStatus.AT_LOWER && finiteLowerAt(j) -> VarStatus.AT_LOWER
-                status[j] == VarStatus.AT_UPPER && finiteUpperAt(j) -> VarStatus.AT_UPPER
-                else -> defaultStatus(j)
-            }
-        }
-    }
-
-    private fun dualFeasible(): Boolean =
-        checkDualFeasibility(columnProducts(duals()), 0, numVars, terminalPricing = false)
-
-    private fun checkDualFeasibility(products: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
-        for (j in start until end) {
-            if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            chargeColumn(j)
-            val reduced = cost(j) - products[j]
-            if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
-            if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
-                dualFailureColumn = j
-                return false
-            }
-        }
-        return true
-    }
-
-    private var dualFailureColumn = -1
-
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
     private fun trySingletonStart(kept: Boolean, progress: SolveProgress): IterationResult {
         val eligibleBasis = if (model.exactState != null) kept else !kept && !observations.warmStarted
@@ -2515,11 +1550,6 @@ internal class RevisedSimplex(
             }
         }
     }
-
-    private fun finiteLowerAt(column: Int): Boolean = artificialBounds.finiteLowerAt(model, column)
-    private fun finiteUpperAt(column: Int): Boolean = artificialBounds.finiteUpperAt(model, column)
-    private fun lowerAt(column: Int): Double = artificialBounds.lowerAt(numerical, column)
-    private fun upperAt(column: Int): Double = artificialBounds.upperAt(numerical, column)
 
     private fun installArtificialBounds(): Boolean =
         artificialBounds.install(model, numerical, primalOperations, tolerance) {
@@ -2604,52 +1634,6 @@ internal class RevisedSimplex(
             }
         }
     }
-
-    private fun probeTheorySupport(candidate: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe {
-        observations.lastTheoryPricingSamples++
-        val solveCharge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
-        addTheoryPricingWork(solveCharge)
-        observations.lastTheoryPricingEstimatedFtranWorkOps += solveCharge
-        observations.lastTheoryPricingWorkOps += columnNnz(candidate).toLong()
-        scatterColumn(candidate, pricingSpikeVec)
-        if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
-        val solver = solver()
-        val before = operationWork(solver)
-        var failed = false
-        try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, ftranDensity) }
-        } catch (_: ArithmeticException) {
-            failed = true
-        } finally {
-            refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        }
-        if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
-        if (failed) return TheoryProbe.ArithmeticDeclined
-        observations.lastTheoryPricingSuccessfulSamples++
-        var support = 0
-        pricingSpikeVec.forEachStored { row, value ->
-            addTheoryPricingWork(1L)
-            if (row != leavingRow && abs(value) >= theorySupportTolerance(tolerance) &&
-                basicVariableIsNonFree(row, enforced)
-            ) {
-                support++
-            }
-        }
-        return if (pricingResourceStopped()) TheoryProbe.ResourceStopped else TheoryProbe.Success(support)
-    }
-
-    private fun basicVariableIsNonFree(row: Int, enforced: BooleanArray?): Boolean {
-        val variable = basicVar[row]
-        if (enforced != null && variable >= n && !enforced[variable - n]) return false
-        return model.hasFiniteLower(variable) || model.hasFiniteUpper(variable)
-    }
-
-    private fun addTheoryPricingWork(amount: Long) {
-        work.add(amount)
-        observations.lastTheoryPricingWorkOps += amount
-    }
-
-    private fun pricingResourceStopped(): Boolean = solveControl.pricingResourceStopped()
 
     private fun optimal(beta: DoubleArray, checkedDuals: DoubleArray? = null): FloatLpResult = profiled(
         SimplexProfilePhase.OUTPUT,
@@ -3148,20 +2132,6 @@ internal class RevisedSimplex(
         for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) model.sideStatus(j, false) else defaultStatus(j)
     }
 
-    private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
-    }
-
-    private fun primalFeasible(beta: DoubleArray): Boolean {
-        for (i in 0 until m) {
-            val v = basicVar[i]
-            if (model.hasFiniteLower(v) && beta[i] < numerical.lowerD(v) - feasibilityTolerance) return false
-            if (model.hasFiniteUpper(v) && beta[i] > numerical.upperD(v) + feasibilityTolerance) return false
-        }
-        return true
-    }
-
     // Minimizes w = Σ max(0, l_i − β_i) + max(0, β_i − u_i) with phase-1 duals π = B⁻ᵀγ, γ the violation sign. The
     // ratio test passes crossings that leave a negative slope. FAILED with w > 0 is only an infeasibility candidate.
     private suspend fun primalPhase1(progress: SolveProgress): IterationResult =
@@ -3424,50 +2394,6 @@ private enum class IterationResult {
     RESTART,
     BASIS_CHANGED,
     FAILED,
-}
-
-private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (this) {
-    EngineRefactorTrigger.BACKEND_SINGULAR -> LpRefactorReason.SINGULAR_RECOVERY
-
-    EngineRefactorTrigger.BACKEND_REQUESTED -> LpRefactorReason.BACKEND_REQUESTED
-
-    // The cost triggers end an update chain that has grown too dear, as the hard cap does; only a bad residual is
-    // numerical recovery.
-    EngineRefactorTrigger.HARD_UPDATE_CAP,
-    EngineRefactorTrigger.FILL_GROWTH,
-    EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-    EngineRefactorTrigger.SYNTHETIC_WORK,
-    -> LpRefactorReason.UPDATE_LIMIT
-
-    EngineRefactorTrigger.RESIDUAL -> LpRefactorReason.NUMERICAL_RECOVERY
-}
-
-// Slack column n + i is materialized as e_i because the basis seam names columns by index into this matrix. Rebuilt
-// only when the unscaled fallback replaces the scaling view; anything replacing the matrix builds a fresh engine.
-private fun lpColumns(model: LpScalingView): SparseMatrix {
-    val m = model.m
-    val n = model.n
-    var nnz = m // one per slack column
-    for (j in 0 until n) model.forEachInColumn(j) { _, _ -> nnz++ }
-    val pointers = IntArray(n + m + 1)
-    val rows = IntArray(nnz)
-    val vals = DoubleArray(nnz)
-    var k = 0
-    for (j in 0 until n) {
-        model.forEachInColumn(j) { i, v ->
-            rows[k] = i
-            vals[k] = v
-            k++
-        }
-        pointers[j + 1] = k
-    }
-    for (i in 0 until m) {
-        rows[k] = i
-        vals[k] = 1.0
-        k++
-        pointers[n + i + 1] = k
-    }
-    return SparseMatrix.fromColumnEntries(m, n + m, pointers, rows, vals)
 }
 
 internal class SimplexNumericalMetrics {
