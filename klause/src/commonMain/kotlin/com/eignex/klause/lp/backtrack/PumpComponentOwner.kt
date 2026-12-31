@@ -9,7 +9,6 @@ import com.eignex.klause.lp.bounding.numericalComponentAdmission
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -207,7 +206,7 @@ internal class PumpComponentOwner(
         if (work <= 1L) return decline("OBJECTIVE_FUNDING")
         val ready = reportPreparation(current.solver) {
             // Cumulative preparation is also bounded by the work the root can offer this edit.
-            current.solver.restrictPreparation(LpCertificationGrant(work, tuning.pumpComponentStorageBytes))
+            current.solver.restrictPreparation(work, tuning.pumpComponentStorageBytes)
             current.solver.replaceObjective(edit.objective, token) && current.solver.componentOwnerIdentity != null
         }
         if (!ready) return decline("OBJECTIVE_ADOPTION")

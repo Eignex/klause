@@ -1,0 +1,467 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+
+private val EMPTY_INT_ARRAY = intArrayOf()
+
+@InternalKlauseApi
+sealed interface LpBoundBatchResult {
+    val count: Int
+
+    @InternalKlauseApi
+    data class Applied(override val count: Int) : LpBoundBatchResult
+
+    @InternalKlauseApi
+    data class Conflict(override val count: Int, val reason: LpBoundConflict) : LpBoundBatchResult
+
+    @InternalKlauseApi
+    data class Declined(override val count: Int) : LpBoundBatchResult
+}
+
+@InternalKlauseApi
+class LpBoundTrail(initial: LpExactState) {
+    constructor(initial: ExactLpModel) : this(LpExactState(initial))
+
+    var state: LpExactState = initial
+        private set
+
+    fun push(token: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (token() || state.depth == Int.MAX_VALUE) return false
+        val mark = state.assertionTrail.size
+        val next = state.derive(scopes = state.scopeTrail().push(mark), sharedPrefixHint = mark)
+        return commit(next, token)
+    }
+
+    fun pushToDepth(targetDepth: Int, token: ExecutionControl, onAdditionalPush: () -> Unit): Boolean {
+        if (targetDepth <= state.depth || token()) return false
+        val mark = state.assertionTrail.size
+        var scopes = state.scopeTrail().push(mark)
+        for (level in state.depth + 1 until targetDepth) {
+            onAdditionalPush()
+            if (token.admission?.exhausted == true || token()) return false
+            scopes = scopes.push(mark)
+        }
+        return commit(state.derive(scopes = scopes, sharedPrefixHint = mark), token)
+    }
+
+    fun assertBound(
+        column: Int,
+        upper: Boolean,
+        side: ExactLpSide,
+        witness: Long,
+        token: ExecutionControl = ExecutionControl.Never,
+    ): Boolean {
+        val before = state.assertionTrail
+        if (token.admission?.exhausted == true || token.pollStop() || column !in 0 until state.model.numVars ||
+            (column >= state.model.n && !state.rows.row(column - state.model.n).active) || witness < 0L ||
+            state.containsWitness(witness) ||
+            state.boundRevision == Long.MAX_VALUE
+        ) {
+            return false
+        }
+        val next = state.derive(
+            assertions = before.append(LpBoundAssertion(column, upper, side, witness, state.depth)),
+            boundRevision = state.boundRevision + 1L,
+            changedColumns = intArrayOf(column),
+            sharedPrefixHint = before.size,
+        )
+        return commit(next, token)
+    }
+
+    fun assertBounds(
+        assertions: List<LpBoundAssertion>,
+        token: ExecutionControl = ExecutionControl.Never,
+    ): LpBoundBatchResult {
+        if (token()) return LpBoundBatchResult.Declined(0)
+        state.conflict?.let { return LpBoundBatchResult.Conflict(0, it) }
+        if (assertions.isEmpty()) return LpBoundBatchResult.Applied(0)
+        val projectable = state.canProjectWorkingModel(token)
+        if (!projectable && token()) return LpBoundBatchResult.Declined(0)
+        val before = state.assertionTrail
+        val numVars = state.model.numVars
+        var witnessCeiling = -1L
+        var witnesses: LongHashSet? = null
+        var lower: MutableIntObjectMap<LpBoundAssertion>? = null
+        var upper: MutableIntObjectMap<LpBoundAssertion>? = null
+        val single = assertions.size == 1
+        var count = 0
+        var conflict = false
+        val stride = PollStride()
+        for (assertion in assertions) {
+            val pollFailed = if (projectable) {
+                (stride.due() && token()) || token.admission?.exhausted == true
+            } else {
+                token.admission?.exhausted == true || token.pollStop()
+            }
+            if (pollFailed || assertion.column !in 0 until numVars || assertion.depth != state.depth ||
+                (assertion.column >= state.model.n && !state.rows.row(assertion.column - state.model.n).active) ||
+                assertion.witness < 0L || state.containsWitness(assertion.witness) ||
+                state.boundRevision > Long.MAX_VALUE - count - 1L
+            ) {
+                return LpBoundBatchResult.Declined(count + 1)
+            }
+            if (witnesses != null || assertion.witness <= witnessCeiling) {
+                val seen = witnesses ?: LongHashSet().also { index ->
+                    for (prior in 0 until count) {
+                        if (token.pollStop()) return LpBoundBatchResult.Declined(count + 1)
+                        index.add(assertions[prior].witness)
+                    }
+                    witnesses = index
+                }
+                if (!seen.add(assertion.witness)) return LpBoundBatchResult.Declined(count + 1)
+            } else {
+                witnessCeiling = assertion.witness
+            }
+            val column = assertion.column
+            val previousLower = lower?.get(column) ?: state.activeSide(column, false)
+            val previousUpper = upper?.get(column) ?: state.activeSide(column, true)
+            val previous = if (assertion.upper) previousUpper else previousLower
+            val strengthened = previous == null || assertion.side.strongerThan(previous.side, assertion.upper)
+            val nextLower = if (!assertion.upper && strengthened) assertion else previousLower
+            val nextUpper = if (assertion.upper && strengthened) assertion else previousUpper
+            if (strengthened && !single) {
+                if (assertion.upper) {
+                    val map = upper ?: MutableIntObjectMap<LpBoundAssertion>(
+                        initialCapacity = assertions.size.coerceAtMost(16),
+                    ).also { upper = it }
+                    map.put(column, assertion)
+                } else {
+                    val map = lower ?: MutableIntObjectMap<LpBoundAssertion>(
+                        initialCapacity = assertions.size.coerceAtMost(16),
+                    ).also { lower = it }
+                    map.put(column, assertion)
+                }
+            }
+            count++
+            if (!ExactLpBounds(nextLower?.side, nextUpper?.side).consistent) {
+                conflict = true
+                break
+            }
+        }
+        val next = state.derive(
+            assertions = before.appendAll(assertions, count),
+            boundRevision = state.boundRevision + count,
+            changedColumns = distinctAscending(count) { assertions[it].column },
+            sharedPrefixHint = before.size,
+        )
+        if (!commit(next, token)) return LpBoundBatchResult.Declined(count)
+        return if (conflict) {
+            LpBoundBatchResult.Conflict(count, requireNotNull(state.conflict))
+        } else {
+            LpBoundBatchResult.Applied(count)
+        }
+    }
+
+    fun pop(targetDepth: Int, token: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (token() || targetDepth !in 0..state.depth) return false
+        if (targetDepth == state.depth) return true
+        val popped = state.scopeTrail().truncate(targetDepth + 1)
+        return truncate(targetDepth, popped.lastMark(), popped.pop(), token)
+    }
+
+    // Keeps the first `retained` assertions and the rows and scopes that stand at `targetDepth`.
+    private fun truncate(targetDepth: Int, retained: Int, scopes: LpScopeMarks, token: ExecutionControl): Boolean {
+        if (state.boundRevision == Long.MAX_VALUE || state.popRevision == Long.MAX_VALUE) return false
+        val beforeAssertions = state.assertionTrail
+        val assertions = beforeAssertions.truncate(retained)
+        val beforeRows = state.rows
+        val rows = beforeRows.popped(targetDepth)
+        val changedRows = if (rows === beforeRows) {
+            EMPTY_INT_ARRAY
+        } else {
+            val list = IntArrayList()
+            for (i in 0 until rows.size) if (rows.row(i) != beforeRows.row(i)) list.add(i)
+            list.toIntArray()
+        }
+        if (changedRows.isNotEmpty()) {
+            if (state.rowRevision == Long.MAX_VALUE) return false
+            val removed = IntHashSet()
+            for (row in changedRows) if (beforeRows.row(row).active && !rows.row(row).active) removed.add(row)
+            if (!canDeactivate(removed, assertions, token)) return false
+        }
+        val dropped = beforeAssertions.size - retained
+        val changedColumns = distinctAscending(dropped + changedRows.size) {
+            if (it < dropped) beforeAssertions[retained + it].column else state.model.n + changedRows[it - dropped]
+        }
+        val next = state.derive(
+            assertions = assertions,
+            // The same rows object when none go, so the popped state can derive from this one.
+            rows = rows,
+            rowRevision = state.rowRevision + if (changedRows.isEmpty()) 0L else 1L,
+            scopes = scopes,
+            boundRevision = state.boundRevision + 1L,
+            popRevision = state.popRevision + 1L,
+            changedColumns = changedColumns,
+            sharedPrefixHint = if (rows === beforeRows) retained else -1,
+        )
+        return commit(next, token)
+    }
+
+    fun replaceObjective(objective: ExactLpObjective, token: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (token() || objective.size != state.model.numVars || state.objectiveRevision == Long.MAX_VALUE) return false
+        val pricesInactiveRow = (0 until state.model.m).any {
+            !state.rows.row(it).active && !objective.cost(state.model.n + it).value.isZero
+        }
+        if (pricesInactiveRow) return false
+        val next = state.derive(
+            baseModel = state.baseModel.withObjective(objective),
+            objectiveRevision = state.objectiveRevision + 1L,
+            sharedPrefixHint = state.assertionTrail.size,
+        )
+        return commit(next, token)
+    }
+
+    // Drops the root assertions too, which `pop` to depth zero keeps.
+    fun resetRoot(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        !token() && truncate(0, 0, LpScopeMarks.EMPTY, token)
+
+    fun recenter(origins: List<ExactLpNumber>, token: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (token() || origins.size != state.model.n) return false
+        if ((0 until state.model.n).all { origins[it] == state.model.column(it).origin }) return true
+        val before = state.assertionTrail
+        if (state.boundRevision == Long.MAX_VALUE || state.objectiveRevision == Long.MAX_VALUE ||
+            before.any { it.side.number.ieeeBits != null || it.side.premises?.hasIeeeInput == true }
+        ) {
+            return false
+        }
+        val base = try {
+            state.baseModel.recentered(origins)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val assertions = LpAssertionTrail.of(before.map { assertion ->
+            if (assertion.column >= state.model.n) return@map assertion
+            val delta = origins[assertion.column].value - state.model.column(assertion.column).origin.value
+            if (delta.isZero) {
+                assertion
+            } else {
+                assertion.copy(
+                    side = assertion.side.copy(number = ExactLpNumber.of(assertion.side.number.value - delta)),
+                )
+            }
+        })
+        val changed = IntArrayList()
+        for (j in 0 until state.model.n) if (origins[j] != state.model.column(j).origin) changed.add(j)
+        val next = state.derive(
+            baseModel = base,
+            assertions = assertions,
+            boundRevision = state.boundRevision + 1L,
+            objectiveRevision = state.objectiveRevision + 1L,
+            changedColumns = changed.toIntArray(),
+        )
+        return commit(next, token)
+    }
+
+    fun append(row: LpScopedRow, scoped: Boolean, token: ExecutionControl = ExecutionControl.Never): Boolean =
+        append(emptyList(), listOf(row), scoped, token)
+
+    fun append(
+        columns: List<LpStructuralColumn>,
+        rows: List<LpScopedRow>,
+        scoped: Boolean,
+        token: ExecutionControl = ExecutionControl.Never,
+        permanentRows: Set<Long> = emptySet(),
+    ): Boolean {
+        if (token()) return false
+        if (columns.isEmpty() && rows.isEmpty()) return permanentRows.isEmpty()
+        val newN = state.model.n.toLong() + columns.size
+        val newM = state.model.m.toLong() + rows.size
+        if (newN + newM >= Int.MAX_VALUE || !structuralRevisionAvailable() ||
+            rows.any { it.id <= state.rows.lastId || !it.validFor(newN.toInt()) } ||
+            rows.zipWithNext().any { (left, right) -> left.id >= right.id }
+        ) {
+            return false
+        }
+        if (!rows.map { it.id }.containsAll(permanentRows) ||
+            rows.any { it.id in permanentRows && (!it.metadata.global || it.metadata.premises != null) }
+        ) {
+            return false
+        }
+        val nnz = (0 until state.model.n).sumOf { state.model.columnEntries(it).size.toLong() } +
+            rows.sumOf { it.coefficientCount.toLong() }
+        if (nnz + newM > Int.MAX_VALUE || token()) return false
+        val identities = state.rows.append(rows.map { it.id }, if (scoped) state.depth else null, permanentRows)
+        val assertions = if (columns.isEmpty()) {
+            state.assertionTrail
+        } else {
+            LpAssertionTrail.of(state.assertionTrail.map { assertion ->
+                if (assertion.column < state.model.n) {
+                    assertion
+                } else {
+                    assertion.copy(column = assertion.column + columns.size)
+                }
+            })
+        }
+        return commit(
+            state.derive(
+                baseModel = state.baseModel.appendScopedRows(columns, rows),
+                assertions = assertions,
+                rows = identities,
+                matrixRevision = state.matrixRevision + 1L,
+                boundRevision = state.boundRevision + 1L,
+                objectiveRevision = state.objectiveRevision + 1L,
+                rowRevision = state.rowRevision + 1L,
+            ),
+            token,
+        )
+    }
+
+    fun replaceRows(
+        retired: Set<Long>,
+        columns: List<LpStructuralColumn>,
+        rows: List<LpScopedRow>,
+        scoped: Boolean,
+        token: ExecutionControl = ExecutionControl.Never,
+        permanentRows: Set<Long> = emptySet(),
+        objective: ExactLpObjective? = null,
+        assertions: List<LpBoundAssertion> = emptyList(),
+    ): Boolean {
+        val staged = LpBoundTrail(state)
+        val hidden = if (retired.isEmpty()) true else if (scoped) staged.suspend(retired, token)
+        else staged.deactivate(retired, token)
+        if (!hidden || !staged.append(columns, rows, scoped, token, permanentRows) ||
+            (objective != null && !staged.replaceObjective(objective, token)) ||
+            staged.assertBounds(assertions, token) is LpBoundBatchResult.Declined || token()
+        ) {
+            return false
+        }
+        state = staged.state
+        return true
+    }
+
+    fun deactivate(id: Long, token: ExecutionControl = ExecutionControl.Never): Boolean = deactivate(setOf(id), token)
+
+    fun deactivate(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean =
+        hide(ids, null, token)
+
+    fun suspend(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean =
+        state.depth != 0 && hide(ids, state.depth, token)
+
+    private fun hide(ids: Set<Long>, depth: Int?, token: ExecutionControl): Boolean {
+        if (token() || ids.size > state.rows.size) return false
+        val indices = IntHashSet(ids.size)
+        for (id in ids) {
+            if (token.pollStop()) return false
+            val index = state.rows.index(id)
+            if (index < 0) return false
+            val row = state.rows.row(index)
+            if (row.active || (depth == null && row.suspendedAt != null)) indices.add(index)
+        }
+        if (indices.isEmpty()) return true
+        if (state.boundRevision == Long.MAX_VALUE || !canDeactivate(indices, state.assertionTrail, token)) return false
+        return try {
+            val changed = IntArray(indices.size)
+            var write = 0
+            val rows = state.rows.hide(depth, token) { row ->
+                val selected = row in indices
+                if (selected) changed[write++] = state.model.n + row
+                selected
+            }
+            commit(state.withHiddenRows(rows, changed, token), token)
+        } catch (_: LpRowEditStop) {
+            false
+        }
+    }
+
+    fun compact(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        compact(LpLayoutRemap(state.model.n, state.rows), token)
+
+    fun compact(remap: LpLayoutRemap, token: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (token() || !remap.matches(state.model, state.rows)) return false
+        if (remap.unchanged) return true
+        if (!structuralRevisionAvailable()) return false
+        for (column in 0 until state.model.n) {
+            if (token()) return false
+            if (remap.column(column) < 0 && !canRemoveColumn(column, remap)) return false
+        }
+        val before = state.assertionTrail
+        val assertions = ArrayList<LpBoundAssertion>(before.size)
+        val marks = IntArray(before.size + 1)
+        for (index in 0 until before.size) {
+            val assertion = before[index]
+            val column = remap.column(assertion.column)
+            if (column >= 0) assertions.add(assertion.copy(column = column))
+            marks[index + 1] = assertions.size
+        }
+        val nextScopes = if (state.depth == 0 || assertions.size == before.size) {
+            state.scopeTrail()
+        } else {
+            val prior = state.scopeTrail().toIntArray()
+            var remapped = LpScopeMarks.EMPTY
+            for (mark in prior) remapped = remapped.push(marks[mark])
+            remapped
+        }
+        return commit(
+            state.derive(
+                baseModel = state.baseModel.compactLayout(remap),
+                assertions = LpAssertionTrail.of(assertions),
+                scopes = nextScopes,
+                rows = state.rows.compact(),
+                matrixRevision = state.matrixRevision + 1L,
+                boundRevision = state.boundRevision + 1L,
+                objectiveRevision = state.objectiveRevision + 1L,
+                rowRevision = state.rowRevision + 1L,
+            ),
+            token,
+        )
+    }
+
+    private fun canRemoveColumn(column: Int, remap: LpLayoutRemap): Boolean {
+        val model = state.model
+        if (!model.objective.cost(column).value.isZero ||
+            model.columnEntries(column).any { remap.row(it.row) >= 0 && !it.number.value.isZero }
+        ) {
+            return false
+        }
+        val source = model.column(column)
+        if (!source.bounds.consistent) return false
+        if (!source.integral) return true
+        val lower = source.bounds.lower ?: return true
+        val upper = source.bounds.upper ?: return true
+        val lo = lower.number.value + source.origin.value
+        val hi = upper.number.value + source.origin.value
+        var minimum = lo.ceilInteger()
+        var maximum = hi.floorInteger()
+        if (lower.strict && lo.isInteger) minimum += BIG_ONE
+        if (upper.strict && hi.isInteger) maximum -= BIG_ONE
+        return minimum <= maximum
+    }
+
+    private fun structuralRevisionAvailable(): Boolean =
+        state.matrixRevision < Long.MAX_VALUE &&
+            state.boundRevision < Long.MAX_VALUE &&
+            state.objectiveRevision < Long.MAX_VALUE &&
+            state.rowRevision < Long.MAX_VALUE
+
+    private fun canDeactivate(
+        indices: IntHashSet,
+        assertions: List<LpBoundAssertion>,
+        token: ExecutionControl,
+    ): Boolean {
+        if (indices.isEmpty()) return true
+        if (state.rowRevision == Long.MAX_VALUE) return false
+        indices.forEach {
+            if (token.pollStop() || !state.model.objective.cost(state.model.n + it).value.isZero) return false
+        }
+        return assertions.none {
+            token.pollStop() || (it.column >= state.model.n && it.column - state.model.n in indices)
+        }
+    }
+
+    private fun commit(next: LpExactState, token: ExecutionControl): Boolean {
+        if (token.admission?.exhausted == true || token.pollStop()) return false
+        state = next
+        return true
+    }
+}

@@ -27,6 +27,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
+import com.eignex.klause.lp.engine.solve
+import com.eignex.klause.lp.engine.solvePartialConflict
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.relaxation.LpCutEdit

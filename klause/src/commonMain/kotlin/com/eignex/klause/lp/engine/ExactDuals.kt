@@ -29,7 +29,6 @@ import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
-import kotlin.math.nextUp
 import kotlin.math.pow
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -462,27 +461,6 @@ private class Dyadic(val man: BigInt, val exp: Int) {
     }
 }
 
-// Positive integers only; null past the double range.
-internal fun quotientAbove(numerator: BigInt, denominator: BigInt): Double? {
-    if (numerator.isZero()) return 0.0
-    val shift = numerator.magnitudeBitLength() - denominator.magnitudeBitLength() - QUOTIENT_BITS
-    val quotient = if (shift >= 0) numerator / (denominator shl shift) else (numerator shl -shift) / denominator
-    // The floored quotient plus one bounds the true one; its double and every power-of-two step round up.
-    var bound = (quotient + BIG_ONE).toDouble().nextUp()
-    var exponent = shift
-    while (exponent > 0) {
-        val step = minOf(exponent, POW2_STEP)
-        bound *= 2.0.pow(step)
-        exponent -= step
-    }
-    while (exponent < 0) {
-        val step = minOf(-exponent, POW2_STEP)
-        bound = (bound / 2.0.pow(step)).nextUp()
-        exponent += step
-    }
-    return bound.takeIf { it.isFinite() }
-}
-
 // `numerator` / `denominator` for positive integers within one ulp while normal: a 62-bit floored quotient rounded
 // once to a double, then scaled exactly by powers of two.
 private fun quotientNearest(numerator: BigInt, denominator: BigInt): Double {
@@ -512,7 +490,6 @@ private fun timesPowerOfTwo(value: Double, exponent: Long): Double {
     return result
 }
 
-private const val QUOTIENT_BITS = 60
 private const val LEADING_BITS = 62
 private const val POW2_STEP = 1000
 private const val POW2_LIMIT = 1L shl 20

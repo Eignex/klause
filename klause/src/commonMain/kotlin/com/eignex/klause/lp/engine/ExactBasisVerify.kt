@@ -117,10 +117,12 @@ private class CachedExactBasis(
 )
 
 // A cache belongs to one numerical owner. Failed builds spend only their enclosing invocation budget.
-internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> RationalBasisOrder?)? = null) {
+internal class ExactBasisCache(
+    private val propose: ((ExactBasisAuthority) -> RationalBasisOrder?)? = null,
+) : LpExactBasisAttachment {
     private var cached: CachedExactBasis? = null
 
-    fun clear() {
+    override fun clear() {
         cached = null
     }
 
@@ -193,6 +195,79 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
         if (!primalOnly) install(current, completed)
         return completed
     }
+}
+
+internal val LpSolver.exactBasisCache: ExactBasisCache?
+    get() = exactBasisAttachment { simplex ->
+        ExactBasisCache(
+            if (simplex.reuseRationalOrder) { authority -> proposedRationalOrder(simplex, authority) } else null,
+        )
+    } as ExactBasisCache?
+
+internal val RevisedSimplex.exactBasisCache: ExactBasisCache
+    get() = requireNotNull((this as LpSolver).exactBasisCache)
+
+private fun proposedRationalOrder(simplex: RevisedSimplex, authority: ExactBasisAuthority): RationalBasisOrder? {
+    val meter = authority.meter
+    val state = simplex.model.exactState
+    val original = simplex.constructionState
+    if (state == null || original == null) return null
+    val m = simplex.m
+    val n = simplex.n
+    val numVars = simplex.numVars
+    meter.phase = ExactBasisPhase.ORDER_IDENTITY
+    val availabilityWork = if (m == 0) 0L else 1L
+    meter.charge(availabilityWork)
+    val current = simplex.basisLifecycle.current
+    // Updated factors cannot offer LU pivots, independently of the requested identity.
+    if (simplex.basisLifecycle.factorized && current != null && current.updateCount != 0) {
+        meter.orderDecline = ExactBasisOrderDecline.UPDATED
+        return null
+    }
+    meter.charge(2L * state.model.keySize + numVars + 8L * m - availabilityWork, 256L + 8L * numVars + 8L * m)
+    if (authority.model.exactState !== state || !original.sameMatrix(state) ||
+        !authority.headings.contentEquals(simplex.basicVar) || !simplex.basisLifecycle.factorized ||
+        !simplex.trackedHeadingsConsistent()
+    ) {
+        meter.orderDecline = ExactBasisOrderDecline.STALE
+        return null
+    }
+    if (current == null) return null
+    // Reserve the owner's snapshot, all four copy getters, translation and validation scratch.
+    meter.phase = ExactBasisPhase.ORDER_EXPORT
+    meter.charge(16L * m + numVars, 768L + 48L * m + 4L * numVars)
+    val order = current.ordering() ?: return null
+    meter.poll()
+    val sourceColumns = order.columns
+    val units = order.unitRows
+    val rows = order.rows
+    val slots = order.slots
+    if (sourceColumns.size != m || units.size != m || rows.size != m || slots.size != m) {
+        meter.orderDecline = ExactBasisOrderDecline.INVALID
+        return null
+    }
+    val positions = IntArray(numVars) { -1 }
+    for (slot in authority.headings.indices) positions[authority.headings[slot]] = slot
+    val translated = IntArray(m)
+    for (slot in 0 until m) {
+        val column = sourceColumns[slot]
+        val unit = units[slot]
+        if ((column !in 0 until numVars || unit != -1) && (column != -1 || unit !in 0 until m)) {
+            meter.orderDecline = ExactBasisOrderDecline.INVALID
+            return null
+        }
+        val heading = if (column >= 0) column else n + unit
+        if (heading != simplex.basicVar[slot] || slots[slot] !in 0 until m) {
+            meter.orderDecline = ExactBasisOrderDecline.STALE
+            return null
+        }
+    }
+    for (pivot in 0 until m) {
+        val slot = slots[pivot]
+        val heading = if (sourceColumns[slot] >= 0) sourceColumns[slot] else n + units[slot]
+        translated[pivot] = positions[heading]
+    }
+    return RationalBasisOrder(rows, translated)
 }
 
 // This report contains no model, basis, policy or retained allowance. Eligibility is checked afresh before reuse.

@@ -64,8 +64,6 @@ internal class CertifiedLpBound(
     val dualMultipliers: List<BigFraction>? get() = capturedDualMultipliers?.toList()
 }
 
-internal data class LpExactCitedSide(val column: Int, val upper: Boolean, val side: ExactLpSide, val witness: Long?)
-
 internal class LpExactSupport(
     val state: LpExactState,
     val rows: List<Pair<Int, ExactLpRow>>,

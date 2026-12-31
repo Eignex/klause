@@ -798,11 +798,13 @@ internal object ModelCutSeparator {
         val spec = model.column(col)
         if (!spec.integral) return false
         val cb = spec.bounds
-        if (cb.lower == null || cb.upper == null || cb.lower.strict || cb.upper.strict) return false
+        val lower = cb.lower
+        val upper = cb.upper
+        if (lower == null || upper == null || lower.strict || upper.strict) return false
         return if (numericalMode) {
-            cb.lower.number.approximation == 0.0 && cb.upper.number.approximation == 1.0
+            lower.number.approximation == 0.0 && upper.number.approximation == 1.0
         } else {
-            cb.lower.number.value.isZero && cb.upper.number.value == BigFraction.ONE
+            lower.number.value.isZero && upper.number.value == BigFraction.ONE
         }
     }
 

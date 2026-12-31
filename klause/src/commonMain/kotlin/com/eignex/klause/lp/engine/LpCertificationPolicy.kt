@@ -1,6 +1,12 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.lowerBoundDouble
+
+internal interface LpCertificationObserver : LpSolveObserver {
+    fun observeBasisVerification(metrics: ExactBasisMetrics) {}
+    fun observeContinuation(metrics: ExactContinuationMetrics) {}
+}
 
 // Certifiers compute and report their own observations whatever the policy accepts.
 internal fun interface LpCertificationPolicy {

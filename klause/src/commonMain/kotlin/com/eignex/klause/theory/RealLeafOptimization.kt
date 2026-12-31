@@ -31,6 +31,7 @@ import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.engine.certifyLpResult
 import com.eignex.klause.lp.engine.inequalityLpModel
 import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
+import com.eignex.klause.lp.engine.refinementCache
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
 import com.eignex.klause.solution.Sample

@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.floorDouble
 import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.numbers.BigFraction
@@ -122,9 +121,6 @@ internal fun LpModel.exactObjectiveLowerBoundCeil(y: DoubleArray, observer: LpCe
     } else {
         integerDualLowerBoundCeil(this, y, observer = observer)
     }
-
-// Past 2⁵³ widening rounds to nearest; a lower bound that grew in the conversion would be unsound.
-internal fun lowerBoundAsDouble(v: Long): Double = v.floorDouble()
 
 // The smallest `Long` has no negation and widens to the power of two above zero.
 internal fun upperBoundAsDouble(v: Long): Double = -lowerBoundAsDouble(-v)

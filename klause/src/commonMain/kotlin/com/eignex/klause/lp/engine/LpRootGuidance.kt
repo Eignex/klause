@@ -32,7 +32,7 @@ internal fun LpScopedSolver.advanceRootGuidance(
     policy: LpCertificationPolicy = proofPolicy,
     certificateFunding: (() -> LpCertificationGrant)? = null,
 ): LpRootGuidance {
-    val token = cancellation or cancellationToken
+    val token = cancellation or this.cancellation
     val attempt = advanceFloat(quantum, allowance, token, retainFundingStop = true)
     fun certificateLimitsFor(model: LpModel): ReconstructionLimits {
         if (certificateLimits != null) return certificateLimits

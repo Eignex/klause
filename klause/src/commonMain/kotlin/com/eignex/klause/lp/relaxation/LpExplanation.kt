@@ -143,7 +143,8 @@ internal object LpExplanation {
         if (!model.exactShift(column).isZero) return PREMISE_AUX
         val bounds = model.exactBounds(column)
         if (lowerSide) {
-            return if (bounds.lower?.number?.value?.isZero == true && !bounds.lower.strict) {
+            val lower = bounds.lower
+            return if (lower?.number?.value?.isZero == true && !lower.strict) {
                 PREMISE_NONE
             } else {
                 PREMISE_AUX
@@ -324,7 +325,8 @@ internal object LpExplanation {
                 }
                 continue
             }
-            val premises = if (model.exactState != null) model.exactState.model.row(r).premises
+            val exactState = model.exactState
+            val premises = if (exactState != null) exactState.model.row(r).premises
             else model.rowPremises[r]?.toExactOrNull()
             for (premise in (premises ?: return false).toCutPremises()) {
                 if (!addSourcePremise(lits, seen, premise, session)) return false

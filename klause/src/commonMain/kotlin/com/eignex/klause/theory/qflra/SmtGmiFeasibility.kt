@@ -23,7 +23,10 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.MeteredCertificationObserver
 import com.eignex.klause.lp.engine.certifyLpResult
+import com.eignex.klause.lp.engine.continuationLimits
 import com.eignex.klause.lp.engine.extended
+import com.eignex.klause.lp.engine.refinementCache
+import com.eignex.klause.lp.engine.restrictPreparation
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ArithmeticBudget

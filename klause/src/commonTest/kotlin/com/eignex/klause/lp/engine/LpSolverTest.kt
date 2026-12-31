@@ -75,16 +75,7 @@ class LpSolverTest {
             ): RetainedComponentLpSolverCapability {
                 val delegate = create()
                 return object : RetainedComponentLpSolverCapability, RetainedLpSolver by delegate {
-                    override fun exactBound(
-                        observer: LpCertificationObserver?,
-                        policy: LpCertificationPolicy,
-                    ): CertifiedLpBound? = delegate.exactBound(observer, policy)
-
-                    override fun exactWitness(
-                        observer: LpCertificationObserver?,
-                        policy: LpCertificationPolicy,
-                        cancellation: ExecutionControl,
-                    ): ExactLpWitness? = delegate.exactWitness(observer, policy, cancellation)
+                    override val componentOwner: ComponentLpSolver? get() = delegate.componentOwner
                 }
             }
         }
