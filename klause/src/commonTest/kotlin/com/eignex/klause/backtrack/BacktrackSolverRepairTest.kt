@@ -57,13 +57,13 @@ class BacktrackSolverRepairTest {
 
         BacktrackSolver.withLp(problem, context).openRepair(objective, params, deferredPreparation = true)
             .use { repair ->
-            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
-            assertTrue(repair.beginExact(pins, 100L, BigFraction.ofLong(8L), ExecutionControl.Never))
-            val step = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 32L)
+                assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+                assertTrue(repair.beginExact(pins, 100L, BigFraction.ofLong(8L), ExecutionControl.Never))
+                val step = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 32L)
 
-            assertNotNull(step.sample)
-            assertTrue(offers.first() in 1L..16L * LP_WORK_PER_NODE)
-        }
+                assertNotNull(step.sample)
+                assertTrue(offers.first() in 1L..16L * LP_WORK_PER_NODE)
+            }
     }
 
     @Test

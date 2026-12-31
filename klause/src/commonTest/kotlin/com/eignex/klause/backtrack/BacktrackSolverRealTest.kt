@@ -162,8 +162,9 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
                         intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(realCost, 0.0),
                     )
                     val params = BacktrackParams(
-                randomSeed = 0L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = bounding)),
-            )
+                        randomSeed = 0L,
+                        relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = bounding)),
+                    )
 
                     val result = BacktrackSolver.withLp(aboveOne(relation).bake()).minimize(objective, params)
 

@@ -34,7 +34,7 @@ class LpBacktrackConfigTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val params = BacktrackParams(randomSeed = 0L).withLp(lpConfig = LpConfig.BALANCED)
+        val params = BacktrackParams(randomSeed = 0L).withLp(lpConfig = LpConfig.AUTO)
 
         val result = assertIs<SolveResult.Sat>(BacktrackSolver(problem.bake()).solve(params))
 

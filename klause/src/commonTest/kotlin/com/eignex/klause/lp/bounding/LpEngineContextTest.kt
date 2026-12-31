@@ -221,7 +221,7 @@ class LpEngineContextTest {
         val problem = boundedLpEngineProblem()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
         val params = LpParams(
-            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
+            lpPlan = LpPlan(bounding = true),
             randomSeed = 31L,
         )
         val rejectingFactory = RecordingLpEngineFactory()
@@ -257,7 +257,7 @@ class LpEngineContextTest {
             problem,
             objective,
             LpParams(
-                relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
+                lpPlan = LpPlan(bounding = true),
                 randomSeed = 41L,
             ),
             SolveStatsSink(backend = "rejecting"),
