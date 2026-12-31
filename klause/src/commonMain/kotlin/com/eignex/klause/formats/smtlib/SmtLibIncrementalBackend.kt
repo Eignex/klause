@@ -1749,9 +1749,9 @@ internal class SmtLibIncrementalBackend(
 
     private fun findDefinition(key: String): FunDefinition? = innermost { it.definitions[key] }
 
-    private fun bail(reason: String? = null): Nothing = throw Bailout(reason)
-
     companion object {
+        fun bail(reason: String? = null): Nothing = throw Bailout(reason)
+
         // Decides one snapshot in a session of its own, or answers null when the session declines it.
         fun solveSnapshot(
             commands: List<SExpr>,

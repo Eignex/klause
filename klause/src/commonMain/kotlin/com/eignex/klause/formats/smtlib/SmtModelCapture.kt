@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.formats.smtlib.SmtLibIncrementalBackend.Bailout
+import com.eignex.klause.formats.smtlib.SmtLibIncrementalBackend.Companion.bail
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
 import com.eignex.klause.theory.smt.SmtArrayStoreEntry
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
@@ -196,10 +196,9 @@ internal class SmtModelCapture(
                                     results.addLast(converted)
                                     continue
                                 }
-                                val instance =
-                                    modelDatatypes.instance(smtSort) ?: throw Bailout()
+                                val instance = modelDatatypes.instance(smtSort) ?: bail()
                                 val ctorIndex = instance.constructors.indexOfFirst { it.name == tv.constructor }
-                                if (ctorIndex < 0) throw Bailout()
+                                if (ctorIndex < 0) bail()
                                 val ctor = instance.constructors[ctorIndex]
                                 val renderedCtor = modelDatatypes.constructorName(instance, ctorIndex)
                                 work.addLast(ConvertWork.Build(source, renderedCtor, ctor.fields.size))

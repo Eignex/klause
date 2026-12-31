@@ -941,7 +941,7 @@ class IncrementalLiraComponent : SearchComponent,
                     core.clearFloatCandidate()
                     retainedExactPoint =
                         solved.certified.witness?.let(core.points::retainCertifiedPoint)
-                        ?: solved.primal
+                            ?: solved.primal
                     retainedFloatPoint = null
                     settled(solved.primal, exactPending = false)
                 }
