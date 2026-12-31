@@ -35,14 +35,6 @@ class SimplexBasisLifecycle(m: Int, numVars: Int) {
         updateLimit = updateLimit,
     )).also { current = it }
 
-    fun installCopy(solver: BasisSolver, columns: IntArray, unitRows: IntArray) {
-        check(current == null)
-        current = solver
-        this.columns = columns
-        this.unitRows = unitRows
-        factorized = true
-    }
-
     fun invalidate() {
         factorized = false
         kept = false

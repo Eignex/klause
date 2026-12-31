@@ -75,14 +75,13 @@ fun LpEngineFactory.withTuning(
 
 @InternalKlauseApi
 object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(LpScalingOptions()),
-    LpScalarForkFactory, LpScalarAdoptionFactory
+    LpScalarAdoptionFactory
 
 private class ScalingLpEngineFactory(
     val scalingOptions: LpScalingOptions,
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     val numericalMode: Boolean = scalingOptions.numericalMode,
 ) : LpEngineFactory,
-    LpScalarForkFactory,
     LpScalarAdoptionFactory {
     override fun newGeneralSolver(
         model: LpModel,

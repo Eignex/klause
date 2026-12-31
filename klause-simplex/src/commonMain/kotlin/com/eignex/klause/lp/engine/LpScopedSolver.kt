@@ -87,7 +87,6 @@ class LpScopedSolver(
     private var reservedConstructionWork = 0L
     private var constructionWork = 0L
     private var componentScalarStages = 0L
-    private var componentScalarCopies = 0L
     private var componentScalarAdoptions = 0L
     private var componentRowStages = 0L
     private var componentJoinStages = 0L
@@ -105,7 +104,7 @@ class LpScopedSolver(
         preparationWork, preparationRefactorizations, createdOwners, closedOwners, peakOwners,
         state.rows.size, state.rows.activeCount,
         appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
-        componentScalarStages, componentRowStages, componentJoinStages, componentScalarCopies,
+        componentScalarStages, componentRowStages, componentJoinStages,
         preparationAllocation, componentScalarAdoptions,
     )
 
@@ -691,13 +690,9 @@ class LpScopedSolver(
     ): Boolean = try {
         val factory = context.tunedEngineFactory
         val adoptScalars = (factory as? LpScalarAdoptionFactory)?.let { it::prepareScalarAdoption }
-        val fork = (factory as? LpScalarForkFactory)?.takeIf { adoptScalars == null }
-        components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { copying ->
-            { source, previous, model, warm, childToken, staging ->
-                copying.newScalarFork(source, previous, model, warm, childToken, staging,
-                    componentPricing(model, next.model.n, components.rowOnlyRows))
-            }
-        }, adoptScalars = adoptScalars) { part, childToken, childWork ->
+        components.appendLocalRows(
+            next, token, workBudget, componentAdmission, adoptScalars = adoptScalars,
+        ) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, factory,
                 componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance,
@@ -713,7 +708,6 @@ class LpScopedSolver(
         constructionWork = saturatedAdd(constructionWork, components.lastMetrics.preparationOps)
         preparationRefactorizations += components.lastRefactorizations
         componentScalarStages += components.lastMetrics.componentScalarStages
-        componentScalarCopies += components.lastMetrics.componentScalarCopies
         componentScalarAdoptions += components.lastMetrics.componentScalarAdoptions
         componentRowStages += components.lastMetrics.componentRowStages
         componentJoinStages += components.lastMetrics.componentJoinStages

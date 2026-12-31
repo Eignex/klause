@@ -5,7 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class HyperSparseSolveTest {
@@ -23,7 +22,6 @@ class HyperSparseSolveTest {
         assertTrue(solver.solve(rhs, 0.0).sparse)
         val initial = matrix.segmentTraversals
         assertTrue(initial > 0)
-        val fork = assertNotNull(matrix.fork({ false }, matrix.orderCopy()))
 
         rhs.clear()
         rhs.set(1, 4.0)
@@ -37,33 +35,6 @@ class HyperSparseSolveTest {
         solver.solve(rhs, 0.0)
         assertTrue(matrix.segmentTraversals > initial)
         assertContentEquals(doubleArrayOf(0.0, 2.0, 10.0, -8.0, 0.0, 4.0), rhs.values)
-        rhs.clear()
-        rhs.set(1, 2.0)
-        HyperSparseSolve(fork, lower = true, unitDiagonal = false, densityThreshold = 1.0).solve(rhs, 0.0)
-        assertContentEquals(doubleArrayOf(3.0, 1.0, 0.0, -4.0, 0.0, 2.0), rhs.values)
-    }
-
-    @Test
-    fun `fork should keep the latest edits and isolate subsequent column replacements`() {
-        val n = 129
-        val matrix = BasisTriangularMatrix(SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) }))
-        for (j in listOf(0, 63, 64, 128)) {
-            matrix[j] = BasisSlice(intArrayOf(j), doubleArrayOf(2.0))
-        }
-        matrix[63] = BasisSlice(intArrayOf(63), doubleArrayOf(3.0))
-
-        val copy = assertNotNull(matrix.fork({ false }, null))
-        matrix[64] = BasisSlice(intArrayOf(64), doubleArrayOf(4.0))
-        copy[0] = BasisSlice(intArrayOf(0), doubleArrayOf(5.0))
-        copy[65] = BasisSlice(intArrayOf(65), doubleArrayOf(6.0))
-
-        assertEquals(2.0, matrix.entry(0, 0))
-        assertEquals(1.0, matrix.entry(65, 65))
-        assertEquals(5.0, copy.entry(0, 0))
-        assertEquals(3.0, copy.entry(63, 63))
-        assertEquals(2.0, copy.entry(64, 64))
-        assertEquals(6.0, copy.entry(65, 65))
-        assertEquals(2.0, copy.entry(128, 128))
     }
 
     @Test
@@ -248,11 +219,10 @@ class HyperSparseSolveTest {
     }
 
     @Test
-    fun `basis order should preserve links ranks and fork isolation through rank renumbering`() {
+    fun `basis order should preserve links and ranks through rank renumbering`() {
         val order = BasisOrder(size = 5, initialNextRank = Int.MAX_VALUE - 1)
         val expected = mutableListOf(0, 1, 2, 3, 4)
         var ordinaryWork = 0L
-        var fork: BasisOrder? = null
 
         for ((step, pivot) in listOf(0, 2, 1, 4, 3).withIndex()) {
             val work = order.moveToLast(pivot)
@@ -261,10 +231,7 @@ class HyperSparseSolveTest {
                     ordinaryWork = work
                     assertEquals(0L, order.moveToLast(pivot))
                 }
-                1 -> {
-                    assertTrue(work > ordinaryWork)
-                    fork = order.copy()
-                }
+                1 -> assertTrue(work > ordinaryWork)
                 else -> assertEquals(ordinaryWork, work)
             }
             expected.remove(pivot)
@@ -281,6 +248,5 @@ class HyperSparseSolveTest {
                 assertTrue(order.rankOf(expected[i - 1]) < order.rankOf(expected[i]))
             }
         }
-        assertContentEquals(intArrayOf(1, 3, 4, 0, 2), assertNotNull(fork).toIntArray())
     }
 }

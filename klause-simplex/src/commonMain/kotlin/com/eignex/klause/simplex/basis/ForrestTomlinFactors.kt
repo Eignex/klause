@@ -59,30 +59,6 @@ internal class ForrestTomlinFactors private constructor(
     var lastSolveEntries = 0L
         private set
 
-    fun fork(cancelled: () -> Boolean): ForrestTomlinFactors? {
-        if (cancelled()) return null
-        if (!upper.orderEquals(transpose)) return null
-        val copiedOrder = upper.orderCopy()
-        val copiedUpper = upper.fork(cancelled, copiedOrder) ?: return null
-        val copiedTranspose = transpose.fork(cancelled, copiedOrder) ?: return null
-        val copiedTransforms = mutableListOf<ForrestTomlinRow>()
-        for (i in transforms.indices) {
-            if (i % 128 == 0 && cancelled()) return null
-            val transform = transforms[i]
-            copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
-        }
-        if (cancelled()) return null
-        return ForrestTomlinFactors(
-            copiedUpper,
-            copiedTranspose,
-            initialEntries,
-            copiedTransforms,
-            upperEntries,
-            transformEntries,
-            diagonal.copyOf(),
-        )
-    }
-
     fun forward(work: BasisWorkspace): Long {
         lastSolveEntries = 0
         for (i in transforms.indices) {

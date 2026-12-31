@@ -610,8 +610,6 @@ internal class LpPropagator(
                 (now.preparationRefactorizations - (prev?.preparationRefactorizations ?: 0L)).toInt(),
             componentScalarStages = componentScalarStages +
                 now.componentScalarStages - (prev?.componentScalarStages ?: 0L),
-            componentScalarCopies = componentScalarCopies +
-                now.componentScalarCopies - (prev?.componentScalarCopies ?: 0L),
             componentScalarAdoptions = componentScalarAdoptions +
                 now.componentScalarAdoptions - (prev?.componentScalarAdoptions ?: 0L),
             componentRowStages = componentRowStages + now.componentRowStages - (prev?.componentRowStages ?: 0L),
