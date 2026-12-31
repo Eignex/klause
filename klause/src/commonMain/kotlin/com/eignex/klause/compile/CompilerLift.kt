@@ -88,7 +88,7 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
         freshInt = { d -> newIntVar(d) },
         requireQuotient = !returnRemainder || open,
         openDivisor = openDivisor,
-        freshBool = { newBoolVar() },
+        freshBool = { newBool() },
     )
     if (open) markOpenDivision(a, b, res)
     factors += res.factors

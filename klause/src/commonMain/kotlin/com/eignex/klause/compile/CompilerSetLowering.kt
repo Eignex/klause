@@ -6,18 +6,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.assertDifference
-import com.eignex.klause.lowering.assertDisjoint
 import com.eignex.klause.lowering.assertInInterval
-import com.eignex.klause.lowering.assertSetEquality
-import com.eignex.klause.lowering.assertSubset
-import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.lowering.postSetMembership
 import com.eignex.klause.lowering.reifyAndOfLits
-import com.eignex.klause.lowering.reifyDisjoint
 import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyOrOfLits
-import com.eignex.klause.lowering.reifySetEquality
-import com.eignex.klause.lowering.reifySubset
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
@@ -28,8 +21,6 @@ import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SetDiff
-import com.eignex.klause.model.SetDisjoint
-import com.eignex.klause.model.SetEq
 import com.eignex.klause.model.SetExpr
 import com.eignex.klause.model.SetIn
 import com.eignex.klause.model.SetIntersect
@@ -37,7 +28,6 @@ import com.eignex.klause.model.SetLiteral
 import com.eignex.klause.model.SetNominalIn
 import com.eignex.klause.model.SetNominalLiteral
 import com.eignex.klause.model.SetRef
-import com.eignex.klause.model.SetSubsetOf
 import com.eignex.klause.model.SetUnion
 import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.LongArrayList
@@ -83,7 +73,7 @@ private fun Lowering.defineSet(expr: SetExpr): MaterializedSet = when (expr) {
 }
 
 internal fun Lowering.newSetLayout(universe: IntArray): SetLayout =
-    SetLayout(universe, IntArray(universe.size) { newBoolVar() })
+    SetLayout(universe, IntArray(universe.size) { newBool() })
 
 private fun Lowering.pinnedSetLayout(members: List<Int>): SetLayout =
     newSetLayout(members.distinct().sorted().toIntArray()).also { layout ->
@@ -143,14 +133,14 @@ private fun Lowering.combineMembership(inputs: List<Int>, intersection: Boolean)
     if (inputs.size == 1) return inputs.single()
     return setMemberships.getOrPut(SetMembership(intersection, inputs)) {
         val lits = IntArray(inputs.size) { Lit.make(inputs[it], true) }
-        val id = newBoolVar()
+        val id = newBool()
         val result = Lit.make(id, true)
         if (intersection) reifyAndOfLits(lits, result) else reifyOrOfLits(lits, result)
         id
     }
 }
 
-private fun Lowering.layoutsOfOneSort(left: SetExpr, right: SetExpr): Pair<SetLayout, SetLayout> {
+internal fun Lowering.layoutsOfOneSort(left: SetExpr, right: SetExpr): Pair<SetLayout, SetLayout> {
     val l = materializeSet(left)
     val r = materializeSet(right)
     requireSameSort(l, r)
@@ -158,7 +148,7 @@ private fun Lowering.layoutsOfOneSort(left: SetExpr, right: SetExpr): Pair<SetLa
 }
 
 // The indicator of the label, or null when a computed set cannot hold it.
-private fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
+internal fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
     val set = materializeSet(expr.set)
     require(set.sort == SetSort.NOMINAL) {
         "label membership requires a nominal set; use `intVar inSet ...` for integer sets"
@@ -179,106 +169,30 @@ private fun liveValues(members: List<Int>, domain: IntDomain): LongArrayList {
     return live
 }
 
-@Suppress("ReturnCount")
-private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
+private fun Lowering.lowerLiteralMembership(elem: IntExpr, set: SetLiteral, reified: Boolean): Int {
     val sorted = set.elements.distinct().sorted()
     val lifted = lift(elem)
-    if (lifted is IntLit) {
-        if (lifted.value !in sorted) factors.postContradiction(newBoolVar())
-        return
-    }
-    if (sorted.isEmpty()) {
-        factors.postContradiction(newBoolVar())
-        return
-    }
+    if (lifted is IntLit) return lowerTruth(lifted.value in sorted, reified)
+    if (sorted.isEmpty()) return lowerTruth(false, reified)
     if (!canMaterializeFiniteIntTerm(lifted)) {
-        assertExpr(orOf(sorted.map { IntCompare(lifted, IntCmpOp.EQ, IntLit(it)) }))
-        return
+        return lowerExpanded(orOf(sorted.map { IntCompare(lifted, IntCmpOp.EQ, IntLit(it)) }), reified)
     }
     val x = materializeIntVar(lifted)
     val dom = intDomains[x]
     val live = liveValues(sorted, dom)
-    if (live.isEmpty()) {
-        factors.postContradiction(newBoolVar())
-        return
-    }
+    if (live.isEmpty()) return lowerTruth(false, reified)
+    if (reified) return reifyRuns(x, dom, live)
     val lo = live[0]
     val hi = live[live.size - 1]
     if (hi - lo == (live.size - 1).toLong()) {
         assertInInterval(x, dom, lo, hi)
-        return
+    } else {
+        factors += Table(intArrayOf(x), live.toLongArray())
     }
-    factors += Table(intArrayOf(x), live.toLongArray())
+    return Lit.NONE
 }
 
-internal fun Lowering.assertSetIn(expr: SetIn) {
-    if (expr.set is SetLiteral) {
-        assertSetInLiteral(expr.elem, expr.set)
-        return
-    }
-    val set = materializeSet(expr.set)
-    require(set.sort == SetSort.INT) {
-        "integer membership requires an integer set; use `label inSet ...` for nominal sets"
-    }
-    val layout = set.layout
-    if (layout.size == 0) {
-        factors.postContradiction(newBoolVar())
-        return
-    }
-    val lifted = lift(expr.elem)
-    if (lifted is IntLit) {
-        val idx = layout.indexOf(lifted.value)
-        if (idx < 0) factors.postContradiction(newBoolVar())
-        else factors += Clause(intArrayOf(Lit.make(layout.indicatorBoolIds[idx], positive = true)))
-        return
-    }
-    if (!canMaterializeFiniteIntTerm(lifted)) {
-        assertExpr(membershipDisjunction(lifted, layout))
-        return
-    }
-    postMembership(materializeIntVar(lifted), layout, null)
-}
-
-private fun Lowering.postMembership(x: Int, layout: SetLayout, target: Int?) {
-    postSetMembership(
-        x, intDomains[x], layout, target,
-        view = { setIndicatorIntVar(Lit.variable(it)) },
-        column = { lo, hi -> if (lo == hi) constIntVar(lo) else newIntVar(IntDomain(lo, hi)) },
-    )
-}
-
-internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
-    nominalMembership(expr)?.let { factors += Clause(intArrayOf(it)) } ?: factors.postContradiction(newBoolVar())
-}
-
-internal fun Lowering.assertSetSubsetOf(expr: SetSubsetOf) {
-    val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    assertSubset(l, r)
-}
-
-internal fun Lowering.assertSetDisjoint(expr: SetDisjoint) {
-    val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    assertDisjoint(l, r)
-}
-
-internal fun Lowering.assertSetEq(expr: SetEq) {
-    val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    assertSetEquality(l, r)
-}
-
-@Suppress("ReturnCount")
-private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
-    val sorted = set.elements.distinct().sorted()
-    val lifted = lift(elem)
-    if (lifted is IntLit) return if (lifted.value in sorted) trueLit() else falseLit()
-    if (sorted.isEmpty()) return falseLit()
-    if (!canMaterializeFiniteIntTerm(lifted)) {
-        return lowerToLit(orOf(sorted.map { IntCompare(lifted, IntCmpOp.EQ, IntLit(it)) }))
-    }
-    val x = materializeIntVar(lifted)
-    val dom = intDomains[x]
-    val live = liveValues(sorted, dom)
-    if (live.isEmpty()) return falseLit()
+private fun Lowering.reifyRuns(x: Int, dom: IntDomain, live: LongArrayList): Int {
     val runLits = ArrayList<Int>()
     var i = 0
     while (i < live.size) {
@@ -295,46 +209,42 @@ private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
     return if (runLits.size == 1) runLits[0] else tseitinOr(runLits)
 }
 
-internal fun Lowering.reifySetIn(expr: SetIn): Int {
-    if (expr.set is SetLiteral) return reifySetInLiteral(expr.elem, expr.set)
+internal fun Lowering.lowerSetIn(expr: SetIn, reified: Boolean): Int {
+    if (expr.set is SetLiteral) return lowerLiteralMembership(expr.elem, expr.set, reified)
     val set = materializeSet(expr.set)
     require(set.sort == SetSort.INT) {
         "integer membership requires an integer set; use `label inSet ...` for nominal sets"
     }
     val layout = set.layout
-    if (layout.size == 0) return falseLit()
+    if (layout.size == 0) return lowerTruth(false, reified)
     val lifted = lift(expr.elem)
     if (lifted is IntLit) {
         val idx = layout.indexOf(lifted.value)
-        return if (idx < 0) falseLit() else Lit.make(layout.indicatorBoolIds[idx], positive = true)
+        if (idx < 0) return lowerTruth(false, reified)
+        return Lit.make(layout.indicatorBoolIds[idx], positive = true)
     }
-    if (!canMaterializeFiniteIntTerm(lifted)) return lowerToLit(membershipDisjunction(lifted, layout))
-    val target = Lit.make(newBoolVar(), true)
-    postMembership(materializeIntVar(lifted), layout, target)
-    return target
+    if (!canMaterializeFiniteIntTerm(lifted)) return lowerExpanded(membershipDisjunction(lifted, layout), reified)
+    val target = if (reified) Lit.make(newBool(), true) else null
+    val x = materializeIntVar(lifted)
+    postSetMembership(
+        x, intDomains[x], layout, target,
+        view = { setIndicatorIntVar(Lit.variable(it)) },
+        column = { lo, hi -> if (lo == hi) constIntVar(lo) else newIntVar(IntDomain(lo, hi)) },
+    )
+    return target ?: Lit.NONE
 }
 
-internal fun Lowering.reifySetNominalIn(expr: SetNominalIn): Int = nominalMembership(expr) ?: falseLit()
-
-internal fun Lowering.reifySetSubsetOf(expr: SetSubsetOf): Int = reifyRelation(expr.left, expr.right) { l, r, holds ->
-    reifySubset(l, r, holds)
-}
-
-internal fun Lowering.reifySetDisjoint(expr: SetDisjoint): Int = reifyRelation(expr.left, expr.right) { l, r, holds ->
-    reifyDisjoint(l, r, holds)
-}
-
-internal fun Lowering.reifySetEq(expr: SetEq): Int = reifyRelation(expr.left, expr.right) { l, r, holds ->
-    reifySetEquality(l, r, holds)
-}
-
-private inline fun Lowering.reifyRelation(
+internal inline fun Lowering.lowerSetRelation(
     left: SetExpr,
     right: SetExpr,
-    reify: (left: SetLayout, right: SetLayout, holds: Int) -> Unit,
+    reified: Boolean,
+    assertRelation: (SetLayout, SetLayout) -> Unit,
+    reify: (SetLayout, SetLayout, Int) -> Unit,
 ): Int {
     val (l, r) = layoutsOfOneSort(left, right)
-    return Lit.make(newBoolVar(), positive = true).also { reify(l, r, it) }
+    if (reified) return Lit.make(newBool(), true).also { reify(l, r, it) }
+    assertRelation(l, r)
+    return Lit.NONE
 }
 
 private fun indicatorBoolExpr(boolId: Int): BoolExpr = BoolLiteral(Lit.make(boolId, positive = true))
