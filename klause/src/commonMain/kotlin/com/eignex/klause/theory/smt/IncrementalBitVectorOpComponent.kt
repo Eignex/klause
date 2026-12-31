@@ -88,6 +88,8 @@ internal class IncrementalBitVectorOpComponent(
     private var context: SearchContext? = null
 
     val blastedClauseCount: Long get() = totalBlastedClauses
+    internal var wholeProducerHits: Long = 0L
+        private set
 
     fun configure(trueLiteral: Int) {
         trueLit = trueLiteral
@@ -1045,6 +1047,7 @@ internal class IncrementalBitVectorOpComponent(
         inverted: Boolean,
     ): Long {
         if (producer != null && producer.evalStamp == checkGeneration && producer.allResultUnassigned) {
+            wholeProducerHits++
             val raw = producer.cachedSmallValue
             return if (inverted) raw.inv() and widthMask(bits.size) else raw
         }

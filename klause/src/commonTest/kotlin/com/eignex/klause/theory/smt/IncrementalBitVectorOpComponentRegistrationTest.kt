@@ -112,18 +112,11 @@ class IncrementalBitVectorOpComponentRegistrationTest {
     }
 
     @Test
-    fun `inverted whole-word producer match evaluates chained lazy leaves without extra queries`() {
+    fun `inverted whole-word producer match reuses cached producer word with bit inversion`() {
         val width = 4
         val lhs = IntArray(width) { (1 + it) shl 1 }
         val rhs = IntArray(width) { (1 + width + it) shl 1 }
-        val queried = IntArrayList()
-        val component = IncrementalBitVectorOpComponent(
-            onBoolAllocated = {},
-            unassignedBoolValue = { variable ->
-                queried.add(variable)
-                false
-            },
-        )
+        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
         component.configure(trueLiteral = 0)
         var nextVar = 1 + 2 * width
         val allocator = IncrementalBitVectorOpComponent.LiteralAllocator { (nextVar++) shl 1 }
@@ -147,7 +140,7 @@ class IncrementalBitVectorOpComponentRegistrationTest {
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(sumResult[2])))
         assertIs<ComponentCheck.Feasible>(component.check(session))
 
-        assertEquals(0, queried.size)
+        assertTrue(component.wholeProducerHits > 0L)
         val expectedSum = intArrayOf(0, 0, 1, 1)
         for (i in 0 until width) {
             assertEquals(expectedSum[i], component.completedBoolValue(session, sumResult[i] ushr 1))
@@ -155,14 +148,11 @@ class IncrementalBitVectorOpComponentRegistrationTest {
     }
 
     @Test
-    fun `udiv blasting pairs its urem sibling through the primitive key index and notifies gate listener`() {
+    fun `udiv blasting pairs its urem sibling through the primitive key index`() {
         val width = 4
         val lhs = IntArray(width) { (1 + it) shl 1 }
         val rhs = IntArray(width) { (1 + width + it) shl 1 }
-        val notified = IntArrayList()
-        val component = IncrementalBitVectorOpComponent(
-            onBoolAllocated = { literal -> notified.add(literal) },
-        )
+        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
         component.configure(trueLiteral = 0)
         var nextVar = 1 + 2 * width
         val allocator = IncrementalBitVectorOpComponent.LiteralAllocator { (nextVar++) shl 1 }
@@ -182,14 +172,11 @@ class IncrementalBitVectorOpComponentRegistrationTest {
                 session.push(SearchDecision.Bool(if (rhsBits[i]) rhs[i] else rhs[i] xor 1)),
             )
         }
-        // Assert quot[0] = false (mismatch against 3) enough times to trigger on-demand blasting of udiv + urem.
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(quot[0] xor 1)))
         repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
             assertIs<ComponentCheck.Infeasible>(component.check(session))
         }
         assertIs<ComponentCheck.Infeasible>(component.check(session))
-        assertTrue(notified.size > 0)
-        assertTrue(component.blastedClauseCount > 0L)
 
         // After blasting, flush remaining clauses at root so the paired urem sibling enforces rem = 1.
         session.popTo(0)
@@ -203,5 +190,38 @@ class IncrementalBitVectorOpComponentRegistrationTest {
             )
         }
         assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(rem[0] xor 1)))
+    }
+
+    @Test
+    fun `blasting a deferred operation notifies the primitive gate listener for every allocated gate`() {
+        val width = 4
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        val notified = IntArrayList()
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = { literal -> notified.add(literal) },
+        )
+        component.configure(trueLiteral = 0)
+        var nextVar = 1 + 2 * width
+        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator { (nextVar++) shl 1 }
+        val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs, allocateLit = allocator)
+
+        val registry = SearchAtomRegistry(nextVar)
+        val session = SearchSession(listOf(component), atoms = registry)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(rhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(result[0] xor 1)))
+        repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
+            assertIs<ComponentCheck.Infeasible>(component.check(session))
+        }
+
+        assertIs<ComponentCheck.Infeasible>(component.check(session))
+        val allocatedGates = registry.booleanCount - nextVar
+        assertTrue(allocatedGates > 0)
+        assertEquals(allocatedGates, notified.size)
+        for (i in 0 until allocatedGates) {
+            assertEquals((nextVar + i) shl 1, notified[i])
+        }
     }
 }
