@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
@@ -134,7 +135,13 @@ internal class QfNraQuery(
     private val collectConflictCore: Boolean = false,
     private val integerCoordinates: Set<Int> = emptySet(),
     private val regionIntegerRefuter: ((List<PolynomialAtom>, PolynomialArithmetic) -> Boolean)? = null,
+    private val sharedClauses: PolynomialLearnedClauseStore? = null,
 ) : AutoCloseable {
+    init {
+        require(sharedClauses == null || sharedClauses.integerCoordinates == integerCoordinates) {
+            "shared theory clauses must match the query's integer coordinates"
+        }
+    }
     private val work = QfNraWork(params)
     private val bnbTuning: BnbTuning = params.bnbTuning
     private val lpEngineTuning: LpEngineTuning = params.lpEngineTuning
@@ -150,6 +157,7 @@ internal class QfNraQuery(
     private var result: QfNraResult? = null
     private var envelopePruning: PolynomialLpPruning? = null
     private var envelopeSpent = 0L
+    private var regionEnvelopeSpent = 0L
     private var firstAdvance = true
     private var acceptingWitness = false
     private var fallbackFractionalWitness: QfNraAssignment? = null
@@ -279,7 +287,7 @@ internal class QfNraQuery(
                         if ((searching == null && (!startedSearch || stage.formula !== searched.formula)) ||
                             (stage.finished && stage.formula !== searched.formula)
                         ) {
-                            searching = search(normalized, stage, rootReduction, searchFixed, algebraic)
+                            searching = search(normalized, stage, rootReduction, searchFixed, condition, algebraic)
                             searched = stage
                             declined = null
                             if (startedSearch) progress.searchRestarts++
@@ -299,7 +307,7 @@ internal class QfNraQuery(
                         declined = completed
                         searching = null
                         if (reduction.formula !== searched.formula) {
-                            searching = search(normalized, reduction, rootReduction, searchFixed, algebraic)
+                            searching = search(normalized, reduction, rootReduction, searchFixed, condition, algebraic)
                             searched = reduction
                             declined = null
                             progress.searchRestarts++
@@ -323,6 +331,11 @@ internal class QfNraQuery(
     }.iterator()
 
     private fun envelopeAllowance(): Long = (work.spentWork - envelopeSpent - envelopeSpent).coerceAtLeast(0L)
+
+    private fun regionEnvelopeAllowance(): Long {
+        val nonLpWork = (work.spentWork - regionEnvelopeSpent).coerceAtLeast(0L)
+        return (QFNRA_REGION_LP_INITIAL_WORK + nonLpWork - regionEnvelopeSpent).coerceAtLeast(0L)
+    }
 
     @Suppress("LongParameterList")
     private suspend fun SequenceScope<QfNraResult?>.advanceEnvelopes(
@@ -405,6 +418,7 @@ internal class QfNraQuery(
         formulaReduction: PolynomialFormulaReduction,
         rootReduction: PolynomialFormulaReduction?,
         fixed: Map<Int, BigFraction>,
+        condition: PolynomialCondition,
         algebraic: AlgebraicArithmetic,
     ): Iterator<QfNraResult?> = sequence<QfNraResult?> {
         if (formulaReduction.inconsistent) {
@@ -448,12 +462,21 @@ internal class QfNraQuery(
         }
         yield(null)
         initRegionStats()
+        val (eliminatedVariables, forwardSub) = forwardSubstitution(rootReduction, formulaReduction)
         val regionSearch = reducedFormula.booleanRegionSearch(
             arithmetic,
             progress,
             onConflict = {
                 partialConflictObserver?.let { observer -> arithmetic.execution.handoff { observer(it) } }
             },
+            sharedClauses = sharedClauses,
+            fixed = fixed,
+            condition = condition,
+            onSignConflictCore = sharedClauses?.let { store ->
+                { coreAtoms -> store.record(coreAtoms, emptyMap(), arithmetic) }
+            },
+            eliminatedVariables = eliminatedVariables,
+            substituteForward = forwardSub,
         )
         val outcome = awaitResult(
             exploreRegions(
@@ -472,6 +495,32 @@ internal class QfNraQuery(
         )
         yield(outcome)
     }.iterator()
+
+    private fun forwardSubstitution(
+        rootReduction: PolynomialFormulaReduction?,
+        formulaReduction: PolynomialFormulaReduction,
+    ): Pair<Set<Int>, ((Polynomial) -> Polynomial)?> {
+        val rootElim = rootReduction?.eliminatedVariables.orEmpty()
+        val nodeElim = formulaReduction.eliminatedVariables
+        return when {
+            rootElim.isEmpty() && nodeElim.isEmpty() -> Pair(emptySet(), null)
+            rootElim.isEmpty() -> Pair(nodeElim) { poly -> formulaReduction.substituteForward(poly, arithmetic) }
+            nodeElim.isEmpty() -> {
+                val root = checkNotNull(rootReduction)
+                Pair(rootElim) { poly -> root.substituteForward(poly, arithmetic) }
+            }
+            else -> {
+                val root = checkNotNull(rootReduction)
+                val merged = HashSet<Int>(rootElim.size + nodeElim.size).apply {
+                    addAll(rootElim)
+                    addAll(nodeElim)
+                }
+                Pair(merged) { poly ->
+                    formulaReduction.substituteForward(root.substituteForward(poly, arithmetic), arithmetic)
+                }
+            }
+        }
+    }
 
     private fun initRegionStats() {
         work.equationalRootLevels = work.equationalRootLevels ?: 0
@@ -753,7 +802,25 @@ internal class QfNraQuery(
             this === other || (other is ComponentSignature && literals.contentEquals(other.literals))
     }
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth")
+    private fun recordSharedCore(
+        reducedFormula: PolynomialFormula,
+        region: PolynomialBooleanRegion,
+        coreAtomIds: IntArray,
+        usedFixed: Map<Int, BigFraction> = emptyMap(),
+    ) {
+        val store = sharedClauses ?: return
+        if (coreAtomIds.isEmpty()) return
+        val coreAtoms = ArrayList<PolynomialAtom>(coreAtomIds.size)
+        for (i in coreAtomIds.indices) {
+            arithmetic.step()
+            val id = coreAtomIds[i]
+            val truth = region.atoms[id] ?: return
+            coreAtoms.add(reducedFormula.atoms[id].asserted(truth))
+        }
+        store.record(coreAtoms, usedFixed, arithmetic)
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     private suspend fun SequenceScope<QfNraResult?>.solveRegionComponent(
         reducedFormula: PolynomialFormula,
         region: PolynomialBooleanRegion,
@@ -772,7 +839,9 @@ internal class QfNraQuery(
                 val raw = regionalAtoms[idx]
                 when (val step = tightenPureIntegerAtom(raw, integerCoordinates, arithmetic)) {
                     PureIntegerAtomTightening.Infeasible -> {
-                        return RegionComponentOutcome.Refuted(intArrayOf(regionAtomIds[idx]))
+                        val core = intArrayOf(regionAtomIds[idx])
+                        recordSharedCore(reducedFormula, region, core)
+                        return RegionComponentOutcome.Refuted(core)
                     }
                     PureIntegerAtomTightening.Tautology -> tightenedChanged = true
                     PureIntegerAtomTightening.Unchanged -> {
@@ -794,7 +863,7 @@ internal class QfNraQuery(
         }
         val beforeLp = work.spentWork
         val lpCore = try {
-            work.envelope(envelopeAllowance()) {
+            work.envelope(regionEnvelopeAllowance()) {
                 checkExactPolynomialRegionInfeasibleCore(
                     atoms = activeRegionalAtoms,
                     variables = realCount,
@@ -807,7 +876,7 @@ internal class QfNraQuery(
                 )
             }
         } finally {
-            envelopeSpent += work.spentWork - beforeLp
+            regionEnvelopeSpent += work.spentWork - beforeLp
         }
         if (lpCore != null) {
             work.envelopeRefutations++
@@ -816,6 +885,7 @@ internal class QfNraQuery(
             } else {
                 IntArray(lpCore.size) { regionAtomIds[lpCore[it]] }
             }
+            recordSharedCore(reducedFormula, region, mapped)
             return RegionComponentOutcome.Refuted(mapped)
         }
         val regionFormula = if (tightenedChanged) {
@@ -843,16 +913,83 @@ internal class QfNraQuery(
         val reduction = awaitResult(reducing)
         if (reduction.inconsistent) {
             val core = reduction.conflictCore?.takeIf { it.isNotEmpty() } ?: regionAtomIds
+            recordSharedCore(reducedFormula, region, core)
             return RegionComponentOutcome.Refuted(core)
         }
         reducedRegionObserver?.let { observer -> arithmetic.execution.handoff { observer(reduction.atoms) } }
-        val activeFormula = if (reduction.changed) {
-            PolynomialFormula.rawConjunction(reduction.atoms, arithmetic)
+        var postAtoms = reduction.atoms
+        var postSources = reduction.atomSources
+        var postChanged = reduction.changed
+        if (reduction.changed && postAtoms.isNotEmpty()) {
+            if (integerCoordinates.isNotEmpty()) {
+                val tightened = ArrayList<PolynomialAtom>(postAtoms.size)
+                val tightenedSources = ArrayList<IntArray>(postAtoms.size)
+                var postTightened = false
+                for (idx in postAtoms.indices) {
+                    val raw = postAtoms[idx]
+                    val src = postSources[idx]
+                    when (val step = tightenPureIntegerAtom(raw, integerCoordinates, arithmetic)) {
+                        PureIntegerAtomTightening.Infeasible -> {
+                            val core = src.takeIf { it.isNotEmpty() } ?: regionAtomIds
+                            recordSharedCore(reducedFormula, region, core)
+                            return RegionComponentOutcome.Refuted(core)
+                        }
+                        PureIntegerAtomTightening.Tautology -> postTightened = true
+                        PureIntegerAtomTightening.Unchanged -> {
+                            tightened.add(raw)
+                            tightenedSources.add(src)
+                        }
+                        is PureIntegerAtomTightening.Tightened -> {
+                            postTightened = true
+                            tightened.add(step.atom)
+                            tightenedSources.add(src)
+                        }
+                    }
+                }
+                if (postTightened) {
+                    postAtoms = tightened
+                    postSources = tightenedSources
+                    postChanged = true
+                }
+            }
+            if (postAtoms.isNotEmpty()) {
+                val beforePostLp = work.spentWork
+                val postLpCore = try {
+                    work.envelope(regionEnvelopeAllowance()) {
+                        checkExactPolynomialRegionInfeasibleCore(
+                            atoms = postAtoms,
+                            variables = realCount,
+                            arithmetic = arithmetic,
+                            work = work,
+                            bnbTuning = bnbTuning,
+                            lpEngineTuning = lpEngineTuning,
+                            integerColumns = integerCoordinates,
+                            requireProducts = integerCoordinates.isEmpty(),
+                        )
+                    }
+                } finally {
+                    regionEnvelopeSpent += work.spentWork - beforePostLp
+                }
+                if (postLpCore != null) {
+                    work.envelopeRefutations++
+                    var mapped = EMPTY_ATOM_SOURCES
+                    for (idx in postLpCore) {
+                        arithmetic.step()
+                        mapped = mergeSortedAtomIds(mapped, postSources[idx])
+                    }
+                    val core = mapped.takeIf { it.isNotEmpty() } ?: regionAtomIds
+                    recordSharedCore(reducedFormula, region, core)
+                    return RegionComponentOutcome.Refuted(core)
+                }
+            }
+        }
+        val activeFormula = if (postChanged) {
+            PolynomialFormula.rawConjunction(postAtoms, arithmetic)
         } else regionFormula
         if (activeFormula.isConstantFalse) {
             return RegionComponentOutcome.Refuted(regionAtomIds)
         }
-        val activeRegion = if (reduction.changed) {
+        val activeRegion = if (postChanged) {
             conjunctionRegion(activeFormula, region)
         } else regionForSearch
         val searchResult = awaitResult(
@@ -870,7 +1007,7 @@ internal class QfNraQuery(
         )
         val candidate = searchResult.point
         if (candidate != null) {
-            val point = if (!reduction.changed) candidate else {
+            val point = if (!postChanged) candidate else {
                 val assignment = awaitResult(prepareSampleCheck(activeFormula,
                     candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment
                 if (assignment == null) {
@@ -883,11 +1020,11 @@ internal class QfNraQuery(
         val cadCore = searchResult.conflictCoreAtoms
         val finalCore = if (cadCore != null && cadCore.isNotEmpty()) {
             when {
-                reduction.changed -> {
+                postChanged -> {
                     var mapped = EMPTY_ATOM_SOURCES
                     for (idx in cadCore) {
                         arithmetic.step()
-                        mapped = mergeSortedAtomIds(mapped, reduction.atomSources[idx])
+                        mapped = mergeSortedAtomIds(mapped, postSources[idx])
                     }
                     mapped.takeIf { it.isNotEmpty() } ?: regionAtomIds
                 }
@@ -897,6 +1034,7 @@ internal class QfNraQuery(
         } else {
             regionAtomIds
         }
+        recordSharedCore(reducedFormula, region, finalCore, usedFixed = fixed)
         return RegionComponentOutcome.Refuted(finalCore)
     }
 

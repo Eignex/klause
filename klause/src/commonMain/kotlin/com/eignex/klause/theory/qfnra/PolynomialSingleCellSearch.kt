@@ -84,6 +84,7 @@ private class ActiveAtom(
     val polynomial: Polynomial,
     val relation: PolynomialRelation,
     val level: Int,
+    val secondLevel: Int,
     val isEquation: Boolean,
 ) {
     fun holds(sign: Int): Boolean = PolynomialAtom(polynomial, relation).holds(sign)
@@ -196,16 +197,46 @@ private class SingleCellCadSolver(
     private val learnedCells = Array(depth) { ArrayList<LearnedCell>() }
     private val levelActiveLearned = arrayOfNulls<ArrayList<LearnedCell>>(depth)
     private val levelSpecCache = Array(depth) { HashMap<Polynomial, SpecializedPoly>() }
+    private val rootUnivariateLevels: IntArray
+    private val forwardCheckLevels: Array<IntArray>
     private val trialZero = algebraic.rational(BigFraction.ZERO)
     private val trialOne = algebraic.rational(BigFraction.ONE)
     private val trialMinusOne = algebraic.rational(BigFraction.MINUS_ONE)
     private var lastYieldWork = work.spentWork
     private var integerGapExclusions = 0
 
+    init {
+        val rootLevels = IntArrayList()
+        val buckets = arrayOfNulls<IntArrayList>(depth)
+        for (future in 1 until depth) {
+            arithmetic.step()
+            val atoms = levelAtoms[future]
+            var hasRoot = false
+            for (i in atoms.indices) {
+                arithmetic.step()
+                val trigger = atoms[i].secondLevel
+                if (trigger < 0) {
+                    hasRoot = true
+                    continue
+                }
+                if (trigger >= future - 1) continue
+                val list = buckets[trigger] ?: IntArrayList().also { buckets[trigger] = it }
+                if (list.size == 0 || list[list.size - 1] != future) list.add(future)
+            }
+            if (hasRoot) rootLevels.add(future)
+        }
+        rootUnivariateLevels = rootLevels.toIntArray()
+        forwardCheckLevels = Array(depth) { i ->
+            arithmetic.step()
+            buckets[i]?.toIntArray() ?: EMPTY_INT_ARRAY
+        }
+    }
+
     private fun isIntegerVar(variable: Int): Boolean = integerVars != null && integerVars[variable]
     private val allowIntegerGap: Boolean get() = integerGapExclusions < QFNRA_INTEGER_GAP_CONFLICTS_PER_REGION
 
     suspend fun SequenceScope<PolynomialSingleCellSearch?>.runSearch(): PolynomialSingleCellSearch {
+        if (!checkRootUnivariates()) return PolynomialSingleCellSearch(null, lastRootCore)
         var level = 0
         while (level < depth) {
             if (work.spentWork - lastYieldWork >= QFNRA_CELL_SEARCH_YIELD_WORK) {
@@ -213,10 +244,118 @@ private class SingleCellCadSolver(
                 lastYieldWork = work.spentWork
             }
             arithmetic.step()
-            level = advance(level)
+            val next = advance(level)
+            if (next < 0) return PolynomialSingleCellSearch(null, lastRootCore)
+            level = if (next == level + 1) forwardCheckFrom(level) else next
             if (level < 0) return PolynomialSingleCellSearch(null, lastRootCore)
         }
         return PolynomialSingleCellSearch(buildWitness())
+    }
+
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.checkRootUnivariates(): Boolean {
+        for (i in rootUnivariateLevels.indices) {
+            arithmetic.step()
+            val lvl = rootUnivariateLevels[i]
+            val ready = readyAtomsAt(lvl, assignedUpTo = -1)
+            if (ready.isEmpty()) continue
+            if (checkReadyLevel(lvl, ready, conflictLevel = 0) < 0) return false
+        }
+        return true
+    }
+
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.forwardCheckFrom(assignedLevel: Int): Int {
+        val triggered = forwardCheckLevels[assignedLevel]
+        val nextLevel = assignedLevel + 1
+        for (i in triggered.indices) {
+            arithmetic.step()
+            val futureLevel = triggered[i]
+            val ready = readyAtomsAt(futureLevel, assignedUpTo = assignedLevel)
+            if (ready.isEmpty()) continue
+            val checked = checkReadyLevel(futureLevel, ready, conflictLevel = nextLevel)
+            if (checked != nextLevel) return checked
+        }
+        return nextLevel
+    }
+
+    private fun readyAtomsAt(level: Int, assignedUpTo: Int): List<ActiveAtom> {
+        val all = levelAtoms[level]
+        val ready = ArrayList<ActiveAtom>(all.size)
+        for (i in all.indices) {
+            arithmetic.step()
+            val atom = all[i]
+            if (atom.secondLevel <= assignedUpTo) ready.add(atom)
+        }
+        return ready
+    }
+
+    // Checks a subset of [levelAtoms] at [level] whose other variables are all assigned in [0 until conflictLevel].
+    // Returns [conflictLevel] when feasible, or the backjump target (negative on root refutation) on conflict.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.checkReadyLevel(
+        level: Int,
+        ready: List<ActiveAtom>,
+        conflictLevel: Int,
+    ): Int {
+        val variable = activeOrder[level]
+        val fixedValue = fixed[variable]
+        if (fixedValue != null) {
+            if (isIntegerVar(variable) && !fixedValue.isInteger) {
+                val coreSet = IntArrayList()
+                for (id in fixedAtomIdsByLevel[level]) coreSet.add(id)
+                lastRootCore = deduplicateSorted(coreSet)
+                return -1
+            }
+            val fixedReal = algebraic.rational(fixedValue)
+            val rejector = findRejectorAtPoint(level, fixedReal, ready, emptyList())
+            if (rejector != null) {
+                return explainFixedConflict(level, variable, fixedValue, rejector, conflictLevel)
+            }
+            return conflictLevel
+        }
+        val constantFail = findConstantFailure(level, ready)
+        if (constantFail != null) {
+            return explainSingleAtomConflict(level, constantFail, conflictLevel)
+        }
+        val eq = selectSimplestEquation(level, ready)
+        if (eq != null) {
+            val eqSpec = specializePoly(level, eq.polynomial)
+            val eqRoots = ensureRoots(level, eqSpec)
+            if (eqRoots.isEmpty()) {
+                return explainSingleAtomConflict(level, eq, conflictLevel)
+            }
+            val enforceInteger = isIntegerVar(variable) && allowIntegerGap
+            val rejectors = arrayOfNulls<RootRejector>(eqRoots.size)
+            for (rootIdx in eqRoots.indices) {
+                arithmetic.step()
+                val candidate = eqRoots[rootIdx]
+                val rej = findRejectorAtPoint(level, candidate, ready, emptyList(), skipAtom = eq)
+                    ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
+                        RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
+                    } else {
+                        null
+                    }
+                if (rej == null) return conflictLevel
+                rejectors[rootIdx] = rej
+            }
+            return explainEquationalConflict(level, eq, eqSpec, rejectors, conflictLevel)
+        }
+        if (tryQuickRationalSamples(level, ready, emptyList()) != null) return conflictLevel
+        val enforceInteger = isIntegerVar(variable) && allowIntegerGap
+        val collected = collectInfeasibleIntervals(level, ready, emptyList())
+        if (collected.fullLineAtom != null) {
+            return explainSingleAtomConflict(level, collected.fullLineAtom, conflictLevel)
+        }
+        val intervals = collected.intervals
+        val fullLine = selectSimplestFullLine(intervals)
+        if (fullLine != null) {
+            return explainFullLineInterval(level, fullLine, conflictLevel)
+        }
+        if (findFeasibleSampleFromIntervals(intervals, requireInteger = enforceInteger) != null) {
+            return conflictLevel
+        }
+        val coverSource = if (enforceInteger) augmentWithIntegerGapIntervals(variable, intervals) else intervals
+        val cover = computeMinimalCover(coverSource)
+        return explainCoverConflict(level, cover, conflictLevel)
     }
 
     // Assigns the coordinate of [level], or learns from its conflict. Answers the level to continue at, which is
@@ -262,11 +401,12 @@ private class SingleCellCadSolver(
             for (rootIdx in orderedRoots) {
                 arithmetic.step()
                 val candidate = eqRoots[rootIdx]
-                val rej = if (enforceInteger && algebraic.exactInteger(candidate) == null) {
-                    RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
-                } else {
-                    findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
-                }
+                val rej = findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
+                    ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
+                        RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
+                    } else {
+                        null
+                    }
                 if (rej == null) {
                     chosen = candidate
                     break
@@ -316,9 +456,9 @@ private class SingleCellCadSolver(
             assignment[j] = null
             coordinates.clear(activeOrder[j])
         }
-        for (j in targetLevel + 1..minOf(fromLevel, depth - 1)) {
+        for (j in targetLevel + 1 until depth) {
             arithmetic.step()
-            levelSpecCache[j].clear()
+            if (levelSpecCache[j].isNotEmpty()) levelSpecCache[j].clear()
             levelActiveLearned[j] = null
         }
     }
@@ -994,23 +1134,24 @@ private class SingleCellCadSolver(
         variable: Int,
         fixedValue: BigFraction,
         rejector: RootRejector,
+        conflictLevel: Int = level,
     ): Int {
         val coreSet = IntArrayList()
         for (id in fixedAtomIdsByLevel[level]) coreSet.add(id)
-        if (level == 0) {
+        if (conflictLevel == 0) {
             coreSet.addCore(rejector)
             lastRootCore = deduplicateSorted(coreSet)
             return -1
         }
-        val projPolys = Array(level) { LinkedHashSet<Polynomial>() }
-        val guardCells = Array(level) { LinkedHashSet<LevelCell>() }
+        val projPolys = Array(conflictLevel) { LinkedHashSet<Polynomial>() }
+        val guardCells = Array(conflictLevel) { LinkedHashSet<LevelCell>() }
         val eqPoly = arithmetic.subtract(Polynomial.variable(variable), Polynomial.constant(fixedValue))
         when (rejector) {
             is RootRejector.Atom -> {
                 coreSet.add(rejector.atom.atomId)
                 val spec = specializePoly(level, rejector.atom.polynomial)
                 if (spec.effectiveDegree <= 0) {
-                    addCoefficients(spec, projPolys, level)
+                    addCoefficients(spec, projPolys, conflictLevel)
                 } else {
                     addSectionPairProjection(level, eqPoly, spec, projPolys)
                 }
@@ -1021,7 +1162,7 @@ private class SingleCellCadSolver(
             }
             is RootRejector.IntegerGap -> Unit
         }
-        return generalizeAndBackjump(level, projPolys, guardCells, deduplicateSorted(coreSet))
+        return generalizeAndBackjump(conflictLevel, projPolys, guardCells, deduplicateSorted(coreSet))
     }
 
     private fun IntArrayList.addCore(rejector: RootRejector) {
@@ -1035,38 +1176,40 @@ private class SingleCellCadSolver(
     private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainSingleAtomConflict(
         level: Int,
         atom: ActiveAtom,
+        conflictLevel: Int = level,
     ): Int {
-        if (level == 0) {
+        if (conflictLevel == 0) {
             lastRootCore = intArrayOf(atom.atomId)
             return -1
         }
-        val projPolys = Array(level) { LinkedHashSet<Polynomial>() }
-        val guardCells = Array(level) { LinkedHashSet<LevelCell>() }
+        val projPolys = Array(conflictLevel) { LinkedHashSet<Polynomial>() }
+        val guardCells = Array(conflictLevel) { LinkedHashSet<LevelCell>() }
         val spec = specializePoly(level, atom.polynomial)
         if (spec.effectiveDegree <= 0) {
-            addCoefficients(spec, projPolys, level)
+            addCoefficients(spec, projPolys, conflictLevel)
         } else {
             addIndividualDelineability(level, spec, projPolys)
         }
-        return generalizeAndBackjump(level, projPolys, guardCells, intArrayOf(atom.atomId))
+        return generalizeAndBackjump(conflictLevel, projPolys, guardCells, intArrayOf(atom.atomId))
     }
 
     private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainFullLineInterval(
         level: Int,
         interval: InfeasibleInterval,
+        conflictLevel: Int = level,
     ): Int {
         val atom = interval.sourceAtom
-        if (atom != null) return explainSingleAtomConflict(level, atom)
+        if (atom != null) return explainSingleAtomConflict(level, atom, conflictLevel)
         val cell = checkNotNull(interval.sourceCell)
-        if (level == 0) {
+        if (conflictLevel == 0) {
             lastRootCore = cell.coreAtoms
             return -1
         }
-        val projPolys = Array(level) { LinkedHashSet<Polynomial>() }
-        val guardCells = Array(level) { LinkedHashSet<LevelCell>() }
+        val projPolys = Array(conflictLevel) { LinkedHashSet<Polynomial>() }
+        val guardCells = Array(conflictLevel) { LinkedHashSet<LevelCell>() }
         val coreSet = IntArrayList()
         addLearnedCellToCoreAndGuards(cell, guardCells, coreSet)
-        return generalizeAndBackjump(level, projPolys, guardCells, deduplicateSorted(coreSet))
+        return generalizeAndBackjump(conflictLevel, projPolys, guardCells, deduplicateSorted(coreSet))
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
@@ -1075,10 +1218,11 @@ private class SingleCellCadSolver(
         eq: ActiveAtom,
         eqSpec: SpecializedPoly,
         rejectors: Array<RootRejector?>,
+        conflictLevel: Int = level,
     ): Int {
         val coreSet = IntArrayList()
         coreSet.add(eq.atomId)
-        if (level == 0) {
+        if (conflictLevel == 0) {
             for (i in rejectors.indices) {
                 arithmetic.step()
                 coreSet.addCore(checkNotNull(rejectors[i]))
@@ -1086,8 +1230,8 @@ private class SingleCellCadSolver(
             lastRootCore = deduplicateSorted(coreSet)
             return -1
         }
-        val projPolys = Array(level) { LinkedHashSet<Polynomial>() }
-        val guardCells = Array(level) { LinkedHashSet<LevelCell>() }
+        val projPolys = Array(conflictLevel) { LinkedHashSet<Polynomial>() }
+        val guardCells = Array(conflictLevel) { LinkedHashSet<LevelCell>() }
         addIndividualDelineability(level, eqSpec, projPolys)
         val seenAtoms = HashSet<ActiveAtom>()
         val seenCells = HashSet<LearnedCell>()
@@ -1101,11 +1245,11 @@ private class SingleCellCadSolver(
                     coreSet.add(rej.atom.atomId)
                     val spec = specializePoly(level, rej.atom.polynomial)
                     if (spec.effectiveDegree <= 0) {
-                        addCoefficients(spec, projPolys, level)
+                        addCoefficients(spec, projPolys, conflictLevel)
                     } else if (spec.effectiveReductum != eqSpec.effectiveReductum) {
                         addSectionPairProjection(level, eqSpec.effectiveReductum, spec, projPolys)
                     } else {
-                        addVanishingCoefficients(spec, projPolys, level)
+                        addVanishingCoefficients(spec, projPolys, conflictLevel)
                     }
                 }
                 is RootRejector.Cell -> {
@@ -1118,17 +1262,17 @@ private class SingleCellCadSolver(
                     val atFloor = arithmetic.substitute(
                         eqSpec.effectiveReductum, variable, Polynomial.constant(BigFraction.ofInteger(rej.floor)),
                     )
-                    addProjectionPoly(atFloor, projPolys, level)
+                    addProjectionPoly(atFloor, projPolys, conflictLevel)
                     val atCeil = arithmetic.substitute(
                         eqSpec.effectiveReductum, variable,
                         Polynomial.constant(BigFraction.ofInteger(rej.floor + BIG_ONE)),
                     )
-                    addProjectionPoly(atCeil, projPolys, level)
+                    addProjectionPoly(atCeil, projPolys, conflictLevel)
                 }
             }
         }
         if (seenGaps.isNotEmpty()) integerGapExclusions++
-        return generalizeAndBackjump(level, projPolys, guardCells, deduplicateSorted(coreSet))
+        return generalizeAndBackjump(conflictLevel, projPolys, guardCells, deduplicateSorted(coreSet))
     }
 
     private suspend fun SequenceScope<PolynomialSingleCellSearch?>.projectEqAgainstLearnedTop(
@@ -1150,11 +1294,12 @@ private class SingleCellCadSolver(
     private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainCoverConflict(
         level: Int,
         cover: List<InfeasibleInterval>,
+        conflictLevel: Int = level,
     ): Int {
         val hasIntegerGap = cover.any { it.sourceAtom == null && it.sourceCell == null }
         if (hasIntegerGap) integerGapExclusions++
         val coreSet = IntArrayList()
-        if (level == 0) {
+        if (conflictLevel == 0) {
             for (i in cover.indices) {
                 arithmetic.step()
                 val iv = cover[i]
@@ -1166,8 +1311,8 @@ private class SingleCellCadSolver(
             lastRootCore = deduplicateSorted(coreSet)
             return -1
         }
-        val projPolys = Array(level) { LinkedHashSet<Polynomial>() }
-        val guardCells = Array(level) { LinkedHashSet<LevelCell>() }
+        val projPolys = Array(conflictLevel) { LinkedHashSet<Polynomial>() }
+        val guardCells = Array(conflictLevel) { LinkedHashSet<LevelCell>() }
         val delineated = HashSet<Polynomial>()
         for (i in cover.indices) {
             arithmetic.step()
@@ -1178,11 +1323,11 @@ private class SingleCellCadSolver(
                 coreSet.add(atom.atomId)
                 val spec = specializePoly(level, atom.polynomial)
                 if (spec.effectiveDegree <= 0) {
-                    addCoefficients(spec, projPolys, level)
+                    addCoefficients(spec, projPolys, conflictLevel)
                 } else if (delineated.add(spec.effectiveReductum)) {
                     addIndividualDelineability(level, spec, projPolys)
                 } else {
-                    addVanishingCoefficients(spec, projPolys, level)
+                    addVanishingCoefficients(spec, projPolys, conflictLevel)
                 }
             } else if (cell != null) {
                 addLearnedCellToCoreAndGuards(cell, guardCells, coreSet)
@@ -1197,7 +1342,7 @@ private class SingleCellCadSolver(
                 addPairSubresultantsUpToNonzero(level, leftPoly, rightPoly, projPolys)
             }
         }
-        return generalizeAndBackjump(level, projPolys, guardCells, deduplicateSorted(coreSet))
+        return generalizeAndBackjump(conflictLevel, projPolys, guardCells, deduplicateSorted(coreSet))
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -1558,8 +1703,9 @@ private class SingleCellCadSolver(
         spec: SpecializedPoly,
         projPolys: Array<LinkedHashSet<Polynomial>>,
     ) {
-        if (level == 0) return
-        addCoefficients(spec, projPolys, level)
+        val maxLevel = minOf(level, projPolys.size)
+        if (maxLevel == 0) return
+        addCoefficients(spec, projPolys, maxLevel)
         if (spec.effectiveDegree <= 1) return
         val variable = activeOrder[level]
         val poly = spec.effectiveReductum
@@ -1574,16 +1720,17 @@ private class SingleCellCadSolver(
         other: SpecializedPoly,
         projPolys: Array<LinkedHashSet<Polynomial>>,
     ) {
-        if (level == 0) return
-        addVanishingCoefficients(other, projPolys, level)
+        val maxLevel = minOf(level, projPolys.size)
+        if (maxLevel == 0) return
+        addVanishingCoefficients(other, projPolys, maxLevel)
         val variable = activeOrder[level]
         val otherPoly = other.effectiveReductum
         if (sectionPoly.variables.size <= 1 && otherPoly.variables.size <= 1) return
         val res = computePairResultant(sectionPoly, otherPoly, variable)
         if (algebraic.signAt(res, coordinates) != 0) {
-            addProjectionPoly(res, projPolys, level)
+            addProjectionPoly(res, projPolys, maxLevel)
         } else {
-            other.effectiveLeadingCoeff?.let { addProjectionPoly(it, projPolys, level) }
+            other.effectiveLeadingCoeff?.let { addProjectionPoly(it, projPolys, maxLevel) }
             if (other.effectiveDegree > 1) {
                 addSelfSubresultantsUpToNonzero(level, otherPoly, variable, projPolys)
             }
@@ -1598,25 +1745,26 @@ private class SingleCellCadSolver(
         variable: Int,
         projPolys: Array<LinkedHashSet<Polynomial>>,
     ) {
-        if (level == 0 || poly.variables.size <= 1) return
+        val maxLevel = minOf(level, projPolys.size)
+        if (maxLevel == 0 || poly.variables.size <= 1) return
         val deg = poly.degree(variable)
         if (deg <= 1) return
         val maxPscs = deg - 1
         val cached = subresultantCache?.getDiscriminant(poly, variable)
         if (cached != null) {
-            if (addSubresultantPrefix(cached, projPolys, level) || cached.size >= maxPscs) return
-            extendSelfSubresultants(level, poly, variable, cached, maxPscs, projPolys)
+            if (addSubresultantPrefix(cached, projPolys, maxLevel) || cached.size >= maxPscs) return
+            extendSelfSubresultants(maxLevel, poly, variable, cached, maxPscs, projPolys)
             return
         }
         val disc = computeSelfDiscriminant(poly, variable)
-        addProjectionPoly(disc, projPolys, level)
+        addProjectionPoly(disc, projPolys, maxLevel)
         if (algebraic.signAt(disc, coordinates) != 0 || maxPscs == 1) return
-        extendSelfSubresultants(level, poly, variable, listOf(disc), maxPscs, projPolys)
+        extendSelfSubresultants(maxLevel, poly, variable, listOf(disc), maxPscs, projPolys)
     }
 
     @Suppress("LongParameterList")
     private suspend fun SequenceScope<PolynomialSingleCellSearch?>.extendSelfSubresultants(
-        level: Int,
+        maxLevel: Int,
         poly: Polynomial,
         variable: Int,
         prefix: List<Polynomial>,
@@ -1631,7 +1779,7 @@ private class SingleCellCadSolver(
             val raw = awaitResult(arithmetic.preparePrincipalSubresultant(poly, deriv, variable, idx))
             val psc = divideByLeadingCoeff(raw, ldcf)
             extended.add(psc)
-            addProjectionPoly(psc, projPolys, level)
+            addProjectionPoly(psc, projPolys, maxLevel)
             if (algebraic.signAt(psc, coordinates) != 0) break
         }
         subresultantCache?.putDiscriminant(poly, variable, extended)
@@ -1644,26 +1792,27 @@ private class SingleCellCadSolver(
         second: Polynomial,
         projPolys: Array<LinkedHashSet<Polynomial>>,
     ) {
-        if (level == 0) return
+        val maxLevel = minOf(level, projPolys.size)
+        if (maxLevel == 0) return
         if (first.variables.size <= 1 && second.variables.size <= 1) return
         val variable = activeOrder[level]
         val minDeg = minOf(first.degree(variable), second.degree(variable))
         if (minDeg <= 0) return
         val cached = subresultantCache?.getPair(first, second, variable)
         if (cached != null) {
-            if (addSubresultantPrefix(cached, projPolys, level) || cached.size >= minDeg) return
-            extendPairSubresultants(level, first, second, variable, cached, minDeg, projPolys)
+            if (addSubresultantPrefix(cached, projPolys, maxLevel) || cached.size >= minDeg) return
+            extendPairSubresultants(maxLevel, first, second, variable, cached, minDeg, projPolys)
             return
         }
         val res = computePairResultant(first, second, variable)
-        addProjectionPoly(res, projPolys, level)
+        addProjectionPoly(res, projPolys, maxLevel)
         if (algebraic.signAt(res, coordinates) != 0 || minDeg == 1) return
-        extendPairSubresultants(level, first, second, variable, listOf(res), minDeg, projPolys)
+        extendPairSubresultants(maxLevel, first, second, variable, listOf(res), minDeg, projPolys)
     }
 
     @Suppress("LongParameterList")
     private suspend fun SequenceScope<PolynomialSingleCellSearch?>.extendPairSubresultants(
-        level: Int,
+        maxLevel: Int,
         first: Polynomial,
         second: Polynomial,
         variable: Int,
@@ -1676,7 +1825,7 @@ private class SingleCellCadSolver(
             arithmetic.step()
             val psc = awaitResult(arithmetic.preparePrincipalSubresultant(first, second, variable, idx))
             extended.add(psc)
-            addProjectionPoly(psc, projPolys, level)
+            addProjectionPoly(psc, projPolys, maxLevel)
             if (algebraic.signAt(psc, coordinates) != 0) break
         }
         subresultantCache?.putPair(first, second, variable, extended)
@@ -2040,13 +2189,21 @@ private class SingleCellCadSolver(
             for ((atomId, atom) in rawAtoms) {
                 arithmetic.step()
                 var maxLvl = -1
+                var secondLvl = -1
                 for (v in atom.polynomial.variables) {
                     arithmetic.step()
                     val lvl = varToLevel[v]
-                    if (lvl > maxLvl) maxLvl = lvl
+                    if (lvl > maxLvl) {
+                        secondLvl = maxLvl
+                        maxLvl = lvl
+                    } else if (lvl > secondLvl) {
+                        secondLvl = lvl
+                    }
                 }
                 val isEq = atom.relation == PolynomialRelation.EQ
-                levelAtomLists[maxLvl].add(ActiveAtom(atomId, atom.polynomial, atom.relation, maxLvl, isEq))
+                levelAtomLists[maxLvl].add(
+                    ActiveAtom(atomId, atom.polynomial, atom.relation, maxLvl, secondLvl, isEq),
+                )
                 if (atom.polynomial.variables.size == 1 && atom.polynomial.variables[0] in fixed) {
                     fixedAtomBuilders[maxLvl].add(atomId)
                 }
