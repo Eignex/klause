@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.solver.search.packWatchPosting
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -10,6 +11,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NativeWatchListsTest {
+    private fun packNativeWatch(handle: Int, blocker: Int, binary: Boolean = false): Long =
+        packWatchPosting(blocker, handle, binary)
+
     @Test
     fun `initial postings should follow source order through units and descending pairs`() {
         val watches = NativeWatchLists(arrayOf(

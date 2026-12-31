@@ -1,23 +1,17 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
-import com.eignex.util.arrays.emptyIntArray
+import com.eignex.klause.solver.search.ClauseLiteralSlice
+import com.eignex.klause.solver.search.RecursiveMinimizationScratch
+import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_DROP
+import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_IN_CLAUSE
+import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_LIT_POS
+import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_ON_PATH
+import com.eignex.klause.solver.search.RecursiveMinimizationScratch.Companion.MARK_REDUNDANT
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
-internal class ReasonSlice(
-    var data: IntArray = emptyIntArray(),
-    var start: Int = 0,
-    var end: Int = 0,
-) {
-    // Always true, so a provider of slices can end with it.
-    fun cover(literals: IntArray, from: Int = 0, to: Int = literals.size): Boolean {
-        data = literals
-        start = from
-        end = to
-        return true
-    }
-}
+internal typealias ReasonSlice = ClauseLiteralSlice
 
 // Levels and antecedents are invariant during one analysis because the search path is frozen.
 internal interface ReasonGraph {
@@ -45,17 +39,8 @@ internal interface ReasonGraph {
 // Self-subsuming then binary-resolution minimization of every 1UIP clause. Dropping a redundant literal yields a
 // strictly stronger implied clause, so the result stays an asserting nogood.
 internal class ClauseMinimizer(private val state: PropagationState, private val graph: ReasonGraph) {
-    // Per-variable bit-flags cleared only for variables recorded in `touched`, avoiding O(universe) fills and
-    // hash-map clears on every conflict. Always all-zero on entry and exit.
-    private var marks = ByteArray(0)
-    private val touched = IntArrayList()
-    private val sliceScratch = ReasonSlice()
-
-    // Explicit DFS stacks for `isRedundant`, so deep implication graphs cannot overflow the call stack.
-    private val redVarStack = IntArrayList()
-    private val redIdxStack = IntArrayList()
-    private val redEndStack = IntArrayList()
-    private val redAntStack = ArrayList<IntArray>()
+    // Shared iterative DFS scratchpad (per-variable byte marks, touched list, explicit stacks, and reason slice).
+    private val scratch = RecursiveMinimizationScratch()
 
     // Per-root redundancy generation stamps and per-intVar clause index for mixed integer/Boolean models.
     // Pure-Boolean models never allocate these.
@@ -69,11 +54,6 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
 
     fun reduce(learned: IntArrayList, currentLevel: Int): IntArrayList =
         binaryMinimize(minimize(learned, currentLevel), currentLevel)
-
-    private fun ensureMarks(size: Int): ByteArray {
-        if (marks.size < size) marks = ByteArray(maxOf(size, marks.size * 2))
-        return marks
-    }
 
     private fun ensureRedGen(size: Int) {
         if (redGen.size < size) redGen = IntArray(maxOf(size, redGen.size * 2))
@@ -125,12 +105,12 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     private fun minimize(learned: IntArrayList, currentLevel: Int): IntArrayList {
         if (learned.size <= 1) return learned
         val universeSize = graph.universeSize()
-        val m = ensureMarks(universeSize)
+        val m = scratch.ensureMarks(universeSize)
         val denseLevels = graph.denseLevels
         val hasIntVars = state.problem.numIntVars > 0
         var abstractLevels = 0L
         val bindingTop = state.bindingTop
-        touched.clear()
+        scratch.touched.clear()
         if (hasIntVars) {
             ensureRedGen(universeSize)
             indexIntClauseLiterals(learned)
@@ -139,7 +119,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             val lit = learned[i]
             val v = Lit.variable(lit)
             if (v < universeSize) {
-                if (m[v] == 0.toByte()) touched.add(v)
+                if (m[v] == 0.toByte()) scratch.touched.add(v)
                 val posBit = if (Lit.isPositive(lit)) MARK_LIT_POS else 0
                 m[v] = (MARK_IN_CLAUSE or posBit).toByte()
                 val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
@@ -149,14 +129,15 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         var dropped = 0
         try {
             for (i in 0 until learned.size) {
-                val v = Lit.variable(learned[i])
+                val lit = learned[i]
+                val v = Lit.variable(lit)
                 if (v >= universeSize) continue
                 val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
                 if (lvl == currentLevel) continue
                 val redundant = if (hasIntVars) {
-                    isRedundantInt(v, m, universeSize, abstractLevels, learned, nextRedEpoch())
+                    isRedundantInt(v, lit, m, universeSize, abstractLevels, learned, nextRedEpoch())
                 } else {
-                    isRedundantBool(v, m, universeSize, abstractLevels)
+                    isRedundantBool(v, lit, m, universeSize, abstractLevels)
                 }
                 if (redundant) {
                     // Clearing MARK_IN_CLAUSE ensures subsequent roots cannot rely on a literal already dropped.
@@ -174,8 +155,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             }
             return out
         } finally {
-            for (i in 0 until touched.size) m[touched[i]] = 0
-            touched.clear()
+            scratch.clearMarks()
             if (!intClauseGroupHead.isEmpty()) intClauseGroupHead.clear()
         }
     }
@@ -204,7 +184,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         val numBoolVars = state.numBoolVars
         val atoms = state.atoms
         val atomCount = atoms.intVar.size
-        val m = ensureMarks(universeSize)
+        val m = scratch.ensureMarks(universeSize)
         if (state.problem.numIntVars > 0) indexIntClauseLiterals(clause)
         for (i in 0 until clause.size) {
             val lit = clause[i]
@@ -310,9 +290,10 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     // Redundant iff every antecedent chain ends in a kept clause literal, a subsuming same-variable clause
     // literal, or a level-0 fact. Using a fresh [epoch] per root and clearing MARK_IN_CLAUSE on each drop keeps
     // resolution strictly cycle-free even across same-variable integer channeling edges.
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongParameterList", "ReturnCount")
+    @Suppress("LongParameterList")
     private fun isRedundantInt(
         root: Int,
+        rootLit: Int,
         m: ByteArray,
         universeSize: Int,
         abstractLevels: Long,
@@ -320,226 +301,73 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         epoch: Int,
     ): Boolean {
         val numBoolVars = state.numBoolVars
-        val bindingTop = state.bindingTop
-        val rootMask = m[root].toInt()
-        if ((rootMask and MARK_POISON) != 0) return false
-        if (!graph.reasonSliceOf(root, sliceScratch)) {
-            m[root] = (rootMask or MARK_POISON).toByte()
-            return false
-        }
-        redVarStack.clear()
-        redIdxStack.clear()
-        redEndStack.clear()
-        redAntStack.clear()
-        pushSliceFrame(root, sliceScratch)
-        m[root] = (rootMask or MARK_ON_PATH).toByte()
-        while (!redVarStack.isEmpty()) {
-            state.finiteWork.check()
-            val top = redVarStack.size - 1
-            val v = redVarStack[top]
-            val ant = redAntStack[top]
-            var i = redIdxStack[top]
-            val end = redEndStack[top]
-            var failed = false
-            var pushed = false
-            while (i < end) {
-                val antLit = ant[i++]
-                val u = Lit.variable(antLit)
-                if (u == v) continue
-                val uLvl = graph.levelOf(u)
-                if (uLvl <= bindingTop) continue
-                // Atoms created during traversal can be subsumed, but have no slot for a recursive visit.
-                val um: Int
-                if (u < universeSize) {
-                    um = m[u].toInt()
-                    if ((um and MARK_ON_PATH) != 0) {
-                        failed = true
-                        break
-                    }
-                    if ((um and MARK_IN_CLAUSE) != 0 &&
-                        ((um and MARK_LIT_POS) != 0) == Lit.isPositive(antLit)
-                    ) {
-                        continue
-                    }
-                    if (redGen[u] == epoch) continue
-                } else {
-                    um = MARK_POISON
-                }
-                if (u >= numBoolVars && isSubsumedByKept(antLit, m, universeSize, learned)) continue
-                if ((um and MARK_POISON) != 0) {
-                    failed = true
-                    break
-                }
-                if (um == 0) touched.add(u)
-                if ((abstractLevels and (1L shl (uLvl and 63))) == 0L || !graph.reasonSliceOf(u, sliceScratch)) {
-                    m[u] = (um or MARK_POISON).toByte()
-                    failed = true
-                    break
-                }
-                m[u] = (um or MARK_ON_PATH).toByte()
-                redIdxStack[top] = i
-                pushSliceFrame(u, sliceScratch)
-                pushed = true
-                break
-            }
-            if (pushed) continue
-            if (failed) {
-                rejectPath(m)
-                return false
-            }
-            m[v] = (m[v].toInt() and MARK_ON_PATH.inv()).toByte()
-            redGen[v] = epoch
-            redVarStack.truncateTo(top)
-            redAntStack.removeAt(top)
-            redIdxStack.truncateTo(top)
-            redEndStack.truncateTo(top)
-        }
-        return true
+        return scratch.isRedundant(
+            rootVar = root,
+            rootLit = rootLit,
+            rootPos = 0,
+            bindingTop = state.bindingTop,
+            abstractLevels = abstractLevels,
+            denseLimit = universeSize,
+            allowSparse = false,
+            trackPositions = false,
+            maxAllowedLevel = Int.MAX_VALUE,
+            onFrame = { state.finiteWork.check() },
+            onLiteral = { true },
+            levelOf = graph::levelOf,
+            binaryAntecedentOf = { -1 },
+            positionOf = { 0 },
+            isClauseAnchor = { _, antLit, mask ->
+                (mask and MARK_IN_CLAUSE) != 0 && ((mask and MARK_LIT_POS) != 0) == Lit.isPositive(antLit)
+            },
+            isAlreadyRedundant = { u, _ -> redGen[u] == epoch },
+            isExtraSubsumed = { u, antLit -> u >= numBoolVars && isSubsumedByKept(antLit, m, universeSize, learned) },
+            markRedundant = { v, vm ->
+                m[v] = (vm and MARK_ON_PATH.inv()).toByte()
+                redGen[v] = epoch
+            },
+            fillReason = { u, _, _, out -> graph.reasonSliceOf(u, out) },
+            isStopped = { false },
+        )
     }
 
     // Pure-Boolean fast path: redundant iff every antecedent chain ends in a clause literal or a level-0 fact;
     // a decision leaf or a level absent from the learned clause's abstract level mask makes it non-redundant.
-    private fun isRedundantBool(root: Int, m: ByteArray, universeSize: Int, abstractLevels: Long): Boolean {
+    private fun isRedundantBool(
+        root: Int,
+        rootLit: Int,
+        m: ByteArray,
+        universeSize: Int,
+        abstractLevels: Long,
+    ): Boolean {
         val denseLevels = graph.denseLevels
         val binAnts = graph.denseBinaryAntecedents
-        val bindingTop = state.bindingTop
-        val rootMask = m[root].toInt()
-        if ((rootMask and MARK_REDUNDANT) != 0) return true
-        if ((rootMask and MARK_POISON) != 0) return false
-        val rootBin = binAnts?.get(root) ?: -1
-        // Iterative post-order DFS: recursion overflows the call stack on deep graphs.
-        redVarStack.clear()
-        redIdxStack.clear()
-        redEndStack.clear()
-        redAntStack.clear()
-        if (rootBin >= 0) {
-            pushBinaryFrame(root, rootBin)
-        } else {
-            if (!graph.reasonSliceOf(root, sliceScratch)) {
-                m[root] = (rootMask or MARK_POISON).toByte()
-                return false
-            }
-            pushSliceFrame(root, sliceScratch)
-        }
-        m[root] = (rootMask or MARK_ON_PATH).toByte()
-        while (!redVarStack.isEmpty()) {
-            state.finiteWork.check()
-            val top = redVarStack.size - 1
-            val v = redVarStack[top]
-            val ant = redAntStack[top]
-            var i = redIdxStack[top]
-            var end = redEndStack[top]
-            var failed = false
-            var pushed = false
-            while (true) {
-                val u: Int
-                if (end >= 0) {
-                    if (i >= end) break
-                    u = Lit.variable(ant[i])
-                    i++
-                    if (u == v) continue
-                } else if (end == BINARY_OPEN) {
-                    end = BINARY_DONE
-                    redEndStack[top] = BINARY_DONE
-                    u = Lit.variable(i)
-                    if (u == v) break
-                } else {
-                    break
-                }
-                val uLvl = if (denseLevels != null) denseLevels[u] else graph.levelOf(u)
-                if (uLvl <= bindingTop) continue
-                if (u >= universeSize) {
-                    failed = true
-                    break
-                }
-                val um = m[u].toInt()
-                // A back-edge is a cycle and cannot be proven redundant, even when it returns to `root`.
-                if ((um and MARK_ON_PATH) != 0) {
-                    failed = true
-                    break
-                }
-                if ((um and (MARK_IN_CLAUSE or MARK_REDUNDANT)) != 0) continue
-                // If the learned clause has no literal at `u`'s decision level, an antecedent chain from `u`
-                // cannot terminate solely in clause literals and level-0 facts.
-                if ((abstractLevels and (1L shl (uLvl and 63))) == 0L) {
-                    if (um == 0) touched.add(u)
-                    m[u] = (um or MARK_POISON).toByte()
-                    failed = true
-                    break
-                }
-                if ((um and MARK_POISON) != 0) {
-                    failed = true
-                    break
-                }
-                val uBin = binAnts?.get(u) ?: -1
-                if (uBin >= 0) {
-                    if (um == 0) touched.add(u)
-                    m[u] = (um or MARK_ON_PATH).toByte()
-                    if (end >= 0) redIdxStack[top] = i
-                    pushBinaryFrame(u, uBin)
-                    pushed = true
-                    break
-                }
-                if (!graph.reasonSliceOf(u, sliceScratch)) {
-                    if (um == 0) touched.add(u)
-                    m[u] = (um or MARK_POISON).toByte()
-                    failed = true
-                    break
-                }
-                if (um == 0) touched.add(u)
-                m[u] = (um or MARK_ON_PATH).toByte()
-                if (end >= 0) redIdxStack[top] = i // resume here once the child frame completes
-                pushSliceFrame(u, sliceScratch)
-                pushed = true
-                break
-            }
-            if (pushed) continue
-            if (failed) {
-                // A non-redundant antecedent makes every ancestor on the path non-redundant.
-                rejectPath(m)
-                return false
-            }
-            m[v] = ((m[v].toInt() and MARK_ON_PATH.inv()) or MARK_REDUNDANT).toByte()
-            redVarStack.truncateTo(top)
-            redAntStack.removeAt(top)
-            redIdxStack.truncateTo(top)
-            redEndStack.truncateTo(top)
-        }
-        return true
-    }
-
-    private fun pushBinaryFrame(variable: Int, antecedentLit: Int) {
-        redVarStack.add(variable)
-        redAntStack.add(emptyIntArray())
-        redIdxStack.add(antecedentLit)
-        redEndStack.add(BINARY_OPEN)
-    }
-
-    private fun pushSliceFrame(variable: Int, slice: ReasonSlice) {
-        redVarStack.add(variable)
-        redAntStack.add(slice.data)
-        redIdxStack.add(slice.start)
-        redEndStack.add(slice.end)
-    }
-
-    private fun rejectPath(m: ByteArray) {
-        for (k in 0 until redVarStack.size) {
-            val v = redVarStack[k]
-            m[v] = ((m[v].toInt() and MARK_ON_PATH.inv()) or MARK_POISON).toByte()
-        }
+        return scratch.isRedundant(
+            rootVar = root,
+            rootLit = rootLit,
+            rootPos = 0,
+            bindingTop = state.bindingTop,
+            abstractLevels = abstractLevels,
+            denseLimit = universeSize,
+            allowSparse = false,
+            trackPositions = false,
+            maxAllowedLevel = Int.MAX_VALUE,
+            onFrame = { state.finiteWork.check() },
+            onLiteral = { true },
+            levelOf = { if (denseLevels != null) denseLevels[it] else graph.levelOf(it) },
+            binaryAntecedentOf = { binAnts?.get(it) ?: -1 },
+            positionOf = { 0 },
+            isClauseAnchor = { _, _, mask -> (mask and MARK_IN_CLAUSE) != 0 },
+            isAlreadyRedundant = { _, mask -> (mask and MARK_REDUNDANT) != 0 },
+            isExtraSubsumed = { _, _ -> false },
+            markRedundant = { v, vm -> m[v] = ((vm and MARK_ON_PATH.inv()) or MARK_REDUNDANT).toByte() },
+            fillReason = { u, _, _, out -> graph.reasonSliceOf(u, out) },
+            isStopped = { false },
+        )
     }
 
     private companion object {
-        const val MARK_IN_CLAUSE = 1
-        const val MARK_REDUNDANT = 2
-        const val MARK_POISON = 4
-        const val MARK_ON_PATH = 8
-        const val MARK_DROP = 16
-        const val MARK_LIT_POS = 32
         const val BIN_POS: Byte = 1
         const val BIN_NEG: Byte = 2
         const val BIN_DROP: Byte = 4
-        const val BINARY_OPEN = -1
-        const val BINARY_DONE = -2
     }
 }

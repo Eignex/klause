@@ -9,45 +9,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.time.TimeSource
 
-// During compaction the queue consists of a live prefix and an unread suffix. A concurrent
-// drain skips the gap and can consume either part before the next maintenance window.
-private class QueueSweep {
-    var read = 0
-    var write = 0
-
-    fun reset() {
-        read = 0
-        write = 0
-    }
-
-    fun next(index: Int): Int = if (index >= write && index < read) read else index
-
-    inline fun compact(ids: IntArrayList, head: Int, budget: ReclamationPreparation, keep: (Int) -> Boolean) {
-        read = maxOf(read, head)
-        write = maxOf(write, head)
-        while (read < ids.size) {
-            budget.fund(1L)
-            val id = ids[read++]
-            if (keep(id)) ids[write++] = id
-        }
-        ids.truncateTo(write)
-        reset()
-    }
-}
-
-// Clause ids awaiting attachment or a watch recheck, first in first out.
-private class PendingClauses {
-    val ids = IntArrayList()
-    var head = 0
-    val sweep = QueueSweep()
-
-    fun clear() {
-        ids.clear()
-        head = 0
-        sweep.reset()
-    }
-}
-
 internal class SearchLearning(
     private val learnedDb: SearchLearnedDbParams,
     private val chargeWork: WorkMeter? = null,
@@ -62,8 +23,8 @@ internal class SearchLearning(
     private var sparseReasons: MutableIntIntMap? = null
     private var activeReasonCount = 0
 
-    private val pendingAttach = PendingClauses()
-    private val pendingRecheck = PendingClauses()
+    private val pendingAttach = LearnedClauseQueue()
+    private val pendingRecheck = LearnedClauseQueue()
     private var sweepingQueue = 0
 
     // Level-indexed deferred watch rechecks triggered on backtracking below a clause's watch level.
@@ -153,11 +114,11 @@ internal class SearchLearning(
 
     private fun sweepExternalQueues(budget: ReclamationPreparation) {
         if (sweepingQueue == 0) {
-            pendingAttach.sweep.compact(pendingAttach.ids, pendingAttach.head, budget) { !store.isRetired(it) }
+            pendingAttach.sweep(budget) { !store.isRetired(it) }
             sweepingQueue++
         }
         if (sweepingQueue == 1) {
-            pendingRecheck.sweep.compact(pendingRecheck.ids, pendingRecheck.head, budget) { !store.isRetired(it) }
+            pendingRecheck.sweep(budget) { !store.isRetired(it) }
             sweepingQueue++
         }
         deferredRechecks.sweep(budget) { store.isRetired(it) }
@@ -364,7 +325,7 @@ internal class SearchLearning(
         return result
     }
 
-    private inline fun PendingClauses.drain(
+    private inline fun LearnedClauseQueue.drain(
         host: ClauseWatchHost,
         meter: WorkMeter?,
         cancelled: () -> Boolean,

@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.solver.search.packWatchPosting
 import com.eignex.util.collections.IntArrayList
 
 // Source-order postings contain only the clause handle. The first pair supplies the original blocker.
@@ -39,7 +40,8 @@ internal class NativeWatchSeed private constructor(
         val handle = handles[offset]
         val row = (factors[handle] as Clause).literals
         val first = row[0]
-        return packNativeWatch(handle, if (first == literal) row[1] else first, binary = row.size == 2)
+        val blocker = if (first == literal) row[1] else first
+        return packWatchPosting(blocker = blocker, clause = handle, binary = row.size == 2)
     }
 
     private class Builder(val factors: Array<out Factor>, val literalCount: Int, val shared: Boolean) {

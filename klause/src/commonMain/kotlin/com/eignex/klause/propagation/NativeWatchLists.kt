@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.solver.search.ReclamationPreparation
+import com.eignex.klause.solver.search.watchPostingClause
 import com.eignex.klause.util.PagedIntColumn
 
 // Each literal borrows its original source range. Mutations use private replacement pages and flat overflow arrays.
@@ -322,7 +323,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         else overflow[lit]!![index - capacity] = entry
     }
 
-    private fun isLearned(entry: Long): Boolean = (entry.toInt() and Int.MAX_VALUE) >= baseCount
+    private fun isLearned(entry: Long): Boolean = watchPostingClause(entry) >= baseCount
 
     fun append(lit: Int, entry: Long, availableWork: Long = -1L): Long {
         val capacity = capacity(lit)
@@ -855,10 +856,3 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 internal const val NATIVE_REPLACEMENT_SHIFT: Int = 7
 internal const val NATIVE_REPLACEMENT_SIZE: Int = 1 shl NATIVE_REPLACEMENT_SHIFT
 internal const val NATIVE_REPLACEMENT_MASK: Int = NATIVE_REPLACEMENT_SIZE - 1
-
-// Bit 31 of the low word flags binary clauses so BCP handles them directly from the inline blocker without
-// dereferencing clause storage or watch positions; bit 63 stays free for replacement-page presence.
-internal const val NATIVE_WATCH_BINARY_BIT: Int = Int.MIN_VALUE
-
-internal fun packNativeWatch(handle: Int, blocker: Int, binary: Boolean = false): Long =
-    (blocker.toLong() shl 32) or ((if (binary) handle or NATIVE_WATCH_BINARY_BIT else handle).toLong() and 0xFFFF_FFFFL)

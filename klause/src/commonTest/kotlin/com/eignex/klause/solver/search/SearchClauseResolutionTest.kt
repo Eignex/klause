@@ -7,6 +7,7 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -217,5 +218,138 @@ class SearchClauseResolutionTest {
         )
         assertEquals(setOf(Lit.make(0, false)), resumed.conflict.guardLiterals.toSet())
         assertEquals(0, resumed.conflict.decisionLevel)
+    }
+
+    @Test
+    fun `clause level scratch should compute sorted levels LBD and asserting summary`() {
+        val scratch = ClauseLevelScratch()
+        val levels = intArrayOf(3, 1, 5, 3, 0)
+
+        assertContentEquals(intArrayOf(0, 1, 3, 5), scratch.distinctSortedLevels(levels.size) { levels[it] })
+        assertEquals(3, scratch.countDistinctLevels(levels.size, minLevel = 1) { levels[it] })
+        assertEquals(4, scratch.countDistinctLevels(levels.size, minLevel = 1, extraLevel = 4) { levels[it] })
+
+        var top = -1
+        var atTop = -1
+        var backjump = -1
+        ClauseLevelScratch.summarizeLevels(levels.size, { levels[it] }) { t, c, bj ->
+            top = t
+            atTop = c
+            backjump = bj
+        }
+        assertEquals(5, top)
+        assertEquals(1, atTop)
+        assertEquals(3, backjump)
+    }
+
+    @Test
+    fun `recursive minimization scratch should follow binary antecedents and reject cycles cleanly`() {
+        val scratch = RecursiveMinimizationScratch()
+        val m = scratch.ensureMarks(5)
+        // Clause contains vars 0 (level 1), 1 (level 1), 4 (level 2).
+        // Binary chain: 1 -> 2 -> 0 (redundant), while 3 <-> 3 cycle or leaf rejects.
+        m[0] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
+        m[1] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
+        m[4] = RecursiveMinimizationScratch.MARK_IN_CLAUSE.toByte()
+        scratch.touched.add(0)
+        scratch.touched.add(1)
+        scratch.touched.add(4)
+        val levels = intArrayOf(1, 1, 1, 1, 2)
+        val binAnt = intArrayOf(-1, Lit.make(2, false), Lit.make(0, false), -1, -1)
+        val abstractLevels = ClauseLevelScratch.abstractLevelMask(3, bindingTop = 0) {
+            when (it) {
+                0 -> levels[0]
+                1 -> levels[1]
+                else -> levels[4]
+            }
+        }
+
+        val redundant = scratch.isRedundant(
+            rootVar = 1,
+            rootLit = Lit.make(1, false),
+            rootPos = 0,
+            bindingTop = 0,
+            abstractLevels = abstractLevels,
+            denseLimit = 5,
+            allowSparse = false,
+            trackPositions = false,
+            maxAllowedLevel = Int.MAX_VALUE,
+            onFrame = {},
+            onLiteral = { true },
+            levelOf = { levels[it] },
+            binaryAntecedentOf = { binAnt[it] },
+            positionOf = { 0 },
+            isClauseAnchor = { _, _, mask -> (mask and RecursiveMinimizationScratch.MARK_IN_CLAUSE) != 0 },
+            isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
+            isExtraSubsumed = { _, _ -> false },
+            markRedundant = { v, vm ->
+                m[v] = ((vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
+                    RecursiveMinimizationScratch.MARK_REDUNDANT).toByte()
+            },
+            fillReason = { _, _, _, _ -> false },
+            isStopped = { false },
+        )
+
+        assertTrue(redundant)
+        scratch.clearMarks()
+        for (v in 0 until 5) assertEquals(0, m[v].toInt())
+    }
+
+    @Test
+    fun `recursive minimization scratch should support sparse variable ids above dense limit`() {
+        val scratch = RecursiveMinimizationScratch()
+        val sparseAnchor = TRAIL_DENSE_BOOL_LIMIT + 10
+        val sparseMid = TRAIL_DENSE_BOOL_LIMIT + 11
+        val sparseRoot = TRAIL_DENSE_BOOL_LIMIT + 12
+        val abstractLevels = 1L shl 1
+
+        val redundant = scratch.isRedundant(
+            rootVar = sparseRoot,
+            rootLit = Lit.make(sparseRoot, false),
+            rootPos = 3,
+            bindingTop = 0,
+            abstractLevels = abstractLevels,
+            denseLimit = TRAIL_DENSE_BOOL_LIMIT,
+            allowSparse = true,
+            trackPositions = true,
+            maxAllowedLevel = 2,
+            onFrame = {},
+            onLiteral = { true },
+            levelOf = { 1 },
+            binaryAntecedentOf = { -1 },
+            positionOf = {
+                when (it) {
+                    sparseAnchor -> 1
+                    sparseMid -> 2
+                    sparseRoot -> 3
+                    else -> -1
+                }
+            },
+            isClauseAnchor = { u, _, _ -> u == sparseAnchor },
+            isAlreadyRedundant = { _, mask -> (mask and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0 },
+            isExtraSubsumed = { _, _ -> false },
+            markRedundant = { v, vm ->
+                scratch.setMark(
+                    v,
+                    TRAIL_DENSE_BOOL_LIMIT,
+                    (vm and RecursiveMinimizationScratch.MARK_ON_PATH.inv()) or
+                        RecursiveMinimizationScratch.MARK_REDUNDANT,
+                )
+            },
+            fillReason = { u, _, _, out ->
+                when (u) {
+                    sparseRoot -> out.cover(intArrayOf(Lit.make(sparseMid, false)))
+                    sparseMid -> out.cover(intArrayOf(Lit.make(sparseAnchor, false)))
+                    else -> false
+                }
+            },
+            isStopped = { false },
+        )
+
+        assertTrue(redundant)
+        scratch.clearMarks()
+        assertFalse(
+            (scratch.getMark(sparseRoot, TRAIL_DENSE_BOOL_LIMIT) and RecursiveMinimizationScratch.MARK_REDUNDANT) != 0,
+        )
     }
 }

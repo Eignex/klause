@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedPolicyRows
+import com.eignex.klause.solver.search.SlotBitSet
 import com.eignex.util.collections.IntArrayList
 
 // Every learned constraint is stored as a `Propagator`, so clauses and PB constraints share the policy columns
@@ -33,26 +34,17 @@ internal class LearnedClauseDb(
     // One bit per slot mirrors the retired stage, so the propagation path tests retirement without reading the row
     // page. Bits at or past `size` stay clear: retirement sets one below it, and compaction clears the set and marks
     // only the retired survivors.
-    private var retiredBits = EMPTY_RETIRED_BITS
+    private val retiredBits = SlotBitSet()
 
-    internal val retiredBitWords: Long get() = retiredBits.size.toLong()
+    internal val retiredBitWords: Long get() = retiredBits.wordCount
 
-    internal fun retiredBit(index: Int): Boolean {
-        val word = index ushr 6
-        return word < retiredBits.size && retiredBits[word] and (1L shl index) != 0L
-    }
+    internal fun retiredBit(index: Int): Boolean = retiredBits[index]
 
-    internal fun markRetiredBit(index: Int) {
-        val word = index ushr 6
-        if (word >= retiredBits.size) retiredBits = retiredBits.copyOf(maxOf(word + 1, retiredBits.size * 2))
-        retiredBits[word] = retiredBits[word] or (1L shl index)
-    }
+    internal fun markRetiredBit(index: Int) = retiredBits.set(index)
 
     // Compaction re-marks only the retired survivors, so the bitmap restarts empty instead of keeping its high-water
     // words; a store that shrank releases them.
-    internal fun clearRetiredBits() {
-        retiredBits = EMPTY_RETIRED_BITS
-    }
+    internal fun clearRetiredBits() = retiredBits.reset()
 
     internal fun trackCapObject(index: Int, isPermanent: Boolean, kind: LearnedKind = LearnedKind.Clause): Long {
         var work = 1L
@@ -95,7 +87,6 @@ internal class LearnedClauseDb(
 
     private companion object {
         const val GENERAL_COLUMNS = 6
-        val EMPTY_RETIRED_BITS = LongArray(0)
     }
 }
 

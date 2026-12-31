@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.solver.search.ReclamationPreparation
+import com.eignex.klause.solver.search.remapIds
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -403,13 +404,7 @@ internal fun PropagationState.forgetLearnedClauses(
     // The engine forgets at the restart after a conflict return, so the queues can still hold old fids.
     work += factorQueue.size * 2L
     factorQueue.remap(remap, refBase)
-    var pending = 0
-    for (i in 0 until learned.pendingAttach.size) {
-        work++
-        val old = learned.pendingAttach[i] - refBase
-        if (remap[old] >= 0 && !learned.retiredOf(remap[old])) learned.pendingAttach[pending++] = refBase + remap[old]
-    }
-    learned.pendingAttach.truncateTo(pending)
+    learned.pendingAttach.remapIds(remap, baseOffset = refBase, charge = { work++ }) { !learned.retiredOf(it) }
     work += atoms.dirtyFactors.size * 2L
     atoms.dirtyFactors.remapFactors(remap, refBase)
     if (intEvents.overflow != null) {

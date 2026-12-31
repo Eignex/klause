@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClausePagesTest {
@@ -75,5 +76,43 @@ class ClausePagesTest {
         for (index in 0 until 3) assertContentEquals(intArrayOf(index, index + 1), pages[index])
         assertEquals(3 + 64 * 5, pages.size)
         assertEquals(-(64 * 5 - 1), pages[pages.size - 1][0])
+    }
+
+    @Test
+    fun `fillSlice should return live spans and decline released or out of range indices`() {
+        val pages = ClausePages()
+        pages.add(intArrayOf(2, 4, 6))
+        pages.add(intArrayOf(8, 10))
+        pages.release(0)
+        val slice = ClauseLiteralSlice()
+
+        assertFalse(pages.fillSlice(-1, slice))
+        assertFalse(pages.fillSlice(0, slice))
+        assertFalse(pages.fillSlice(2, slice))
+        assertTrue(pages.fillSlice(1, slice))
+        assertContentEquals(intArrayOf(8, 10), slice.data.copyOfRange(slice.start, slice.end))
+    }
+
+    @Test
+    fun `compactRemap should release dropped clauses and relocate survivors contiguously`() {
+        val pages = ClausePages(trackScan = true)
+        repeat(70) { pages.add(intArrayOf(it * 2, it * 2 + 1, it * 2 + 2)) }
+        val remap = IntArray(70) { -1 }
+        remap[3] = 0
+        remap[65] = 1
+        remap[69] = 2
+        val movedPairs = ArrayList<Pair<Int, Int>>()
+        var work = 0L
+
+        pages.compactRemap(remap, newCount = 3, charge = { work += it }) { from, to ->
+            movedPairs.add(from to to)
+        }
+
+        assertEquals(3, pages.size)
+        assertTrue(work > 0L)
+        assertEquals(listOf(3 to 0, 65 to 1, 69 to 2), movedPairs)
+        assertContentEquals(intArrayOf(6, 7, 8), pages[0])
+        assertContentEquals(intArrayOf(130, 131, 132), pages[1])
+        assertContentEquals(intArrayOf(138, 139, 140), pages[2])
     }
 }

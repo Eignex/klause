@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.search
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -218,5 +219,78 @@ class LearnedPolicyRowsTest {
         assertSame(propagators[62], rows.propagator(62))
         assertSame(payloads[62], rows.payload(62))
         assertEquals(LearnedRowStage.RETIRED, rows[63, LearnedRowColumn.STAGES])
+    }
+
+    @Test
+    fun `slot bitset should track high indices and release words on reset`() {
+        val bits = SlotBitSet()
+        bits.set(0)
+        bits.set(63)
+        bits.set(130)
+
+        assertTrue(bits[0])
+        assertTrue(bits[63])
+        assertTrue(bits[130])
+        assertFalse(bits[64])
+        bits.clear(63)
+        assertFalse(bits[63])
+        bits.reset()
+        assertEquals(0L, bits.wordCount)
+        assertFalse(bits[130])
+    }
+
+    @Test
+    fun `learned clause queue should compact retired entries and remap surviving handles`() {
+        val queue = LearnedClauseQueue()
+        for (fid in intArrayOf(10, 11, 12, 13, 14)) queue.add(fid)
+        queue.head = 1
+
+        queue.compactRetired { it == 12 }
+        assertEquals(3, queue.pendingCount)
+        assertContentEquals(intArrayOf(11, 13, 14), queue.ids.toIntArray())
+
+        val remap = intArrayOf(-1, 0, -1, 1, 2)
+        queue.remap(remap, baseOffset = 10) { it != 1 }
+        assertContentEquals(intArrayOf(10, 12), queue.ids.toIntArray())
+    }
+
+    @Test
+    fun `learned clause queue budgeted sweep should resume after deferral and skip retired entries`() {
+        val queue = LearnedClauseQueue()
+        repeat(10) { queue.add(it) }
+        queue.head = 2
+
+        val partial = ReclamationPreparation(3L, 1024L, { false }, {})
+        try {
+            queue.sweep(partial) { it % 2 == 0 }
+        } catch (_: ReclamationPreparation.Deferred) {
+        }
+        val full = ReclamationPreparation(100L, 1024L, { false }, {})
+        queue.sweep(full) { it % 2 == 0 }
+
+        assertContentEquals(intArrayOf(0, 1, 2, 4, 6, 8), queue.ids.toIntArray())
+    }
+
+    @Test
+    fun `learned recheck queue should enqueue mismatched level rows on undo and release on retire`() {
+        val rows = LearnedPolicyRows(6, objectColumns = false, reserve = false)
+        repeat(3) { rows.add(0, 2, false, -1, it.toLong(), null) }
+        val rechecks = LearnedRecheckQueue()
+
+        rechecks.markMismatchedLevelPin(rows, 0)
+        rechecks.markMismatchedLevelPin(rows, 1)
+        assertEquals(2, rechecks.mismatchedLevelPins)
+
+        rechecks.onRetire(rows, 0)
+        assertEquals(1, rechecks.mismatchedLevelPins)
+        assertFalse(rows.hasStage(0, LearnedRowStage.MISMATCHED_LEVEL_PIN))
+
+        assertTrue(rechecks.onUndo(rows, 1, item = 101))
+        assertEquals(0, rechecks.mismatchedLevelPins)
+        assertFalse(rechecks.enqueue(rows, 1, item = 101))
+        assertContentEquals(intArrayOf(101), rechecks.ids.toIntArray())
+
+        rechecks.clearQueued(rows, 1)
+        assertFalse(rows.hasStage(1, LearnedRowStage.RECHECK_QUEUED))
     }
 }

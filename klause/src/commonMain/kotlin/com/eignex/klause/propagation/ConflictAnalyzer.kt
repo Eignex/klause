@@ -2,7 +2,8 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.klause.solver.search.ClauseLevelScratch
+import com.eignex.klause.solver.search.scanTrailPivot
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
@@ -43,7 +44,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private var atomLevelMemo = emptyIntArray()
     private var atomLevelStamp = emptyIntArray()
     private var atomLevelEpoch = 0
-    private val lbdLevels = GenerationMarks(0)
+    private val lbdScratch = ClauseLevelScratch()
     private val seedSlice = ReasonSlice()
     private val pivotSlice = ReasonSlice()
 
@@ -528,13 +529,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         val baseCount = state.problem.numFactors
         var cursor = pinOrder.size - 1
         while (true) {
-            var pivotPos = -1
-            for (i in cursor downTo 0) {
-                if (varState[pinOrder[i]] == ClauseResolvent.STATE_FRONTIER) {
-                    pivotPos = i
-                    break
-                }
-            }
+            val pivotPos = scanTrailPivot(pinOrder, cursor) { _, v -> varState[v] == ClauseResolvent.STATE_FRONTIER }
             if (pivotPos < 0) break
             val pivot = pinOrder[pivotPos]
             if (clauseResolvent.liveAtCurrentLevel == 1) {
@@ -601,21 +596,20 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         varState: ByteArray,
         native: NativeSatState,
     ): Int {
-        for (i in pinOrder.size - 1 downTo 0) {
-            val v = pinOrder[i]
-            if (varState[v] != ClauseResolvent.STATE_FRONTIER) continue
+        val pos = scanTrailPivot(pinOrder, pinOrder.size - 1) { _, v ->
+            if (varState[v] != ClauseResolvent.STATE_FRONTIER) return@scanTrailPivot false
             val raw = booleanReasons.antecedentsAt(v)
             if (raw != null) {
                 if (state.declineCutoffReasons && state.isObjectiveCutoffLazyReason(raw)) {
                     state.cutoffReasonDeclined = true
                     return -1
                 }
-                return v
+                return@scanTrailPivot true
             }
             val fid = booleanReasons.factorAt(v)
-            if (fid >= 0 && native.hasClauseAntecedent(fid)) return v
+            fid >= 0 && native.hasClauseAntecedent(fid)
         }
-        return -1
+        return if (pos >= 0) pinOrder[pos] else -1
     }
 
     // Runs `PbConflictResolvent`, loading native/general PB seeds and pivots directly without building lazy clauses.
@@ -702,14 +696,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         scanFrom: Int,
         currentLevel: Int,
         numBoolVars: Int,
-    ): Int {
-        for (i in scanFrom downTo 0) {
-            val v = state.boolPinOrder[i]
-            if (!resolvent.isFrontier(v)) continue
-            val lvl = if (v < numBoolVars) booleanReasons.levelAt(v) else cachedAtomLevel(v - numBoolVars)
-            if (lvl == currentLevel) return i
-        }
-        return -1
+    ): Int = scanTrailPivot(state.boolPinOrder, scanFrom) { _, v ->
+        if (!resolvent.isFrontier(v)) return@scanTrailPivot false
+        val lvl = if (v < numBoolVars) booleanReasons.levelAt(v) else cachedAtomLevel(v - numBoolVars)
+        lvl == currentLevel
     }
 
     // A frontier atom at `currentLevel` absent from the pin trail, or -1.
@@ -843,23 +833,15 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         lowerLearnedLbd(fid) { computeSliceLbd(data, start, end, extraLevel) }
 
     private fun computeSliceLbd(data: IntArray, start: Int, end: Int, extraLevel: Int): Int {
-        lbdLevels.clear()
-        var count = 0
-        if (extraLevel > 0) {
-            lbdLevels.ensureCapacity(extraLevel + 1)
-            lbdLevels.add(extraLevel)
-            count = 1
-        }
         val denseLevels = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
-        for (i in start until end) {
-            val v = Lit.variable(data[i])
-            val level = if (denseLevels != null) denseLevels[v] else levelOf(v)
-            if (level > 0) {
-                lbdLevels.ensureCapacity(level + 1)
-                if (lbdLevels.add(level)) count++
-            }
+        return lbdScratch.countDistinctLevels(
+            count = end - start,
+            minLevel = 1,
+            extraLevel = extraLevel,
+        ) { i ->
+            val v = Lit.variable(data[start + i])
+            if (denseLevels != null) denseLevels[v] else levelOf(v)
         }
-        return count
     }
 
     // Atoms materialized mid-analysis lie past the memo arrays and fall through to the direct call.

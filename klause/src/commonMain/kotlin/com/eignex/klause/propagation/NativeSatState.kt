@@ -4,10 +4,20 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ClausePages
 import com.eignex.klause.solver.search.LearnedKind
+import com.eignex.klause.solver.search.LearnedRecheckQueue
 import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.solver.search.ReclamationPreparation
+import com.eignex.klause.solver.search.WATCH_BINARY_BIT
+import com.eignex.klause.solver.search.compactRetiredIds
+import com.eignex.klause.solver.search.evaluateClauseSlice
+import com.eignex.klause.solver.search.findCircularWatchReplacement
+import com.eignex.klause.solver.search.packWatchPosting
+import com.eignex.klause.solver.search.selectTwoWatches
+import com.eignex.klause.solver.search.watchPostingBlocker
+import com.eignex.klause.solver.search.watchPostingClause
+import com.eignex.klause.solver.search.watchPostingIsBinary
 import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
@@ -59,9 +69,7 @@ internal class NativeSatState(
     private var unitsPending = false
     private var hasNonRootUnits = false
     internal val hasPendingUnits: Boolean get() = unitsPending
-    private val rechecks = IntArrayList()
-    private var recheckHead = 0
-    private var mismatchedLevelLearnedPins = 0
+    private val rechecks = LearnedRecheckQueue()
 
     private val watchPos = preparedPositions ?: NativeBaseWatchPositions(baseFactors)
     private val watchSeed = preparedSeed ?: state.projection.nativeWatchSeed()
@@ -155,13 +163,7 @@ internal class NativeSatState(
 
     internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
         if (h < baseCount) return out.cover(baseLitsOf(h))
-        val index = h - baseCount
-        val page = learnedPayloads.pageOrNull(index) ?: return false
-        val slot = index and ClausePages.PAGE_MASK
-        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
-        if (len == 0) return false
-        val start = page.offsets[slot]
-        return out.cover(page.slab, start, start + len)
+        return learnedPayloads.fillSlice(h - baseCount, out)
     }
 
     internal fun fillAntecedentSlice(h: Int, out: ReasonSlice): Boolean =
@@ -198,7 +200,7 @@ internal class NativeSatState(
 
     private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L, binary: Boolean = false) {
         val available = if (pendingWork >= 0L) availableWatchWork(pendingWork) else -1L
-        state.work += watches.append(lit, packNativeWatch(handle, blocker, binary), available)
+        state.work += watches.append(lit, packWatchPosting(blocker, handle, binary), available)
     }
 
     private fun availableWatchWork(pendingWork: Long = 0L): Long {
@@ -243,7 +245,7 @@ internal class NativeSatState(
         while (read < size) {
             state.work++
             val entry = watches[lit, read]
-            if (!isRetired(entry.toInt() and Int.MAX_VALUE)) {
+            if (!isRetired(watchPostingClause(entry))) {
                 if (write != read) {
                     // A rewind may abandon this scan. Leave each live posting present exactly once.
                     state.work += 3L + watches.prefixWriteWork(lit, write) + watches.prefixWriteWork(lit, read)
@@ -280,12 +282,10 @@ internal class NativeSatState(
     }
 
     private fun flagRetiredPostings(index: Int) {
-        val page = learnedPayloads.pageFor(index)
-        val slot = index and ClausePages.PAGE_MASK
-        val start = page.offsets[slot]
-        val slab = page.slab
-        watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
-        watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
+        learnedPayloads.withClause(index) { slab, start, _ ->
+            watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
+            watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
+        }
     }
 
     internal fun sweepRetiredWatches(budget: ReclamationPreparation) {
@@ -325,7 +325,7 @@ internal class NativeSatState(
     }
 
     private fun watchPostingRetired(entry: Long): Boolean {
-        val h = entry.toInt() and Int.MAX_VALUE
+        val h = watchPostingClause(entry)
         return h >= baseCount && retiredOf(h - baseCount)
     }
 
@@ -460,46 +460,29 @@ internal class NativeSatState(
             }
             return
         }
-        var w0 = -1
-        var w1 = -1
-        for (k in 0 until len) {
-            if (!litFalse(lits[k])) {
-                if (w0 < 0) {
-                    w0 = k
-                } else {
-                    w1 = k
-                    break
-                }
-            }
-        }
         val binary = len == 2
-        if (w0 < 0) {
-            val first = highestLevelLiteral(h)
-            val second = highestLevelLiteral(h, first)
+        selectTwoWatches(
+            literals = lits,
+            start = 0,
+            len = len,
+            isFalse = ::litFalse,
+            levelOf = { reasons.levelAt(Lit.variable(it)) },
+        ) { first, second, openCount ->
             setWatchPosition(h, 0, first)
             setWatchPosition(h, 1, second)
             addWatch(lits[first], h, lits[second], binary = binary)
             addWatch(lits[second], h, lits[first], binary = binary)
-            recordConflict(h)
-            pendingConflict = true
-            return
-        }
-        val second = if (w1 >= 0) {
-            w1
-        } else {
-            highestLevelLiteral(h, w0)
-        }
-        setWatchPosition(h, 0, w0)
-        setWatchPosition(h, 1, second)
-        addWatch(lits[w0], h, lits[second], binary = binary)
-        addWatch(lits[second], h, lits[w0], binary = binary)
-        if (w1 < 0) {
-            val secondLevel = reasons.levelAt(Lit.variable(lits[second]))
-            val wasUnassigned = binary && !state.boolAssignedAt(Lit.variable(lits[w0]))
-            if (!pinUnit(h, lits[w0], secondLevel)) {
-                pendingConflict = true // exactly one open literal — assert it
-            } else if (wasUnassigned) {
-                reasons.recordBinaryAntecedent(Lit.variable(lits[w0]), lits[second])
+            if (openCount == 0) {
+                recordConflict(h)
+                pendingConflict = true
+            } else if (openCount == 1) {
+                val secondLevel = reasons.levelAt(Lit.variable(lits[second]))
+                val wasUnassigned = binary && !state.boolAssignedAt(Lit.variable(lits[first]))
+                if (!pinUnit(h, lits[first], secondLevel)) {
+                    pendingConflict = true // exactly one open literal — assert it
+                } else if (wasUnassigned) {
+                    reasons.recordBinaryAntecedent(Lit.variable(lits[first]), lits[second])
+                }
             }
         }
     }
@@ -538,22 +521,6 @@ internal class NativeSatState(
     private fun pbFactorOf(admission: Int): Int {
         if (admission < 0) pendingConflict = true
         return NativePbRows.NATIVE_PB_FACTOR_BASE - if (admission < 0) admission.inv() else admission
-    }
-
-    // A false watch must retract with the deepest premise: otherwise a backjump can leave it false
-    // while an unwatched premise becomes open, and assigning that premise again misses a unit.
-    private fun highestLevelLiteral(h: Int, excluded: Int = -1): Int {
-        var best = -1
-        var level = -1
-        for (k in 0 until clauseLen(h)) {
-            if (k == excluded) continue
-            val candidate = reasons.levelAt(Lit.variable(litOf(h, k)))
-            if (best < 0 || candidate > level) {
-                best = k
-                level = candidate
-            }
-        }
-        return best
     }
 
     private fun appendLearned(
@@ -596,7 +563,7 @@ internal class NativeSatState(
         retiredPerMille: Int = 0,
     ): Int {
         policy.capCalls++
-        if (unitsPending || recheckHead < rechecks.size) capPendingReplayCalls++
+        if (unitsPending || rechecks.isNotEmpty) capPendingReplayCalls++
         if (maxScratchBytes < 64L || !initialized || pendingConflict ||
             bcpHead != state.boolPinOrder.size || state.runCancelled
         ) {
@@ -682,8 +649,7 @@ internal class NativeSatState(
     private fun retireStoredRow(index: Int) {
         flagRetiredPostings(index)
         learnedPayloads.release(index)
-        if (policy.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) mismatchedLevelLearnedPins--
-        policy.clearStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
+        rechecks.onRetire(metadata, index)
         policy.retire(index, LearnedKind.Clause)
     }
 
@@ -721,20 +687,9 @@ internal class NativeSatState(
             }
         }
         if (units) {
-            var kept = 0
-            for (i in 0 until learnedUnits.size) {
-                state.work++
-                if (!isRetired(learnedUnits[i])) learnedUnits[kept++] = learnedUnits[i]
-            }
-            learnedUnits.truncateTo(kept)
+            learnedUnits.compactRetiredIds(charge = { state.work++ }, isRetired = ::isRetired)
         }
-        var pending = 0
-        for (i in recheckHead until rechecks.size) {
-            state.work++
-            if (!isRetired(rechecks[i])) rechecks[pending++] = rechecks[i]
-        }
-        rechecks.truncateTo(pending)
-        recheckHead = 0
+        rechecks.queue.compactRetired(charge = { state.work++ }, isRetired = ::isRetired)
         hasNonRootUnits = learnedUnits.size > 0
         unitsPending = hasNonRootUnits
     }
@@ -766,10 +721,9 @@ internal class NativeSatState(
         for (i in 0 until watches.size(lit)) {
             state.work++
             val entry = watches[lit, i]
-            val raw = entry.toInt()
-            if (raw >= 0) continue
-            if (isRetired(raw and Int.MAX_VALUE)) continue
-            action((entry ushr 32).toInt())
+            if (!watchPostingIsBinary(entry)) continue
+            if (isRetired(watchPostingClause(entry))) continue
+            action(watchPostingBlocker(entry))
         }
     }
 
@@ -788,7 +742,7 @@ internal class NativeSatState(
         learnedPayloads.prepareRemap(budget)
         metadata.prepareRemap(budget)
         budget.atomic(1L)
-        for (column in listOf(learnedUnits, rechecks, policy.capCandidates)) budget.atomicCopy(column)
+        for (column in listOf(learnedUnits, rechecks.ids, policy.capCandidates)) budget.atomicCopy(column)
         watches.prepareReclamationStorage(budget)
     }
 
@@ -802,9 +756,8 @@ internal class NativeSatState(
             retained[i] = retained[i] || (!retiredOf(i) &&
                 (policy.permanentOf(i) || keep(i, policy.lbdOf(i))))
         }
-        for (i in recheckHead until rechecks.size) {
-            budget.visit()
-            val index = rechecks[i] - baseCount
+        rechecks.queue.forEachPending(visit = { budget.visit() }) { fid ->
+            val index = fid - baseCount
             if (!retiredOf(index) && !policy.hasStage(index, LearnedRowStage.CONSUMED)) retained[index] = true
         }
         learnedPayloads.prepareRetainedRemap(budget, retained)
@@ -839,14 +792,7 @@ internal class NativeSatState(
             }
         }
         reasons.remapNativeFactors(remap, baseCount) { state.work++ }
-        var queued = 0
-        for (i in recheckHead until rechecks.size) {
-            state.work++
-            val next = remap[rechecks[i] - baseCount]
-            if (next >= 0) rechecks[queued++] = baseCount + next
-        }
-        rechecks.truncateTo(queued)
-        recheckHead = 0
+        rechecks.queue.remap(remap, baseOffset = baseCount, charge = { state.work++ })
 
         for (lit in 0 until watches.literalCount) {
             state.work++
@@ -858,14 +804,13 @@ internal class NativeSatState(
             for (r in 0 until size) {
                 state.work++
                 val entry = watches[lit, r]
-                val raw = entry.toInt()
-                val binary = raw < 0
-                val h = raw and Int.MAX_VALUE
+                val binary = watchPostingIsBinary(entry)
+                val h = watchPostingClause(entry)
                 val newH = if (h < baseCount) h else remap[h - baseCount].let { if (it < 0) -1 else baseCount + it }
                 if (newH < 0) continue
                 if (w != r || newH != h) {
                     state.work += watches.prefixWriteWork(lit, w)
-                    watches[lit, w] = packNativeWatch(newH, (entry ushr 32).toInt(), binary)
+                    watches[lit, w] = packWatchPosting(watchPostingBlocker(entry), newH, binary)
                 }
                 w++
             }
@@ -880,7 +825,7 @@ internal class NativeSatState(
 
         // A survivor's destination precedes its source, so moving references cannot overwrite unread rows.
         incrementalClauseCount = 0
-        mismatchedLevelLearnedPins = 0
+        rechecks.mismatchedLevelPins = 0
         state.work += policy.resetCapIndex()
         for (i in 0 until learnedCount) {
             state.work++
@@ -889,7 +834,7 @@ internal class NativeSatState(
             state.work += learnedPayloads.move(i, target)
             state.work += metadata.move(i, target)
             if (policy.hasStage(target, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
-                mismatchedLevelLearnedPins++
+                rechecks.mismatchedLevelPins++
             }
             if (policy.permanentOf(target)) {
                 policy.permanentClauseCount++
@@ -913,7 +858,7 @@ internal class NativeSatState(
             if (!retiredOf(i) && clauseLen(baseCount + i) == 1) learnedUnits.add(baseCount + i)
         }
         hasNonRootUnits = learnedUnits.size > 0
-        for (column in listOf(learnedUnits, rechecks, policy.capCandidates)) {
+        for (column in listOf(learnedUnits, rechecks.ids, policy.capCandidates)) {
             state.work += column.learnedTrimmingWork
             column.trim()
         }
@@ -942,11 +887,7 @@ internal class NativeSatState(
 
     private fun noteUnitLevel(h: Int, falseWatchLevel: Int, curLevel: Int) {
         if (h >= baseCount && falseWatchLevel < curLevel) {
-            val index = h - baseCount
-            if (!policy.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
-                policy.addStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
-                mismatchedLevelLearnedPins++
-            }
+            rechecks.markMismatchedLevelPin(metadata, h - baseCount)
         }
     }
 
@@ -954,9 +895,7 @@ internal class NativeSatState(
         if (learnedUnits.size > 0) hasNonRootUnits = true
         val index = fid - baseCount
         if (index !in 0 until learnedCount || retiredOf(index)) return
-        if (policy.hasStage(index, LearnedRowStage.RECHECK_QUEUED)) return
-        policy.addStage(index, LearnedRowStage.RECHECK_QUEUED)
-        rechecks.add(fid)
+        rechecks.enqueue(metadata, index, fid)
     }
 
     fun onRetraction() {
@@ -971,61 +910,49 @@ internal class NativeSatState(
             pbRows?.recheckAfterUndo(NativePbRows.rowIdOfFactor(fid))
             return
         }
-        // Standard 2WL pins carry both watched literals at the same decision level, so retracting the forced
-        // literal always retracts its false watch too. Only an out-of-order learned assertion whose false watch
-        // sat at a strictly shallower level can survive retraction as an unqueued unit.
-        if (mismatchedLevelLearnedPins == 0) return
+        if (rechecks.mismatchedLevelPins == 0) return
         val index = fid - baseCount
         if (index !in 0 until learnedCount || retiredOf(index)) return
-        if (!policy.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) return
-        mismatchedLevelLearnedPins--
-        policy.clearStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
-        if (policy.hasStage(index, LearnedRowStage.RECHECK_QUEUED)) return
-        policy.addStage(index, LearnedRowStage.RECHECK_QUEUED)
-        rechecks.add(fid)
+        rechecks.onUndo(metadata, index, fid)
     }
 
     private fun recheck(cancellation: ExecutionControl): Boolean {
-        if (recheckHead >= rechecks.size) return true
+        if (rechecks.isEmpty) return true
         val pollable = cancellation !== ExecutionControl.Never
         val polling = cancellation.stopPolling
         var checked = 0
-        while (recheckHead < rechecks.size) {
-            val due = polling?.due(1) ?: ( (checked++ and NATIVE_CANCEL_POLL_MASK) == 0)
+        while (rechecks.isNotEmpty) {
+            val due = polling?.due(1) ?: ((checked++ and NATIVE_CANCEL_POLL_MASK) == 0)
             if (pollable && due && cancellation()) {
                 state.runCancelled = true
                 return false
             }
-            val h = rechecks[recheckHead]
-            var unitLit = 0
-            var open = 0
-            var maxFalseLevel = 0
-            val len = clauseLen(h)
-            for (k in 0 until len) {
-                state.work++
-                val lit = litOf(h, k)
-                if (litTrue(lit)) {
-                    open = 2
-                    break
-                }
-                if (!litFalse(lit)) {
-                    unitLit = lit
-                    if (++open == 2) break
-                } else {
-                    val lvl = reasons.levelAt(Lit.variable(lit))
-                    if (lvl > maxFalseLevel) maxFalseLevel = lvl
-                }
+            val h = rechecks.ids[rechecks.head]
+            if (!fillClauseSlice(h, clauseSlice)) {
+                rechecks.clearQueued(metadata, h - baseCount)
+                rechecks.head++
+                continue
             }
-            if (open == 0) {
-                recordConflict(h)
-                return false
+            evaluateClauseSlice(
+                literals = clauseSlice.data,
+                start = clauseSlice.start,
+                len = clauseSlice.end - clauseSlice.start,
+                truth = { lit ->
+                    state.work++
+                    if (litTrue(lit)) 1 else if (litFalse(lit)) 0 else -1
+                },
+                levelOf = { reasons.levelAt(Lit.variable(it)) },
+            ) { open, unitLit, _, maxFalseLevel, _ ->
+                if (open == 0) {
+                    recordConflict(h)
+                    return false
+                }
+                rechecks.clearQueued(metadata, h - baseCount)
+                rechecks.head++
+                if (open == 1 && !pinUnit(h, unitLit, maxFalseLevel)) return false
             }
-            policy.clearStage(h - baseCount, LearnedRowStage.RECHECK_QUEUED)
-            recheckHead++
-            if (open == 1 && !pinUnit(h, unitLit, maxFalseLevel)) return false
         }
         rechecks.clear()
-        recheckHead = 0
         return true
     }
 
@@ -1122,7 +1049,8 @@ internal class NativeSatState(
         val handle = watchSeed.handleAt(offset)
         val row = baseLitsOf(handle)
         val first = row[0]
-        val entry = packNativeWatch(handle, if (first == lit) row[1] else first, binary = row.size == 2)
+        val blocker = if (first == lit) row[1] else first
+        val entry = packWatchPosting(blocker = blocker, clause = handle, binary = row.size == 2)
         repPage[slot] = entry or Long.MIN_VALUE
         return entry
     }
@@ -1246,7 +1174,7 @@ internal class NativeSatState(
                         work += 2L
                         blockerTruth = watchTruth(blocker, truthPage)
                         if (blockerTruth != 2 - (blocker and 1)) {
-                            raw = if (row.size == 2) h or NATIVE_WATCH_BINARY_BIT else h
+                            raw = if (row.size == 2) h or WATCH_BINARY_BIT else h
                             baseRow = row
                             found = true
                             break
@@ -1307,9 +1235,9 @@ internal class NativeSatState(
                 work++
                 if (otherTruth == 2 - (otherLit and 1)) {
                     if (directEntries != null) {
-                        directEntries[wi + spanBias] = packNativeWatch(h, otherLit)
+                        directEntries[wi + spanBias] = packWatchPosting(otherLit, h)
                     } else if (repPage != null) {
-                        repPage[wi + spanBias] = packNativeWatch(h, otherLit) or Long.MIN_VALUE
+                        repPage[wi + spanBias] = packWatchPosting(otherLit, h) or Long.MIN_VALUE
                     }
                     wi++
                     continue
@@ -1433,37 +1361,13 @@ internal class NativeSatState(
         scanStart: Int,
         truth: ByteArray,
     ): Int {
-        val end = litStart + len
-        val mid = litStart + scanStart
-        val lPos = litStart + lIdx
-        val otherPos = litStart + otherIdx
         var inspected = 0
-        var p = mid
-        while (p < end) {
-            if (p != lPos && p != otherPos) {
-                val lit = lits[p]
-                inspected++
-                if (truth[lit ushr 1].toInt() != 1 + (lit and 1)) {
-                    state.work += inspected
-                    return p - litStart
-                }
-            }
-            p++
-        }
-        p = litStart
-        while (p < mid) {
-            if (p != lPos && p != otherPos) {
-                val lit = lits[p]
-                inspected++
-                if (truth[lit ushr 1].toInt() != 1 + (lit and 1)) {
-                    state.work += inspected
-                    return p - litStart
-                }
-            }
-            p++
+        val found = findCircularWatchReplacement(lits, litStart, len, lIdx, otherIdx, scanStart) { lit ->
+            inspected++
+            truth[lit ushr 1].toInt() == 1 + (lit and 1)
         }
         state.work += inspected
-        return -1
+        return found
     }
 
     private fun findNonFalsePolled(
