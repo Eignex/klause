@@ -35,7 +35,7 @@ internal class FiniteTraversal(
         branching = CpBranching.None,
     )
     private var opened: SearchSession? = null
-    private var meteredComponents: List<MeteredSearchComponent> = emptyList()
+    private var meteredComponents: Array<MeteredSearchComponent> = emptyArray()
     val session: SearchSession get() = checkNotNull(opened) { "the finite session is not open" }
 
     fun componentWork(): Long {
@@ -78,7 +78,7 @@ internal class FiniteTraversal(
         controls: SearchExecutionControls = SearchExecutionControlAdapter(params.cancellation),
     ): SearchSession {
         val enforcers = components.filterIsInstance<FiniteFactorEnforcer>()
-        meteredComponents = components.filterIsInstance<MeteredSearchComponent>()
+        meteredComponents = components.filterIsInstance<MeteredSearchComponent>().toTypedArray()
         cp.useEnforcingPeers(enforcers.flatMap { it.enforcingFiniteFactors(problem) }.toSet())
         val atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
             SearchAtomRegistry(problem.numBoolVars)
