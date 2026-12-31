@@ -7,11 +7,11 @@ import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.util.StrongComponentScratch
-import com.eignex.klause.util.labelStrongComponents
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
+import com.eignex.util.graph.StrongComponentScratch
+import com.eignex.util.graph.labelStrongComponents
 
 // Bound consistency after K. Mehlhorn and S. Thiel, "Faster Algorithms for Bound-Consistency of the
 // Sortedness and the Alldifferent Constraint", CP 2000, https://doi.org/10.1007/3-540-45349-0_23: normalize

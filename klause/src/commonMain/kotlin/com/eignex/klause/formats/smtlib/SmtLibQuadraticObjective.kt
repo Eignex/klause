@@ -13,7 +13,7 @@ import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.lowerQuadraticObjective
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldGraph
+import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 internal object SmtLibQuadraticObjective {

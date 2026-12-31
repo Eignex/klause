@@ -6,8 +6,8 @@ import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.outwardAddLower
 import com.eignex.klause.util.outwardAddUpper
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.powerBySquaring
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor

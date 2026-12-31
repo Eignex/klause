@@ -8,9 +8,9 @@ import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.stats.SharingChannel
-import com.eignex.klause.util.heapSort
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.heapSort
 import com.eignex.util.collections.storage.hashTableCapacity
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.hash.fibonacciHash

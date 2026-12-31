@@ -2,8 +2,8 @@ package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.arithmetic.ceilRoot
 import com.eignex.klause.arithmetic.floorRoot
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.powerBySquaring
 
 // Boxes that stand for their integers, so every result rounds inward to whole ends. An end wider than [maxBits] bits
 // is opened, which keeps the powers of wide ends cheap and only widens the box.

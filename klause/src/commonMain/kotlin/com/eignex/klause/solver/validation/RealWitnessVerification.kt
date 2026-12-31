@@ -28,7 +28,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -36,6 +35,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 

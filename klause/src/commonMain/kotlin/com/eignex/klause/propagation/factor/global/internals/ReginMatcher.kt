@@ -12,14 +12,14 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
-import com.eignex.klause.util.StrongComponentScratch
-import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.graph.StrongComponentScratch
+import com.eignex.util.graph.labelStrongComponents
 
 internal fun interface ReginDeletionMirror {
     fun remove(row: Int, value: Long, reason: IntArray?): Boolean

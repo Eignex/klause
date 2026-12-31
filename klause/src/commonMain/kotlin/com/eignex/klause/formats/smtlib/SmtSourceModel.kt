@@ -5,10 +5,10 @@ import com.eignex.klause.solver.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.postOrder
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.treeHash
 import com.eignex.klause.util.treesEqual
+import com.eignex.util.graph.postOrder
 import kotlin.coroutines.cancellation.CancellationException
 
 /** A source sort, independent of the scalar coordinates used to solve its encoding. */

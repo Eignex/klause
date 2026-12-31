@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.LubyIterator
+import com.eignex.util.numbers.LubyIterator
 import kotlin.random.Random
 
 /** Notified for each Boolean variable a retraction frees. */

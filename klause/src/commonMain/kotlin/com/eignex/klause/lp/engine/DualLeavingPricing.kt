@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 import kotlin.math.abs
 
 @Suppress("LongParameterList")

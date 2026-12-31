@@ -4,7 +4,7 @@ import com.eignex.klause.ir.intdomain.AbstractIntDomain
 import com.eignex.klause.ir.intdomain.BitsetDomain
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.ir.intdomain.RunsDomain
-import com.eignex.klause.util.partitionPoint
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.signum

@@ -9,7 +9,7 @@ import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.Sha256
+import com.eignex.util.hash.Sha256
 
 // Canonical digest of the prepared model, objective and root deductions, independent of wall time or memory addresses.
 internal fun presolvedModelSignature(

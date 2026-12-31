@@ -7,7 +7,7 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
-import com.eignex.klause.util.partitionPoint
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
 /** Compiled FlatZinc model plus metadata used by solution writing and search configuration. */

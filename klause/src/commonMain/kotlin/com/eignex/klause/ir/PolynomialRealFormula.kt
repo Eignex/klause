@@ -1,7 +1,7 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.util.foldGraph
-import com.eignex.klause.util.graphsEqual
+import com.eignex.util.graph.foldGraph
+import com.eignex.util.graph.graphsEqual
 
 /** Exact comparison of polynomial expressions. */
 enum class PolynomialRelation {

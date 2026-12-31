@@ -1,7 +1,7 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.util.heapSort
 import com.eignex.klause.util.sortedRowTerms
+import com.eignex.util.collections.heapSort
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.Volatile
 

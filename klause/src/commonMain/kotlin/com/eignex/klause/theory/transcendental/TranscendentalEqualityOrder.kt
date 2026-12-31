@@ -8,7 +8,7 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.postOrder
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 
 // Makes the equalities of a [formula] exact at a proposed point.

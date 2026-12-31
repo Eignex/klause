@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.util.SparseSlices
 import com.eignex.klause.util.productTail
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.linalg.SparseSlices
 import kotlin.math.abs
 
 @Suppress("LongParameterList")

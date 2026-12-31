@@ -12,9 +12,9 @@ import com.eignex.klause.ir.withStorage
 import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.BigFraction
 
 // Only exact definitions place their real output on an integer lattice. With slack, products of

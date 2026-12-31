@@ -11,6 +11,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 

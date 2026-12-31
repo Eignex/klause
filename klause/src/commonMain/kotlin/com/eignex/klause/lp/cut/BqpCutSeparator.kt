@@ -15,13 +15,13 @@ import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact

@@ -11,7 +11,7 @@ import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldGraph
+import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 internal fun List<PolynomialRealFormula>.liftLogicalSource(

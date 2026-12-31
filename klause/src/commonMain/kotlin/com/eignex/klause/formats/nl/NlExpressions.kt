@@ -29,9 +29,9 @@ import com.eignex.klause.lowering.constantRationalPower
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldGraph
-import com.eignex.klause.util.foldTree
-import com.eignex.klause.util.postOrder
+import com.eignex.util.graph.foldGraph
+import com.eignex.util.graph.foldTree
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf

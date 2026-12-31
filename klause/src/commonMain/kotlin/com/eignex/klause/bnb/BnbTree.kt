@@ -1,7 +1,7 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextUp
 
