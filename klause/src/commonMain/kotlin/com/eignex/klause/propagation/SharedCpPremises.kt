@@ -32,6 +32,8 @@ internal class SharedCpPremiseStack {
     }
 }
 
+private val rootPremise = SearchAtomPremise.All(emptyList())
+
 internal class CpPublicationPremises(
     private val owner: CpSearchComponent,
     private val context: SearchContext,
@@ -43,9 +45,8 @@ internal class CpPublicationPremises(
         val state = session.explanationState
         if (state.runCancelled) return SearchAtomPremise.Unavailable
         val level = state.endpointLevel(variable, upper)
-        if (level <= rootLevel) return SearchAtomPremise.All(emptyList())
-        val domain = state.intDomains[variable]
-        val value = if (upper) domain.max else domain.min
+        if (level <= rootLevel) return rootPremise
+        val value = with(state.intDomains[variable]) { if (upper) max else min }
         val rawAnt = if (upper) state.intMaxAntecedents[variable] else state.intMinAntecedents[variable]
         if (rawAnt == null) {
             val source = owner.sourceIntId(variable)
@@ -58,8 +59,7 @@ internal class CpPublicationPremises(
         }
         val shared = context as? SearchSession ?: return SearchAtomPremise.Unavailable
         val origin = session.premiseOrigin(rootLevel) ?: return SearchAtomPremise.Unavailable
-        val prefix = shared.premisePrefix()
-        return SearchAtomPremise.All(prefix) { active, budget ->
+        return SearchAtomPremise.All(shared.premisePrefix()) { active, budget ->
             replayPublicationBound(active, owner, origin, variable, upper, value, level, budget)
         }
     }
@@ -184,7 +184,7 @@ private fun PropagationState.expandSharedPremise(
         }
         val atom = atomIdOf(variable)
         if (atomLevelForConflict(atom) <= rootLevel) {
-            remember(literal, SearchAtomPremise.All(emptyList()))
+            remember(literal, rootPremise)
             continue
         }
         if (replayBudget?.remaining == 0) return SearchAtomPremise.Unavailable
