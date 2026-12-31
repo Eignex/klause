@@ -2,54 +2,44 @@ package com.eignex.klause.cli.stats
 
 import com.eignex.klause.stats.SolveStats
 
-internal fun lsStatPairs(stats: SolveStats, solveTimeMs: Long): List<Pair<String, String>> {
+internal fun StatPairs.addLocalSearchStats(stats: SolveStats, solveTimeMs: Long) {
     val moves = stats.ls.moves.sum
     if (stats.run.backend != "ls" && moves == 0.0 && stats.ls.bestResidual == null &&
         stats.ls.phaseNanos.isEmpty() && stats.ls.objectiveScoring.isEmpty()
-    ) return emptyList()
+    ) return
 
-    val out = ArrayList<Pair<String, String>>()
-    out += "lsMoves" to "${moves.toLong()}"
-    out += "lsRestarts" to "${stats.search.restarts.sum.toLong()}"
-    out += "lsStalls" to "${stats.ls.stalls.sum.toLong()}"
-    for ((phase, nanos) in stats.ls.phaseNanos.entries.sortedBy { it.key }) {
-        out += "lsPhaseNanos.$phase" to nanos.toString()
-    }
-    for ((outcome, count) in stats.ls.objectiveScoring.entries.sortedBy { it.key }) {
-        out += "lsObjectiveScoring.$outcome" to count.toString()
-    }
-    if (solveTimeMs > 0L) out += "lsMovesPerSec" to round4(moves / (solveTimeMs / 1000.0))
-    if (stats.ls.timeToBestMs >= 0L) out += "lsTimeToBest" to round4(stats.ls.timeToBestMs / 1000.0)
-    if (stats.ls.incumbentObjective.isFinite()) out += "lsIncumbentObjective" to stats.ls.incumbentObjective.toString()
-    if (stats.ls.incumbentViolation.isFinite()) out += "lsIncumbentViolation" to round4(stats.ls.incumbentViolation)
+    addCount("lsMoves", moves)
+    addCount("lsRestarts", stats.search.restarts.sum)
+    addCount("lsStalls", stats.ls.stalls.sum)
+    addSorted("lsPhaseNanos.", stats.ls.phaseNanos)
+    addSorted("lsObjectiveScoring.", stats.ls.objectiveScoring)
+    if (solveTimeMs > 0L) this += "lsMovesPerSec" to round4(moves / (solveTimeMs / 1000.0))
+    if (stats.ls.timeToBestMs >= 0L) this += "lsTimeToBest" to round4(stats.ls.timeToBestMs / 1000.0)
+    if (stats.ls.incumbentObjective.isFinite()) this += "lsIncumbentObjective" to stats.ls.incumbentObjective.toString()
+    if (stats.ls.incumbentViolation.isFinite()) this += "lsIncumbentViolation" to round4(stats.ls.incumbentViolation)
     stats.ls.bestResidual?.let { residual ->
-        out += "lsBestResidualViolation" to residual.cost.toString()
-        for ((kind, degree) in residual.byKind.entries.sortedBy { it.key }) {
-            out += "lsBestResidual.$kind" to degree.toString()
-        }
+        this += "lsBestResidualViolation" to residual.cost.toString()
+        addSorted("lsBestResidual.", residual.byKind)
         for (factor in residual.factors) {
             val bools = factor.bools.entries.joinToString(",") { (id, value) -> "b$id:$value" }.ifEmpty { "-" }
             val ints = factor.ints.entries.joinToString(",") { (id, value) -> "i$id:$value" }.ifEmpty { "-" }
-            out += "lsBestResidualFactor.${factor.id}" to
+            this += "lsBestResidualFactor.${factor.id}" to
                 "kind=${factor.kind} degree=${factor.degree} bools=$bools ints=$ints " +
                 "omittedBools=${factor.omittedBools} omittedInts=${factor.omittedInts}"
-            for ((key, value) in factor.details.entries.sortedBy { it.key }) {
-                out += "lsBestResidualFactorDetails.${factor.id}.$key" to value
-            }
+            addSorted("lsBestResidualFactorDetails.${factor.id}.", factor.details)
         }
     }
     val completions = stats.ls.completions.sum.toLong()
     if (completions > 0L) {
-        out += "lsCompletions" to "$completions"
-        out += "lsCompletionsRefuted" to "${stats.ls.completionsRefuted.sum.toLong()}"
-        out += "lsCompletionsUndecided" to "${stats.ls.completionsUndecided.sum.toLong()}"
+        this += "lsCompletions" to "$completions"
+        addCount("lsCompletionsRefuted", stats.ls.completionsRefuted.sum)
+        addCount("lsCompletionsUndecided", stats.ls.completionsUndecided.sum)
         val attributed = stats.ls.completionsPrecheckRefuted.sum + stats.ls.completionsProviderRefuted.sum +
             stats.ls.completionsPostcheckRefuted.sum
         if (attributed > 0.0 && attributed == stats.ls.completionsRefuted.sum) {
-            out += "lsCompletionsPrecheckRefuted" to "${stats.ls.completionsPrecheckRefuted.sum.toLong()}"
-            out += "lsCompletionsProviderRefuted" to "${stats.ls.completionsProviderRefuted.sum.toLong()}"
-            out += "lsCompletionsPostcheckRefuted" to "${stats.ls.completionsPostcheckRefuted.sum.toLong()}"
+            addCount("lsCompletionsPrecheckRefuted", stats.ls.completionsPrecheckRefuted.sum)
+            addCount("lsCompletionsProviderRefuted", stats.ls.completionsProviderRefuted.sum)
+            addCount("lsCompletionsPostcheckRefuted", stats.ls.completionsPostcheckRefuted.sum)
         }
     }
-    return out
 }

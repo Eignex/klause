@@ -18,6 +18,7 @@ import com.eignex.klause.cli.output.objectiveBoundFields
 import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.output.wholeOrDecimal
+import com.eignex.klause.cli.stats.LpBoundStat
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -41,7 +42,6 @@ import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 
@@ -277,15 +277,11 @@ internal class LinearSourceOutput(
         return if (proved) "s UNBOUNDED" else "s UNKNOWN"
     }
 
-    override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
-        val pairs = super.lpStatisticPairs(stats)
-        val qualified = linearSource
-        val key = qualified?.byScope("restrictedModelLpRootBound", "lpRootBound", "workingModelLpRootBound")
+    override fun lpBoundStat(): LpBoundStat {
+        val source = linearSource
+        val key = source?.byScope("restrictedModelLpRootBound", "lpRootBound", "workingModelLpRootBound")
             ?: "lpRootBound"
-        val scoped = pairs.map { (name, value) -> (if (name == "lpRootBound") key else name) to value }
-        return if (pairs.any { it.first == "lpRootBound" }) {
-            scoped + ("${key}Scale" to (qualified?.objectiveScale?.toString() ?: "1"))
-        } else pairs
+        return LpBoundStat(key, source?.objectiveScale?.toString() ?: "1")
     }
 
     override fun completionMetadata(verdict: Verdict): List<String> {

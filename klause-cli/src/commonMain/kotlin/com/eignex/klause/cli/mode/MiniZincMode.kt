@@ -20,15 +20,9 @@ import com.eignex.klause.cli.output.sourcePolicyText
 import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.readInputText
 import com.eignex.klause.cli.stats.RunTimes
-import com.eignex.klause.cli.stats.caStatPairs
-import com.eignex.klause.cli.stats.lpStatPairs
-import com.eignex.klause.cli.stats.lsStatPairs
-import com.eignex.klause.cli.stats.openTheoryStatPairs
-import com.eignex.klause.cli.stats.portfolioStatPairs
-import com.eignex.klause.cli.stats.presolveStatPairs
+import com.eignex.klause.cli.stats.StatFormat
 import com.eignex.klause.cli.stats.printStatPairs
-import com.eignex.klause.cli.stats.searchStatPairs
-import com.eignex.klause.cli.stats.timeStatPairs
+import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.FlatZincSolutionWriter
 import com.eignex.klause.formats.flatzinc.OznApplier
@@ -205,24 +199,8 @@ internal class MiniZincOutput(
 
     // stats is EMPTY when the verdict reports no engine counters; time and solution count are always known.
     override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
-        printStatPairs("%%%mzn-stat:", timeStatPairs(times))
-        println("%%%mzn-stat: solutions=$solutions")
-        if (floatSource) println("%%%mzn-stat: floatApproximation=false")
-        // Presolve runs before any engine, so its summary is backend-independent.
-        printStatPairs("%%%mzn-stat:", presolveStatPairs(stats))
-        if (stats.run.backend.isNotEmpty()) {
-            // A pure-LS solve has no complete-search counters, so its block stays empty rather than zeros.
-            val complete =
-                stats.search.nodes.sum > 0.0 || stats.search.propagations.sum > 0.0 || stats.run.backend == "backtrack"
-            if (complete) {
-                printStatPairs("%%%mzn-stat:", searchStatPairs(stats))
-                printStatPairs("%%%mzn-stat:", caStatPairs(stats))
-            }
-            printStatPairs("%%%mzn-stat:", openTheoryStatPairs(stats, times.solveMs))
-            printStatPairs("%%%mzn-stat:", lsStatPairs(stats, times.solveMs))
-        }
-        printStatPairs("%%%mzn-stat:", lpStatPairs(stats))
-        printStatPairs("%%%mzn-stat:", portfolioStatPairs(stats))
+        val extra = if (floatSource) listOf("floatApproximation" to "false") else emptyList()
+        onAllowanceStatistics(solveStatPairs(stats, times, solutions, extra, StatFormat.MINIZINC))
         println("%%%mzn-stat-end")
     }
 }
