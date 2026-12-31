@@ -10,7 +10,6 @@ internal class SmtMacro<S>(
     val result: S,
     val body: SExpr,
     val visible: Int,
-    val usage: SmtBindingUsage = SmtBindingUsage(BooleanArray(parameters.size), emptyMap()),
 )
 
 // What a global name stands for.
@@ -28,8 +27,6 @@ internal class SmtBindings<T, S> {
 
     operator fun contains(name: String): Boolean = name in entries
 
-    operator fun get(name: String): SmtBinding<T, S>? = entries[name]?.binding
-
     operator fun set(name: String, binding: SmtBinding<T, S>) {
         entries[name] = Entry(size++, binding)
     }
@@ -40,35 +37,28 @@ internal class SmtBindings<T, S> {
 
 // Evaluates SMT-LIB terms to values of type [T] without recursion, however deeply they nest.
 // The walk owns the work and value stacks, lexical scopes, `let` and macro expansion. A client supplies the atoms,
-// the operators and what sharing, coercion and definedness mean for its values. Work is last in, first out: whatever
+// the operators and what coercion and definedness mean for its values. Work is last in, first out: whatever
 // an [application] schedules last runs first. Each piece of work costs one [step].
 internal abstract class SmtTermWalk<T : Any, S>(
     protected val cancellation: ExecutionControl,
-    protected val bindings: SmtBindings<T, S> = SmtBindings(),
+    private val bindings: SmtBindings<T, S> = SmtBindings(),
     private val stepUnits: Long = 1,
 ) {
-    private class Scope<T>(val visible: Int, val usage: SmtBindingUsage) {
+    private class Scope<T>(val visible: Int) {
         val locals = HashMap<String, ArrayDeque<T>>()
     }
 
-    private sealed class Work(val guard: SExpr?) {
-        class Evaluate(val expression: SExpr, guard: SExpr?) : Work(guard)
-        class Run(val action: () -> Unit, guard: SExpr?) : Work(guard)
+    private sealed interface Work {
+        class Evaluate(val expression: SExpr) : Work
+        class Run(val action: () -> Unit) : Work
     }
 
     private data class MacroCall<S>(val macro: SmtMacro<S>, val arguments: List<Any>)
 
-    // Whether any walked term may contain a `let`, whose bindings then need a sharing analysis.
-    private var hasLet = false
-
-    // The condition under which the current term is reached, or `null` when it always is.
-    protected var guard: SExpr? = null
-        private set
-
     private val work = ArrayDeque<Work>()
     private val values = ArrayDeque<T>()
     private val cachedMacros = HashMap<MacroCall<S>, T>()
-    private var scope = Scope<T>(0, SmtBindingUsage.EMPTY)
+    private var scope = Scope<T>(0)
 
     // The value of a lexical literal, or `null` when [node] is a symbol.
     protected abstract fun literal(node: SExpr.Atom): T?
@@ -82,13 +72,8 @@ internal abstract class SmtTermWalk<T : Any, S>(
     // Converts [value] to [sort], rejecting it when it cannot have that sort.
     protected open fun coerce(value: T, sort: S): T = value
 
-    // Names a value that is about to be used more than once.
-    protected open fun share(value: T): T = value
-
     // Cache key for a macro argument; subclasses with recursive AST values override this to avoid tree traversal.
     protected open fun callKey(value: T): Any = value
-
-    protected open fun cacheable(value: T): Boolean = true
 
     // Whether [retain] runs for each `let` and macro call.
     protected open val retainsDomains: Boolean get() = false
@@ -96,24 +81,18 @@ internal abstract class SmtTermWalk<T : Any, S>(
     // Keeps [value] undefined wherever one of the bound [arguments] is, even if the body never reads it.
     protected open fun retain(value: T, arguments: List<T>): T = value
 
-    // Observes cancellation between bound names, without charging work.
-    protected open fun poll() = Unit
-
     protected fun step() = cancellation.polynomialSourceCheckpoint(stepUnits)
 
     // Evaluates [root] against the globals bound before [visible], with [locals] in scope.
     fun evaluate(root: SExpr, visible: Int = bindings.size, locals: Map<String, T> = emptyMap()): T {
         work.clear()
         values.clear()
-        guard = null
-        scope = Scope(visible, usage(root, emptyList()))
+        scope = Scope(visible)
         for ((name, value) in locals) scope.locals[name] = ArrayDeque(listOf(value))
         schedule(root)
         while (work.isNotEmpty()) {
             step()
-            val next = work.removeLast()
-            guard = next.guard
-            when (next) {
+            when (val next = work.removeLast()) {
                 is Work.Run -> next.action()
                 is Work.Evaluate -> when (val node = next.expression) {
                     is SExpr.Atom -> atom(node)
@@ -128,12 +107,12 @@ internal abstract class SmtTermWalk<T : Any, S>(
         return values.single()
     }
 
-    protected fun schedule(expression: SExpr, guard: SExpr? = this.guard) {
-        work.addLast(Work.Evaluate(expression, guard))
+    private fun schedule(expression: SExpr) {
+        work.addLast(Work.Evaluate(expression))
     }
 
-    protected fun defer(action: () -> Unit) {
-        work.addLast(Work.Run(action, guard))
+    private fun defer(action: () -> Unit) {
+        work.addLast(Work.Run(action))
     }
 
     // Evaluates [arguments] from left to right and hands their values to [action].
@@ -146,7 +125,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
 
     protected fun push(value: T) = values.addLast(value)
 
-    protected fun pop(count: Int): List<T> = List(count) { values.removeLast() }.reversed()
+    private fun pop(count: Int): List<T> = List(count) { values.removeLast() }.reversed()
 
     protected fun visible(name: String): SmtBinding<T, S>? = bindings.visible(name, scope.visible)
 
@@ -154,77 +133,44 @@ internal abstract class SmtTermWalk<T : Any, S>(
 
     private fun bind(names: List<String>, bound: List<T>) {
         for (index in names.indices) {
-            poll()
             scope.locals.getOrPut(names[index]) { ArrayDeque() }.addLast(bound[index])
         }
     }
 
     private fun unbind(names: List<String>) {
         for (index in names.lastIndex downTo 0) {
-            poll()
             val stack = scope.locals[names[index]] ?: continue
             stack.removeLast()
             if (stack.isEmpty()) scope.locals.remove(names[index])
         }
     }
 
-    // Expands [macro] with [arguments] evaluated in the caller's scope, reusing unguarded calls with equal arguments.
+    // Expands [macro] with [arguments] evaluated in the caller's scope, reusing calls with equal arguments.
     protected fun call(macro: SmtMacro<S>, arguments: List<SExpr>) {
         if (arguments.size != macro.parameters.size) smtUnsupported("wrong macro arity")
         if (arguments.isEmpty()) return callNullary(macro)
         withOperands(arguments) { evaluated ->
             val bound = evaluated.mapIndexed { index, argument ->
-                val coerced = coerce(argument, macro.sorts[index])
-                if (macro.usage.sharedParams[index]) share(coerced) else coerced
+                coerce(argument, macro.sorts[index])
             }
-            val key = if (guard == null) MacroCall(macro, bound.map(::callKey)) else null
-            val cached = key?.let(cachedMacros::get)
+            val key = MacroCall(macro, bound.map(::callKey))
+            val cached = cachedMacros[key]
             if (cached != null) {
                 push(if (retainsDomains) retain(cached, evaluated) else cached)
                 return@withOperands
             }
             retainLater(evaluated)
-            if (key != null) cacheLater(key)
+            cacheLater(key)
             enter(macro)
             bind(macro.parameters, bound)
         }
     }
 
-    // Expands a [macro] without parameters, once for all the uses that no guard restricts.
-    protected fun callNullary(macro: SmtMacro<S>) {
-        if (macro.parameters.isNotEmpty()) smtUnsupported("wrong macro arity")
-        if (guard == null) {
-            val key = MacroCall(macro, emptyList())
-            cachedMacros[key]?.let { return push(it) }
-            cacheLater(key)
-        }
+    private fun callNullary(macro: SmtMacro<S>) {
+        val key = MacroCall(macro, emptyList())
+        cachedMacros[key]?.let { return push(it) }
+        cacheLater(key)
         enter(macro)
-    }
-
-    // Binds [name] to a macro that sees every global bound so far.
-    protected fun define(name: String, parameters: List<String>, sorts: List<S>, result: S, body: SExpr) {
-        bindings[name] = SmtBinding(macro = SmtMacro(parameters, sorts, result, body, bindings.size,
-            usage(body, parameters)))
-    }
-
-    // Binds the name that a well-formed `define-fun` introduces.
-    protected fun define(command: SExpr.SList, sort: (SExpr) -> S) {
-        val parameters = (command.items[2] as SExpr.SList).items.map {
-            poll()
-            it as SExpr.SList
-        }
-        define(command.polynomialName(1), parameters.map { it.polynomialName(0) },
-            parameters.map { sort(it.items[1]) }, sort(command.items[3]), command.items[4])
-    }
-
-    // Every symbol of [commands], which also settles [hasLet].
-    protected fun collectNames(commands: List<SExpr>): HashSet<String> {
-        val names = HashSet<String>()
-        commands.forEachAtom(::step) {
-            if (it.text == "let") hasLet = true
-            names += smtSymbol(it.text)
-        }
-        return names
     }
 
     private fun atom(node: SExpr.Atom) {
@@ -243,11 +189,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
         }
         val names = pairs.map { it.polynomialName(0) }
         if (names.toSet().size != names.size) smtUnsupported("duplicate let binding")
-        val shared = scope.usage.sharedLetBindings(node)
-        withOperands(pairs.map { it.items[1] }) { evaluated ->
-            val bound = if (shared == null) evaluated else evaluated.mapIndexed { index, value ->
-                if (shared[index]) share(value) else value
-            }
+        withOperands(pairs.map { it.items[1] }) { bound ->
             retainLater(bound)
             defer { unbind(names) }
             bind(names, bound)
@@ -259,21 +201,13 @@ internal abstract class SmtTermWalk<T : Any, S>(
         val caller = scope
         coerceLater(macro.result)
         defer { scope = caller }
-        scope = Scope(macro.visible, macro.usage)
+        scope = Scope(macro.visible)
         schedule(macro.body)
     }
 
-    private fun cacheLater(key: MacroCall<S>) = defer {
-        val value = share(values.removeLast())
-        if (cacheable(value)) cachedMacros[key] = value
-        push(value)
-    }
+    private fun cacheLater(key: MacroCall<S>) = defer { cachedMacros[key] = values.last() }
 
     private fun retainLater(arguments: List<T>) {
         if (retainsDomains) defer { push(retain(values.removeLast(), arguments)) }
     }
-
-    private fun usage(body: SExpr, parameters: List<String>): SmtBindingUsage =
-        if (hasLet || parameters.isNotEmpty()) analyzeSmtBindingUsage(body, parameters, ::step)
-        else SmtBindingUsage.EMPTY
 }
