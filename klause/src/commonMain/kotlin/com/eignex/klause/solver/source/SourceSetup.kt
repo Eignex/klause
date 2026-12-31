@@ -164,8 +164,9 @@ class SourceSetupRequest private constructor(
         if (source.problem.sourceLayout == null) return this
         val bound = source.problem.bindNumberedObjective(score) ?: return null
         if (bound.problem === source.problem && bound.objective === score) return this
-        val references = if (bound.mapping == null) source.definitionReferences else {
-            source.definitionReferences?.remapped(bound.mapping, stop)
+        val mapping = bound.mapping
+        val references = if (mapping == null) source.definitionReferences else {
+            source.definitionReferences?.remapped(mapping, stop)
         }
         return SourceSetupRequest(
             source.withFactorProblem(bound.problem, references), operation, engine,

@@ -11,21 +11,24 @@ private val TWO = BigFraction.ofLong(2L)
 
 internal fun TranscendentalArithmetic.exactLogBox(box: ExactBox, terms: Int): ExactBox {
     if (box.isEmpty) return ExactBox.EMPTY
-    if (box.upper != null && box.upper.signum() <= 0) return ExactBox.EMPTY
+    val upper = box.upper
+    if (upper != null && upper.signum() <= 0) return ExactBox.EMPTY
     val lo = box.lower?.takeIf { it.signum() > 0 }?.let { log(RationalEnclosure.point(it), terms).lower }
-    val hi = box.upper?.let { log(RationalEnclosure.point(it), terms).upper }
+    val hi = upper?.let { log(RationalEnclosure.point(it), terms).upper }
     return ExactBox(lo, hi)
 }
 
 internal fun TranscendentalArithmetic.exactLogisticInverse(image: ExactBox, terms: Int): ExactBox {
     if (image.isEmpty) return ExactBox.EMPTY
-    if (image.upper != null && image.upper.signum() <= 0) return ExactBox.EMPTY
-    if (image.lower != null && image.lower >= BigFraction.ONE) return ExactBox.EMPTY
-    val lo = image.lower?.takeIf { it.signum() > 0 }?.let { y ->
+    val lower = image.lower
+    val upper = image.upper
+    if (upper != null && upper.signum() <= 0) return ExactBox.EMPTY
+    if (lower != null && lower >= BigFraction.ONE) return ExactBox.EMPTY
+    val lo = lower?.takeIf { it.signum() > 0 }?.let { y ->
         val odds = divide(y, add(BigFraction.ONE, y.negated()))
         log(RationalEnclosure.point(odds), terms).lower
     }
-    val hi = image.upper?.takeIf { it < BigFraction.ONE }?.let { y ->
+    val hi = upper?.takeIf { it < BigFraction.ONE }?.let { y ->
         val odds = divide(y, add(BigFraction.ONE, y.negated()))
         log(RationalEnclosure.point(odds), terms).upper
     }
@@ -111,10 +114,12 @@ internal fun TranscendentalArithmetic.exactAtanhPoint(
 
 internal fun TranscendentalArithmetic.exactAtanhBox(box: ExactBox, terms: Int): ExactBox {
     if (box.isEmpty) return ExactBox.EMPTY
-    if (box.upper != null && box.upper <= BigFraction.MINUS_ONE) return ExactBox.EMPTY
-    if (box.lower != null && box.lower >= BigFraction.ONE) return ExactBox.EMPTY
-    val lo = box.lower?.takeIf { it > BigFraction.MINUS_ONE }?.let { exactAtanhPoint(it, terms).lower }
-    val hi = box.upper?.takeIf { it < BigFraction.ONE }?.let { exactAtanhPoint(it, terms).upper }
+    val lower = box.lower
+    val upper = box.upper
+    if (upper != null && upper <= BigFraction.MINUS_ONE) return ExactBox.EMPTY
+    if (lower != null && lower >= BigFraction.ONE) return ExactBox.EMPTY
+    val lo = lower?.takeIf { it > BigFraction.MINUS_ONE }?.let { exactAtanhPoint(it, terms).lower }
+    val hi = upper?.takeIf { it < BigFraction.ONE }?.let { exactAtanhPoint(it, terms).upper }
     return ExactBox(lo, hi)
 }
 

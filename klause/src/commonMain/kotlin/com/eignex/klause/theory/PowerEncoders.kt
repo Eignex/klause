@@ -32,12 +32,14 @@ internal object PowerEncoders {
         null
     }
 
-    fun select(factor: Power, target: EncodingTarget): Encoder = when {
-        target == EncodingTarget.POLYNOMIAL -> polynomial
-        target == EncodingTarget.LINEAR && factor.exponent <= 1 -> affine
-        target == EncodingTarget.LINEAR && factor.base is Power.Coordinate.Integer -> Encoder(
-            EncoderSupport.CONDITIONED, listOf(factor.base.id),
-        ) { view, encoding ->
+    fun select(factor: Power, target: EncodingTarget): Encoder {
+        val baseCoord = factor.base
+        return when {
+            target == EncodingTarget.POLYNOMIAL -> polynomial
+            target == EncodingTarget.LINEAR && factor.exponent <= 1 -> affine
+            target == EncodingTarget.LINEAR && baseCoord is Power.Coordinate.Integer -> Encoder(
+                EncoderSupport.CONDITIONED, listOf(baseCoord.id),
+            ) { view, encoding ->
             view as Power
             val base = encoding.fixedInteger((view.base as Power.Coordinate.Integer).id)
                 ?: return@Encoder EncoderDecline.CONDITIONS
@@ -48,7 +50,8 @@ internal object PowerEncoders {
                 LinearOp.EQ, BigFraction.ofLong(value)).linearForm)
             null
         }
-        else -> unsupported
+            else -> unsupported
+        }
     }
 
     private fun TheoryEncoding.coordinate(coordinate: Power.Coordinate): PolynomialExpression = when (coordinate) {

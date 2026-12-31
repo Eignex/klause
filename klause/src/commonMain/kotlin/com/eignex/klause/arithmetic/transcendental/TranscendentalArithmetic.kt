@@ -276,7 +276,8 @@ internal class TranscendentalArithmetic(
 
     private fun dyadicPi(precisionBits: Long): RationalEnclosure {
         val guardBitsLong = precisionBits + 64L
-        if (guardBitsLong >= Int.MAX_VALUE || (maximumBits != null && guardBitsLong > maximumBits / 2)) {
+        val maxBits = maximumBits
+        if (guardBitsLong >= Int.MAX_VALUE || (maxBits != null && guardBitsLong > maxBits / 2)) {
             throw TranscendentalResourceLimit()
         }
         val guardBits = guardBitsLong.toInt()
