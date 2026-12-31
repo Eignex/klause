@@ -8,6 +8,7 @@ import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
 import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.MutableIntIntMap
 
 internal class PolynomialPredicateSharing(
     private val originalNodes: List<FormulaNode>,
@@ -60,8 +61,7 @@ internal class PolynomialPredicateSharing(
     }
 
     private fun junction(children: IntArray, conjunction: Boolean): Int {
-        val retained = LinkedHashSet<Int>()
-        val signs = HashMap<Int, Boolean>()
+        val retained = MutableIntIntMap()
         for (child in children) {
             arithmetic.step()
             val node = nodes[child]
@@ -70,16 +70,16 @@ internal class PolynomialPredicateSharing(
                 continue
             }
             val base = if (node is FormulaNode.Not) node.child else child
-            val positive = node !is FormulaNode.Not
-            val previous = signs.put(base, positive)
-            if (previous != null && previous != positive) return constant(!conjunction)
-            retained.add(child)
+            val previous = retained.getOrDefault(base, -1)
+            if (previous >= 0 && previous != child) return constant(!conjunction)
+            if (previous < 0) children[retained.size] = child
+            retained.put(base, child)
         }
         arithmetic.step()
         return when (retained.size) {
             0 -> constant(conjunction)
-            1 -> retained.single()
-            else -> append(FormulaNode.Junction(retained.toIntArray(), conjunction))
+            1 -> children[0]
+            else -> append(FormulaNode.Junction(children.copyOf(retained.size), conjunction))
         }
     }
 
