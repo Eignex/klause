@@ -19,14 +19,13 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.Automaton
-import com.eignex.klause.lowering.packLayeredMdd
+import com.eignex.klause.lowering.LayeredMddBuilder
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.checkedAdd
 
 internal fun FlatZincCompiler.emitAllDifferent(c: FznConstraint, exceptZero: Boolean = false) {
     expectArity(c, 1)
@@ -116,52 +115,18 @@ internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
 
         else -> unsupportedHere("mdd: unsupported label arg ${la::class.simpleName}")
     }
-    // Dense node ids `0..N-1` for MDD nodes `1..N`, plus a synthetic terminal node `N` (edge target `0`);
-    // nodes explicitly at the terminal level collapse onto local index 0, the terminal.
-    val bigN = level.size
-    val nodeLayer = IntArray(bigN + 1)
-    for (node in 1..bigN) nodeLayer[node - 1] = level[node - 1] - 1
-    nodeLayer[bigN] = n
-    val localIdx = IntArray(bigN + 1)
-    val countPerLayer = IntArray(n + 1)
-    countPerLayer[n] = 1 // terminal
-    for (node in 1..bigN) {
-        val lyr = nodeLayer[node - 1]
-        if (lyr in 0 until n) {
-            localIdx[node - 1] = countPerLayer[lyr]
-            countPerLayer[lyr]++
-        }
-        // lyr == n keeps local index 0 (collapsed onto the terminal); other layers are unreachable.
-    }
-    val edgeSrc = IntArrayList()
-    val edgeSymLo = LongArrayList()
-    val edgeSymHi = LongArrayList()
-    val edgeDst = IntArrayList()
+    // Node zero in the source is the synthetic terminal. Explicit final-level nodes also map to it.
+    val terminal = level.size
+    val layers = IntArray(terminal + 1) { if (it == terminal) n else level[it] - 1 }
+    val diagram = LayeredMddBuilder(n, layers, singleTerminal = true, intervals = true)
     for (e in from.indices) {
-        if (nodeLayer[from[e] - 1] !in 0 until n) continue
         val src = from[e] - 1
-        val dst = if (to[e] == 0) bigN else to[e] - 1
+        if (layers[src] !in 0 until n) continue
+        val dst = if (to[e] == 0) terminal else to[e] - 1
         val label = labels[e]
-        for (k in 0 until label.intervalCount) {
-            edgeSrc.add(src)
-            edgeSymLo.add(label.starts[k])
-            edgeSymHi.add(label.ends[k])
-            edgeDst.add(dst)
-        }
+        for (k in 0 until label.intervalCount) diagram.add(src, label.starts[k], dst, label.ends[k])
     }
-    var initialNode = bigN
-    for (node in 0..bigN) {
-        if (nodeLayer[node] == 0) {
-            initialNode = node
-            break
-        }
-    }
-    val data = packLayeredMdd(
-        n, countPerLayer, localIdx, nodeLayer,
-        edgeSrc.toIntArray(), edgeSymLo.toLongArray(), edgeDst.toIntArray(),
-        initialNode, intArrayOf(bigN), edgeSymHi = edgeSymHi.toLongArray(),
-    )
-    factors.add(data.toMdd(seq))
+    factors.add(diagram.build().toMdd(seq))
 }
 
 private fun FlatZincCompiler.discreteArray(e: FznExpr, bool: Boolean): IntArray =
@@ -383,189 +348,100 @@ internal fun FlatZincCompiler.emitSlidingSum(c: FznConstraint) {
         postFalseFactor()
         return
     }
-    if (seq <= 2 || vs.size == seq || !emitSlidingSumBlocks(vs, seq, low, up)) {
-        emitSlidingSumWindows(vs, seq, low, up)
-    }
+    SlidingSum(this, vs, seq, low, up).post()
 }
 
 private enum class BlockBoundStatus { OK, INFEASIBLE, OVERFLOW }
 
-private class SlidingSumSpec(
-    val vs: IntArray,
-    val seq: Int,
-    val low: Long,
-    val up: Long,
-    val nonNegCap: Long?,
-)
-
-private fun FlatZincCompiler.emitSlidingSumWindows(vs: IntArray, seq: Int, low: Long, up: Long) {
-    for (w in 0..vs.size - seq) {
-        val window = IntArray(seq) { vs[w + it] }
-        postSumInRange(window, low, up)
-    }
-}
-
-private fun FlatZincCompiler.postSumInRange(vars: IntArray, low: Long, up: Long) {
-    val coeffs = LongArray(vars.size) { 1L }
-    if (low == up) {
-        factors.add(Linear(coeffs, vars, LinearOp.EQ, low))
-    } else {
-        factors.add(Linear(coeffs, vars.copyOf(), LinearOp.GE, low))
-        factors.add(Linear(coeffs.copyOf(), vars, LinearOp.LE, up))
-    }
-}
-
-// Block-wise suffix/prefix decomposition (Van Herk): every window of length `seq` is either one
-// full block or a suffix of block `b - 1` plus a prefix of block `b`, keeping term storage linear.
-private fun FlatZincCompiler.emitSlidingSumBlocks(vs: IntArray, seq: Int, low: Long, up: Long): Boolean {
-    val allNonNegative = vs.all { intDomains[it].min >= 0L }
-    val spec = SlidingSumSpec(vs, seq, low, up, nonNegCap = if (allNonNegative) up else null)
-    val status = if (allNonNegative && up < 0L) {
-        BlockBoundStatus.INFEASIBLE
-    } else {
-        checkSlidingSumBlocks(spec)
-    }
-    return when (status) {
-        BlockBoundStatus.INFEASIBLE -> {
-            postFalseFactor()
-            true
-        }
-
-        BlockBoundStatus.OVERFLOW -> false
-
-        BlockBoundStatus.OK -> {
-            emitBoundedSlidingSumBlocks(spec)
-            true
-        }
-    }
-}
-
-private fun FlatZincCompiler.emitBoundedSlidingSumBlocks(spec: SlidingSumSpec) {
-    val prevSuffix = IntArray(spec.seq)
-    buildBlockSuffix(spec, start = 0, end = spec.seq - 1, stop = 0, prevSuffix)
-    postSumInRange(intArrayOf(prevSuffix[0]), spec.low, spec.up)
-    var start = spec.seq
-    while (start < spec.vs.size) {
-        val end = minOf(spec.vs.size, start + spec.seq) - 1
-        emitSlidingSumBlock(spec, start, end, prevSuffix)
-        if (start + spec.seq < spec.vs.size) {
-            buildBlockSuffix(spec, start, end, stop = start + 1, prevSuffix)
-        }
-        start += spec.seq
-    }
-}
-
-private fun FlatZincCompiler.emitSlidingSumBlock(
-    spec: SlidingSumSpec,
-    start: Int,
-    end: Int,
-    prevSuffix: IntArray,
+// Each window joins a suffix of the previous block to a prefix of this one (Van Herk).
+private class SlidingSum(
+    private val compiler: FlatZincCompiler,
+    private val vs: IntArray,
+    private val width: Int,
+    private val low: Long,
+    private val up: Long,
 ) {
-    var prefixVar = spec.vs[start]
-    var prefixLo = intDomains[prefixVar].min
-    var prefixHi = clampUpper(intDomains[prefixVar].max, spec.nonNegCap)
-    for (j in start..end) {
-        if (j > start) {
-            val elem = spec.vs[j]
-            val d = intDomains[elem]
-            prefixLo += d.min
-            prefixHi = clampAddUpper(prefixHi, d.max, spec.nonNegCap)
-            prefixVar = postSumAux(prefixVar, elem, prefixLo, prefixHi)
+    fun post() {
+        if (width <= 2 || width == vs.size) return direct()
+        // A nonnegative partial sum cannot exceed the window containing it.
+        val cap = up.takeIf { vs.all { compiler.intDomains[it].min >= 0L } }
+        // Check before allocating any columns. Overflow in a signed sum needs the direct encoding.
+        when (blocks(cap, null)) {
+            BlockBoundStatus.INFEASIBLE -> compiler.postFalseFactor()
+            BlockBoundStatus.OVERFLOW -> direct()
+            BlockBoundStatus.OK -> check(blocks(cap, IntArray(width)) == BlockBoundStatus.OK)
         }
-        val offset = j - start
-        val window = if (offset == spec.seq - 1) {
-            intArrayOf(prefixVar)
+    }
+
+    private fun direct() {
+        for (start in 0..vs.size - width) window(IntArray(width) { vs[start + it] })
+    }
+
+    private fun window(vars: IntArray) {
+        val coeffs = LongArray(vars.size) { 1L }
+        if (low == up) {
+            compiler.factors.add(Linear(coeffs, vars, LinearOp.EQ, low))
         } else {
-            intArrayOf(prevSuffix[offset + 1], prefixVar)
+            compiler.factors.add(Linear(coeffs, vars.copyOf(), LinearOp.GE, low))
+            compiler.factors.add(Linear(coeffs.copyOf(), vars, LinearOp.LE, up))
         }
-        postSumInRange(window, spec.low, spec.up)
     }
-}
 
-private fun FlatZincCompiler.checkSlidingSumBlocks(spec: SlidingSumSpec): BlockBoundStatus {
-    var status = BlockBoundStatus.OK
-    var start = 0
-    while (status == BlockBoundStatus.OK && start < spec.vs.size) {
-        val end = minOf(spec.vs.size, start + spec.seq) - 1
-        if (start > 0) {
-            status = checkSliceSumBounds(spec, start, end, step = 1)
-        }
-        if (status == BlockBoundStatus.OK && (start == 0 || start + spec.seq < spec.vs.size)) {
-            val stop = if (start == 0) 0 else start + 1
-            status = checkSliceSumBounds(spec, end, stop, step = -1)
-        }
-        start += spec.seq
-    }
-    return status
-}
-
-private fun FlatZincCompiler.checkSliceSumBounds(
-    spec: SlidingSumSpec,
-    first: Int,
-    last: Int,
-    step: Int,
-): BlockBoundStatus {
-    val cap = spec.nonNegCap
-    val firstDom = intDomains[spec.vs[first]]
-    var lo = firstDom.min
-    var hi = clampUpper(firstDom.max, cap)
-    var status = if (cap != null && lo > cap) BlockBoundStatus.INFEASIBLE else BlockBoundStatus.OK
-    var i = first + step
-    while (status == BlockBoundStatus.OK && if (step > 0) i <= last else i >= last) {
-        val d = intDomains[spec.vs[i]]
-        val nextLo = addExactOrNull(lo, d.min)
-        if (cap != null) {
-            if (nextLo == null || nextLo > cap) {
-                status = BlockBoundStatus.INFEASIBLE
-            } else {
-                lo = nextLo
-                hi = clampAddUpper(hi, d.max, cap)
+    private fun blocks(cap: Long?, suffix: IntArray?): BlockBoundStatus {
+        var start = 0
+        while (start < vs.size) {
+            val end = start + minOf(width, vs.size - start) - 1
+            if (start > 0) {
+                val status = scan(start, end, cap, suffix, forward = true)
+                if (status != BlockBoundStatus.OK) return status
             }
-        } else {
-            val nextHi = addExactOrNull(hi, d.max)
-            if (nextLo == null || nextHi == null) {
-                status = BlockBoundStatus.OVERFLOW
-            } else {
-                lo = nextLo
-                hi = nextHi
+            if (end < vs.lastIndex) {
+                val status = scan(start, end, cap, suffix, forward = false)
+                if (status != BlockBoundStatus.OK) return status
+                if (start == 0 && suffix != null) window(intArrayOf(suffix[0]))
             }
+            start = end + 1
         }
-        i += step
+        return BlockBoundStatus.OK
     }
-    return status
-}
 
-private fun FlatZincCompiler.buildBlockSuffix(
-    spec: SlidingSumSpec,
-    start: Int,
-    end: Int,
-    stop: Int,
-    out: IntArray,
-) {
-    var acc = spec.vs[end]
-    var lo = intDomains[acc].min
-    var hi = clampUpper(intDomains[acc].max, spec.nonNegCap)
-    out[end - start] = acc
-    for (i in end - 1 downTo stop) {
-        val elem = spec.vs[i]
-        val d = intDomains[elem]
-        lo += d.min
-        hi = clampAddUpper(hi, d.max, spec.nonNegCap)
-        acc = postSumAux(elem, acc, lo, hi)
-        out[i - start] = acc
+    private fun scan(start: Int, end: Int, cap: Long?, suffix: IntArray?, forward: Boolean): BlockBoundStatus {
+        val first = if (forward) start else end
+        // Later full blocks are already posted by the forward scan.
+        val last = if (forward) end else if (start == 0) start else start + 1
+        var sum = vs[first]
+        var lo = 0L
+        var hi = 0L
+        var i = first
+        while (true) {
+            val x = vs[i]
+            val domain = compiler.intDomains[x]
+            lo = checkedAdd(lo, domain.min) {
+                return if (cap == null) BlockBoundStatus.OVERFLOW else BlockBoundStatus.INFEASIBLE
+            }
+            if (cap != null && lo > cap) return BlockBoundStatus.INFEASIBLE
+            val upper = checkedAdd(hi, domain.max) { cap ?: return BlockBoundStatus.OVERFLOW }
+            hi = if (cap == null) upper else minOf(upper, cap)
+            if (suffix != null) {
+                if (i != first) sum = if (forward) add(sum, x, lo, hi) else add(x, sum, lo, hi)
+                val offset = i - start
+                when {
+                    !forward -> suffix[offset] = sum
+                    offset == width - 1 -> window(intArrayOf(sum))
+                    else -> window(intArrayOf(suffix[offset + 1], sum))
+                }
+            }
+            if (i == last) return BlockBoundStatus.OK
+            i += if (forward) 1 else -1
+        }
+    }
+
+    private fun add(a: Int, b: Int, lo: Long, hi: Long): Int {
+        val sum = compiler.newInt(lo, hi)
+        compiler.factors.add(Linear(intArrayOf(1, 1, -1), intArrayOf(a, b, sum), LinearOp.EQ, 0))
+        return sum
     }
 }
-
-private fun FlatZincCompiler.postSumAux(a: Int, b: Int, lo: Long, hi: Long): Int {
-    val sum = newInt(lo, hi)
-    factors.add(Linear(intArrayOf(1, 1, -1), intArrayOf(a, b, sum), LinearOp.EQ, 0))
-    return sum
-}
-
-private fun clampUpper(hi: Long, cap: Long?): Long = if (cap != null && hi > cap) cap else hi
-
-private fun clampAddUpper(hi: Long, addend: Long, cap: Long?): Long =
-    if (cap != null) minOf(addExactOrNull(hi, addend) ?: cap, cap) else hi + addend
 
 internal fun FlatZincCompiler.emitDisjunctive(c: FznConstraint, strict: Boolean) {
     expectArity(c, 2)
