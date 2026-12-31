@@ -787,8 +787,8 @@ internal class FlatLearnedClauseStore(
         host: ClauseWatchHost,
         trail: SearchTrail,
         cancelled: () -> Boolean = { false },
-        meter: WorkMeter? = activeMeter(),
     ): ComponentResult {
+        val meter = activeMeter()
         val watching = watchesOf(falsified)
         if (watching == null) {
             meter?.charge(1L)
