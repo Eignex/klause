@@ -546,7 +546,7 @@ private class RationalContinuationLane(
     private val admitScalarPeak: (Int) -> Unit,
 ) {
     private val width = input.total + 1
-    private var table: MutableList<MutableList<BigFraction>>
+    private var table: List<List<BigFraction>>
     private var headings: MutableList<Int>
     private val targetHeadings: BooleanArray
     private var seats: MutableList<BigFraction>
@@ -582,7 +582,7 @@ private class RationalContinuationLane(
         statuses = MutableList(input.total, ::canonical)
         lower = input.lower.map { it?.let { value -> admit(value, budget) } }
         upper = input.upper.map { it?.let { value -> admit(value, budget) } }
-        val initial = MutableList(input.m) { row ->
+        val initial = List(input.m) { row ->
             MutableList(width) { j ->
                 when (j) {
                     input.n + row -> BigFraction.ONE
@@ -674,7 +674,7 @@ private class RationalContinuationLane(
             for (r in headings.indices) rowOf[headings[r]] = r
             val remaining = headings.filter { !targetHeadings[it] }.sorted().iterator()
             val order = input.headings.map { if (statuses[it] == ContinuationStatus.BASIC) it else remaining.next() }
-            table = MutableList(order.size) { table[rowOf[order[it]]] }
+            table = order.map { table[rowOf[it]] }
             headings = order.toMutableList()
             ordered = true
         }
@@ -911,15 +911,16 @@ private class RationalContinuationLane(
     )
 
     // Publish only a complete pivot. Resource failure leaves the previous basis and tableau usable.
-    // Stage only the entries touched by the pivot. No row changes until every update has been admitted.
+    // Published row lists are never mutated, so unmodified rows can be shared across pivots.
     private fun pivot(row: Int, enter: Int, seat: ContinuationStatus, budget: ContinuationBudget) {
         budget.step(input.m.toLong(), input.m.toLong() * 8L)
-        val updates = arrayOfNulls<List<BigFraction>>(input.m)
+        val next = table.toMutableList()
         val sourcePivot = table[row]
         val pivotCoeff = sourcePivot[enter]
         val unitPivot = pivotCoeff == BigFraction.ONE
         val inverse = if (unitPivot) BigFraction.ONE else reciprocal(pivotCoeff, budget)
         val pivotRow = if (unitPivot) sourcePivot else scaleRow(sourcePivot, inverse, budget)
+        next[row] = pivotRow
         var pivotNonZeroCount = 0
         for (j in 0 until width) {
             if (!pivotRow[j].isZero) pivotNonZeros[pivotNonZeroCount++] = j
@@ -935,7 +936,7 @@ private class RationalContinuationLane(
             }
             val factor = table[i][enter]
             if (factor.isZero) continue
-            updates[i] = eliminateRow(table[i], pivotRow, pivotNonZeroCount, factor, budget)
+            next[i] = eliminateRow(table[i], pivotRow, pivotNonZeroCount, factor, budget)
             if (valueUpdate != null) {
                 stageCoordinate(valueUpdate.primary, i, factor, budget)
                 valueUpdate.epsilon?.let { stageCoordinate(it, i, factor, budget) }
@@ -948,13 +949,7 @@ private class RationalContinuationLane(
         statuses[leaving] = seat
         statuses[enter] = ContinuationStatus.BASIC
         headings[row] = enter
-        table[row] = pivotRow
-        for (k in 0 until modifiedCount) {
-            val i = pivotModifiedRows[k]
-            val entries = updates[i] ?: continue
-            val target = table[i]
-            for (p in entries.indices) target[pivotNonZeros[p]] = entries[p]
-        }
+        table = next
         if (valueUpdate != null) {
             publishCoordinate(valueUpdate.primary, leaving, enter, row, modifiedCount)
             valueUpdate.epsilon?.let { publishCoordinate(it, leaving, enter, row, modifiedCount) }
@@ -967,16 +962,17 @@ private class RationalContinuationLane(
         source: List<BigFraction>,
         inverse: BigFraction,
         budget: ContinuationBudget,
-    ): MutableList<BigFraction> {
+    ): List<BigFraction> {
         budget.step(width.toLong(), width.toLong() * 8L)
-        val negateOnly = inverse == BigFraction.MINUS_ONE
-        return MutableList(width) { j ->
-            val entry = source[j]
-            when {
-                entry.isZero -> BigFraction.ZERO
-                negateOnly -> negate(entry, budget)
-                else -> multiply(entry, inverse, budget)
+        if (inverse == BigFraction.MINUS_ONE) {
+            return List(width) { j ->
+                val entry = source[j]
+                if (entry.isZero) BigFraction.ZERO else negate(entry, budget)
             }
+        }
+        return List(width) { j ->
+            val entry = source[j]
+            if (entry.isZero) BigFraction.ZERO else multiply(entry, inverse, budget)
         }
     }
 
@@ -987,10 +983,11 @@ private class RationalContinuationLane(
         factor: BigFraction,
         budget: ContinuationBudget,
     ): List<BigFraction> {
-        budget.step(width.toLong(), pivotNonZeroCount * 8L)
+        budget.step(width.toLong(), width.toLong() * 8L)
+        val updated = source.toMutableList()
         val unitFactor = factor == BigFraction.ONE
         val negUnitFactor = factor == BigFraction.MINUS_ONE
-        return List(pivotNonZeroCount) { k ->
+        for (k in 0 until pivotNonZeroCount) {
             val j = pivotNonZeros[k]
             val pivotEntry = pivotRow[j]
             val delta = when {
@@ -1000,9 +997,14 @@ private class RationalContinuationLane(
                 pivotEntry == BigFraction.MINUS_ONE -> negate(factor, budget)
                 else -> multiply(factor, pivotEntry, budget)
             }
-            val cur = source[j]
-            if (cur.isZero) negate(delta, budget) else subtract(cur, delta, budget)
+            val cur = updated[j]
+            updated[j] = if (cur.isZero) {
+                negate(delta, budget)
+            } else {
+                subtract(cur, delta, budget)
+            }
         }
+        return updated
     }
 
     private fun enteringDelta(

@@ -84,28 +84,28 @@ class WorkCreditPool(val limit: Long?, val concurrency: Concurrency = Concurrenc
     }
 }
 
-private fun settlePools(first: WorkReservation?, rest: List<WorkReservation>?, used: Int) {
-    first?.settle(used)
-    rest?.forEach { it.settle(used) }
-}
-
 @Suppress("TooGenericExceptionCaught") // failed parent admission must return every child reservation
-internal inline fun reserveWork(
+internal fun reserveWork(
     maximum: Int,
     pools: List<WorkCreditPool>,
     parent: ArithmeticWorkSource?,
-    crossinline committed: (Int) -> Unit,
+    committed: (Int) -> Unit,
 ): WorkReservation? {
     val containingOwner = parent?.takeIf { it.metered }
     // The usual arithmetic budget has just one pool, even when its parent is metered.
     val first = if (pools.isEmpty()) null else pools[0].reserve(maximum) ?: return null
     val rest = if (pools.size > 1) ArrayList<WorkReservation>(pools.size - 1) else null
+    fun settlePools(used: Int) {
+        first?.settle(used)
+        rest?.forEach { it.settle(used) }
+    }
+
     var capacity = first?.capacity ?: maximum
     if (rest != null) {
         for (i in 1 until pools.size) {
             val grant = pools[i].reserve(capacity)
             if (grant == null) {
-                settlePools(first, rest, 0)
+                settlePools(0)
                 return null
             }
             rest.add(grant)
@@ -115,16 +115,16 @@ internal inline fun reserveWork(
     val containing = try {
         containingOwner?.reserve(capacity)
     } catch (failure: Throwable) {
-        settlePools(first, rest, 0)
+        settlePools(0)
         throw failure
     }
     if (containingOwner != null && containing == null) {
-        settlePools(first, rest, 0)
+        settlePools(0)
         return null
     }
     return WorkReservation(capacity.coerceAtMost(containing?.capacity ?: capacity)) { used ->
         try {
-            settlePools(first, rest, used)
+            settlePools(used)
             committed(used)
         } finally {
             containing?.settle(used)
