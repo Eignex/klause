@@ -1363,8 +1363,8 @@ class SearchSession(
         applyImplication(clause, literal, fromWatch = false)
 
     private fun applyImplication(clause: Int, literal: Int, fromWatch: Boolean): ComponentResult {
-        val unassigned = trail.rawBoolValue(literal ushr 1) == UNASSIGNED
-        val result = if (fromWatch && activeComponent == null && unassigned) {
+        val unassigned = fromWatch || trail.rawBoolValue(literal ushr 1) == UNASSIGNED
+        val result = if (fromWatch && activeComponent == null) {
             // Charge at propagation so the work budget is independent of when a reason is read.
             learning.chargeExplanation(clause)
             assignImplied(literal, null)
