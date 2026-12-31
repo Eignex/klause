@@ -43,13 +43,9 @@ internal fun runBoundsSweeps(
     val n = lo.size
     val negLo = LongArray(n) { -hi[it] }
     val negHi = LongArray(n) { -lo[it] }
-    val negNewLo = negLo.copyOf()
     reverseBoundsOrder(byMax, hi)
     reverseBoundsOrder(byMin, lo)
-    val secondConflict = sweep.raiseMins(negLo, negHi, negNewLo, byMax, byMin)
-    if (secondConflict != null) return secondConflict
-    for (i in 0 until n) newHi[i] = -negNewLo[i]
-    return null
+    return sweep.raiseMins(negLo, negHi, newHi, byMax, byMin, outputSign = -1L)
 }
 
 // Negation reverses the bound order, but ties must keep their input order for conflict recovery.
@@ -76,6 +72,7 @@ private fun BoundsSweep.raiseMins(
     outLo: LongArray,
     minsorted: IntArray,
     maxsorted: IntArray,
+    outputSign: Long = 1L,
 ): IntArray? {
     val n = lo.size
 
@@ -140,7 +137,7 @@ private fun BoundsSweep.raiseMins(
         }
         if (h[x] > x) {
             val w = pathmax(h, h[x])
-            if (bounds[w] > outLo[v]) outLo[v] = bounds[w]
+            if (bounds[w] > lo[v]) outLo[v] = outputSign * bounds[w]
             pathset(h, x, w, w)
         }
         if (d[z] == bounds[z] - bounds[y]) {
