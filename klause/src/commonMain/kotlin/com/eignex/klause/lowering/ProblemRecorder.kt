@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -26,6 +27,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import kotlin.math.abs
 
 // Keeps what a lowering states as the factors of a problem: clauses, linear rows, distinct columns and products, over
 // Booleans and integer and real columns that are each numbered in the order they were asked for. A clause of one
@@ -63,11 +65,17 @@ internal class ProblemRecorder(
     private val products = IntArrayList()
     private val productColumns = MutableLongIntMap()
 
+    // The operand, result, and real flag of each recorded absolute value.
+    private val absEntries = IntArrayList()
+    private val absColumns = MutableLongIntMap()
+
     // Two literals after each other that two clauses in a row made equal.
     private val equalLiterals = IntArrayList()
 
     private val distinctColumns = ArrayList<IntArray>()
+    private val affineDistincts = ArrayList<List<AllDifferent.Operand>>()
     private val reifiedDistincts = ArrayList<ReifiedDistinct>()
+    private val reifiedAffineDistincts = ArrayList<ReifiedAffineDistinct>()
     private val xors = ArrayList<Xor>()
 
     private val lowerBounds = LongArrayList()
@@ -90,6 +98,9 @@ internal class ProblemRecorder(
 
     // The tagged integer columns of each group that takes different values in every model.
     val distinctGroups: List<IntArray> get() = distinctColumns
+
+    // The exact affine operand groups that take pairwise distinct values in every model.
+    val affineDistinctGroups: List<List<AllDifferent.Operand>> get() = affineDistincts
 
     // The positive literal of a new variable.
     fun allocate(): Int {
@@ -165,6 +176,18 @@ internal class ProblemRecorder(
         return result
     }
 
+    // The column of `|operand|`, either integer or real.
+    fun abs(operand: Int, real: Boolean): Int {
+        val kind = if (real) 1 else 0
+        val key = (operand.toLong() shl 1) or kind.toLong()
+        val known = absColumns.getOrDefault(key, -1)
+        if (known >= 0) return known
+        val result = if (real) real() else integer()
+        absColumns.put(key, result)
+        absEntries.addAll(intArrayOf(operand, result, kind))
+        return result
+    }
+
     // The literal that holds exactly when `Σ coefficients·columns relation bound` does, for distinct columns with
     // coefficients other than zero. Comparisons that differ by a factor, or that negate each other, share a variable.
     fun atom(
@@ -205,6 +228,21 @@ internal class ProblemRecorder(
     fun distinct(columns: IntArray) {
         control.polynomialSourceCheckpoint(columns.size.toLong())
         distinctColumns.add(columns)
+    }
+
+    // States that exact affine [operands] all take pairwise distinct values.
+    fun distinctAffine(operands: List<AllDifferent.Operand>) {
+        control.polynomialSourceCheckpoint(operands.size.toLong())
+        affineDistincts.add(operands)
+    }
+
+    // Reifies pairwise distinctness of exact affine [operands], returning the activator literal.
+    fun reifiedAffineDistinct(operands: List<AllDifferent.Operand>): Int {
+        require(operands.size >= 2) { "reified distinct needs at least two operands" }
+        control.polynomialSourceCheckpoint(operands.size.toLong())
+        val activatorLit = allocate()
+        reifiedAffineDistincts.add(ReifiedAffineDistinct(operands, activatorLit))
+        return activatorLit
     }
 
     // States a parity constraint over Boolean [literals].
@@ -392,6 +430,25 @@ internal class ProblemRecorder(
             }
             if (cancelled) return
         }
+        for (start in 0 until absEntries.size step ABS_SIZE) {
+            if (boundCancellation()) return
+            if (absEntries[start + 2] != 0) continue
+            val operand = absEntries[start]
+            val result = absEntries[start + 1]
+            tightenLower(result, 0L)
+            if (openLo?.get(operand) == true || openHi?.get(operand) == true) continue
+            val opLo = lo[operand]
+            val opHi = hi[operand]
+            if (opLo > opHi || opLo == Long.MIN_VALUE) continue
+            val absLo = when {
+                opLo > 0L -> opLo
+                opHi < 0L -> -opHi
+                else -> 0L
+            }
+            val absHi = maxOf(abs(opLo), abs(opHi))
+            tightenLower(result, absLo)
+            tightenUpper(result, absHi)
+        }
         for (start in 0 until products.size step PRODUCT_SIZE) {
             if (boundCancellation()) return
             if (products[start + 3] != PRODUCT_INT) continue
@@ -510,6 +567,9 @@ internal class ProblemRecorder(
         for (entry in reifiedDistincts) {
             if (Lit.variable(entry.activatorLit) == 0) return false
         }
+        for (entry in reifiedAffineDistincts) {
+            if (Lit.variable(entry.activatorLit) == 0) return false
+        }
         val shiftedClauses = IntArrayList(maxOf(0, clauses.size - 2))
         pos = 2
         while (pos < clauses.size) {
@@ -534,6 +594,10 @@ internal class ProblemRecorder(
         for (i in reifiedDistincts.indices) {
             val entry = reifiedDistincts[i]
             reifiedDistincts[i] = ReifiedDistinct(entry.vars, entry.activatorLit - 2, entry.p, entry.q, entry.witness)
+        }
+        for (i in reifiedAffineDistincts.indices) {
+            val entry = reifiedAffineDistincts[i]
+            reifiedAffineDistincts[i] = ReifiedAffineDistinct(entry.operands, entry.activatorLit - 2)
         }
         for (v in 0 until variableCount - 1) truths[v] = truths[v + 1]
         truths[variableCount - 1] = OPEN
@@ -580,6 +644,7 @@ internal class ProblemRecorder(
         addDistinctTo(arithmetic)
         addReifiedDistinctsTo(arithmetic)
         addProductsTo(arithmetic)
+        addAbsTo(arithmetic)
         arithmetic.addAll(xors)
         val factors = arrayOfNulls<Factor>(clauseCount + arithmetic.size)
         var size = 0
@@ -593,14 +658,17 @@ internal class ProblemRecorder(
 
     // Lets go of the clauses and the rows, which a caller that still reads the terms over them has no use for.
     fun release() {
-        for (statements in listOf(clauses, rows, equalLiterals)) {
+        for (statements in listOf(clauses, rows, equalLiterals, absEntries)) {
             statements.clear()
             statements.trim()
         }
         truths = ByteArray(0)
         clauseCount = 0
         atoms.clear()
+        absColumns.clear()
+        affineDistincts.clear()
         reifiedDistincts.clear()
+        reifiedAffineDistincts.clear()
         xors.clear()
     }
 
@@ -638,7 +706,7 @@ internal class ProblemRecorder(
             factors += Clause(intArrayOf(Lit.negate(guard), atMost))
             factors += Clause(intArrayOf(Lit.negate(guard), atLeast))
             factors += Clause(intArrayOf(Lit.negate(atMost), Lit.negate(atLeast), guard))
-        } else if (guard == Lit.NONE && relation == LinearOp.NE && row.excludesBySide) {
+        } else if (guard == Lit.NONE && relation == LinearOp.NE && row.hasRealColumn) {
             val (atMost, atLeast) = addSides(row, factors)
             factors += Clause(intArrayOf(Lit.negate(atMost), Lit.negate(atLeast)))
         } else {
@@ -646,16 +714,14 @@ internal class ProblemRecorder(
         }
     }
 
-    // A pair keeps the encoding of a difference.
     private fun addDistinctTo(factors: MutableList<Factor>) {
         for (columns in distinctColumns) {
             control.polynomialSourceCheckpoint(columns.size.toLong())
-            if (columns.size > 2) {
-                factors += AllDifferent(IntArray(columns.size) { Term.intVar(columns[it]) })
-            } else {
-                val row = Row(columns, listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO)
-                addRow(row, Lit.NONE, LinearOp.NE, strict = false, factors)
-            }
+            factors += AllDifferent(IntArray(columns.size) { Term.intVar(columns[it]) })
+        }
+        for (operands in affineDistincts) {
+            control.polynomialSourceCheckpoint(operands.size.toLong())
+            factors += AllDifferent(operands)
         }
     }
 
@@ -685,6 +751,14 @@ internal class ProblemRecorder(
                 }
             }
         }
+        for (entry in reifiedAffineDistincts) {
+            control.polynomialSourceCheckpoint(entry.operands.size.toLong())
+            factors += if (truth(entry.activatorLit) == TRUE) {
+                AllDifferent(entry.operands)
+            } else {
+                AllDifferent(entry.operands, Lit.variable(entry.activatorLit))
+            }
+        }
     }
 
     private fun addSides(row: Row, factors: MutableList<Factor>): Pair<Int, Int> {
@@ -706,6 +780,15 @@ internal class ProblemRecorder(
                 PRODUCT_MIXED -> Product.mixed(left, right, result)
                 else -> Product(left, right, result)
             }
+        }
+    }
+
+    private fun addAbsTo(factors: MutableList<Factor>) {
+        for (start in 0 until absEntries.size step ABS_SIZE) {
+            control.polynomialSourceCheckpoint(1)
+            val operand = absEntries[start]
+            val result = absEntries[start + 1]
+            factors += if (absEntries[start + 2] != 0) Abs.real(operand, result) else Abs(operand, result)
         }
     }
 
@@ -766,10 +849,12 @@ internal class ProblemRecorder(
     }
 
     class Row(val columns: IntArray, val coefficients: List<BigFraction>, val bound: BigFraction) {
-        // Whether a disequality has to name the side it lies on. A real one is an open set in two parts, and the
-        // graph of a difference has an edge for each side but none for `≠`.
+        val hasRealColumn: Boolean get() = columns.any(Term::isReal)
+
+        // Whether a guarded disequality has to name the side it lies on. A real one is an open set in two parts, and
+        // the graph of a difference has an edge for each side but none for `≠`.
         val excludesBySide: Boolean
-            get() = columns.any(Term::isReal) ||
+            get() = hasRealColumn ||
                 (columns.size == 2 && coefficients[0] == coefficients[1].negated())
 
         fun factor(relation: LinearOp, strict: Boolean, guard: Int): Linear = Linear.exact(
@@ -786,12 +871,18 @@ internal class ProblemRecorder(
         val witness: Int,
     )
 
+    private class ReifiedAffineDistinct(
+        val operands: List<AllDifferent.Operand>,
+        val activatorLit: Int,
+    )
+
     private companion object {
         const val OPEN: Byte = 0
         const val TRUE: Byte = 1
         const val FALSE: Byte = -1
         const val ROW_HEADER = 4
         const val PRODUCT_SIZE = 4
+        const val ABS_SIZE = 3
         const val PRODUCT_INT = 0
         const val PRODUCT_REAL = 1
         const val PRODUCT_MIXED = 2

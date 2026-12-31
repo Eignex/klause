@@ -107,7 +107,72 @@ internal class SmtLibIncrementalBackend(
 
     private sealed interface RootAssertWork {
         class Visit(val expr: SExpr, val negated: Boolean = false) : RootAssertWork
-        class PopLocals(val names: List<String>) : RootAssertWork
+        object PopLocals : RootAssertWork
+        class RestoreLocals(val scope: LocalScope) : RootAssertWork
+    }
+
+    private class LocalBinding(
+        var term: SmtTerm? = null,
+        var deferredExpr: SExpr? = null,
+        var deferredScope: ScopeSnapshot? = null,
+    )
+
+    private class ScopedLocal(val depth: Int, val binding: LocalBinding)
+
+    private class ScopeSnapshot(val scope: LocalScope, val depth: Int)
+
+    private class LocalScope(val parent: ScopeSnapshot? = null) {
+        private val stacks = HashMap<String, ArrayDeque<ScopedLocal>>()
+        private val frameNames = ArrayDeque<List<String>>()
+
+        fun snapshot(): ScopeSnapshot = ScopeSnapshot(this, frameNames.size)
+
+        fun push(names: List<String>, bindings: List<LocalBinding>) {
+            val depth = frameNames.size + 1
+            for (i in names.indices) {
+                stacks.getOrPut(names[i]) { ArrayDeque() }.addLast(ScopedLocal(depth, bindings[i]))
+            }
+            frameNames.addLast(names)
+        }
+
+        fun pushTerms(names: List<String>, terms: List<SmtTerm>) {
+            val depth = frameNames.size + 1
+            for (i in names.indices) {
+                stacks.getOrPut(names[i]) { ArrayDeque() }.addLast(ScopedLocal(depth, LocalBinding(term = terms[i])))
+            }
+            frameNames.addLast(names)
+        }
+
+        fun pop() {
+            val names = frameNames.removeLast()
+            for (name in names.asReversed()) {
+                val stack = stacks[name] ?: continue
+                stack.removeLast()
+                if (stack.isEmpty()) stacks.remove(name)
+            }
+        }
+
+        fun lookup(name: String): LocalBinding? {
+            var current: LocalScope? = this
+            var depth = frameNames.size
+            while (current != null) {
+                val stack = current.stacks[name]
+                if (stack != null && stack.isNotEmpty()) {
+                    if (stack.last().depth <= depth) return stack.last().binding
+                    var lo = 0
+                    var hi = stack.lastIndex
+                    while (lo <= hi) {
+                        val mid = (lo + hi) ushr 1
+                        if (stack[mid].depth <= depth) lo = mid + 1 else hi = mid - 1
+                    }
+                    if (hi >= 0) return stack[hi].binding
+                }
+                val inherited = current.parent
+                current = inherited?.scope
+                depth = inherited?.depth ?: 0
+            }
+            return null
+        }
     }
 
     private sealed interface ConvertWork {
@@ -806,17 +871,33 @@ internal class SmtLibIncrementalBackend(
     }
 
     private fun assertRootExpr(root: SExpr) {
-        val locals = HashMap<String, ArrayDeque<SmtTerm>>()
+        var locals = LocalScope()
         val work = ArrayDeque<RootAssertWork>()
         work.addLast(RootAssertWork.Visit(root, negated = false))
         while (work.isNotEmpty()) {
             pollLowering(ExecutionControl.Never)
             when (val step = work.removeLast()) {
-                is RootAssertWork.PopLocals -> locals.unbind(step.names)
+                RootAssertWork.PopLocals -> locals.pop()
+
+                is RootAssertWork.RestoreLocals -> locals = step.scope
 
                 is RootAssertWork.Visit -> {
                     val expr = step.expr
                     val negated = step.negated
+                    if (expr is SExpr.Atom) {
+                        val bound = locals.lookup(smtSymbol(expr.text))
+                        val deferred = bound?.takeIf { it.term == null }?.deferredExpr
+                        if (deferred != null) {
+                            val snapshot = checkNotNull(bound.deferredScope)
+                            bound.deferredExpr = null
+                            bound.deferredScope = null
+                            bound.term = termSession.boolConst(!negated)
+                            work.addLast(RootAssertWork.RestoreLocals(locals))
+                            locals = LocalScope(snapshot)
+                            work.addLast(RootAssertWork.Visit(deferred, negated))
+                            continue
+                        }
+                    }
                     val list = expr as? SExpr.SList
                     val rawHead = (list?.items?.firstOrNull() as? SExpr.Atom)?.text
                     val unshadowed = rawHead != null &&
@@ -830,18 +911,24 @@ internal class SmtLibIncrementalBackend(
                         rawHead == "let" && list.items.size == 3 -> {
                             val bindings = (list.items[1] as? SExpr.SList)?.items ?: bail()
                             val names = ArrayList<String>(bindings.size)
-                            val values = ArrayList<SmtTerm>(bindings.size)
+                            val values = ArrayList<LocalBinding>(bindings.size)
+                            val deferBool = termSession.recordsClauses && !guardsDomains
+                            val snapshot = if (deferBool) locals.snapshot() else null
                             for (binding in bindings) {
                                 pollLowering(ExecutionControl.Never)
                                 val pair = binding as? SExpr.SList ?: bail()
                                 if (pair.items.size != 2) bail()
                                 names.add(smtSymbol((pair.items[0] as? SExpr.Atom)?.text ?: bail()))
-                                values.add(lowerExpr(pair.items[1], initialLocals = locals))
+                                val rhs = pair.items[1]
+                                if (deferBool && isDeferredBoolFormula(rhs, locals)) {
+                                    val existing = (rhs as? SExpr.Atom)?.let { locals.lookup(smtSymbol(it.text)) }
+                                    values.add(existing ?: LocalBinding(deferredExpr = rhs, deferredScope = snapshot))
+                                } else {
+                                    values.add(LocalBinding(term = lowerExpr(rhs, initialLocals = locals)))
+                                }
                             }
-                            work.addLast(RootAssertWork.PopLocals(names))
-                            for (i in names.indices) {
-                                locals.getOrPut(names[i]) { ArrayDeque() }.addLast(values[i])
-                            }
+                            work.addLast(RootAssertWork.PopLocals)
+                            locals.push(names, values)
                             work.addLast(RootAssertWork.Visit(list.items[2], negated))
                         }
 
@@ -885,6 +972,12 @@ internal class SmtLibIncrementalBackend(
                             termSession.assertRootDistinct(alignArithmeticList(loweredArgs))
                         }
 
+                        unshadowed && negated && rawHead == "distinct" && list.items.size == 3 -> {
+                            val left = lowerExpr(list.items[1], initialLocals = locals)
+                            val right = lowerExpr(list.items[2], initialLocals = locals)
+                            assertRootEquality(left, right, negated = false)
+                        }
+
                         unshadowed && rawHead == "xor" && list.items.size >= 3 && termSession.recordsClauses -> {
                             val operands = collectRootXorOperands(list.items.drop(1), locals)
                             termSession.assertRootXor(operands, if (negated) 0 else 1)
@@ -905,11 +998,7 @@ internal class SmtLibIncrementalBackend(
                             }
                         }
 
-                        // Equal arrays and datatype terms need no truth value for their equality, which a formula
-                        // over it would.
-                        unshadowed && !negated && rawHead == "=" && list.items.size > 3 &&
-                            (termSession.recordedArrays.nodes.isNotEmpty() ||
-                                termSession.recordedDatatypes.nodes.isNotEmpty()) -> {
+                        unshadowed && !negated && rawHead == "=" && list.items.size > 3 -> {
                             val operands = list.items.drop(1).map { lowerExpr(it, initialLocals = locals) }
                             alignArithmeticList(operands).zipWithNext { left, right ->
                                 assertRootEquality(left, right, negated = false)
@@ -958,6 +1047,25 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
+    private fun isDeferredBoolFormula(expr: SExpr, locals: LocalScope): Boolean {
+        var current = expr
+        while (true) {
+            pollLowering(ExecutionControl.Never)
+            when (current) {
+                is SExpr.Atom -> return locals.lookup(smtSymbol(current.text))?.deferredExpr != null
+                is SExpr.SList -> {
+                    val head = (current.items.firstOrNull() as? SExpr.Atom)?.text ?: return false
+                    when {
+                        head == "!" && current.items.size >= 2 -> current = current.items[1]
+                        findDefinition(head) == null && findFunction(head) == null ->
+                            return head in DEFINITE_BOOL_OPERATORS
+                        else -> return false
+                    }
+                }
+            }
+        }
+    }
+
     private fun isUnshadowedXor(expr: SExpr): Boolean {
         val list = expr as? SExpr.SList ?: return false
         val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: return false
@@ -966,7 +1074,7 @@ internal class SmtLibIncrementalBackend(
 
     private fun collectRootXorOperands(
         roots: List<SExpr>,
-        locals: HashMap<String, ArrayDeque<SmtTerm>>,
+        locals: LocalScope,
     ): List<SmtTerm> {
         val operands = ArrayList<SmtTerm>(roots.size)
         val stack = ArrayDeque<SExpr>()
@@ -987,7 +1095,7 @@ internal class SmtLibIncrementalBackend(
     private fun assertRootDisjunction(
         root: SExpr,
         rootNegated: Boolean,
-        locals: HashMap<String, ArrayDeque<SmtTerm>>,
+        locals: LocalScope,
     ) {
         val disjuncts = ArrayList<SmtTerm>()
         val equalities = ArrayList<Pair<SmtTerm, SmtTerm>>()
@@ -1049,7 +1157,7 @@ internal class SmtLibIncrementalBackend(
 
     private fun lowerFormula(
         expr: SExpr,
-        locals: HashMap<String, ArrayDeque<SmtTerm>>? = null,
+        locals: LocalScope? = null,
         negated: Boolean = false,
         queryStop: ExecutionControl = ExecutionControl.Never,
         guard: SmtTerm? = null,
@@ -1063,9 +1171,9 @@ internal class SmtLibIncrementalBackend(
         root: SExpr,
         expectedSort: SmtTermSort? = null,
         queryStop: ExecutionControl = ExecutionControl.Never,
-        initialLocals: HashMap<String, ArrayDeque<SmtTerm>>? = null,
+        initialLocals: LocalScope? = null,
         guard: SmtTerm? = null,
-    ): SmtTerm = Lowering(queryStop, initialLocals ?: HashMap(), guard).lower(root, expectedSort)
+    ): SmtTerm = Lowering(queryStop, initialLocals ?: LocalScope(), guard).lower(root, expectedSort)
 
     private fun branchGuard(outer: SmtTerm?, condition: SmtTerm): SmtTerm? =
         if (guardsDomains) smtBranchGuard(termSession, outer, condition) else null
@@ -1073,7 +1181,7 @@ internal class SmtLibIncrementalBackend(
     // Lowers a term without recursion, however deeply it nests. Work is last in, first out, and each piece polls once.
     private inner class Lowering(
         private val queryStop: ExecutionControl,
-        private var locals: HashMap<String, ArrayDeque<SmtTerm>>,
+        private var locals: LocalScope,
         // The condition under which the current term is evaluated, or null when it always is.
         private var guard: SmtTerm?,
     ) {
@@ -1151,7 +1259,7 @@ internal class SmtLibIncrementalBackend(
         ) = withOperands(args, sort) { push(finish(it), target) }
 
         private fun bind(names: List<String>, values: List<SmtTerm>) {
-            for (i in names.indices) locals.getOrPut(names[i]) { ArrayDeque() }.addLast(values[i])
+            locals.pushTerms(names, values)
         }
 
         private fun atom(raw: String, target: SmtTermSort?) {
@@ -1177,7 +1285,25 @@ internal class SmtLibIncrementalBackend(
         }
 
         private fun symbol(name: String, target: SmtTermSort?) {
-            locals[name]?.lastOrNull()?.let { return push(it, target) }
+            locals.lookup(name)?.let { binding ->
+                binding.term?.let { return push(it, target) }
+                val deferred = binding.deferredExpr
+                if (deferred != null) {
+                    val savedLocals = locals
+                    val scope = LocalScope(checkNotNull(binding.deferredScope))
+                    defer {
+                        val evaluated = results.removeLast()
+                        binding.term = evaluated
+                        binding.deferredExpr = null
+                        binding.deferredScope = null
+                        locals = savedLocals
+                        push(evaluated, target)
+                    }
+                    locals = scope
+                    schedule(deferred, SmtTermSort.Bool, null)
+                    return
+                }
+            }
             findDefinition(name)?.let { return call(it, emptyList(), target) }
             findConstant(name)?.let { return push(it.term, target) }
             if (!datatypes.hasOperator(name)) {
@@ -1256,7 +1382,7 @@ internal class SmtLibIncrementalBackend(
             } ?: bail()
             val names = pairs.map { smtSymbol((it[0] as? SExpr.Atom)?.text ?: bail()) }
             withOperands(pairs.map { it[1] }, null) { values ->
-                defer { locals.unbind(names) }
+                defer { locals.pop() }
                 bind(names, values)
                 schedule(body, target)
             }
@@ -1274,7 +1400,7 @@ internal class SmtLibIncrementalBackend(
             val guards = caseGuards(scrutinee, cases)
             for ((index, case) in cases.withIndex().reversed()) {
                 val variables = case.variables
-                if (variables.isNotEmpty()) defer { locals.unbind(variables) }
+                if (variables.isNotEmpty()) defer { locals.pop() }
                 schedule(case.body, target, guards[index])
                 if (variables.isNotEmpty()) {
                     defer {
@@ -1373,7 +1499,7 @@ internal class SmtLibIncrementalBackend(
             }
             val caller = locals
             defer { locals = caller }
-            locals = HashMap()
+            locals = LocalScope()
             schedule(definition.body, resultSort, entry)
         }
 
@@ -1573,14 +1699,6 @@ internal class SmtLibIncrementalBackend(
         private inline fun chain(terms: List<SmtTerm>, relate: (SmtTerm, SmtTerm) -> SmtTerm): SmtTerm {
             val links = alignArithmeticList(terms).zipWithNext(relate)
             return if (links.size == 1) links[0] else termSession.and(links)
-        }
-    }
-
-    private fun HashMap<String, ArrayDeque<SmtTerm>>.unbind(names: List<String>) {
-        for (name in names.asReversed()) {
-            val stack = this[name] ?: continue
-            stack.removeLast()
-            if (stack.isEmpty()) remove(name)
         }
     }
 
@@ -1944,6 +2062,10 @@ internal class SmtLibIncrementalBackend(
         }
 
         private val STRICT_WORD_ORDERS = setOf("bvult", "bvugt", "bvslt", "bvsgt")
+
+        private val DEFINITE_BOOL_OPERATORS = setOf(
+            "and", "or", "not", "=>", "xor", "=", "distinct", "<", "<=", ">", ">=",
+        )
 
         private val NONLINEAR_LOGICS = setOf(
             "QF_NRA",

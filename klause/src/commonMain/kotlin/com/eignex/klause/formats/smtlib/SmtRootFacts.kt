@@ -564,6 +564,16 @@ internal class SmtRootFacts(
                 groups.getOrPut(columnForm(column)) { ArrayList() } += group
             }
         }
+        var nextGroup = recorder.distinctGroups.size
+        for (operands in recorder.affineDistinctGroups) {
+            val group = nextGroup++
+            for (operand in operands) {
+                control.polynomialSourceCheckpoint(operand.size.toLong() + 1L)
+                groups.getOrPut(formOf(operand.references, operand.coefficients, operand.constant)) {
+                    ArrayList()
+                } += group
+            }
+        }
     }
 
     // Whether two values of one sort differ in every model.
