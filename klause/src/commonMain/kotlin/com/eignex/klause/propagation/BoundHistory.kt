@@ -7,6 +7,7 @@ import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class BoundHistory private constructor(
@@ -31,7 +32,7 @@ internal class BoundHistory private constructor(
     private var narrowingUndoPos: IntArrayList? = null
     private var narrowingUndoVar: IntArrayList? = null
 
-    private var survivorRestrictionHistory: MutableMap<Int, RevRef<SurvivorRestrictionHistory?>>? = null
+    private var survivorRestrictionHistory: MutableIntObjectMap<RevRef<SurvivorRestrictionHistory?>>? = null
 
     // Prior bounds stay contiguous so a binary search need not dereference scattered domain snapshots.
     fun recordMove(v: Int, position: Int, prior: IntDomain) {
@@ -112,7 +113,7 @@ internal class BoundHistory private constructor(
         survivors: LongArray,
         reason: IntArray?,
     ) {
-        val histories = survivorRestrictionHistory ?: HashMap<Int, RevRef<SurvivorRestrictionHistory?>>()
+        val histories = survivorRestrictionHistory ?: MutableIntObjectMap<RevRef<SurvivorRestrictionHistory?>>()
             .also { survivorRestrictionHistory = it }
         val cell = histories.getOrPut(v) { RevRef(state, null) }
         // A conditional premise establishes the full allowed set. The intersection also needs prior exclusions.
@@ -253,7 +254,7 @@ internal class BoundHistory private constructor(
             if (reasons == null) continue
             for (i in 0 until reasons.size) action(reasons[i])
         }
-        survivorRestrictionHistory?.values?.forEach { cell ->
+        survivorRestrictionHistory?.forEach { _, cell ->
             var node = cell.value
             while (node != null) {
                 action(node.reason)
