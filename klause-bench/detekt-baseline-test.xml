@@ -86,10 +86,10 @@
     <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"{\"declared\":{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"},\"effective\":null}"</ID>
     <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"{\"schema\":\"mps-decimal-semantics-v1\",\"effective\":{\"objective\":\"exact\"}}"</ID>
     <ID>StringShouldBeRawString:SolverInvocationCaptureTest.kt:SolverInvocationCaptureTest$"x = 2;\n_objective = 2;\n----------\n"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"% objective=1.0000000999999998\n" + "_objective = 1.0000000999999998;\n% klause-exact: _objective = 10000001/10000000;\n----------\n" + "% objective=2.0\n_objective = 2.0;\n% klause-exact: _objective = 2;"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"; objective=7\nsat\n; optimizationStatus=optimal\n$status\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"% objective=1.0000000999999998\n" + "_objective = 1.0000000999999998;\n% klause-exact: _objective = 10000001/10000000;\n----------\n" + "% objective=2.0\n_objective = 2.0;\n% klause-exact: _objective = 2;"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"; objective=7\nsat\n; optimizationStatus=optimal\n$status\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"x\n; objective=7\n; optimizationStatus=optimal\ny"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"x\r\n; objective=7\r\n; optimizationStatus=optimal\r\ny"</ID>
     <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"WARNING: Using incubator modules\n" + "% WARNING: portfolio arm ls/a quarantined: int 3 = 7 conflicts\n" + "% WARNING: portfolio arm bt/b quarantined: claimed infeasible against a verified incumbent\n"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"x\n; objective=7\n; optimizationStatus=optimal\ny"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"x\r\n; objective=7\r\n; optimizationStatus=optimal\r\ny"</ID>
   </CurrentIssues>
 </SmellBaseline>
