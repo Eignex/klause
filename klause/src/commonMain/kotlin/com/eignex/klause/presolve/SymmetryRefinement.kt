@@ -43,8 +43,8 @@ private const val SEED_BOOL_FIXED = 7L
 private const val SEED_REAL_RANGE = 9L
 private const val PROFILE_ROUND_END = -1
 
-internal fun Factor.symmetryKeyWeight(): Long =
-    maxOf(structuralKeyWeight.toLong(), intVars.size.toLong() + boolVars.size + variables.reals.size)
+internal fun Factor.symmetryKeyWeight(degree: Long = columnCount()): Long =
+    if (this is Clause) degree else maxOf(structuralKeyWeight.toLong(), degree)
 
 // Clauses hash small literal arrays directly; non-clausal factors (Linear, AllDifferent, tables, etc.) allocate
 // and sort term buffers or materialize structural keys inside remapStructuralHash and charge full key weight.
@@ -673,7 +673,7 @@ internal class RefinementPartition private constructor(
         for (i in 0 until dirtyFactors.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
-            cancellation.charge(1L + factor.intVars.size + factor.boolVars.size + factor.variables.reals.size)
+            cancellation.charge(1L + factor.columnCount())
             incidence.forEachVertex(factor) { markDirtyVertex(it) }
         }
         return true

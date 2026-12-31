@@ -300,13 +300,19 @@ class PresolveBudget(
 
 internal class FactorEntries(val units: Long, val nativeWatches: Long)
 
+internal fun Factor.columnCount(): Long {
+    // Distinct clause literals name distinct variables unless both polarities occur. Avoid decoding the scope.
+    if (this is Clause) return (if (tautological) boolVars.size else literals.size).toLong()
+    return intVars.size.toLong() + boolVars.size + variables.reals.size
+}
+
 internal fun measureFactorEntries(factors: Array<Factor>): FactorEntries {
     var units = factors.size.toLong()
     var watchPostings = 0L
     var allClauses = true
     for (factor in factors) {
         if (factor is Clause) {
-            units += if (!factor.tautological) factor.literals.size else factor.boolVars.size
+            units += factor.columnCount()
             if (factor.literals.size != 1) watchPostings += 2L
         } else {
             units += factor.structuralKeyWeight
