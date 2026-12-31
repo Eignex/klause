@@ -8,10 +8,10 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -51,7 +51,7 @@ internal class LocalSearchProbe(
     // Definition outputs are saved even when the inverse definition cannot write a value.
     private val slots = IntArrayList()
     private var slotMarks: GenerationMarks? = null
-    private var savedValues: LongArray = emptyLongArray()
+    private val savedValues = LongArrayList()
 
     private fun resetSlotMarks(): GenerationMarks {
         val marks = slotMarks
@@ -229,10 +229,14 @@ internal class LocalSearchProbe(
 
     private fun saveProbeCoordinates(move: Move): IntArrayList? {
         slots.clear()
+        savedValues.clear()
         val marks = resetSlotMarks()
         fun saveSlot(slot: Int) {
             checkWork()
-            if (marks.add(slot)) slots.add(slot)
+            if (!marks.add(slot)) return
+            slots.add(slot)
+            checkWork()
+            savedValues.add(valueAt(slot))
         }
         if (move is Move.Compound) {
             for (part in move.parts) saveSlot(state.slotOf(part))
@@ -261,11 +265,6 @@ internal class LocalSearchProbe(
             realDefs.forEachAffected(state, move, net, affected) { _, realVar ->
                 saveSlot(problem.numBoolVars + problem.numIntVars + realVar)
             }
-        }
-        if (savedValues.size < slots.size) savedValues = LongArray(slots.size)
-        for (i in 0 until slots.size) {
-            checkWork()
-            savedValues[i] = valueAt(slots[i])
         }
         return affected
     }
@@ -366,7 +365,7 @@ internal class LocalSearchProbe(
                     weightedClauseDelta != null -> weightedClauseDelta
                     objective is LinearObjective -> probeLinearObjectiveDelta(objective)
                     indexed != null -> indexed.difference(
-                        assignment, slots, savedValues, ::checkObjectiveProbeWork,
+                        assignment, slots, savedValues.borrowBackingArray(), ::checkObjectiveProbeWork,
                     ).also { state.phaseTimer?.recordObjectiveScoring("indexed") }
                     objective is FunctionalObjective ->
                         (objective.evaluateExact(assignment) - checkNotNull(oldExactObjective)).toDouble().also {
