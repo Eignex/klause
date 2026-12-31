@@ -32,8 +32,8 @@ class SmtTermSessionRestartTest {
             }
 
             val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
-            assertTrue(smt.lastCheckConflicts < 50L)
-            assertTrue(smt.lastCheckRestarts > 0L)
+            assertTrue(smt.checks.conflicts < 50L)
+            assertTrue(smt.checks.restarts > 0L)
             for ((a, b, sum) in sums) {
                 val av = sat.model.bitVectorValue(a).toInt(2)
                 val bv = sat.model.bitVectorValue(b).toInt(2)

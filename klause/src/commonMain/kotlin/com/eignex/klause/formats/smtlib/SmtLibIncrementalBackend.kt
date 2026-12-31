@@ -560,7 +560,7 @@ internal class SmtLibIncrementalBackend(
             verdict is SmtTermCheckResult.Unsatisfiable -> "unsat"
             else -> "unknown"
         }
-        val handedOver = handsOver && termSession.lastCheckProbeExhausted
+        val handedOver = handsOver && termSession.checks.probeExhausted
         if (handedOver) {
             rollbackExtraDefinitions()
             if (found == null) return null

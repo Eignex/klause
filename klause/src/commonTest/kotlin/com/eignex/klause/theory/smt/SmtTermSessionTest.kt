@@ -513,7 +513,7 @@ class SmtTermSessionTest {
             smt.push()
             assertPigeonhole(smt, pigeons = 7, holes = 6)
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
-            assertTrue(smt.lastCheckRestarts > 0L)
+            assertTrue(smt.checks.restarts > 0L)
             val retained = smt.learnedClauseCount
             smt.pop()
 

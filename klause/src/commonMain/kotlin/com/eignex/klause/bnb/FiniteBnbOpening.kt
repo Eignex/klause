@@ -193,7 +193,7 @@ internal fun FiniteBnbAdapter.Companion.opening(
         )
         params.variableSelector.onSessionCreated(session)
         adapter.exchangeCuts(stop)
-        adapter.pollPooledIncumbent()
+        adapter.primal.pollPooledIncumbent()
         transferred = true
         return@WorkCursor OpenOutcome.Ready(adapter)
     } finally {
