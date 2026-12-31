@@ -17,6 +17,7 @@ import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.RootBakeOutcome
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -1090,7 +1091,7 @@ private fun IndependentSourceProjection.bakeFrom(
         modelBounds = model.intBounds, cancellation = cancellation, alreadyFolded = true,
         settings = model.settings, projectionProviders = selection.providers,
         projectionSelection = selection::forEngineView, semantics = model.semantics,
-        rootDomainRefutation = false, trustedRootDeductions = pins,
+        rootDomainRefutation = false, trustedRoot = RootBakeOutcome(pins, complete = true),
     )
 }
 

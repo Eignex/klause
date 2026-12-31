@@ -4,13 +4,13 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.RootBakeOutcome
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.runRootPropagation
@@ -82,44 +82,13 @@ object RootBaker {
                 base = problem,
                 domains = problem.rootIntDomains(),
                 factors = problem.factors,
-                trustedRootDeductions = extra,
-                trustedRootBakeComplete = extra is PropagationResult.Unsat || problem.rootBakeComplete,
+                trustedRoot = RootBakeOutcome(extra, extra is PropagationResult.Unsat || problem.rootBakeComplete),
                 alreadyFolded = extra is PropagationResult.Unsat,
                 impliedFactorMask = problem.impliedFactorMask,
                 cancellation = cancellation,
             )
         }
     }
-
-    // Re-bakes [problem] over its columns with updated factors/domains and optional probing tiers.
-    @Suppress("LongParameterList")
-    internal fun rebuild(
-        problem: BakedProblem,
-        factors: Array<Factor> = problem.factors,
-        intDomains: Array<IntDomain> = problem.rootIntDomains(),
-        bakeConfig: BakeConfig = BakeConfig.NONE,
-        numBoolVars: Int = problem.numBoolVars,
-        seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
-        impliedFactorMask: BooleanArray? = null,
-        hasSymmetryBreaking: Boolean = false,
-        cancellation: ExecutionControl = problem.cancellation,
-        realLower: DoubleArray = problem.realLower,
-        realUpper: DoubleArray = problem.realUpper,
-    ): BakedProblem = reseed(
-        BakedProblem.overSameColumns(
-            problem,
-            intDomains,
-            factors,
-            seedDeductions = seedDeductions,
-            numBoolVars = numBoolVars,
-            impliedFactorMask = impliedFactorMask,
-            hasSymmetryBreaking = hasSymmetryBreaking,
-            realLower = realLower,
-            realUpper = realUpper,
-            cancellation = cancellation,
-        ),
-        bakeConfig,
-    )
 
     private fun fold(
         problem: BakedProblem,
@@ -128,11 +97,10 @@ object RootBaker {
     ): BakedProblem = if (extra === problem.baked) {
         problem
     } else {
-        rebuild(
-            problem = problem,
+        BakedProblem.overSameColumns(
+            problem, problem.rootIntDomains(), problem.factors,
             seedDeductions = extra,
             impliedFactorMask = problem.impliedFactorMask,
-            hasSymmetryBreaking = problem.hasSymmetryBreaking,
             cancellation = cancellation,
         )
     }
@@ -438,17 +406,15 @@ object RootBaker {
 
             else -> factors.add(PseudoBoolean(emptyLongArray(), emptyIntArray(), PbOp.GE, 1L))
         }
-        return rebuild(
-            problem = problem,
-            factors = factors.toTypedArray(),
-            bakeConfig = config,
+        val refuted = BakedProblem.overSameColumns(
+            problem, problem.rootIntDomains(), factors.toTypedArray(),
             // The certified refutation survives cancellation of mandatory construction.
             seedDeductions = PropagationResult.Unsat(),
             impliedFactorMask = problem.impliedFactorMask?.let { mask ->
                 BooleanArray(factors.size) { it < mask.size && mask[it] }
             },
-            hasSymmetryBreaking = problem.hasSymmetryBreaking,
         )
+        return reseed(refuted, config)
     }
 }
 

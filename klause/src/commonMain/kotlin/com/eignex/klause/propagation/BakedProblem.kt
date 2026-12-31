@@ -55,8 +55,7 @@ class BakedProblem internal constructor(
     semantics: EffectiveSourceSemantics = defaultIrSemantics,
     // A materialized root can carry the result of declaration intersection with its domains.
     rootDomainRefutation: Boolean? = null,
-    trustedRootDeductions: PropagationResult? = null,
-    trustedRootBakeComplete: Boolean = trustedRootDeductions != null,
+    trustedRoot: RootBakeOutcome? = null,
     // Also backs the source declarations, so a narrowing the fold proves lands in one place. The fold rewrites
     // what every reader of this projection sees, so it needs an array of its own. Only a caller handing over
     // already-folded domains keeps the array's identity, which lets a per-firing presolve view share the
@@ -97,8 +96,7 @@ class BakedProblem internal constructor(
     internal val compactRoot: BakedProblem by lazy {
         if (sourceLayout == null) this else overSameColumns(
             this, rootIntDomainsInPlace, factors,
-            trustedRootDeductions = rootDeductions,
-            trustedRootBakeComplete = rootBakeComplete,
+            trustedRoot = rootBakeResult,
             projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
         )
     }
@@ -123,7 +121,7 @@ class BakedProblem internal constructor(
 
     private val rootBakeResult: RootBakeOutcome = when {
         rootDomainsRefuted -> RootBakeOutcome(PropagationResult.Unsat(), complete = true)
-        trustedRootDeductions != null -> RootBakeOutcome(trustedRootDeductions, complete = trustedRootBakeComplete)
+        trustedRoot != null -> trustedRoot
         else -> rootBakeOutcome(this, seedDeductions, cancellation)
     }
 
@@ -172,14 +170,14 @@ class BakedProblem internal constructor(
     internal companion object {
         fun withObjectiveBound(base: BakedProblem, bound: ObjectiveBoundFactor): BakedProblem {
             val selection = base.factorProjections
-            if (selection != null && selection.providers.propagation !== BuiltInPropagationProjectionProvider) {
-                return base.withAppendedFactor(bound)
-            }
             // Built-in deduction ignores the ratchet, including after local search tightens it.
+            val reuse = selection == null || selection.providers.propagation === BuiltInPropagationProjectionProvider
             return overSameColumns(
                 base, base.rootIntDomainsInPlace, base.factors + bound,
-                trustedRootDeductions = base.rootDeductions,
-                trustedRootBakeComplete = base.rootBakeComplete,
+                seedDeductions = base.rootDeductions,
+                trustedRoot = base.rootBakeResult.takeIf { reuse },
+                alreadyFolded = true,
+                rootDomainRefutation = base.rootDomainsRefuted,
                 impliedFactorMask = base.impliedFactorMask?.let { it + false },
                 modelBounds = base.intBounds,
                 projectionSelection = selection?.let { captured -> { view -> captured.appended(view) } },
@@ -190,8 +188,7 @@ class BakedProblem internal constructor(
             overSameColumns(
                 base, base.rootIntDomainsInPlace, factors,
                 // Source deductions remain valid after strengthening. The traversal owns the augmented fixpoint.
-                trustedRootDeductions = base.rootDeductions,
-                trustedRootBakeComplete = base.rootBakeComplete,
+                trustedRoot = base.rootBakeResult,
                 numBoolVars = booleans,
                 projectionSelection = base.factorProjections?.let { captured ->
                     { view -> captured.withAppendedFactors(view) }
@@ -207,52 +204,27 @@ class BakedProblem internal constructor(
             val pins = PropagationResult.Implied(
                 ids.sortedArray(), BooleanArray(ids.size), emptyIntArray(), emptyLongArray(),
             )
-            return fromPresolvedRoot(
-                base, domains, base.factors.asList(), root.merge(pins), base.cancellation,
+            return overSameColumns(
+                base, domains, base.factors.copyOf(),
+                trustedRoot = RootBakeOutcome(root.merge(pins), base.rootBakeComplete),
                 impliedFactorMask = base.impliedFactorMask,
-                rootBakeComplete = base.rootBakeComplete,
             )
         }
-
-        // Only for presolve's established root state: domains carry integer deductions and the result
-        // carries captured Boolean pins or a root conflict, including after their defining factors drop.
-        fun fromPresolvedRoot(
-            base: BakedProblem,
-            domains: Array<IntDomain>,
-            factors: List<Factor>,
-            deductions: PropagationResult,
-            cancellation: ExecutionControl,
-            realLower: DoubleArray = base.realLower,
-            realUpper: DoubleArray = base.realUpper,
-            numBoolVars: Int = base.numBoolVars,
-            impliedFactorMask: BooleanArray? = null,
-            rootBakeComplete: Boolean = false,
-        ): BakedProblem = overSameColumns(
-            base, domains, factors.toTypedArray(),
-            trustedRootDeductions = deductions,
-            trustedRootBakeComplete = rootBakeComplete,
-            numBoolVars = numBoolVars,
-            impliedFactorMask = impliedFactorMask,
-            realLower = realLower,
-            realUpper = realUpper,
-            cancellation = cancellation,
-        )
 
         // [base] with other factors over the same integer and real columns, so its open-side marks still address
         // them. A side a pass tightened only leaves the LP column wider than needed, which stays sound; dropping
         // the marks would cost the LP its open-range reasoning and the search its cutoff bound. Boolean columns
         // may only be appended. When [alreadyFolded], [domains] carry the root fold and are not copied. Without
-        // [trustedRootDeductions] the new problem bakes its own root from [seedDeductions].
+        // [trustedRoot] the new problem bakes its own root from [seedDeductions].
         @Suppress("LongParameterList")
         fun overSameColumns(
             base: BakedProblem,
             domains: Array<IntDomain>,
             factors: Array<Factor>,
             seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
-            trustedRootDeductions: PropagationResult? = null,
-            trustedRootBakeComplete: Boolean = trustedRootDeductions != null,
-            alreadyFolded: Boolean = trustedRootDeductions != null,
-            rootDomainRefutation: Boolean? = if (trustedRootDeductions == null) null else base.rootDomainsRefuted,
+            trustedRoot: RootBakeOutcome? = null,
+            alreadyFolded: Boolean = trustedRoot != null,
+            rootDomainRefutation: Boolean? = if (trustedRoot == null) null else base.rootDomainsRefuted,
             numBoolVars: Int = base.numBoolVars,
             impliedFactorMask: BooleanArray? = null,
             hasSymmetryBreaking: Boolean = base.hasSymmetryBreaking,
@@ -284,8 +256,7 @@ class BakedProblem internal constructor(
             projectionSelection = projectionSelection,
             semantics = base.semantics,
             rootDomainRefutation = rootDomainRefutation,
-            trustedRootDeductions = trustedRootDeductions,
-            trustedRootBakeComplete = trustedRootBakeComplete,
+            trustedRoot = trustedRoot,
             skipFactorValidation = factors === base.factors && numBoolVars >= base.numBoolVars,
         )
     }

@@ -7,7 +7,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RootBakeOutcome
 import com.eignex.klause.propagation.RootWorkAccounting
-import com.eignex.klause.propagation.bakedWithTrustedRoot
+import com.eignex.klause.propagation.bakeDomains
 import com.eignex.klause.propagation.rootDeductions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -45,10 +45,9 @@ internal object BoundedIntegerProbing {
                 val subBase = ComponentRootBake.projectProbeSeed(
                     base, sub.bools, sub.ints, problem.numBoolVars, problem.numIntVars,
                 )
-                val subBaked = sub.problem.bakedWithTrustedRoot(
+                val subBaked = sub.problem.bakeDomains(
                     domains = Array(sub.ints.size) { problem.rootIntDomain(sub.ints[it]) },
-                    deductions = subBase,
-                    complete = problem.rootBakeComplete,
+                    trustedRoot = RootBakeOutcome(subBase, problem.rootBakeComplete),
                     refuted = false,
                     alreadyFolded = true,
                     cancellation = token,

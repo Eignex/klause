@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -75,7 +74,7 @@ private fun Problem.bakeSelected(
     val reader = RootIntDomainReader(this)
     val domains = Array(numIntVars, reader::domain)
     val priorDeductions = (this as? BakedProblem)?.rootDeductions ?: PropagationResult.Implied.EMPTY
-    val refuted = reader.refuted || hasEmptyRealDomain() || (this as? BakedProblem)?.rootDomainsRefuted == true
+    val refuted = reader.rootRefuted
     val root = if (
         skipQuiescentNativeRoot && !refuted && selection?.nativePropagation == true &&
         priorDeductions !is PropagationResult.Unsat &&
@@ -83,42 +82,24 @@ private fun Problem.bakeSelected(
     ) {
         quiescentNativeRoot(cancellation)
     } else null
-    return BakedProblem(
-        settings = this.settings,
-        semantics = this.semantics,
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        intDomains = domains,
-        factors = factors,
-        seedDeductions = priorDeductions,
-        cancellation = cancellation,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        modelBounds = intBounds,
-        rootDomainRefutation = refuted,
-        trustedRootDeductions = root,
-        projectionProviders = providers,
-        projectionSelection = selection?.let { it::projectedOnSameFactors },
-        skipFactorValidation = true,
-        booleanLayout = sourceLayout,
+    return bakeDomains(
+        domains, cancellation, refuted, root, selection, providers, seedDeductions = priorDeductions,
     )
 }
 
 @Suppress("LongParameterList")
-internal fun Problem.bakedWithTrustedRoot(
+internal fun Problem.bakeDomains(
     domains: Array<IntDomain>,
-    deductions: PropagationResult,
-    complete: Boolean,
-    refuted: Boolean = deductions is PropagationResult.Unsat,
-    alreadyFolded: Boolean = true,
-    cancellation: ExecutionControl = ExecutionControl.Never,
+    cancellation: ExecutionControl,
+    refuted: Boolean,
+    trustedRoot: RootBakeOutcome?,
     selection: PreparedFactorProjections? = null,
+    providers: FactorProjectionProviders? = selection?.providers,
+    seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
+    alreadyFolded: Boolean = false,
 ): BakedProblem = BakedProblem(
-    settings = this.settings,
-    semantics = this.semantics,
+    settings = settings,
+    semantics = semantics,
     numBoolVars = numBoolVars,
     numIntVars = numIntVars,
     intDomains = domains,
@@ -132,15 +113,15 @@ internal fun Problem.bakedWithTrustedRoot(
     realUpper = realUpper,
     modelBounds = intBounds,
     rootDomainRefutation = refuted,
-    trustedRootDeductions = deductions,
-    trustedRootBakeComplete = complete,
-    projectionProviders = selection?.providers,
+    seedDeductions = seedDeductions,
+    trustedRoot = trustedRoot,
+    projectionProviders = providers,
     projectionSelection = selection?.let { it::projectedOnSameFactors },
     skipFactorValidation = true,
     booleanLayout = sourceLayout,
 )
 
-private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): PropagationResult? {
+private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): RootBakeOutcome? {
     if (!isClausal() || factors.any { (it as Clause).literals.size < 2 }) return null
     // Without a unit to seed the trail, no literal can wake a watch at this root.
     val meter = cancellation.accounting as? RootWorkMeter
@@ -148,23 +129,8 @@ private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): Propaga
         meter.construction(rootConstructionEntries())
         meter.propagation(2L * numFactors)
     }
-    return PropagationResult.Implied.EMPTY
+    return RootBakeOutcome(PropagationResult.Implied.EMPTY, complete = true)
 }
-
-// Keep the folded domains and merge the existing deductions into the extended root.
-internal fun BakedProblem.withAppendedFactor(
-    extra: Factor,
-    cancellation: ExecutionControl = this.cancellation,
-): BakedProblem = BakedProblem.overSameColumns(
-    this, rootIntDomainsInPlace, factors + extra,
-    seedDeductions = rootDeductions,
-    alreadyFolded = true,
-    rootDomainRefutation = rootDomainsRefuted,
-    impliedFactorMask = impliedFactorMask?.let { it + false },
-    modelBounds = intBounds,
-    cancellation = cancellation,
-    projectionSelection = factorProjections?.let { captured -> { target -> captured.appended(target) } },
-)
 
 /** Run deductive propagation against [assumptions] through the propagation engine. */
 fun Problem.propagate(

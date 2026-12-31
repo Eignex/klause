@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
@@ -127,10 +128,8 @@ class PresolveSharedTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(ExecutionControl.until(TestTimeSource().markNow()))
 
-        val rebuilt = RootBaker.rebuild(
-            problem,
-            bakeConfig = BakeConfig(probeIntBounds = true),
-        )
+        val root = BakedProblem.overSameColumns(problem, problem.rootIntDomains(), problem.factors)
+        val rebuilt = RootBaker.reseed(root, BakeConfig(probeIntBounds = true))
 
         assertEquals(0L, rebuilt.rootIntDomain(0).min)
         assertEquals(0L, rebuilt.rootIntDomain(1).min)

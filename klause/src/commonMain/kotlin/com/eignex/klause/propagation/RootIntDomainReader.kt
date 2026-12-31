@@ -7,6 +7,9 @@ internal class RootIntDomainReader(private val problem: Problem) {
     var refuted = false
         private set
 
+    val rootRefuted: Boolean
+        get() = refuted || problem.hasEmptyRealDomain() || (problem as? BakedProblem)?.rootDomainsRefuted == true
+
     fun domain(variable: Int): IntDomain {
         val source = problem.declaredIntDomains
         val domain = source.rootDomainOrNull(variable)

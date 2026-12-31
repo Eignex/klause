@@ -123,7 +123,7 @@ internal fun lpRootBoundsReporting(
         problem.withDeclaredIntDomains(
             SourceIntDomains.ofDomains(
                 domains,
-                // See RootBaker.rebuild: the open-side marks address a namespace presolve keeps.
+                // Presolve keeps the columns addressed by the open-side marks.
                 packedOpenLo = problem.intBounds.openLowerBits,
                 packedOpenHi = problem.intBounds.openUpperBits,
                 modelBounds = bounds.build() ?: problem.intBounds,
@@ -239,15 +239,13 @@ internal fun lpHarvestReporting(
             val replacements = redundant?.replacements.orEmpty()
             problem.factors.filterIndexed { idx, _ -> dropped?.contains(idx) != true } + replacements + equalities
         }
-        val transformed = RootBaker.rebuild(
-            problem = problem,
-            factors = factors.toTypedArray(),
-            intDomains = domains,
-            bakeConfig = bakeConfig,
+        val transformed = BakedProblem.overSameColumns(
+            problem, domains, factors.toTypedArray(),
+            hasSymmetryBreaking = false,
             seedDeductions = problem.rootDeductions,
             cancellation = cancellation,
         )
-        LpHarvestResult(transformed, report, sink.snapshot().lp)
+        LpHarvestResult(RootBaker.reseed(transformed, bakeConfig), report, sink.snapshot().lp)
     } ?: unchanged()
 }
 
