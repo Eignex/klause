@@ -838,8 +838,7 @@ internal class FlatLearnedClauseStore(
                 cancelled()
             },
             onSwapWatches = { clause, source ->
-                if (watchOrder.clause == clause) watchOrder.reset()
-                resetPermanentLitScanIfCursor(clause)
+                invalidateClauseScans(clause)
                 val positions = watchPositions
                 val first = 2 * clause
                 if (positions[first] == source) {
@@ -848,8 +847,7 @@ internal class FlatLearnedClauseStore(
                 }
             },
             onWatchReplaced = { clause, addedPos ->
-                if (watchOrder.clause == clause) watchOrder.reset()
-                resetPermanentLitScanIfCursor(clause)
+                invalidateClauseScans(clause)
                 watchPositions[2 * clause + 1] = addedPos
             },
             onWatchMoved = { entry, from, to ->
@@ -1167,7 +1165,9 @@ internal class FlatLearnedClauseStore(
         if (scan == permanentCursor) resetPermanentLitScan()
     }
 
-    private fun resetPermanentLitScanIfCursor(clause: Int) {
+    private fun invalidateClauseScans(clause: Int) {
+        if (watchOrder.clause == clause) watchOrder.reset()
+        if (permanentLitOffset == 2) return
         if (permanentCursor < permanentClauses.size && permanentClauses[permanentCursor] == clause) {
             resetPermanentLitScan()
         }
