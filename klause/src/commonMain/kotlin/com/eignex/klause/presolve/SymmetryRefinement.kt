@@ -173,39 +173,19 @@ private fun domainSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? = w
         cancellation.charge(1L)
         RefineKey(longArrayOf(SPACE_INT, SEED_DOMAIN, 1L, d.min, d.max))
     }
-    d is RunsDomain -> runsDomainSeed(d, cancellation)
     d is AbstractIntDomain -> abstractDomainSeed(d, cancellation)
     else -> fallbackDomainSeed(d, cancellation)
 }
 
-private fun runsDomainSeed(d: RunsDomain, cancellation: PresolveScan): RefineKey? {
-    val endpoints = d.storedEndpointCount
-    if (!cancellation.fitsOrStop(endpoints.toLong())) return null
-    val words = LongArray(3 + endpoints)
-    words[0] = SPACE_INT
-    words[1] = SEED_DOMAIN
-    words[2] = (endpoints ushr 1).toLong()
-    var i = 3
-    var runIndex = 0
-    val completed = d.forEachRunWhile { lo, hi ->
-        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
-        words[i++] = lo
-        words[i++] = hi
-        runIndex++
-        true
-    }
-    cancellation.charge(if (completed) endpoints.toLong() else (runIndex shl 1).toLong())
-    return if (completed) RefineKey(words) else null
-}
-
 private fun abstractDomainSeed(d: AbstractIntDomain, cancellation: PresolveScan): RefineKey? {
     val work = when (d) {
+        is RunsDomain -> d.storedEndpointCount.toLong()
         is BitsetDomain -> d.storedWordCount.toLong()
         is SurvivorsDomain -> d.size.toLong()
         else -> 1L
     }
     if (!cancellation.fitsOrStop(work)) return null
-    val runs = LongArrayList()
+    val runs = LongArrayList(if (d is RunsDomain) d.storedEndpointCount else 0)
     var runIndex = 0
     val completed = d.forEachRunWhile { lo, hi ->
         if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
@@ -362,13 +342,9 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
                 }
             }
 
-            is Clause -> {
-                for (lit in factor.literals) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
-                return true
-            }
-
-            is Cardinality -> {
-                for (lit in factor.literals) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
+            is Clause, is Cardinality -> {
+                val lits = if (factor is Clause) factor.literals else (factor as Cardinality).literals
+                for (lit in lits) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
                 return true
             }
 
@@ -687,12 +663,7 @@ internal class RefinementPartition private constructor(
         if (cellLen[cid] <= 1 || !vertexMarks.add(w)) return
         if (cellMarks.add(cid)) {
             dirtyCells.add(cid)
-            val list = dirtyCellMembers[cid]
-            if (list == null) {
-                dirtyCellMembers[cid] = IntArrayList()
-            } else {
-                list.clear()
-            }
+            (dirtyCellMembers[cid] ?: IntArrayList().also { dirtyCellMembers[cid] = it }).clear()
         }
         dirtyCellMembers[cid]!!.add(w)
     }
@@ -721,16 +692,9 @@ internal class RefinementPartition private constructor(
             cleanSig = if (allDirty) {
                 null
             } else {
-                val uClean = findCleanVertex(oldStart, len)
-                val sig = portSignature(uClean, cid, cancellation) ?: return RefineStatus.CANCELLED
-                var anyDifferent = false
-                for (i in 0 until d) {
-                    if (dirtySigs[i] != sig) {
-                        anyDifferent = true
-                        break
-                    }
-                }
-                if (!anyDifferent) return RefineStatus.EQUITABLE
+                val sig = portSignature(findCleanVertex(oldStart, len), cid, cancellation)
+                    ?: return RefineStatus.CANCELLED
+                if ((0 until d).all { dirtySigs[it] == sig }) return RefineStatus.EQUITABLE
                 sig
             }
         } finally {
