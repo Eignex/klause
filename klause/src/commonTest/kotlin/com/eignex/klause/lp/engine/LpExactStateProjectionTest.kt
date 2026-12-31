@@ -44,13 +44,12 @@ class LpExactStateProjectionTest {
             rhs = longArrayOf(1L),
             objective = ExactLpObjective(listOf(third, zero)),
         )
-        val trail = LpBoundTrail(source)
+        val trail = LpBoundTrail(source.recentered(listOf(third)))
         assertNotNull(trail.state.ownerWorkingModel())
         val edits = listOf<(LpBoundTrail) -> Boolean>(
             { it.push() },
             { it.assertBound(0, false, ExactLpSide(one, strict = true), 1L) },
             { it.pop(0) },
-            { it.recenter(listOf(third)) },
             { it.replaceObjective(ExactLpObjective(listOf(one, zero), constant = third)) },
             { it.push() },
             { it.append(LpScopedRow(10L, listOf(0 to one), one, exactColumn()), scoped = true) },

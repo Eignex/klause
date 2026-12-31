@@ -222,9 +222,6 @@ class LpScopedSolver(
     fun replaceObjective(objective: ExactLpObjective, token: ExecutionControl = cancellation): Boolean =
         edit(token) { it.replaceObjective(objective, token) }
 
-    fun recenter(origins: List<ExactLpNumber>, token: ExecutionControl = cancellation): Boolean =
-        edit(token) { it.recenter(origins, token) }
-
     fun append(row: LpScopedRow, scoped: Boolean, token: ExecutionControl = cancellation): Boolean = edit(token, true) {
         state.model.m < maxRetainedRows && it.append(row, scoped, token)
     }
@@ -240,9 +237,6 @@ class LpScopedSolver(
     }
 
     fun deactivate(id: Long, token: ExecutionControl = cancellation): Boolean = edit(token) { it.deactivate(id, token) }
-
-    fun suspend(ids: Set<Long>, token: ExecutionControl = cancellation): Boolean =
-        edit(token) { it.suspend(ids, token) }
 
     fun replaceRows(
         retired: Set<Long>,
@@ -269,17 +263,6 @@ class LpScopedSolver(
     fun liveTableauRowSource(basis: Basis): TableauRowSource? {
         if (closed || workingActive || pendingFloat != null) return null
         return (solver as? TableauCutSolver)?.liveTableauRowSource(basis)
-    }
-
-    fun directionalCosts(
-        pointModel: LpModel,
-        columns: IntArray,
-        allowance: Long,
-        token: ExecutionControl,
-        charge: (Long) -> Unit,
-    ): List<LpDirectionalCost?>? {
-        if (closed || workingActive || pendingFloat != null || state !== pointModel.exactState || token()) return null
-        return (solver as? LpDirectionalCostSolver)?.directionalCosts(pointModel, columns, allowance, token, charge)
     }
 
     fun numericalDirectionalBounds(
@@ -568,41 +551,6 @@ class LpScopedSolver(
     private val preparationRestricted: Boolean
         get() = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
 
-    // The caller supplies the objective-independent region; root depth alone is not provenance.
-    fun replaceObjective(
-        objective: ExactLpObjective,
-        baseRegion: LpExactState,
-        token: ExecutionControl = cancellation,
-    ): Boolean {
-        requireAvailable()
-        if (closed || token() || baseRegion.depth != 0) return false
-        val next = LpBoundTrail(baseRegion)
-        if (!next.replaceObjective(objective, token)) return false
-        if (state.sameMatrix(next.state)) return resetRoot(next.state, token)
-        discardFloatProgress()
-        editAttempts++
-        val replacement = prepared(next.state, token, allowComponents = false) ?: return false
-        return install(replacement.first, next) {
-            if (token()) return@install false
-            retirePendingAppendSolve()
-            true
-        }
-    }
-
-    // Publishes `next` under its new numerical owner, which is closed unless `admit` accepts it.
-    private inline fun install(replacement: RetainedLpSolver, next: LpBoundTrail, admit: () -> Boolean): Boolean {
-        var published = false
-        return runFinally({ if (!published) closeOwner(replacement) }) {
-            if (!admit()) return false
-            val old = solver
-            solver = replacement
-            publish(next)
-            published = true
-            if (old != null) closeOwner(old)
-            true
-        }
-    }
-
     private fun publish(next: LpBoundTrail) {
         trail = next
         exactAttachment?.onClearResult()
@@ -675,11 +623,12 @@ class LpScopedSolver(
         val prepareComponents = componentSplit && solver == null && compaction == null
         val replacement = prepared(next.state, token, append, warm, replacementWorkLimit, ordinaryWorkLimit,
             allowComponents = prepareComponents) ?: return false
-        return install(replacement.first, next) {
+        var published = false
+        return runFinally({ if (!published) closeOwner(replacement.first) }) {
             val replacementWork = if (append) appendBasisLifecycleWork(replacement.first) else null
             if (append) recordAppendWork(replacementWork)
             if ((warm == null && !replacement.second.basicVars.contentEquals(expected)) || token()) {
-                return@install false
+                return@runFinally false
             }
             if (append) {
                 pendingAppendSolveWork = basisWorkUnits(replacementWork)
@@ -689,6 +638,11 @@ class LpScopedSolver(
             } else {
                 retirePendingAppendSolve()
             }
+            val old = solver
+            solver = replacement.first
+            publish(next)
+            published = true
+            if (old != null) closeOwner(old)
             true
         }
     }

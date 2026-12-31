@@ -59,7 +59,7 @@ class RevisedSimplex(
     model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, basisSolverFactory, pricing,
     scalingOptions, feasibilityTolerance, syntheticWorkEnabled, initialScaling, initialMatrix,
     allowUnscaledFallback, initialFactorCopy, tuning, numericalMode,
-), TableauCutSolver, PersistentLpSolver, ResumableLpSolver, LpDirectionalCostSolver, LpDirectionalBoundSolver {
+), TableauCutSolver, PersistentLpSolver, ResumableLpSolver, LpDirectionalBoundSolver {
     private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
@@ -1836,96 +1836,6 @@ class RevisedSimplex(
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
         }
-    }
-
-    override fun directionalCosts(
-        pointModel: LpModel,
-        columns: IntArray,
-        allowance: Long,
-        token: ExecutionControl,
-        charge: (Long) -> Unit,
-    ): List<LpDirectionalCost?>? {
-        if (columns.isEmpty() || columns.size > 2 || allowance <= 0L || token() || activeSolve != null ||
-            optimalBasis == null || !basisLifecycle.factorized ||
-            (model !== pointModel && (model.exactState == null || model.exactState !== pointModel.exactState))
-        ) return null
-        val factors = basisLifecycle.current ?: return null
-        if (nnzB < 0 || nnzB > colVal.size) return null
-        // Basic columns are skipped before either CSC dot product.
-        val nonbasicNnz = colVal.size.toLong() - nnzB
-        val shareCosts = columns.size == 2 && nonbasicNnz > 2L * numVars
-        val shared = if (shareCosts) 2L * numVars + nonbasicNnz else 0L
-        val scans = if (shareCosts) nonbasicNnz else 2L * nonbasicNnz
-        val perColumn = 6L * m + 8L * numVars + scans + nnzB + factors.updateCount.toLong() * m
-        if (shared > allowance || perColumn > (allowance - shared) / columns.size ||
-            columns.any { it !in 0 until n }
-        ) return null
-        val required = shared + columns.size * perColumn
-        charge(required)
-        if (token()) return null
-        val row = IndexedVector(m)
-        return try {
-            val reducedCosts = if (shareCosts) directionalReducedCosts(token) ?: return null else null
-            columns.map { column ->
-                if (token()) return null
-                val slot = basicVar.indexOf(column)
-                if (slot < 0) null else {
-                    row.unit(slot)
-                    factors.btran(row, expectedDensity = 1.0)
-                    if (token()) return null
-                    directionalRowCosts(column, row, token, reducedCosts)
-                }
-            }
-        } catch (_: ArithmeticException) {
-            null
-        }
-    }
-
-    private fun directionalReducedCosts(token: ExecutionControl): DoubleArray? {
-        val costs = DoubleArray(numVars)
-        val products = columnProducts(dualValues)
-        for (j in 0 until numVars) {
-            if (j % 256 == 0 && token()) return null
-            if (status[j] != VarStatus.BASIC && !model.fixed(j)) {
-                costs[j] = cost(j) - products[j]
-            }
-        }
-        return costs
-    }
-
-    private fun directionalRowCosts(
-        column: Int,
-        row: IndexedVector,
-        token: ExecutionControl,
-        reducedCosts: DoubleArray?,
-    ): LpDirectionalCost? {
-        var down = Double.POSITIVE_INFINITY
-        var up = Double.POSITIVE_INFINITY
-        for (j in 0 until numVars) {
-            if (j % 256 == 0 && token()) return null
-            if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val coefficient = row.dot(columns, j)
-            val reducedCost = reducedCosts?.get(j) ?: (cost(j) - columnDot(dualValues, j))
-            if (!coefficient.isFinite() || !reducedCost.isFinite()) return null
-            val orientation = if (status[j] == VarStatus.AT_UPPER) -1.0 else 1.0
-            val orientedCost = reducedCost * orientation
-            if (orientedCost < -tolerance) return null
-            val effect = coefficient * orientation
-            if (status[j] == VarStatus.FREE) {
-                if (abs(reducedCost) > tolerance) return null
-                if (abs(effect) > tolerance) return LpDirectionalCost(0.0, 0.0)
-            } else if (effect > tolerance) {
-                down = minOf(down, maxOf(0.0, orientedCost) / effect)
-            } else if (effect < -tolerance) {
-                up = minOf(up, maxOf(0.0, orientedCost) / -effect)
-            }
-        }
-        val scale = numerical.sourceCoordinate(column, 1.0) *
-            (model.exactState?.model?.objective?.scale?.approximation ?: 1.0)
-        if (!scale.isFinite() || scale <= 0.0 || !down.isFinite() || !up.isFinite()) return null
-        val sourceDown = numerical.sourceObjective(down)
-        val sourceUp = numerical.sourceObjective(up)
-        return LpDirectionalCost(sourceDown / scale, sourceUp / scale)
     }
 
     override fun tableauCuts(request: TableauCutRequest): TableauCuts {

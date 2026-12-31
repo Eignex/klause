@@ -154,29 +154,6 @@ class LpWorkingModelTest {
     }
 
     @Test
-    fun `permanent replacement should drop root deductions and rows from the old objective`() {
-        val one = ExactLpNumber.of(1L)
-        val source = LpExactState(
-            exactModel(listOf(exactColumn(0L, 3L)), costs = longArrayOf(1L)),
-        )
-        val local = ExactLpRow(global = false)
-        LpScopedSolver(source).use { owner ->
-            assertTrue(owner.assertBound(0, true, ExactLpSide(one), 0L))
-            assertTrue(owner.append(scopedRow(0L, 0 to 1L, rhs = 1L, metadata = local), false))
-            assertTrue(owner.push())
-            assertTrue(owner.append(scopedRow(1L, 0 to 1L, rhs = 0L, metadata = local), true))
-            assertNotNull(owner.solve())
-
-            assertTrue(owner.replaceObjective(ExactLpObjective(listOf(ExactLpNumber.of(-1L))), source))
-
-            assertEquals(0, owner.state.depth)
-            assertTrue(owner.state.assertions.isEmpty())
-            assertEquals(0, owner.state.model.m)
-            assertEquals(BigFraction.ofLong(-3L), assertNotNull(owner.solve()).lowerBound)
-        }
-    }
-
-    @Test
     fun `working scopes should not replenish source continuation work`() {
         val source = LpExactState(
             exactModel(listOf(exactColumn(0L, 2L))),
