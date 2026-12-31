@@ -44,22 +44,15 @@ import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
-internal fun bracketInts(s: String): IntArray {
+private fun bracketInts(s: String): IntArray {
     val out = IntArrayList()
-    var i = 0
-    val n = s.length
-    while (i < n) {
-        if (s[i] != '[') {
-            i++
-            continue
-        }
-        val start = i + 1
-        var j = start
-        while (j < n && s[j] != ']') j++
-        require(j < n) { "unterminated bracket index in '$s'" }
-        require(j > start) { "empty bracket index in '$s'" }
-        out.add(s.substring(start, j).toInt())
-        i = j + 1
+    var start = s.indexOf('[')
+    while (start >= 0) {
+        val end = s.indexOf(']', start + 1)
+        require(end >= 0) { "unterminated bracket index in '$s'" }
+        require(end > start + 1) { "empty bracket index in '$s'" }
+        out.add(s.substring(start + 1, end).toInt())
+        start = s.indexOf('[', end + 1)
     }
     return out.toIntArray()
 }
@@ -90,9 +83,35 @@ internal data class ElementSelectionKey(
     val arr: List<Int>,
 )
 
-internal class ArrayShape(val dims: IntArray, val startIndex: Int)
+internal class ArrayShape(val dims: IntArray, val startIndex: Int) {
+    val axes = dims.map { if (it == 0) IntRange.EMPTY else startIndex..startIndex + (it - 1) }
+    var uniform: IntDomain? = null
+    var sparse: List<Cell>? = null
 
-private class BracketSpec(val lo: Int, val hi: Int, val wildcard: Boolean)
+    class Cell(val name: String, val indices: IntArray = bracketInts(name))
+
+    fun cellCount(id: String): Int {
+        if (0 in dims) return 0
+        var count = 1L
+        for (size in dims) {
+            count *= size
+            if (count > Int.MAX_VALUE) throw UnsupportedXcsp3Exception("array '$id' of $count cells")
+        }
+        return count.toInt()
+    }
+
+    fun axis(i: Int, range: IntRange?, what: String): IntRange {
+        val axis = axes[i]
+        if (range == null) return axis
+        if (range.isEmpty() || range.first !in axis || range.last !in axis) {
+            throw UnsupportedXcsp3Exception("$what index out of range")
+        }
+        return range
+    }
+
+    fun select(specs: List<IntRange?>, what: String): List<IntRange> =
+        specs.mapIndexed { i, spec -> axis(i, spec, what) }
+}
 
 internal object Compiler {
     internal class Builder(
@@ -146,7 +165,7 @@ internal object Compiler {
         internal val mddResults = GroupCache<MddResult>()
 
         // Rows share the parsed tuple arrays read-only; an identical high-arity table per row can exhaust the heap.
-        internal val rowTemplates = GroupCache<RowTemplate>()
+        internal val rowTemplates = GroupCache<ShortRows>()
 
         fun declareVar(e: XmlElement) {
             when (e.tag) {
@@ -156,108 +175,61 @@ internal object Compiler {
             }
         }
 
-        private val arrayUniformDomains = HashMap<String, IntDomain>()
-
         private fun declareArray(e: XmlElement) {
             val id = e.attr("id")
-            val dims = bracketInts(e.attr("size"))
-            if (dims.isEmpty()) throw UnsupportedXcsp3Exception("array size '${e.attr("size")}'")
+            val dims = arrayDimensions(e)
             val startIndex = arrayStartIndex(e, id)
             validateArrayShape(id, dims, startIndex)
             val shape = ArrayShape(dims, startIndex)
             if (e.children.isNotEmpty()) {
-                declareDomainChildren(e, id, shape)
-                return
-            }
-            val text = e.textContent.trim()
-            if (text.isNotEmpty()) {
-                val uniform = parseDomain(text)
+                validateDomainChildren(e, id)
                 arrayShapes[id] = shape
-                arrayUniformDomains[id] = uniform
-                declareDenseCells(id, shape) { _, _ -> uniform }
+                declareDomainCells(e, id, shape)
                 return
             }
             val alias = e.attr("as")
-            if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
-            declareAliasedArray(id, shape, alias)
-        }
-
-        private fun declareDomainChildren(e: XmlElement, id: String, shape: ArrayShape) {
-            e.children.firstOrNull { it.tag != "domain" }?.let {
-                throw UnsupportedXcsp3Exception("array child '${it.tag}'")
-            }
-            if (e.attr("as").isNotBlank()) {
-                throw UnsupportedXcsp3Exception("array '$id' combines 'as' with <domain> children")
-            }
-            arrayShapes[id] = shape // retained so `<matrix>` refs and slices reshape from the shape
-            if (e.children.none { "others" in it.attr("for").splitWhitespace() }) {
-                declareSparseCells(e, id, shape)
-            } else {
-                val mixed = checkNotNull(mixedCellDomains(e, id, shape))
-                mixed.firstOrNull()?.let { first -> if (mixed.all { it == first }) arrayUniformDomains[id] = first }
-                declareDenseCells(id, shape) { flat, _ -> checkNotNull(mixed[flat]) }
-            }
-        }
-
-        private fun declareAliasedArray(id: String, shape: ArrayShape, alias: String) {
-            val uniform = varIds[alias]?.let { domains[it] } ?: arrayUniformDomains[alias]
+            val source = arrayShapes[alias]
+            val text = e.textContent.trim()
+            val uniform = if (text.isNotEmpty()) parseDomain(text) else aliasDomain(alias)
+            arrayShapes[id] = shape
             if (uniform != null) {
-                arrayShapes[id] = shape
-                arrayUniformDomains[id] = uniform
-                declareDenseCells(id, shape) { _, _ -> uniform }
+                shape.uniform = uniform
+                generateCells(id, shape.axes) { addVar(it, uniform) }
                 return
             }
-            val sourceShape = arrayShapes[alias]
-                ?: throw UnsupportedXcsp3Exception("unknown domain alias '$alias'")
-            if (!sourceShape.dims.contentEquals(shape.dims) || sourceShape.startIndex != shape.startIndex) {
+            if (source == null) throw UnsupportedXcsp3Exception("unknown domain alias '$alias'")
+            if (!source.dims.contentEquals(dims) || source.startIndex != startIndex) {
                 throw UnsupportedXcsp3Exception("array '$id' shape does not match aliased array '$alias'")
             }
-            arrayShapes[id] = shape
-            val sourceSparse = sparseArrays[alias]
-            if (sourceSparse != null) {
-                val cells = BaseCells()
-                sparseArrays[id] = cells
-                for (i in sourceSparse.names.indices) {
-                    val sourceName = sourceSparse.names[i]
-                    val targetName = id + sourceName.substring(alias.length)
-                    cells.names.add(targetName)
-                    cells.indices.add(sourceSparse.indices[i])
-                    addVar(targetName, domains[varIds.getValue(sourceName)])
+            val sparse = source.sparse
+            if (sparse == null) {
+                generateCells("", shape.axes) { addVar(id + it, domains[varIds.getValue(alias + it)]) }
+            } else {
+                shape.sparse = sparse.map { cell ->
+                    val name = id + cell.name.substring(alias.length)
+                    addVar(name, domains[varIds.getValue(cell.name)])
+                    ArrayShape.Cell(name, cell.indices)
                 }
-                return
             }
-            declareDenseCells(id, shape) { _, suffix -> domains[varIds.getValue(alias + suffix)] }
         }
 
-        // Cells are named x[i], x[i][j], … so index refs and `x[…][]` wildcards resolve.
-        private fun declareDenseCells(
-            id: String,
-            shape: ArrayShape,
-            domainAt: (flat: Int, suffix: String) -> IntDomain,
-        ) {
-            var flat = 0
-            val suffix = StringBuilder()
-            fun declareCells(d: Int) {
-                if (d == shape.dims.size) {
-                    val tail = suffix.toString()
-                    addVar(id + tail, domainAt(flat, tail))
-                    flat++
-                    return
-                }
-                val mark = suffix.length
-                for (i in 0 until shape.dims[d]) {
-                    suffix.append('[').append(shape.startIndex + i).append(']')
-                    declareCells(d + 1)
-                    suffix.setLength(mark)
-                }
-            }
-            declareCells(0)
+        private fun arrayDimensions(e: XmlElement): IntArray = bracketInts(e.attr("size")).also {
+            if (it.isEmpty()) throw UnsupportedXcsp3Exception("array size '${e.attr("size")}'")
         }
 
         private fun arrayStartIndex(e: XmlElement, id: String): Int {
             val raw = e.attr("startIndex").trim()
             if (raw.isEmpty()) return 0
             return raw.toIntOrNull() ?: throw UnsupportedXcsp3Exception("array '$id': invalid startIndex '$raw'")
+        }
+
+        private fun validateDomainChildren(e: XmlElement, id: String) {
+            e.children.firstOrNull { it.tag != "domain" }?.let {
+                throw UnsupportedXcsp3Exception("array child '${it.tag}'")
+            }
+            if (e.attr("as").isNotBlank()) {
+                throw UnsupportedXcsp3Exception("array '$id' combines 'as' with <domain> children")
+            }
         }
 
         private fun validateArrayShape(id: String, dims: IntArray, startIndex: Int) {
@@ -269,47 +241,50 @@ internal object Compiler {
             }
         }
 
-        private val sparseArrays = HashMap<String, BaseCells>()
-
-        // A partial array can have more possible positions than fit in a flat index. Only the named cells exist.
-        private fun declareSparseCells(e: XmlElement, id: String, shape: ArrayShape) {
+        // Only a declaration with `others` needs a dense array. A sparse shape can exceed a flat index.
+        private fun declareDomainCells(e: XmlElement, id: String, shape: ArrayShape) {
+            val dense = e.children.any { "others" in it.attr("for").splitWhitespace() }
+            val cells = if (dense) arrayOfNulls<IntDomain>(shape.cellCount(id)) else null
             val selected = HashMap<String, IntDomain>()
+            var others: IntDomain? = null
             for (part in e.children) {
-                if (part.tag != "domain") throw UnsupportedXcsp3Exception("array child '${part.tag}'")
                 val domain = domainFor(part)
                 for (token in part.attr("for").splitWhitespace()) {
-                    val specs = domainTargetSpecs(token, id, shape.dims)
-                    val axes = specs.mapIndexed { dim, spec -> axisRange(spec, shape, dim, "domain target") }
-                    if (!fitsCellCount(axes, Int.MAX_VALUE)) {
-                        throw UnsupportedXcsp3Exception("array '$id' selection exceeds variable id range")
+                    if (token == "others") {
+                        others = domain
+                        continue
                     }
-                    generateCells(id, axes) { selected[it] = domain }
+                    val specs = if (token.startsWith("$id[")) parseBracketSpecs(token, id.length) else null
+                    if (specs == null || specs.size != shape.dims.size) {
+                        throw UnsupportedXcsp3Exception("domain target '$token' of array '$id'")
+                    }
+                    if (cells != null) {
+                        assignCells(shape, specs, cells, domain)
+                    } else {
+                        val axes = shape.select(specs, "domain target")
+                        if (!fitsCellCount(axes, Int.MAX_VALUE)) {
+                            throw UnsupportedXcsp3Exception("array '$id' selection exceeds variable id range")
+                        }
+                        generateCells(id, axes) { selected[it] = domain }
+                    }
                 }
             }
-            val cells = BaseCells()
-            sparseArrays[id] = cells
-            val indexed = selected.keys.map { it to bracketInts(it) }
-            for ((name, indices) in indexed.sortedWith { a, b -> compareCoordinates(a.second, b.second) }) {
-                cells.names.add(name)
-                cells.indices.add(indices)
-                addVar(name, selected.getValue(name))
+            if (cells != null) {
+                val fallback = checkNotNull(others)
+                var flat = 0
+                generateCells(id, shape.axes) { addVar(it, cells[flat++] ?: fallback) }
+                val first = cells.firstOrNull() ?: fallback
+                if (cells.isNotEmpty() && cells.all { (it ?: fallback) == first }) shape.uniform = first
+            } else {
+                val indexed = selected.keys.map { ArrayShape.Cell(it) }
+                    .sortedWith { a, b -> compareCoordinates(a.indices, b.indices) }
+                shape.sparse = indexed
+                for (cell in indexed) addVar(cell.name, selected.getValue(cell.name))
+                val first = selected.values.firstOrNull()
+                if (first != null && fitsCellCount(shape.axes, selected.size) && selected.values.all { it == first }) {
+                    shape.uniform = first
+                }
             }
-            val first = selected.values.firstOrNull()
-            if (first != null && selected.size.toLong() == exactCellCountOrNull(shape.dims) &&
-                selected.values.all { it == first }
-            ) {
-                arrayUniformDomains[id] = first
-            }
-        }
-
-        private fun exactCellCountOrNull(dims: IntArray): Long? {
-            var total = 1L
-            for (d in dims) {
-                if (d == 0) return 0L
-                if (total > Long.MAX_VALUE / d) return null
-                total *= d
-            }
-            return total
         }
 
         private fun compareCoordinates(a: IntArray, b: IntArray): Int {
@@ -317,58 +292,22 @@ internal object Compiler {
             return 0
         }
 
-        // Null for a uniform array. `others` covers every cell no other child lists.
-        // The children are never read through the array's textContent, which would concatenate them into one union.
-        private fun mixedCellDomains(e: XmlElement, id: String, shape: ArrayShape): Array<IntDomain?>? {
-            if (e.children.none { it.tag == "domain" }) return null
-            val size = shape.dims.fold(1L) { acc, d -> acc * d }
-            if (size > Int.MAX_VALUE) throw UnsupportedXcsp3Exception("array '$id' of $size cells")
-            val cells = arrayOfNulls<IntDomain>(size.toInt())
-            var others: IntDomain? = null
-            for (part in e.children) {
-                if (part.tag != "domain") throw UnsupportedXcsp3Exception("array child '${part.tag}'")
-                val dom = domainFor(part)
-                for (tok in part.attr("for").splitWhitespace()) {
-                    if (tok == "others") {
-                        others = dom
-                        continue
-                    }
-                    forEachCell(domainTargetSpecs(tok, id, shape.dims), shape, 0, 0) { cells[it] = dom }
+        private fun assignCells(
+            shape: ArrayShape,
+            specs: List<IntRange?>,
+            cells: Array<IntDomain?>,
+            domain: IntDomain,
+        ) {
+            fun assign(dim: Int, flat: Int) {
+                if (dim == specs.size) {
+                    cells[flat] = domain
+                    return
+                }
+                for (i in shape.axis(dim, specs[dim], "domain target")) {
+                    assign(dim + 1, flat * shape.dims[dim] + (i - shape.startIndex))
                 }
             }
-            others?.let { dom -> for (i in cells.indices) if (cells[i] == null) cells[i] = dom }
-            return cells
-        }
-
-        private fun domainTargetSpecs(tok: String, id: String, dims: IntArray): List<BracketSpec> {
-            val specs = if (tok.startsWith("$id[")) parseBracketSpecs(tok, id.length) else null
-            if (specs == null || specs.size != dims.size) {
-                throw UnsupportedXcsp3Exception("domain target '$tok' of array '$id'")
-            }
-            return specs
-        }
-
-        private fun forEachCell(
-            specs: List<BracketSpec>,
-            shape: ArrayShape,
-            dim: Int,
-            flat: Int,
-            action: (Int) -> Unit,
-        ) {
-            if (dim == shape.dims.size) return action(flat)
-            for (i in axisRange(specs[dim], shape, dim, "domain target")) {
-                forEachCell(specs, shape, dim + 1, flat * shape.dims[dim] + (i - shape.startIndex), action)
-            }
-        }
-
-        private fun axisRange(spec: BracketSpec, shape: ArrayShape, dim: Int, what: String): IntRange {
-            val size = shape.dims[dim]
-            val axis = if (size == 0) IntRange.EMPTY else shape.startIndex..shape.startIndex + size - 1
-            if (spec.wildcard) return axis
-            if (spec.lo < axis.first || spec.hi > axis.last || spec.lo > spec.hi) {
-                throw UnsupportedXcsp3Exception("$what index out of range")
-            }
-            return spec.lo..spec.hi
+            assign(0, 0)
         }
 
         internal fun addVar(name: String, dom: IntDomain) {
@@ -377,14 +316,17 @@ internal object Compiler {
         internal fun newAuxVar(lo: Long, hi: Long): Int = problemBuilder.newInt(IntDomain(lo, hi, settings.storage))
         override fun newBool(): Int = problemBuilder.newBool()
 
+        private fun aliasDomain(alias: String): IntDomain? {
+            if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
+            return varIds[alias]?.let { domains[it] } ?: arrayShapes[alias]?.uniform
+        }
+
         // An empty domain with `as="ref"` reuses a previously declared variable's or uniform array's domain.
         internal fun domainFor(e: XmlElement): IntDomain {
             val text = e.textContent.trim()
             if (text.isNotEmpty()) return parseDomain(text)
             val alias = e.attr("as")
-            if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
-            varIds[alias]?.let { return domains[it] }
-            arrayUniformDomains[alias]?.let { return it }
+            aliasDomain(alias)?.let { return it }
             val reason = if (alias in arrayShapes) {
                 "cannot alias mixed array '$alias' as a single domain"
             } else {
@@ -757,25 +699,14 @@ internal object Compiler {
             return out.toIntArray()
         }
 
-        // Each cell name paired with its bracket indices, parsed once at index-build time so reference
-        // expansion never re-parses a cell's `[i][j]` per token.
-        private class BaseCells {
-            val names = ArrayList<String>()
-            val indices = ArrayList<IntArray>()
-        }
-
-        // Built on the first wildcard reference, when every variable is declared. A wildcard only matches cells of
-        // its base, so expansion costs O(cells of the base) rather than O(references × variables).
-        private val cellsByBase: HashMap<String, BaseCells> by lazy(LazyThreadSafetyMode.NONE) {
-            val index = HashMap<String, BaseCells>()
+        // Index unshaped cells lazily so repeated wildcards only scan cells of their own base.
+        private val cellsByBase by lazy(LazyThreadSafetyMode.NONE) {
+            val index = HashMap<String, ArrayList<ArrayShape.Cell>>()
             for (name in varIds.keys) {
                 val br = name.indexOf('[')
                 if (br <= 0) continue
                 val base = name.substring(0, br)
-                if (base in sparseArrays) continue
-                val bucket = index.getOrPut(base) { BaseCells() }
-                bucket.names.add(name)
-                bucket.indices.add(bracketInts(name))
+                if (arrayShapes[base]?.sparse == null) index.getOrPut(base) { ArrayList() }.add(ArrayShape.Cell(name))
             }
             index
         }
@@ -791,10 +722,10 @@ internal object Compiler {
             // Both walks preserve row-major order. Probe by name for narrow slices, scan declared cells for
             // selections spanning more positions than the array defines.
             val shape = arrayShapes[base]
-            val sparse = sparseArrays[base]
+            val sparse = shape?.sparse
             if (shape != null && shape.dims.size == specs.size) {
-                val axes = specs.mapIndexed { dim, spec -> axisRange(spec, shape, dim, "array") }
-                if (sparse == null || fitsCellCount(axes, sparse.names.size)) {
+                val axes = shape.select(specs, "array")
+                if (sparse == null || fitsCellCount(axes, sparse.size)) {
                     val out = ArrayList<String>()
                     generateCells(base, axes) { if (it in varIds) out.add(it) }
                     return out
@@ -802,7 +733,12 @@ internal object Compiler {
             }
             val cells = sparse ?: cellsByBase[base] ?: return emptyList()
             val out = ArrayList<String>()
-            for (i in cells.names.indices) if (cellMatches(cells.indices[i], specs)) out.add(cells.names[i])
+            for (cell in cells) {
+                val idx = cell.indices
+                if (idx.size == specs.size && idx.indices.all { specs[it]?.contains(idx[it]) != false }) {
+                    out.add(cell.name)
+                }
+            }
             return out
         }
 
@@ -831,42 +767,26 @@ internal object Compiler {
         }
 
         // Null when the tail is not a clean run of `[...]` groups.
-        private fun parseBracketSpecs(tok: String, from: Int): List<BracketSpec>? {
-            val specs = ArrayList<BracketSpec>()
+        private fun parseBracketSpecs(tok: String, from: Int): List<IntRange?>? {
+            val specs = ArrayList<IntRange?>()
             var i = from
-            val n = tok.length
-            while (i < n) {
+            while (i < tok.length) {
                 if (tok[i] != '[') return null
                 val close = tok.indexOf(']', i + 1)
                 if (close < 0) return null
                 val inner = tok.substring(i + 1, close)
-                val dd = inner.indexOf("..")
-                specs.add(
-                    when {
-                        inner.isEmpty() -> BracketSpec(0, 0, wildcard = true)
-
-                        dd >= 0 -> BracketSpec(
-                            inner.substring(0, dd).toIntOrNull() ?: return null,
-                            inner.substring(dd + 2).toIntOrNull() ?: return null,
-                            wildcard = false,
-                        )
-
-                        else -> (inner.toIntOrNull() ?: return null).let { BracketSpec(it, it, wildcard = false) }
-                    },
-                )
+                if (inner.isEmpty()) {
+                    specs.add(null)
+                } else {
+                    val lo = inner.substringBefore("..").toIntOrNull() ?: return null
+                    val hi = if (".." in inner) inner.substringAfter("..").toIntOrNull() ?: return null else lo
+                    specs.add(lo..hi)
+                }
                 i = close + 1
             }
             return specs.ifEmpty { null }
         }
 
-        private fun cellMatches(idx: IntArray, specs: List<BracketSpec>): Boolean {
-            if (idx.size != specs.size) return false
-            for (k in specs.indices) {
-                val spec = specs[k]
-                if (!spec.wildcard && (idx[k] < spec.lo || idx[k] > spec.hi)) return false
-            }
-            return true
-        }
         internal fun ref(name: String): Int = varIds[name] ?: throw UnsupportedXcsp3Exception(
             "unknown variable '$name'",
         )
@@ -912,11 +832,8 @@ internal object Compiler {
         internal fun group(e: XmlElement) {
             val template = e.children.firstOrNull { it.tag != "args" }
                 ?: throw UnsupportedXcsp3Exception("group without a template constraint")
-            val used = template.explicitParamIndices()
-            val intensionTemplate = intensionTemplateOf(template)
-            for (args in e.children.filter { it.tag == "args" }) {
-                applyGroupRow(template, used, intensionTemplate, listNames(args.textContent))
-            }
+            val group = GroupTemplate(template)
+            for (args in e.children) if (args.tag == "args") group.applyRow(args)
         }
 
         // Neither the container nor a group's rows are ever all resident.
@@ -948,25 +865,34 @@ internal object Compiler {
             val firstTag = reader.nextChildTag()
                 ?: throw UnsupportedXcsp3Exception("group without a template constraint")
             require(firstTag != "args") { "group template must precede its <args> rows" }
-            val template = reader.materializeChild()
-            val used = template.explicitParamIndices()
-            val intensionTemplate = intensionTemplateOf(template)
+            val group = GroupTemplate(reader.materializeChild())
             while (true) {
                 val tag = reader.nextChildTag() ?: break
                 require(tag == "args") { "group: expected <args>, found <$tag>" }
                 val args = reader.materializeChild()
                 requireSupportedTree(args)
-                applyGroupRow(template, used, intensionTemplate, listNames(args.textContent))
+                group.applyRow(args)
             }
         }
 
         // Re-parsing the expanded string per row would dominate the parse of group-heavy models.
-        private fun intensionTemplateOf(template: XmlElement): FExpr? {
-            requireSupportedTree(template)
-            return if (template.tag == "intension" && FExpr.isScalarTemplate(template.textContent)) {
-                FExpr.parse(template.textContent.trim())
-            } else {
-                null
+        private inner class GroupTemplate(private val template: XmlElement) {
+            private val used = template.explicitParamIndices()
+            private val parsed: FExpr?
+
+            init {
+                requireSupportedTree(template)
+                parsed = if (template.tag == "intension" && FExpr.isScalarTemplate(template.textContent)) {
+                    FExpr.parse(template.textContent.trim())
+                } else {
+                    null
+                }
+            }
+
+            fun applyRow(args: XmlElement) {
+                val tokens = listNames(args.textContent)
+                if (parsed == null) constraint(template.substituteParams(tokens, used))
+                else classes.within(template.attr("class")) { intension(FExpr.substitute(parsed, tokens)) }
             }
         }
 
@@ -987,19 +913,6 @@ internal object Compiler {
                 else -> return
             }
             throw UnsupportedXcsp3Exception(reason)
-        }
-
-        private fun applyGroupRow(
-            template: XmlElement,
-            used: Set<Int>,
-            intensionTemplate: FExpr?,
-            tokens: List<String>,
-        ) {
-            if (intensionTemplate != null) {
-                classes.within(template.attr("class")) { intension(FExpr.substitute(intensionTemplate, tokens)) }
-            } else {
-                constraint(template.substituteParams(tokens, used))
-            }
         }
 
         internal fun domainMin(vars: IntArray) = vars.minOf { domains[it].min }

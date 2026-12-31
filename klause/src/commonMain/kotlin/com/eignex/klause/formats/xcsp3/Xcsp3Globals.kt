@@ -269,11 +269,16 @@ private fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
     if (rows.any { it.isNotEmpty() }) definedVars.add(result)
 }
 
-private fun requireRectangle(rows: List<IntArray>): Int {
-    val width = rows.first().size
-    require(width > 0 && rows.all { it.size == width }) { "element: empty or ragged <matrix>" }
+private fun List<IntArray>.matrixWidth(constraint: String): Int {
+    val width = first().size
+    require(all { it.size == width }) { "$constraint: ragged <matrix>" }
     return width
 }
+
+private fun List<IntArray>.column(j: Int): IntArray = IntArray(size) { this[it][j] }
+
+private fun requireRectangle(rows: List<IntArray>): Int =
+    rows.matrixWidth("element").also { require(it > 0) { "element: empty <matrix>" } }
 
 // Null for an array reference or a matrix with variable entries.
 private fun constMatrixRows(text: String): List<IntArray>? {
@@ -503,16 +508,14 @@ internal fun Compiler.Builder.circuit(e: XmlElement) {
 
 internal fun Compiler.Builder.lex(e: XmlElement) {
     val (strict, swap) = lexOp(e)
-    val matrixEl = e.children.firstOrNull { it.tag == "matrix" }
+    val matrixEl = e.child("matrix")
     if (matrixEl != null) {
         // lex-matrix / lex2 (Semantics 99): both rows and columns are lexicographically ordered.
         val rows = matrixRows(matrixEl.textContent)
         if (rows.size < 2) throw UnsupportedXcsp3Exception("lex: matrix needs at least two rows")
-        val width = rows[0].size
-        require(rows.all { it.size == width }) { "lex: ragged <matrix>" }
+        val width = rows.matrixWidth("lex")
         postLexChain(rows, strict, swap)
-        val cols = List(width) { j -> IntArray(rows.size) { i -> rows[i][j] } }
-        postLexChain(cols, strict, swap)
+        postLexChain(List(width) { rows.column(it) }, strict, swap)
         return
     }
     val lists = e.children.filter { it.tag == "list" }.map { refList(it.textContent) }
@@ -586,16 +589,12 @@ internal fun Compiler.Builder.instantiation(e: XmlElement) {
 // sequence. `eq` and `ne` are not chains.
 private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Increasing? {
     if (vars.size < 2) return null
-    return when {
-        op == LinearOp.LE && delta == 0 -> Increasing(vars, strict = false)
-        op == LinearOp.LE && delta == -1 -> Increasing(vars, strict = true)
-        op == LinearOp.GE && delta == 0 -> Increasing(vars.reversedCopy(), strict = false)
-        op == LinearOp.GE && delta == 1 -> Increasing(vars.reversedCopy(), strict = true)
+    return when (op) {
+        LinearOp.LE -> Increasing(vars, strict = delta != 0)
+        LinearOp.GE -> Increasing(vars.reversedArray(), strict = delta != 0)
         else -> null
     }
 }
-
-private fun IntArray.reversedCopy(): IntArray = IntArray(size) { this[size - 1 - it] }
 
 internal fun Compiler.Builder.ordered(e: XmlElement) {
     val lengthsEl = e.child("lengths")
@@ -665,7 +664,7 @@ internal fun Compiler.Builder.allEqual(e: XmlElement) {
         }
         return
     }
-    val vars = refList(if (lists.size == 1) lists[0].textContent else e.textContent)
+    val vars = refList(listText(e))
     for (i in 0 until vars.size - 1) {
         factors.add(Linear(intArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), LinearOp.EQ, 0))
     }
@@ -945,8 +944,8 @@ internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String)
         // Diffn reasons over both axes together, where each pairwise separation clause sees only one pair.
         factors.add(
             Diffn(
-                xs = IntArray(origins.size) { origins[it][0] },
-                ys = IntArray(origins.size) { origins[it][1] },
+                xs = origins.column(0),
+                ys = origins.column(1),
                 widths = constWidths ?: emptyLongArray(),
                 heights = constHeights ?: emptyLongArray(),
                 widthVars = if (constWidths != null) null else IntArray(lengthTokens.size) {
@@ -976,7 +975,7 @@ private inline fun tupleRows(text: String, resolve: (String) -> Int): List<IntAr
     val cur = IntArrayList()
     forEachTuple(
         text,
-        cell = { cur.add(resolve(it)) },
+        cell = { from, to -> cur.add(resolve(text.substring(from, to).trim())) },
         endRow = {
             rows.add(cur.toIntArray())
             cur.clear()
@@ -990,7 +989,7 @@ private fun tupleTokenRows(text: String): List<List<String>> {
     val cur = ArrayList<String>()
     forEachTuple(
         text,
-        cell = { cur.add(it) },
+        cell = { from, to -> cur.add(text.substring(from, to).trim()) },
         endRow = {
             rows.add(cur.toList())
             cur.clear()
@@ -1020,10 +1019,9 @@ internal fun Compiler.Builder.allDifferent(e: XmlElement) {
         if (e.child("except") != null) throw UnsupportedXcsp3Exception("allDifferent: <matrix> with <except>")
         val rows = matrixRows(matrices[0].textContent)
         if (rows.isEmpty()) throw UnsupportedXcsp3Exception("allDifferent: empty <matrix>")
-        val width = rows[0].size
-        require(rows.all { it.size == width }) { "allDifferent: ragged <matrix>" }
+        val width = rows.matrixWidth("allDifferent")
         for (row in rows) postAllDifferent(row)
-        for (j in 0 until width) postAllDifferent(IntArray(rows.size) { i -> rows[i][j] })
+        for (j in 0 until width) postAllDifferent(rows.column(j))
         return
     }
     val lists = e.children.filter { it.tag == "list" }
@@ -1032,31 +1030,22 @@ internal fun Compiler.Builder.allDifferent(e: XmlElement) {
         if (listOf("reifiedBy", "hreifiedFrom", "hreifiedTo").any { e.attr(it).isNotEmpty() }) {
             throw UnsupportedXcsp3Exception("allDifferent: reified <list>s")
         }
-        return allDifferentLists(lists.map { refList(it.textContent) })
+        factors.add(AllDifferentTuples(lists.map { refList(it.textContent) }))
+        return
     }
     if (lists.isEmpty() && e.children.isNotEmpty()) {
         throw UnsupportedXcsp3Exception("allDifferent: <except> requires <list>")
     }
-    val vars = refList(if (lists.size == 1) lists[0].textContent else e.textContent)
+    val vars = refList(listText(e))
     if (vars.isEmpty()) throw UnsupportedXcsp3Exception("allDifferent: empty list")
     // <except> weakens the constraint: variables taking an exempt value may repeat.
-    e.child("except")?.let { exceptEl ->
-        val except = parseInts(exceptEl.textContent)
+    val except = e.child("except")?.let {
+        parseInts(it.textContent)?.widenToLong()
             ?: throw UnsupportedXcsp3Exception("allDifferent: non-constant <except>")
-        if (except.isNotEmpty()) return allDifferentExcept(vars, except)
     }
-    postAllDifferent(vars)
+    postAllDifferent(vars, except ?: emptyLongArray())
 }
 
-internal fun Compiler.Builder.postAllDifferent(vars: IntArray) {
-    if (vars.size >= 2) factors.add(AllDifferent(vars))
-}
-
-// The lists, read as tuples, are pairwise distinct; values may repeat within and across lists.
-internal fun Compiler.Builder.allDifferentLists(lists: List<IntArray>) {
-    factors.add(AllDifferentTuples(lists))
-}
-
-internal fun Compiler.Builder.allDifferentExcept(vars: IntArray, except: IntArray) {
-    if (vars.size >= 2) factors.add(AllDifferent(vars, exceptSet = except.widenToLong()))
+private fun Compiler.Builder.postAllDifferent(vars: IntArray, except: LongArray = emptyLongArray()) {
+    if (vars.size >= 2) factors.add(AllDifferent(vars, exceptSet = except))
 }
