@@ -52,6 +52,7 @@ import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE

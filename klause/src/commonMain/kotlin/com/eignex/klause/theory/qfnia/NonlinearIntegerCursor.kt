@@ -71,13 +71,13 @@ internal class NonlinearIntegerCursor(
     private var terminal: QfNraResult? = null
     private var activeSlice: ExecutionControl = ExecutionControl.Never
     private val sliceControl = ExecutionControl { activeSlice() }
-    private val work = ArithmeticBudget(params.arithmetic.cancellation, params.arithmetic.maximumWork)
-    private val arithmetic = PolynomialArithmetic(work, params.arithmetic.polynomialLimits).also {
-        work.execution = it.execution
+    private val budget = ArithmeticBudget(params.arithmetic.cancellation, params.arithmetic.maximumWork)
+    private val arithmetic = PolynomialArithmetic(budget, params.arithmetic.polynomialLimits).also {
+        budget.execution = it.execution
     }
     private val invocation = PolynomialTheoryService(problem.formula, problem.boolCount, problem.numericCount)
         .invocation(
-            params.arithmetic.copy(cancellation = work, maximumWork = null),
+            params.arithmetic.copy(cancellation = budget, maximumWork = null),
             sharedSubresultantCache = sharedState?.subresultantCache,
             preparedRoot = sharedState?.preparedRoot,
             onPreparedRoot = sharedState?.let { state -> { root -> state.preparedRoot = root } },
@@ -129,7 +129,7 @@ internal class NonlinearIntegerCursor(
         condition = problem.integerBounds(condition, arithmetic)
         checkpoint(candidates)
 
-        val deductionWork = params.arithmetic.maximumWork?.let { (it - work.spent).coerceAtLeast(0L) / 4 }
+        val deductionWork = params.arithmetic.maximumWork?.let { (it - budget.spent).coerceAtLeast(0L) / 4 }
         val bounds = arithmetic.execution.handoff {
             invocation.bounds(
                 condition,
@@ -139,7 +139,7 @@ internal class NonlinearIntegerCursor(
             )
         }
         if (bounds.stopped) {
-            if (work()) return unknown()
+            if (budget()) return unknown()
             pauseAt(candidates)
         } else {
             if (bounds.infeasible) return QfNraResult.Unsatisfiable(polynomialStats())
@@ -174,7 +174,7 @@ internal class NonlinearIntegerCursor(
         when (val relaxed = awaitQuery()) {
             is QfNraResult.Unsatisfiable -> return relaxed
             is QfNraResult.Unknown -> {
-                if (relaxed.reason != QfNraReason.ResourceLimit || work()) return relaxed
+                if (relaxed.reason != QfNraReason.ResourceLimit || budget()) return relaxed
                 representationDecline = relaxed
             }
             is QfNraResult.Satisfiable -> {
@@ -227,7 +227,7 @@ internal class NonlinearIntegerCursor(
                 check(integral(result.assignment)) { "conditioned nonlinear integer witness is fractional" }
                 if (checked(result.assignment)) result else error("nonlinear source witness check failed")
             }
-            is QfNraResult.Unknown -> if (result.reason == QfNraReason.ResourceLimit && !work()) {
+            is QfNraResult.Unknown -> if (result.reason == QfNraReason.ResourceLimit && !budget()) {
                 representationDecline = result
                 QfNraResult.Unsatisfiable(polynomialStats())
             } else result
@@ -242,7 +242,7 @@ internal class NonlinearIntegerCursor(
         while (true) {
             val step = arithmetic.execution.handoff { query.next() }
             if (step != null) return step
-            if (activeSlice() && !work()) pauseAt(candidates)
+            if (activeSlice() && !budget()) pauseAt(candidates)
         }
     }
 
@@ -383,22 +383,22 @@ internal class NonlinearIntegerCursor(
         checkNonlinearSource(problem.formula, assignment, arithmetic)
 
     private fun unknown(): QfNraResult.Unknown =
-        representationDecline?.takeIf { !work() }?.copy(stats = polynomialStats()) ?: QfNraResult.Unknown(
-            if (work.limitReached || !params.arithmetic.cancellation())
+        representationDecline?.takeIf { !budget() }?.copy(stats = polynomialStats()) ?: QfNraResult.Unknown(
+            if (budget.limitReached || !params.arithmetic.cancellation())
                 QfNraReason.WorkLimit
             else
                 QfNraReason.Interrupted,
             polynomialStats(),
         )
 
-    private fun polynomialStats(): QfNraStats = invocation.stats.copy(workSpent = work.spent)
+    private fun polynomialStats(): QfNraStats = invocation.stats.copy(workSpent = budget.spent)
 
     private fun withStats(result: QfNraResult): QfNraResult = when (result) {
         is QfNraResult.Satisfiable -> result.copy(stats = polynomialStats())
         is QfNraResult.Unsatisfiable -> result.copy(stats = polynomialStats())
         is QfNraResult.Unknown -> result.copy(
             stats = polynomialStats(),
-            reason = if (work.limitReached) QfNraReason.WorkLimit else result.reason,
+            reason = if (budget.limitReached) QfNraReason.WorkLimit else result.reason,
         )
     }
 }
