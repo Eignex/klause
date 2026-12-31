@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.util.numbers.saturatedMul
+
 // Every tuning constant of cut separation and the cut pool that is not a float margin, in one place so that each can
 // be read against the others. The float margins are in `CutMargins.kt`.
 
@@ -72,10 +74,20 @@ internal data class CutTuning(
 
     // Root cut rounds: shared by root cut harvesting and `separateRootCuts`. Per-round cut and derived work caps end
     // one round; total rounds, total cuts, and total work caps finish root cut harvesting and proceed to search.
+    // `rootCutRoundWorkDivisor` caps the divisor when splitting `rootCutWorkLimit` per round (`minOf(maxRounds, 2)`
+    // gives Round 1 up to half the total work budget instead of starving model-cut separation at `work / maxRounds`
+    // while still reserving budget for at least one follow-up round).
+    // `maxRootCutsRowMultiplier` and `rootCutRowFloor` bound cumulative permanent root cuts in finite B&B relative to
+    // the base LP row count (`minOf(maxRootCuts, maxOf(rootCutRowFloor, baseRowCount * maxRootCutsRowMultiplier))`),
+    // preventing dense root cuts from bloating compact relaxations across initial and in-root restart rounds while
+    // leaving larger models at `maxRootCuts`. Exceeding any cap stops adding further root cuts and continues search.
     val defaultRootCutRounds: Int = 6,
     val maxRootCutsPerRound: Int = 24,
     val maxRootCuts: Int = 128,
     val rootCutWorkLimit: Long = 2_000_000L,
+    val rootCutRoundWorkDivisor: Int = 2,
+    val maxRootCutsRowMultiplier: Int = 2,
+    val rootCutRowFloor: Int = 16,
 
     // Tree-node cut rounds: share of `modelCutWorkLimit` spent per node cut call (quarter of a root round keeps
     // per-node separation cheap) and active cut-row ceiling as a multiple of `maxRootCuts` (skipping tree-node
@@ -108,6 +120,26 @@ internal data class CutTuning(
     // supplied (`1_000_000` at defaults).
     val separatorWorkLimit: Long
         get() = if (rootCutWorkLimit > 0L) (rootCutWorkLimit / 2L).coerceAtLeast(1L) else 0L
+
+    // Cumulative permanent root-cut ceiling scaled to `baseRowCount` and clamped to `maxRootCuts`.
+    fun effectiveRootCutCap(baseRowCount: Int): Int {
+        if (maxRootCuts <= 0) return 0
+        val rowBudget = if (baseRowCount <= 0) {
+            rootCutRowFloor.toLong()
+        } else {
+            maxOf(rootCutRowFloor.toLong(), saturatedMul(baseRowCount.toLong(), maxRootCutsRowMultiplier.toLong()))
+        }
+        return minOf(maxRootCuts.toLong(), rowBudget).toInt()
+    }
+
+    // Per-round root-cut cap scaled alongside `effectiveRootCutCap` so compact models do not pack the entire
+    // cumulative root budget into one round.
+    fun effectiveRootCutsPerRound(baseRowCount: Int): Int {
+        val total = effectiveRootCutCap(baseRowCount)
+        if (total <= 0 || maxRootCutsPerRound <= 0) return 0
+        val rowPerRound = maxOf((rootCutRowFloor + 1) / 2, baseRowCount.coerceAtLeast(0))
+        return minOf(maxRootCutsPerRound, total, rowPerRound)
+    }
 
     init {
         require(cutPoolMaxCuts >= 0) { "cutPoolMaxCuts must be >= 0" }
@@ -142,6 +174,9 @@ internal data class CutTuning(
         require(maxRootCutsPerRound >= 0) { "maxRootCutsPerRound must be >= 0" }
         require(maxRootCuts >= 0) { "maxRootCuts must be >= 0" }
         require(rootCutWorkLimit >= 0L) { "rootCutWorkLimit must be >= 0" }
+        require(rootCutRoundWorkDivisor >= 1) { "rootCutRoundWorkDivisor must be >= 1" }
+        require(maxRootCutsRowMultiplier >= 1) { "maxRootCutsRowMultiplier must be >= 1" }
+        require(rootCutRowFloor >= 0) { "rootCutRowFloor must be >= 0" }
         require(nodeCutWorkDivisor > 0L) { "nodeCutWorkDivisor must be > 0" }
         require(nodeCutActiveRowCeilingMultiplier >= 1) { "nodeCutActiveRowCeilingMultiplier must be >= 1" }
         require(minCutEfficacy.isFinite() && minCutEfficacy >= 0.0) { "minCutEfficacy must be >= 0" }

@@ -181,6 +181,7 @@ internal class FiniteBnbAdapter(
         numericalMode = solveContext.numericalDeductions,
         feasibilityTolerance = feasibilityTolerance,
         hasObjective = objective != null,
+        baseRowCount = baseRelaxation.model.m,
     )
     private val nodeCutSchedule = BnbNodeCutSchedule(tuning)
     private var rootLpSolved = false
@@ -1354,7 +1355,7 @@ internal class FiniteBnbAdapter(
             feasibilityTolerance = feasibilityTolerance,
             tuning = lpTuning.cut,
         )
-        val structuralCap = lpTuning.cut.maxRootCutsPerRound / 2
+        val structuralCap = rootCuts.effectiveMaxRootCutsPerRound() / 2
         if (structuralCap <= 0) return
         val candidates = ArrayList<Cut>()
         for (sep in structuralSeparators) {

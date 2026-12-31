@@ -85,22 +85,24 @@ internal fun <R> LpScopedSolver.separateRootCuts(
     onModelCutWork: (Long) -> Unit = {},
     tuning: CutTuning = CutTuning.DEFAULT,
     workLimit: Long = tuning.rootCutWorkLimit,
+    maxRootCuts: Int = tuning.maxRootCuts,
+    maxRootCutsPerRound: Int = tuning.maxRootCutsPerRound,
     checkTailingOff: Boolean = true,
     progress: RootCutProgress = RootCutProgress(),
     stopBeforeRound: (RootCutPoint<R>) -> Boolean = { false },
     resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
 ): R {
     val rootWorkLimit = workLimit.coerceAtLeast(0L)
-    val roundWorkLimit = perRoundCutWorkLimit(rootWorkLimit, maxRounds)
-    val maxRootCuts = tuning.maxRootCuts
-    val maxPerRound = minOf(tuning.maxRootCutsPerRound, maxRootCuts)
+    val roundWorkLimit = perRoundCutWorkLimit(rootWorkLimit, minOf(maxRounds, tuning.rootCutRoundWorkDivisor))
+    val maxTotalCuts = maxRootCuts.coerceAtLeast(0)
+    val maxPerRound = minOf(maxRootCutsPerRound.coerceAtLeast(0), maxTotalCuts)
     if (progress.completed || maxRounds <= 0 || maxPerRound <= 0) {
         progress.completed = true
         return initial.result
     }
     var current = initial
     while (progress.rounds < maxRounds) {
-        val roundCap = minOf(maxPerRound, maxRootCuts - progress.totalCuts)
+        val roundCap = minOf(maxPerRound, maxTotalCuts - progress.totalCuts)
         if (progress.work >= rootWorkLimit || roundCap <= 0) {
             progress.completed = true
             return current.result
