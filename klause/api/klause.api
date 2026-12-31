@@ -3434,36 +3434,6 @@ public final class com/eignex/klause/lp/cut/CutSharing$DefaultImpls {
 public final class com/eignex/klause/lp/cut/SharedCut {
 }
 
-public final class com/eignex/klause/lp/optimization/LinearApproach : com/eignex/klause/evidence/SourceDerivation$Extension {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/solution/Sample;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/solution/Sample;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getBase ()Lcom/eignex/klause/solution/Sample;
-	public final fun getEndpoint ()Lcom/eignex/klause/solution/Sample;
-	public final fun getStrictBound ()Lcom/eignex/klause/evidence/SourceDerivation;
-}
-
-public final class com/eignex/klause/lp/optimization/LinearApproachKt {
-	public static final fun withLinearAuthority (Lcom/eignex/klause/evidence/SourceProofContext;)Lcom/eignex/klause/evidence/SourceProofContext;
-}
-
-public final class com/eignex/klause/lp/optimization/LinearAuthoritySemantics : com/eignex/klause/evidence/SourceSemanticsChecker {
-	public fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;)V
-	public fun derivation (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation$Extension;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-	public fun ray (Lcom/eignex/klause/evidence/SourceClaim$Ray;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-	public fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/lp/optimization/LinearPinnedObjective : com/eignex/klause/evidence/SourceDerivation$Extension {
-	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;)V
-	public final fun getBound ()Lcom/eignex/klause/evidence/SourceDerivation;
-}
-
-public final class com/eignex/klause/lp/optimization/LinearPinnedRefutation : com/eignex/klause/evidence/SourceDerivation$Extension {
-	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;)V
-	public final fun getConflict ()Lcom/eignex/klause/evidence/SourceDerivation;
-}
-
 public final class com/eignex/klause/lp/relaxation/LpSourcePreparation : java/lang/Enum {
 	public static final field ADMITTED Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
 	public static final field DISABLED Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
