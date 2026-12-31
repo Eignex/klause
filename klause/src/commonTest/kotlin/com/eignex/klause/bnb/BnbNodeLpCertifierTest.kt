@@ -133,8 +133,10 @@ class BnbNodeLpCertifierTest {
             val strict = assertNotNull(relaxedDualBound(workingModel, cert, null))
             val relaxed = assertNotNull(relaxedDualBound(workingModel, cert, doubleArrayOf(0.5)))
 
-            assertEquals(5.0, strict, 1e-6)
-            assertTrue(relaxed <= 4.5 + 1e-6 && relaxed >= 4.4, "expected relaxed bound near 4.5, got $relaxed")
+            assertEquals(5.0, strict, 1e-4)
+            assertTrue(strict <= 5.0, "expected outward-rounded strict bound <= 5.0, got $strict")
+            assertEquals(strict - 0.5, relaxed, 1e-4)
+            assertTrue(relaxed <= strict - 0.5 + 1e-9, "expected slack to weaken bound by at least 0.5, got $relaxed vs $strict")
             assertNull(relaxedDualBound(workingModel, cert, doubleArrayOf(0.5, 0.5)))
         }
     }
