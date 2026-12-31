@@ -92,10 +92,7 @@ internal fun FinitePipeline.portfolioExecutor(
         PortfolioIncumbents.exact { sample -> cost.evaluateExact(sample, cancellation) }
     }
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
-        FiniteCompanionControls(params = numericalCompanions?.params,
-            numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
-            tuning = tuning),
-        cancellation, onEvent)
+        numericalCompanions, cancellation, onEvent, tuning)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
         profile, sourceHints,

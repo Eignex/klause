@@ -55,13 +55,11 @@ class FiniteNumericalCompanionsTest {
         private val model = Problem(0, count, Array(count) { IntDomain(0, 1) }, arrayOf(*rows), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)).bake()
         private val objective = LinearObjective(intCoefficients = LongArray(count) { 1L })
-        private val cost = finiteNumericalCompanionEligibility(model, ordinary, objective, params)
-            .requirements.construction
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
 
         fun companions(): FiniteNumericalCompanions =
-            assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params, ExecutionControl.Never, cost)
-                .companions)
+            assertNotNull(FiniteCompanionArms.assemble(model, ordinary, objective, FiniteNumericalOptions(params),
+                ExecutionControl.Never).companions)
     }
 
     @Test
@@ -144,19 +142,17 @@ class FiniteNumericalCompanionsTest {
     fun `preparation should time ready and cancelled affine captures`() {
         for (ready in listOf(false, true)) {
             val model = withUnitReal(IntDomain(0, 1))
-            val cost = finiteNumericalCompanionEligibility(model, ordinary,
-                integerCost, TheoryParams()).requirements.construction
             val clock = TestTimeSource()
             val cancellation = ExecutionControl {
                 clock += 1.microseconds
                 !ready
             }
 
-            val prepared = FiniteNumericalCompanions.prepare(model, integerCost, TheoryParams(), cancellation, cost,
-                clock = clock)
+            val prepared = FiniteCompanionArms.assemble(model, ordinary, integerCost, FiniteNumericalOptions(),
+                cancellation, clock = clock)
 
             assertEquals(ready, prepared.companions != null)
-            assertTrue(prepared.elapsedNanos >= 1_000)
+            assertTrue(assertNotNull(prepared.elapsedNanos) >= 1_000)
         }
     }
 
@@ -182,8 +178,7 @@ class FiniteNumericalCompanionsTest {
         )
 
         for ((model, scenario, admitted) in cases) {
-            assertEquals(admitted, finiteNumericalCompanionEligibility(model, scenario,
-                integerCost, TheoryParams()).admitted)
+            assertEquals(admitted, FiniteNumericalOptions().eligibility(model, scenario, integerCost).admitted)
         }
     }
 

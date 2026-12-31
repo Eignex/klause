@@ -2,76 +2,132 @@ package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.CompanionRole
+import com.eignex.klause.portfolio.EngineMix
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioArmFactory
-import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.WorkerConstructionCost
 import com.eignex.klause.portfolio.WorkerEligibility
+import com.eignex.klause.portfolio.WorkerFragment
+import com.eignex.klause.portfolio.WorkerObjectiveView
 import com.eignex.klause.portfolio.WorkerProofAuthority
-import com.eignex.klause.portfolio.neighborhoodAlnsWorker
+import com.eignex.klause.portfolio.WorkerRequirements
+import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.EngineInvocation
-import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.neighborhood.NumericalJointRepair
+import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 internal class FiniteNumericalOptions(
     val params: TheoryParams = TheoryParams(),
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
 )
 
-internal class FiniteCompanionControls(
-    val params: TheoryParams? = null,
-    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
-    val tuning: EngineTuning = EngineTuning.DEFAULT,
-)
+internal fun FiniteNumericalOptions.eligibility(
+    problem: BakedProblem,
+    scenario: PortfolioScenario,
+    objective: LinearObjective?,
+): WorkerEligibility {
+    val repairOnly = numericalRepairCheck != null
+    val columns = problem.numIntVars.toLong() + problem.numRealVars
+    val cost = WorkerConstructionCost(
+        if (repairOnly) columns + problem.numBoolVars else columns, problem.factors.size,
+        lpWorkLimit = if (repairOnly) params.sourceLpWorkLimit else params.sourceLpWorkLimit / 2,
+        allocationLimit = if (repairOnly) params.sourceLpAllocationLimit else params.sourceLpAllocationLimit / 2,
+        activeMillis = scenario.companionActiveMillis,
+        sliceMillis = if (repairOnly) COMPANION_DEFAULT_SLICE_LIMIT.inWholeMilliseconds else
+            FINITE_NUMERICAL_COMPANION_SLICE_MS,
+        sliceWork = COMPANION_SLICE_WORK,
+        maxColumns = if (repairOnly) null else FINITE_NUMERICAL_COMPANION_MAX_COLUMNS,
+        maxFactors = if (repairOnly) null else FINITE_NUMERICAL_COMPANION_MAX_FACTORS,
+    )
+    val requirements = WorkerRequirements(
+        if (repairOnly) WorkerFragment.AFFINE_MIXED else WorkerFragment.AFFINE_BINARY_MIXED,
+        WorkerObjectiveView.CANONICAL,
+        if (repairOnly) WorkerProofAuthority.WITNESS_ONLY else WorkerProofAuthority.CHECKED_TERMINALS, cost,
+    )
+    val declines = buildList {
+        if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
+        if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
+        val automatic = scenario.arms == autoArms(scenario.cores) ||
+            (scenario.cores == 1 && scenario.arms == LINEAR_MIP_COP_DEFAULT_ARMS)
+        if (scenario.explicitArms || !automatic || scenario.customArms) add("explicit-finite-recipe")
+        if (repairOnly) {
+            if (problem.numIntVars + problem.numBoolVars == 0 || problem.numRealVars == 0) {
+                add("integer-continuous-fragment-required")
+            }
+            // The LP has no row for any other relation, so its completions would ignore the constraint.
+            if (problem.factors.any { !it.statesLinearRows }) add("linear-rows-required")
+        } else {
+            if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
+                add("integer-continuous-fragment-required")
+            }
+            if (!problem.binaryIntegers) add("binary-integers-required")
+            if (columns <= FINITE_NUMERICAL_COMPANION_MAX_COLUMNS && (0 until problem.numIntVars).any {
+                    !problem.intBounds.hasLower(it) || !problem.intBounds.hasUpper(it)
+                }) {
+                add("finite-integer-bounds-required")
+            }
+            if (columns > FINITE_NUMERICAL_COMPANION_MAX_COLUMNS ||
+                cost.factors > FINITE_NUMERICAL_COMPANION_MAX_FACTORS
+            ) {
+                add("construction-size-limit")
+            }
+        }
+        if (!scenario.lpCeiling.resolved(LpTechnique.BOUNDING)) add("lp-bounding-disabled")
+        if (scenario.diagnosticWorkLimit != null) add("numerical-work-schedule-unsupported")
+    }
+    return WorkerEligibility(requirements, declines)
+}
 
-// Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
-// portfolio only places them.
-internal class FiniteCompanionArms private constructor(
-    private val controls: FiniteCompanionControls,
-    private val preparation: FiniteNumericalCompanions.Preparation?,
-    private val companions: FiniteNumericalCompanions?,
-    private val gap: OptimalityGap?,
-    private val numericalRepair: NumericalRepairArm?,
+private val Factor.statesLinearRows: Boolean
+    get() = when (val form = if (this is Linear && isImplied) guardedForm else linearForm) {
+        is LinearForm.Conjunction, is LinearForm.Disjunction -> form.rows.isNotEmpty()
+        is LinearForm.Relaxation, null -> false
+    }
+
+internal class FiniteCompanionArms(
+    val companions: FiniteNumericalCompanions? = null,
+    val elapsedNanos: Long? = null,
 ) {
-    val incumbents: PortfolioIncumbents<BigFraction>? get() = companions?.incumbents ?: numericalRepair?.incumbents
-    val guidanceIncumbents: PortfolioIncumbents<BigFraction>? get() = companions?.incumbents
+    private val traversal = companions?.takeIf { it.hasTraversal }
+    val incumbents get() = companions?.incumbents
+    val guidanceIncumbents get() = traversal?.incumbents
+    val finiteSeedOffset: Int get() = if (traversal == null) 0 else 1
 
-    // Seed positions the leading numerical arm shifts the finite workers by.
-    val finiteSeedOffset: Int get() = if (companions == null) 0 else 1
-
-    val preparationStages: Map<String, Long> get() = preparation?.let {
+    val preparationStages: Map<String, Long> get() = elapsedNanos?.let {
         mapOf("finiteCompanionPreparationAttempts" to 1L,
-            "finiteCompanionPreparationNs" to it.elapsedNanos,
+            "finiteCompanionPreparationNs" to it,
             "finiteCompanionPreparationReady" to if (companions != null) 1L else 0L,
             "finiteCompanionPreparationUnavailable" to if (companions == null) 1L else 0L)
     }.orEmpty()
 
-    val objectiveBound: (() -> SourceEvidence?)? get() = companions?.let { { it.objectiveBound } }
+    val objectiveBound: (() -> SourceEvidence?)? get() = traversal?.let { { it.objectiveBound } }
 
     // The numerical arm first, joint repair after the finite workers.
     fun arrange(plan: PreparedSourcePlan, finite: List<PortfolioArmFactory>): List<PortfolioArmFactory> {
-        numericalRepair?.let { return finite + it.factory(plan, finite.size) }
-        val additional = companions?.factories(plan, finite.size, gap = gap).orEmpty()
-        return additional.take(1) + finite + additional.drop(1)
+        val additional = companions?.factories(plan, finite.size) ?: return finite
+        return additional.take(finiteSeedOffset) + finite + additional.drop(finiteSeedOffset)
     }
 
     // Joint repair keeps 30% of scheduled search time before the first incumbent.
     fun reserve(workers: List<PortfolioWorker>, finite: DoubleArray): DoubleArray {
-        if (companions == null && numericalRepair == null) return finite
+        if (companions == null) return finite
         val repair = workers.indexOfFirst { it.companionRole == CompanionRole.JointRepair }
         if (repair < 0) return finite
         val shares = if (finite.isEmpty()) DoubleArray(workers.size) else finite
@@ -80,7 +136,7 @@ internal class FiniteCompanionArms private constructor(
     }
 
     // The numerical arm gets three initial turns.
-    fun probeWeights(workers: List<PortfolioWorker>): IntArray? = if (companions == null) null
+    fun probeWeights(workers: List<PortfolioWorker>): IntArray? = if (traversal == null) null
     else IntArray(workers.size) { arm ->
         if (workers[arm].companionRole == CompanionRole.NumericalTraversal) 3 else 1
     }
@@ -89,108 +145,43 @@ internal class FiniteCompanionArms private constructor(
         const val NUMERICAL_TRAVERSAL = "numerical/finite-companion"
         const val JOINT_REPAIR = "alns/finite-joint-companion"
 
-        @Suppress("LongParameterList")
         fun assemble(
             problem: BakedProblem,
             scenario: PortfolioScenario,
             objective: LinearObjective?,
-            controls: FiniteCompanionControls,
+            options: FiniteNumericalOptions?,
             cancellation: ExecutionControl,
-            onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
+            onEvent: ((String, SearchEvent) -> Unit)? = null,
+            tuning: EngineTuning = EngineTuning.DEFAULT,
+            clock: TimeSource = TimeSource.Monotonic,
         ): FiniteCompanionArms {
-            val repairCheck = controls.numericalRepairCheck
-            val params = controls.params.takeIf { repairCheck == null }
-            val eligibility = params?.let { finiteNumericalCompanionEligibility(problem, scenario, objective, it) }
-            val comparison: ((SearchEvent.CompanionComparison) -> Unit)? =
-                if (scenario.reportPortfolioProgress && onEvent != null) { event -> onEvent(JOINT_REPAIR, event) }
-                else null
-            val preparation = if (eligibility?.admitted == true) {
-                FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
-                    cancellation, eligibility.requirements.construction,
-                    onComparison = comparison,
-                    reproducible = scenario.reproducible,
-                    tuning = controls.tuning)
-            } else null
-            val companions = preparation?.companions
-            eligibility?.let { reportAdmission(it, companions, onEvent) }
-            val repair = if (repairCheck != null && controls.params != null) {
-                prepareNumericalRepair(problem, scenario, objective, controls, cancellation, repairCheck, onEvent)
-            } else null
-            return FiniteCompanionArms(controls, preparation, companions, scenario.optimalityGap, repair)
-        }
-
-        private fun prepareNumericalRepair(problem: BakedProblem, scenario: PortfolioScenario,
-            objective: LinearObjective?, controls: FiniteCompanionControls, cancellation: ExecutionControl,
-            accept: (Sample, ExecutionControl) -> Boolean, onEvent: ((String, SearchEvent) -> Unit)?,
-        ): NumericalRepairArm? {
-            val params = requireNotNull(controls.params)
-            val eligibility = numericalJointRepairEligibility(problem, scenario, objective, params)
+            if (options == null) return FiniteCompanionArms()
+            val eligibility = options.eligibility(problem, scenario, objective)
             val requirements = eligibility.requirements
-            val declines = eligibility.declines
-            onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(JOINT_REPAIR, declines.isEmpty(),
-                requirements.toString(), declines, selected = declines.isEmpty()))
-            if (declines.isNotEmpty()) return null
-            val maximumSliceInstructions = (scenario.maxSliceWork * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
-            return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                accept, maximumSliceInstructions, controls, scenario.reproducible)
-        }
-
-        private fun reportAdmission(
-            eligibility: WorkerEligibility,
-            companions: FiniteNumericalCompanions?,
-            onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        ) {
-            val declines = if (eligibility.admitted && companions == null) listOf("complete-affine-capture-unavailable")
+            val paired = options.numericalRepairCheck == null
+            val started = if (paired && eligibility.admitted) clock.markNow() else null
+            val context = started?.let {
+                problem.linearAuthorityContext(requireNotNull(objective), ObjectiveSense.MINIMIZE, cancellation,
+                    numericalIndicators = true)
+            }
+            val companions = if (eligibility.admitted && (!paired || context != null)) {
+                FiniteNumericalCompanions(problem, requireNotNull(objective), context, options, cancellation,
+                    requirements.construction, scenario, tuning, onEvent?.takeIf { scenario.reportPortfolioProgress })
+            } else null
+            val elapsed = started?.elapsedNow()?.inWholeNanoseconds
+            val declines = if (started != null && context == null) listOf("complete-affine-capture-unavailable")
             else eligibility.declines
-            val frontier = eligibility.requirements
-            val repair = frontier.copy(authority = WorkerProofAuthority.WITNESS_ONLY,
-                construction = frontier.construction.copy(sliceMillis = 250))
-            for ((label, requirements) in listOf(NUMERICAL_TRAVERSAL to frontier, JOINT_REPAIR to repair)) {
+            fun report(label: String, needs: WorkerRequirements) {
                 onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(label, declines.isEmpty(),
-                    requirements.toString(), declines, selected = declines.isEmpty()))
+                    needs.toString(), declines, selected = declines.isEmpty()))
             }
-        }
-    }
-}
-
-private class NumericalRepairArm(
-    private val model: BakedProblem,
-    private val objective: LinearObjective,
-    private val params: TheoryParams,
-    private val cancellation: ExecutionControl,
-    private val requirements: com.eignex.klause.portfolio.WorkerRequirements,
-    private val accept: (Sample, ExecutionControl) -> Boolean,
-    private val maximumSliceInstructions: Long,
-    private val controls: FiniteCompanionControls,
-    private val reproducible: Boolean = false,
-) {
-    val incumbents = PortfolioIncumbents.exact(objective)
-
-    fun factory(plan: PreparedSourcePlan, arm: Int): PortfolioArmFactory {
-        val identity = ModelIdentity.of(model, objective)
-        val binding = EngineInvocation(plan, identity, objective)
-        return PortfolioArmFactory(plan, arm, ArmFamily.Lns,
-            binding = { SourceWorkerBinding(binding, sharingInvocation = binding, provesResults = false) }) { slot ->
-            val cost = requirements.construction
-            val limits = params.withinCost(cost, slot, cancellation)
-            val repair = NumericalJointRepair(model, objective, limits, accept,
-                maximumSliceInstructions = maximumSliceInstructions,
-                tuning = controls.tuning) {
-                incumbents.exchange.current()?.assignment
-            }
-            val label = FiniteCompanionArms.JOINT_REPAIR
-            val worker = neighborhoodAlnsWorker(label, arm, ArmFamily.Lns, objective,
-                limits.cancellation, limits.timeout,
-                { repair.exhausted }, open = { repair.neighborhood() })
-            val activeMillis = requireNotNull(cost.activeMillis)
-            val active = activeMillis.milliseconds
-            val activeWork = companionWorkAllowance(activeMillis)
-            PortfolioWorker.ofMinimize(label, arm, countsInstructions = true, resumable = {
-                val search = requireNotNull(worker.newResumableSearch(incumbents::bound))
-                BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = active,
-                    activeWorkLimit = if (reproducible) activeWork else null)
-            }) { _, _, _, _ -> error("numerical joint repair runs only by slice") }
-                .bindEvidence(identity, provesResults = false).also { it.companionRole = CompanionRole.JointRepair }
+            if (paired) report(NUMERICAL_TRAVERSAL, requirements)
+            report(JOINT_REPAIR, if (!paired) requirements else requirements.copy(
+                authority = WorkerProofAuthority.WITNESS_ONLY,
+                construction = requirements.construction.copy(
+                    sliceMillis = COMPANION_DEFAULT_SLICE_LIMIT.inWholeMilliseconds),
+            ))
+            return FiniteCompanionArms(companions, elapsed)
         }
     }
 }
