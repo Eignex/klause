@@ -510,22 +510,19 @@ internal class TablePropagator(
         val minima = LongArray(xs.size)
         val maxima = LongArray(xs.size)
         val hasHoles = BooleanArray(xs.size)
-        val narrowed = BooleanArray(xs.size)
-        val fixed = BooleanArray(xs.size)
         val domains = Array(xs.size) { col ->
             state.checkFiniteWork()
             val v = xs[col]
-            val root = state.rootDomains[v]
             val domain = state.domainAt(v, atTrail)
             minima[col] = domain.min
             maxima[col] = domain.max
             hasHoles[col] = domain.holeCount != 0L
-            narrowed[col] = domain !== root
-            fixed[col] = domain.min == domain.max
             domain
         }
         private val lower = IntArray(xs.size) { -1 }
         private val upper = IntArray(xs.size) { -1 }
+
+        fun narrowed(col: Int): Boolean = domains[col] !== state.rootDomains[xs[col]]
 
         fun lowerLiteral(col: Int): Int {
             if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
@@ -555,9 +552,10 @@ internal class TablePropagator(
 
         init {
             var w = 0
-            for (c in xs.indices) if (c != skipCol && snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
-            for (c in xs.indices) if (c != skipCol && !snapshot.fixed[c] && snapshot.narrowed[c]) place(c, w++)
-            for (c in xs.indices) if (c != skipCol && !snapshot.narrowed[c]) place(c, w++)
+            val domains = snapshot.domains
+            for (c in xs.indices) if (c != skipCol && snapshot.narrowed(c) && domains[c].isFixed) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && snapshot.narrowed(c) && !domains[c].isFixed) place(c, w++)
+            for (c in xs.indices) if (c != skipCol && !snapshot.narrowed(c)) place(c, w++)
         }
 
         inline fun forEachUncited(knownKiller: Int, visit: (Int) -> Unit) {
