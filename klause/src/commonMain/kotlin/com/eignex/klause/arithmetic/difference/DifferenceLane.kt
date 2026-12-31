@@ -105,7 +105,7 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
     }
 
     // Raises the limit to the negated reduced weight when that is higher.
-    abstract fun raiseLimit(): Boolean
+    fun raiseLimit(): Boolean = reducedEps != Long.MIN_VALUE && raiseLimitValue()
 
     // Raises the limit saved on `paths` to the negated reduced weight when that is higher.
     fun raiseLimitInto(paths: DifferencePathScratch): Boolean =
@@ -182,6 +182,7 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
     protected abstract fun shiftFits(node: Int, paths: DifferencePathScratch): Boolean
     protected abstract fun shiftValue(node: Int, paths: DifferencePathScratch, accounting: WorkMeter?)
     protected abstract fun recenterValues(): Boolean
+    protected abstract fun raiseLimitValue(): Boolean
     protected abstract fun raiseLimitValueInto(paths: DifferencePathScratch): Boolean
     protected abstract fun restoreLimitValueFrom(paths: DifferencePathScratch)
 
@@ -213,8 +214,8 @@ internal class LongDifferenceLane(
     override val exact: Boolean get() = false
     override val unit: BigFraction get() = BigFraction.of(1L, denominator)
 
-    override fun raiseLimit(): Boolean {
-        if (reduced == Long.MIN_VALUE || reducedEps == Long.MIN_VALUE) return false
+    override fun raiseLimitValue(): Boolean {
+        if (reduced == Long.MIN_VALUE) return false
         if (isLess(limit.compareTo(-reduced), limitEps, -reducedEps)) {
             limit = -reduced
             limitEps = -reducedEps
@@ -235,12 +236,9 @@ internal class LongDifferenceLane(
         limit = paths.longLimit
     }
 
-    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean {
-        val bound = disequalityBounds[index]
-        val source = potential[from]
-        return source + bound == potential[to] && !addOverflows(source, bound) &&
+    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
+        matchesScaledBound(potential[from], potential[to], disequalityBounds[index]) &&
             potentialEps[to] == potentialEps[from]
-    }
 
     @Suppress("LongParameterList")
     override fun advanceConsistentSccDisequalities(
@@ -281,22 +279,18 @@ internal class LongDifferenceLane(
         stop: ExecutionControl,
     ): Int {
         val potential = this.potential
-        val bounds = disequalityBounds
+        val bounds = if (allDisequalityBoundsZero) null else disequalityBounds
         val eps = potentialEps
-        return when {
-            !hasStrictEdge && allDisequalityBoundsZero ->
-                scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, _ ->
-                    potential[s] == potential[t] && sccId[s] == sccId[t]
-                }
-            !hasStrictEdge ->
-                scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
-                    sccId[s] == sccId[t] && matchesScaledBound(potential[s], potential[t], bounds[d])
-                }
-            else ->
-                scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
-                    sccId[s] == sccId[t] && matchesScaledBound(potential[s], potential[t], bounds[d]) &&
-                        eps[s] == eps[t]
-                }
+        return if (!hasStrictEdge && bounds == null) {
+            scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, _ ->
+                potential[s] == potential[t] && sccId[s] == sccId[t]
+            }
+        } else {
+            scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
+                sccId[s] == sccId[t] &&
+                    matchesScaledBound(potential[s], potential[t], bounds?.get(d) ?: 0L) &&
+                    (!hasStrictEdge || eps[s] == eps[t])
+            }
         }
     }
 
@@ -416,8 +410,7 @@ internal class ExactDifferenceLane(
     override val exact: Boolean get() = true
     override val unit: BigFraction get() = BigFraction.ONE
 
-    override fun raiseLimit(): Boolean {
-        if (reducedEps == Long.MIN_VALUE) return false
+    override fun raiseLimitValue(): Boolean {
         val negated = reduced.negated()
         if (isLess(limit.compareTo(negated), limitEps, -reducedEps)) {
             limit = negated

@@ -248,9 +248,7 @@ class DifferenceEngineTest {
         val diseqTarget = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].target) }
 
         val witness = assertNotNull(
-            engine.extractWitness(
-                fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, disequalities, ExecutionControl.Never,
-            ),
+            engine.extractWitness(fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, ExecutionControl.Never),
         )
 
         val x0 = witness[fragment.nodeOf(0)]
