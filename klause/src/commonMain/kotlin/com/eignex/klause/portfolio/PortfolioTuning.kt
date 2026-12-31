@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.util.TuningBounds
+
 // Every tuning constant of the portfolio that its options do not hold, in one place so that each can be read
 // against the others.
 
@@ -233,11 +235,11 @@ internal data class PortfolioTuning(
     val explicitMaxSliceWork: Boolean = maxSliceWork != DEFAULT_MAX_SLICE_WORK,
 ) {
     init {
-        require(sliceWork > 0L) { "sliceWork must be > 0" }
-        require(maxSliceWork > 0L) { "maxSliceWork must be > 0" }
+        TuningBounds.positive(sliceWork, "sliceWork")
+        TuningBounds.positive(maxSliceWork, "maxSliceWork")
         require(sliceGrowth.isFinite() && sliceGrowth >= 1.0) { "sliceGrowth must be finite and >= 1" }
-        require(phaseRetention.isFinite() && phaseRetention in 0.0..1.0) { "phaseRetention must be in [0, 1]" }
-        require(reseedStaleThreshold >= 0) { "reseedStaleThreshold must be >= 0" }
+        TuningBounds.fraction(phaseRetention, "phaseRetention")
+        TuningBounds.nonNegative(reseedStaleThreshold, "reseedStaleThreshold")
         require(companionActiveMillis in 1L..60_000L) { "companionActiveMillis must be in [1, 60000]" }
     }
 

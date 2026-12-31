@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.scheduling.DEFAULT_MAKESPAN_LINK_ROUNDS
+import com.eignex.klause.util.TuningBounds
 
 // Every tuning constant of relaxation assembly, in one place so that each can be read against the others.
 
@@ -34,15 +35,15 @@ internal data class LpRelaxationTuning(
     val makespanLinkRounds: Long = DEFAULT_MAKESPAN_LINK_ROUNDS,
 ) {
     init {
-        require(hullCompactMaxColumns >= 0) { "hullCompactMaxColumns must be >= 0" }
-        require(hullExpandedMaxColumns >= 0) { "hullExpandedMaxColumns must be >= 0" }
-        require(maxRltRow >= 0) { "maxRltRow must be >= 0" }
-        require(maxRltColumns >= 0) { "maxRltColumns must be >= 0" }
-        require(maxTiHorizon >= 0) { "maxTiHorizon must be >= 0" }
-        require(maxCumulativeRowTasks >= 0) { "maxCumulativeRowTasks must be >= 0" }
-        require(minMakespanCover >= 1) { "minMakespanCover must be >= 1" }
-        require(maxMakespanVars >= 0) { "maxMakespanVars must be >= 0" }
-        require(makespanLinkRounds >= 0L) { "makespanLinkRounds must be >= 0" }
+        TuningBounds.nonNegative(hullCompactMaxColumns, "hullCompactMaxColumns")
+        TuningBounds.nonNegative(hullExpandedMaxColumns, "hullExpandedMaxColumns")
+        TuningBounds.nonNegative(maxRltRow, "maxRltRow")
+        TuningBounds.nonNegative(maxRltColumns, "maxRltColumns")
+        TuningBounds.nonNegative(maxTiHorizon, "maxTiHorizon")
+        TuningBounds.nonNegative(maxCumulativeRowTasks, "maxCumulativeRowTasks")
+        TuningBounds.positive(minMakespanCover, "minMakespanCover")
+        TuningBounds.nonNegative(maxMakespanVars, "maxMakespanVars")
+        TuningBounds.nonNegative(makespanLinkRounds, "makespanLinkRounds")
     }
 
     companion object {

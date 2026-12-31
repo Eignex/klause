@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.TuningBounds
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.shl
@@ -224,8 +225,66 @@ data class LpEngineTuning(
     val strictEndpointBasisBackoffMax: Int = 256,
 ) {
     init {
-        validateSimplex()
-        validateCertificationAndComponents()
+        TuningBounds.positive(defaultRefactorUpdateLimit, "defaultRefactorUpdateLimit")
+        TuningBounds.positive(optimalResidualCheckMinUpdates, "optimalResidualCheckMinUpdates")
+        TuningBounds.positive(refactorRelativeResidualTolerance, "refactorRelativeResidualTolerance")
+        TuningBounds.positive(refactorMaxRelativeResidualTolerance, "refactorMaxRelativeResidualTolerance")
+        TuningBounds.nonNegative(blandStallBase, "blandStallBase")
+        TuningBounds.positive(primalRefreshInterval, "primalRefreshInterval")
+        TuningBounds.positive(primalDevexMinRows, "primalDevexMinRows")
+        TuningBounds.positive(dualStallThreshold, "dualStallThreshold")
+        TuningBounds.positive(dualStallMaxThreshold, "dualStallMaxThreshold")
+        TuningBounds.nonNegative(dualStallRelief, "dualStallRelief")
+        TuningBounds.positive(dualStallEpochFactor, "dualStallEpochFactor")
+        TuningBounds.positive(theorySampleLimit, "theorySampleLimit")
+        TuningBounds.positiveFraction(devexWeightThreshold, "devexWeightThreshold")
+        TuningBounds.positive(devexMaxCorrectionRetries, "devexMaxCorrectionRetries")
+        TuningBounds.positive(devexDualResetMinPivots, "devexDualResetMinPivots")
+        TuningBounds.positive(devexPrimalResetMinPivots, "devexPrimalResetMinPivots")
+        TuningBounds.positive(dseMinWeight, "dseMinWeight")
+        TuningBounds.positive(dseMinAdaptiveRows, "dseMinAdaptiveRows")
+        TuningBounds.positiveFraction(dseMaxDensity, "dseMaxDensity")
+        TuningBounds.positive(dseDenseSwitchCount, "dseDenseSwitchCount")
+        TuningBounds.positive(minIndexedLeavingRows, "minIndexedLeavingRows")
+        TuningBounds.positive(dualPivotRowDenseRatio, "dualPivotRowDenseRatio")
+        TuningBounds.positiveFraction(minCrashPivotRatio, "minCrashPivotRatio")
+        TuningBounds.growthFactor(artificialBoundFactor, "artificialBoundFactor")
+        TuningBounds.positive(artificialBoundFloor, "artificialBoundFloor")
+        TuningBounds.positive(artificialBoundCeiling, "artificialBoundCeiling")
+        TuningBounds.nonNegative(perturbationMaxRounds, "perturbationMaxRounds")
+        TuningBounds.positive(perturbationBaseScale, "perturbationBaseScale")
+        TuningBounds.positive(perturbationMaxHealRatio, "perturbationMaxHealRatio")
+        TuningBounds.positiveFraction(exactDualBudgetFraction, "exactDualBudgetFraction")
+        TuningBounds.nonNegative(cleanupPivots, "cleanupPivots")
+        TuningBounds.positive(exactDualFirstAttemptBits, "exactDualFirstAttemptBits")
+        TuningBounds.nonNegative(exactDualPrecisionMargin, "exactDualPrecisionMargin")
+        TuningBounds.positive(exactDualMinGainBits, "exactDualMinGainBits")
+        TuningBounds.positive(exactDualStallSteps, "exactDualStallSteps")
+        TuningBounds.positive(reconstructionMaxDenominator, "reconstructionMaxDenominator")
+        require(reconstructionFloorBits in 1..60) { "reconstructionFloorBits must be in [1, 60]" }
+        TuningBounds.nonNegative(openPivotMaxCells, "openPivotMaxCells")
+        TuningBounds.nonNegative(maxPointRepairs, "maxPointRepairs")
+        TuningBounds.nonNegative(maxPointRepairCandidates, "maxPointRepairCandidates")
+        TuningBounds.nonNegative(sparsePointRecoveryMinRows, "sparsePointRecoveryMinRows")
+        require(defaultDualScaleBits in 0..MAX_DUAL_SCALE_BITS) {
+            "defaultDualScaleBits must be in [0, $MAX_DUAL_SCALE_BITS]"
+        }
+        TuningBounds.nonNegative(maxExactFarkasFolds, "maxExactFarkasFolds")
+        TuningBounds.positive(tableauMinViolation, "tableauMinViolation")
+        TuningBounds.nonNegative(maxTableauCutDivisors, "maxTableauCutDivisors")
+        TuningBounds.positive(maxTableauExactBits, "maxTableauExactBits")
+        TuningBounds.nonNegative(maxComponentDeductionCacheBytes, "maxComponentDeductionCacheBytes")
+        TuningBounds.positive(maxUnadmittedComponentOwners, "maxUnadmittedComponentOwners")
+        TuningBounds.positive(retainedFeasibilityBackoffThreshold, "retainedFeasibilityBackoffThreshold")
+        TuningBounds.positive(retainedFeasibilityBackoffInitial, "retainedFeasibilityBackoffInitial")
+        require(retainedFeasibilityBackoffMax >= retainedFeasibilityBackoffInitial) {
+            "retainedFeasibilityBackoffMax must be at least retainedFeasibilityBackoffInitial"
+        }
+        TuningBounds.positive(strictEndpointBasisBackoffThreshold, "strictEndpointBasisBackoffThreshold")
+        TuningBounds.positive(strictEndpointBasisBackoffInitial, "strictEndpointBasisBackoffInitial")
+        require(strictEndpointBasisBackoffMax >= strictEndpointBasisBackoffInitial) {
+            "strictEndpointBasisBackoffMax must be at least strictEndpointBasisBackoffInitial"
+        }
     }
 
     val reconstructionFloor: BigInt get() = BIG_ONE shl reconstructionFloorBits
@@ -252,96 +311,6 @@ data class LpEngineTuning(
                 minOf(floor(ratio + ROUNDING_MARGIN), Int.MAX_VALUE.toDouble()).toInt()
             }
         }
-
-    private fun validateSimplex() {
-        require(defaultRefactorUpdateLimit >= 1) { "defaultRefactorUpdateLimit must be positive" }
-        require(optimalResidualCheckMinUpdates >= 1) { "optimalResidualCheckMinUpdates must be positive" }
-        require(refactorRelativeResidualTolerance.isFinite() && refactorRelativeResidualTolerance > 0.0) {
-            "refactorRelativeResidualTolerance must be positive"
-        }
-        require(refactorMaxRelativeResidualTolerance.isFinite() && refactorMaxRelativeResidualTolerance > 0.0) {
-            "refactorMaxRelativeResidualTolerance must be positive"
-        }
-        require(blandStallBase >= 0) { "blandStallBase must be non-negative" }
-        require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }
-        require(primalDevexMinRows >= 1) { "primalDevexMinRows must be positive" }
-        require(dualStallThreshold >= 1) { "dualStallThreshold must be positive" }
-        require(dualStallMaxThreshold >= 1) { "dualStallMaxThreshold must be positive" }
-        require(dualStallRelief >= 0) { "dualStallRelief must be non-negative" }
-        require(dualStallEpochFactor >= 1) { "dualStallEpochFactor must be positive" }
-        require(theorySampleLimit >= 1) { "theorySampleLimit must be positive" }
-        require(devexWeightThreshold.isFinite() && devexWeightThreshold > 0.0 && devexWeightThreshold <= 1.0) {
-            "devexWeightThreshold must be in (0, 1]"
-        }
-        require(devexMaxCorrectionRetries >= 1) { "devexMaxCorrectionRetries must be positive" }
-        require(devexDualResetMinPivots >= 1) { "devexDualResetMinPivots must be positive" }
-        require(devexPrimalResetMinPivots >= 1) { "devexPrimalResetMinPivots must be positive" }
-        require(dseMinWeight.isFinite() && dseMinWeight > 0.0) { "dseMinWeight must be positive" }
-        require(dseMinAdaptiveRows >= 1) { "dseMinAdaptiveRows must be positive" }
-        require(dseMaxDensity.isFinite() && dseMaxDensity > 0.0 && dseMaxDensity <= 1.0) {
-            "dseMaxDensity must be in (0, 1]"
-        }
-        require(dseDenseSwitchCount >= 1) { "dseDenseSwitchCount must be positive" }
-        require(minIndexedLeavingRows >= 1) { "minIndexedLeavingRows must be positive" }
-        require(dualPivotRowDenseRatio.isFinite() && dualPivotRowDenseRatio > 0.0) {
-            "dualPivotRowDenseRatio must be positive"
-        }
-        require(minCrashPivotRatio.isFinite() && minCrashPivotRatio > 0.0 && minCrashPivotRatio <= 1.0) {
-            "minCrashPivotRatio must be in (0, 1]"
-        }
-        require(artificialBoundFactor.isFinite() && artificialBoundFactor > 1.0) {
-            "artificialBoundFactor must be greater than 1"
-        }
-        require(artificialBoundFloor.isFinite() && artificialBoundFloor > 0.0) {
-            "artificialBoundFloor must be positive"
-        }
-        require(artificialBoundCeiling.isFinite() && artificialBoundCeiling > 0.0) {
-            "artificialBoundCeiling must be positive"
-        }
-        require(perturbationMaxRounds >= 0) { "perturbationMaxRounds must be non-negative" }
-        require(perturbationBaseScale.isFinite() && perturbationBaseScale > 0.0) {
-            "perturbationBaseScale must be positive"
-        }
-        require(perturbationMaxHealRatio.isFinite() && perturbationMaxHealRatio > 0.0) {
-            "perturbationMaxHealRatio must be positive"
-        }
-    }
-
-    private fun validateCertificationAndComponents() {
-        require(exactDualBudgetFraction.isFinite() && exactDualBudgetFraction > 0.0 && exactDualBudgetFraction <= 1.0) {
-            "exactDualBudgetFraction must be in (0, 1]"
-        }
-        require(cleanupPivots >= 0) { "cleanupPivots must be non-negative" }
-        require(exactDualFirstAttemptBits >= 1) { "exactDualFirstAttemptBits must be positive" }
-        require(exactDualPrecisionMargin >= 0) { "exactDualPrecisionMargin must be non-negative" }
-        require(exactDualMinGainBits >= 1) { "exactDualMinGainBits must be positive" }
-        require(exactDualStallSteps >= 1) { "exactDualStallSteps must be positive" }
-        require(reconstructionMaxDenominator >= 1L) { "reconstructionMaxDenominator must be positive" }
-        require(reconstructionFloorBits in 1..60) { "reconstructionFloorBits must be in [1, 60]" }
-        require(openPivotMaxCells >= 0) { "openPivotMaxCells must be non-negative" }
-        require(maxPointRepairs >= 0) { "maxPointRepairs must be non-negative" }
-        require(maxPointRepairCandidates >= 0) { "maxPointRepairCandidates must be non-negative" }
-        require(sparsePointRecoveryMinRows >= 0) { "sparsePointRecoveryMinRows must be non-negative" }
-        require(defaultDualScaleBits in 0..MAX_DUAL_SCALE_BITS) {
-            "defaultDualScaleBits must be in [0, $MAX_DUAL_SCALE_BITS]"
-        }
-        require(maxExactFarkasFolds >= 0) { "maxExactFarkasFolds must be non-negative" }
-        require(tableauMinViolation.isFinite() && tableauMinViolation > 0.0) { "tableauMinViolation must be positive" }
-        require(maxTableauCutDivisors >= 0) { "maxTableauCutDivisors must be non-negative" }
-        require(maxTableauExactBits >= 1) { "maxTableauExactBits must be positive" }
-        require(maxComponentDeductionCacheBytes >= 0L) { "maxComponentDeductionCacheBytes must be non-negative" }
-        require(maxUnadmittedComponentOwners >= 1) { "maxUnadmittedComponentOwners must be positive" }
-        require(retainedFeasibilityBackoffThreshold >= 1) { "retainedFeasibilityBackoffThreshold must be positive" }
-        require(retainedFeasibilityBackoffInitial >= 1) { "retainedFeasibilityBackoffInitial must be positive" }
-        require(retainedFeasibilityBackoffMax >= retainedFeasibilityBackoffInitial) {
-            "retainedFeasibilityBackoffMax must be at least retainedFeasibilityBackoffInitial"
-        }
-        require(strictEndpointBasisBackoffThreshold >= 1) { "strictEndpointBasisBackoffThreshold must be positive" }
-        require(strictEndpointBasisBackoffInitial >= 1) { "strictEndpointBasisBackoffInitial must be positive" }
-        require(strictEndpointBasisBackoffMax >= strictEndpointBasisBackoffInitial) {
-            "strictEndpointBasisBackoffMax must be at least strictEndpointBasisBackoffInitial"
-        }
-    }
 
     @InternalKlauseApi
     companion object {

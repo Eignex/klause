@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.primal
 
+import com.eignex.klause.util.TuningBounds
+
 // Heuristic tuning constants for shared LP primal heuristics (`lp.primal`).
 // Float margins live in `LpPrimalMargins.kt`.
 internal data class LpPrimalTuning(
@@ -53,29 +55,25 @@ internal data class LpPrimalTuning(
     val rootDiveMaxInterruptions: Int = 3,
 ) {
     init {
-        require(divingMaxSteps >= 0) { "divingMaxSteps must be >= 0" }
-        require(divingStepIterations >= 1) { "divingStepIterations must be >= 1" }
-        require(divingCadence >= 1L) { "divingCadence must be >= 1" }
-        require(rinsCadence >= 1L) { "rinsCadence must be >= 1" }
-        require(rinsMaxSubLpIterations >= 1) { "rinsMaxSubLpIterations must be >= 1" }
-        require(rinsMinAgreeFraction.isFinite() && rinsMinAgreeFraction in 0.0..1.0) {
-            "rinsMinAgreeFraction must be in [0, 1]"
-        }
-        require(rensCadence >= 1L) { "rensCadence must be >= 1" }
-        require(rensMaxSubLpIterations >= 1) { "rensMaxSubLpIterations must be >= 1" }
-        require(rensMinIntegralFraction.isFinite() && rensMinIntegralFraction in 0.0..1.0) {
-            "rensMinIntegralFraction must be in [0, 1]"
-        }
-        require(localBranchingCadence >= 1L) { "localBranchingCadence must be >= 1" }
-        require(localBranchingRadius >= 1) { "localBranchingRadius must be >= 1" }
-        require(localBranchingMinBinaryCount >= 1) { "localBranchingMinBinaryCount must be >= 1" }
-        require(localBranchingMaxSubLpIterations >= 1) { "localBranchingMaxSubLpIterations must be >= 1" }
-        require(localBranchingMaxDiveSteps >= 0) { "localBranchingMaxDiveSteps must be >= 0" }
-        require(pumpRounds >= 0) { "pumpRounds must be >= 0" }
-        require(pumpMaxRestarts >= 0) { "pumpMaxRestarts must be >= 0" }
-        require(pumpMinFlip >= 1) { "pumpMinFlip must be >= 1" }
-        require(pumpPeriodicCadence >= 1L) { "pumpPeriodicCadence must be >= 1" }
-        require(rootDiveMaxInterruptions >= 1) { "rootDiveMaxInterruptions must be >= 1" }
+        TuningBounds.nonNegative(divingMaxSteps, "divingMaxSteps")
+        TuningBounds.positive(divingStepIterations, "divingStepIterations")
+        TuningBounds.positive(divingCadence, "divingCadence")
+        TuningBounds.positive(rinsCadence, "rinsCadence")
+        TuningBounds.positive(rinsMaxSubLpIterations, "rinsMaxSubLpIterations")
+        TuningBounds.fraction(rinsMinAgreeFraction, "rinsMinAgreeFraction")
+        TuningBounds.positive(rensCadence, "rensCadence")
+        TuningBounds.positive(rensMaxSubLpIterations, "rensMaxSubLpIterations")
+        TuningBounds.fraction(rensMinIntegralFraction, "rensMinIntegralFraction")
+        TuningBounds.positive(localBranchingCadence, "localBranchingCadence")
+        TuningBounds.positive(localBranchingRadius, "localBranchingRadius")
+        TuningBounds.positive(localBranchingMinBinaryCount, "localBranchingMinBinaryCount")
+        TuningBounds.positive(localBranchingMaxSubLpIterations, "localBranchingMaxSubLpIterations")
+        TuningBounds.nonNegative(localBranchingMaxDiveSteps, "localBranchingMaxDiveSteps")
+        TuningBounds.nonNegative(pumpRounds, "pumpRounds")
+        TuningBounds.nonNegative(pumpMaxRestarts, "pumpMaxRestarts")
+        TuningBounds.positive(pumpMinFlip, "pumpMinFlip")
+        TuningBounds.positive(pumpPeriodicCadence, "pumpPeriodicCadence")
+        TuningBounds.positive(rootDiveMaxInterruptions, "rootDiveMaxInterruptions")
     }
 
     companion object {
