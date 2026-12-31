@@ -239,4 +239,235 @@ class CongruenceClosureComponentMergeTest {
         assertTrue(charged < fullCharged)
         assertTrue(polls > 0)
     }
+
+    @Test
+    fun `multiple conflicting disequalities on one merge should report the first active disequality in order`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val firstDiseq = Lit.make(0, false)
+        val secondDiseq = Lit.make(1, false)
+        val padDiseq = Lit.make(2, false)
+        val mergeBC = Lit.make(3, true)
+        val mergeAB = Lit.make(4, true)
+        repeat(96) { assertTrue(cc.addEqualityLiteral(padDiseq xor 1, a, cc.addConstant())) }
+        assertTrue(cc.addEqualityLiteral(firstDiseq xor 1, a, b))
+        assertTrue(cc.addEqualityLiteral(secondDiseq xor 1, a, c))
+        assertTrue(cc.addEqualityLiteral(mergeBC, b, c, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(5))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(padDiseq)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(secondDiseq)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(firstDiseq)))
+
+        val firstConflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(mergeAB)))
+        assertEquals(
+            setOf(secondDiseq xor 1, mergeAB xor 1, mergeBC xor 1),
+            assertNotNull(firstConflict.explanation?.literals).toSet(),
+        )
+
+        session.popTo(2)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(firstDiseq)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(secondDiseq)))
+        val secondConflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(mergeAB)))
+        assertEquals(
+            setOf(firstDiseq xor 1, mergeAB xor 1),
+            assertNotNull(secondConflict.explanation?.literals).toSet(),
+        )
+    }
+
+    @Test
+    fun `empty survivor aliasing across levels should preserve late disequalities on partial and full undo`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        repeat(2) { assertTrue(cc.addUnconditionalEquality(c, cc.addConstant())) }
+        val x = cc.addConstant()
+        val y = cc.addConstant()
+        val z = cc.addConstant()
+        val w = cc.addConstant()
+        val u = cc.addConstant()
+        val rootSep = Lit.make(0, false)
+        val levelOneSep = Lit.make(1, false)
+        val levelTwoSep = Lit.make(2, false)
+        val levelOneExtraSep = Lit.make(3, false)
+        val mergeAB = Lit.make(4, true)
+        val mergeBC = Lit.make(5, true)
+        assertTrue(cc.addEqualityLiteral(rootSep xor 1, a, x))
+        assertTrue(cc.addEqualityLiteral(rootSep xor 1, a, y))
+        assertTrue(cc.addEqualityLiteral(levelOneSep xor 1, b, z))
+        assertTrue(cc.addEqualityLiteral(levelTwoSep xor 1, c, w))
+        assertTrue(cc.addEqualityLiteral(levelOneExtraSep xor 1, b, u))
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        assertTrue(cc.addEqualityLiteral(mergeBC, b, c, reified = false))
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(6))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.publish(rootSep))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeAB)))
+        assertIs<ComponentResult.Consistent>(session.publish(levelOneSep))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(mergeBC)))
+        assertIs<ComponentResult.Consistent>(session.publish(levelTwoSep))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertTrue(cc.areDisequal(c, x))
+        assertTrue(cc.areDisequal(c, y))
+        assertTrue(cc.areDisequal(c, z))
+        assertTrue(cc.areDisequal(c, w))
+
+        session.popTo(1)
+        assertTrue(cc.areDisequal(b, x))
+        assertTrue(cc.areDisequal(b, z))
+        assertFalse(cc.areDisequal(b, w))
+        assertFalse(cc.areDisequal(c, x))
+        assertFalse(cc.areDisequal(c, z))
+        assertIs<ComponentResult.Consistent>(session.publish(levelOneExtraSep))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertTrue(cc.areDisequal(b, u))
+
+        session.popTo(0)
+        assertTrue(cc.areDisequal(a, x))
+        assertTrue(cc.areDisequal(a, y))
+        assertFalse(cc.areDisequal(a, z))
+        assertFalse(cc.areDisequal(a, u))
+        assertFalse(cc.areDisequal(b, x))
+        assertFalse(cc.areDisequal(c, x))
+    }
+
+    @Test
+    fun `late disequality during a paused watch pass after empty survivor aliasing should survive resume and undo`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val peer = cc.addConstant()
+        val latePeer = cc.addConstant()
+        val separate = Lit.make(0, false)
+        val mergeAB = Lit.make(1, true)
+        val watchCount = 192
+        assertTrue(cc.addEqualityLiteral(separate xor 1, a, peer))
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        repeat(watchCount) { i ->
+            assertTrue(cc.addEqualityLiteral(Lit.make(i + 2, true), a, cc.addConstant()))
+        }
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(watchCount + 2))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separate)))
+
+        remaining = 80L
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(mergeAB)))
+        assertTrue(cc.areEqual(a, b))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, b, latePeer))
+        var result: ComponentResult = ComponentResult.Indeterminate
+        repeat(16) {
+            if (result is ComponentResult.Indeterminate) {
+                remaining = 80L
+                result = session.propagate()
+            }
+        }
+        assertIs<ComponentResult.Consistent>(result)
+        assertTrue(cc.areDisequal(b, peer))
+        assertTrue(cc.areDisequal(b, latePeer))
+
+        session.popTo(1)
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertTrue(cc.areDisequal(a, peer))
+        assertFalse(cc.areDisequal(a, latePeer))
+        assertFalse(cc.areDisequal(b, peer))
+        assertTrue(cc.areDisequal(b, latePeer))
+    }
+
+    @Test
+    fun `interrupted non-empty disequality transfer with late registrations should complete and unwind cleanly`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val basePeerB = cc.addConstant()
+        val endPeerA = cc.addConstant()
+        val latePeerA = cc.addConstant()
+        val latePeerB = cc.addConstant()
+        val separate = Lit.make(0, false)
+        val mergeAB = Lit.make(1, true)
+        val padPeers = IntArray(192) { cc.addConstant() }
+        for (peer in padPeers) assertTrue(cc.addEqualityLiteral(separate xor 1, a, peer))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, a, endPeerA))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, b, basePeerB))
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(2))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separate)))
+
+        remaining = 80L
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(mergeAB)))
+        assertTrue(cc.areEqual(a, b))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, b, latePeerB))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, a, latePeerA))
+        var result: ComponentResult = ComponentResult.Indeterminate
+        repeat(16) {
+            if (result is ComponentResult.Indeterminate) {
+                remaining = 80L
+                result = session.propagate()
+            }
+        }
+        assertIs<ComponentResult.Consistent>(result)
+        assertTrue(cc.areDisequal(b, basePeerB))
+        assertTrue(cc.areDisequal(b, padPeers.first()))
+        assertTrue(cc.areDisequal(b, endPeerA))
+        assertTrue(cc.areDisequal(b, latePeerB))
+        assertTrue(cc.areDisequal(b, latePeerA))
+
+        session.popTo(1)
+        remaining = Long.MAX_VALUE
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertTrue(cc.areDisequal(b, basePeerB))
+        assertFalse(cc.areDisequal(b, padPeers.first()))
+        assertFalse(cc.areDisequal(b, endPeerA))
+        assertTrue(cc.areDisequal(b, latePeerB))
+        assertFalse(cc.areDisequal(b, latePeerA))
+        assertTrue(cc.areDisequal(a, endPeerA))
+        assertTrue(cc.areDisequal(a, latePeerA))
+    }
+
+    @Test
+    fun `conflict in a later chunk of a non-paused disequality transfer should unwind earlier chunks cleanly`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val basePeerB = cc.addConstant()
+        val separate = Lit.make(0, false)
+        val mergeAB = Lit.make(1, true)
+        val padPeers = IntArray(192) { cc.addConstant() }
+        for (peer in padPeers) assertTrue(cc.addEqualityLiteral(separate xor 1, a, peer))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, a, b))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, b, basePeerB))
+        assertTrue(cc.addEqualityLiteral(mergeAB, a, b, reified = false))
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(2))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separate)))
+
+        val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(mergeAB)))
+        assertEquals(setOf(separate xor 1, mergeAB xor 1), assertNotNull(conflict.explanation?.literals).toSet())
+
+        session.popTo(1)
+        assertTrue(cc.areDisequal(b, basePeerB))
+        assertFalse(cc.areDisequal(b, padPeers.first()))
+        assertFalse(cc.areDisequal(b, padPeers.last()))
+        assertTrue(cc.areDisequal(a, padPeers.first()))
+        assertTrue(cc.areDisequal(a, padPeers.last()))
+    }
 }

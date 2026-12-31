@@ -50,7 +50,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val cc = CongruenceClosure()
     private val termSorts = IntArrayList()
     private val eqWatchesByRep = ArrayList<IntArrayList>()
-    private val diseqsByRep = ArrayList<IntArrayList>()
+    private var diseqsByRep = emptyArray<DiseqList?>()
 
     private val eqWatches = ArrayList<EqualityWatch>()
     internal var watchedBooleans: BooleanWatchHandle? = null
@@ -77,6 +77,7 @@ class CongruenceClosureComponent : SearchComponent {
     private var eqWatchUndoFrames = emptyIntArray()
     private var eqWatchUndoFrameCount = 0
     private var eqWatchUndoTopLevel = 0
+    private val diseqUndo = DiseqUndo()
     private val watchUndoLevel = IntArrayList()
     private val watchUndoKind = IntArrayList()
     private val watchUndoA = IntArrayList()
@@ -381,22 +382,19 @@ class CongruenceClosureComponent : SearchComponent {
         if (eqWatchUndoTopLevel > decisionLevel) {
             retractEqWatchUndo(decisionLevel)
         }
+        diseqUndo.retract(decisionLevel, diseqsByRep)
+        var activeTop = activeDiseqLevels.size
+        while (activeTop > 0 && activeDiseqLevels[activeTop - 1] > decisionLevel) {
+            activeTop--
+            eqWatches[activeDiseqWatches[activeTop]].diseqActive = false
+        }
+        if (activeTop < activeDiseqLevels.size) {
+            activeDiseqWatches.truncateTo(activeTop)
+            activeDiseqLevels.truncateTo(activeTop)
+        }
         var top = watchUndoLevel.size - 1
         while (top >= 0 && watchUndoLevel[top] > decisionLevel) {
             when (watchUndoKind[top]) {
-                WATCH_UNDO_DISEQ_ADD -> {
-                    val activation = activeDiseqWatches.size - 1
-                    eqWatches[activeDiseqWatches[activation]].diseqActive = false
-                    activeDiseqWatches.truncateTo(activation)
-                    activeDiseqLevels.truncateTo(activation)
-                    val repR = watchUndoB[top]
-                    val repL = watchUndoA[top]
-                    diseqsByRep[repR].truncateTo(diseqsByRep[repR].size - 1)
-                    diseqsByRep[repL].truncateTo(diseqsByRep[repL].size - 1)
-                }
-
-                WATCH_UNDO_DISEQ_MERGE -> diseqsByRep[watchUndoA[top]].truncateTo(watchUndoB[top])
-
                 WATCH_UNDO_DISTINCT_INDEX -> {
                     val group = watchUndoA[top]
                     val rep = watchUndoB[top]
@@ -538,9 +536,10 @@ class CongruenceClosureComponent : SearchComponent {
         distinctGroupsByRep.add(IntArrayList(0))
         eqWatchesByRep.add(IntArrayList(2))
         if (id >= eqWatchTrailedLevel.size) {
-            eqWatchTrailedLevel = eqWatchTrailedLevel.copyOf(maxOf(id + 1, eqWatchTrailedLevel.size shl 1))
+            val capacity = maxOf(id + 1, eqWatchTrailedLevel.size shl 1)
+            eqWatchTrailedLevel = eqWatchTrailedLevel.copyOf(capacity)
+            diseqsByRep = diseqsByRep.copyOf(capacity)
         }
-        diseqsByRep.add(IntArrayList(2))
         check(termSorts.size == id + 1)
     }
 
@@ -633,20 +632,27 @@ class CongruenceClosureComponent : SearchComponent {
         val watch = eqWatches[watchIndex]
         val lhs = watch.lhs
         val rhs = watch.rhs
-        if (cc.areEqual(lhs, rhs)) {
+        val repL = cc.find(lhs)
+        val repR = cc.find(rhs)
+        if (repL == repR) {
             return buildDiseqConflict(watch)
         }
         if (watch.diseqActive) return null
         watch.diseqActive = true
-        val repL = cc.find(lhs)
-        val repR = cc.find(rhs)
-        diseqsByRep[repL].add(watchIndex)
-        diseqsByRep[repR].add(watchIndex)
+        appendDiseq(repL, rhs, watchIndex, level)
+        appendDiseq(repR, lhs, watchIndex, level)
         activeDiseqWatches.add(watchIndex)
         activeDiseqLevels.add(level)
-        pushWatchUndo(level, WATCH_UNDO_DISEQ_ADD, repL, repR)
         for (i in 0 until diseqListeners.size) diseqListeners[i](lhs, rhs, level)
         return null
+    }
+
+    private fun appendDiseq(rep: Int, other: Int, watchIndex: Int, level: Int) {
+        val list = diseqsByRep[rep] ?: DiseqList().also { diseqsByRep[rep] = it }
+        if (level > 0 && list.trailedLevel != level) {
+            diseqUndo.trailSize(list, list.size, level)
+        }
+        list.add(CongruenceClosure.packPair(other, watchIndex))
     }
 
     private fun moveDistinctGroup(group: Int, repA: Int, repB: Int, level: Int): SearchExplanation? {
@@ -711,7 +717,7 @@ class CongruenceClosureComponent : SearchComponent {
         }
 
         val diseqsA = diseqsByRep[repA]
-        if (diseqsA.size > 0 && mergeDiseqs.next < diseqsA.size) {
+        if (diseqsA != null && diseqsA.size > 0 && mergeDiseqs.next < diseqsA.size) {
             val diseqs = transferDisequalities(diseqsA, repB, level, context)
             if (diseqs != MergeResult.Complete) return diseqs
         }
@@ -726,26 +732,62 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun transferDisequalities(
-        diseqsA: IntArrayList,
+        diseqsA: DiseqList,
         repB: Int,
         level: Int,
         context: SearchContext,
     ): MergeResult {
-        // Late registrations can append to the survivor between slices. Trail each range in insertion order.
         val diseqsB = diseqsByRep[repB]
-        val oldDiseqSizeB = diseqsB.size
-        return mergeDiseqs.transfer(diseqsA, context) { idx ->
-            val diseq = eqWatches[idx]
-            if (cc.areEqual(diseq.lhs, diseq.rhs)) {
-                buildDiseqConflict(diseq)
-            } else {
-                if (diseqsB.size == oldDiseqSizeB) {
-                    pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldDiseqSizeB)
+        // Active disequalities sit on both endpoint classes, so an empty survivor cannot conflict.
+        if (diseqsB == null || diseqsB.size == 0) {
+            if (level > 0) diseqUndo.trailAlias(repB, diseqsB, level)
+            diseqsByRep[repB] = diseqsA
+            mergeDiseqs.next = Int.MAX_VALUE
+            return MergeResult.Complete
+        }
+        val oldSizeB = diseqsB.size
+        val reps = cc.repArray()
+        val entriesA = diseqsA.entries
+        val sizeA = diseqsA.size
+        var cursor = mergeDiseqs.next
+        var paused = false
+        while (cursor < sizeA) {
+            val end = cursor + minOf(sizeA - cursor, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+            var conflictIndex = -1
+            for (i in cursor until end) {
+                if (reps[CongruenceClosure.unpackFirst(entriesA[i])] == repB) {
+                    conflictIndex = i
+                    break
                 }
-                diseqsB.add(idx)
-                null
+            }
+            if (conflictIndex >= 0) {
+                if (diseqsB.size > oldSizeB && level > 0 && diseqsB.trailedLevel != level) {
+                    diseqUndo.trailSize(diseqsB, oldSizeB, level)
+                }
+                val watchIdx = CongruenceClosure.unpackSecond(entriesA[conflictIndex])
+                chargeContext((conflictIndex - cursor + 1).toLong())
+                pendingConflict = buildDiseqConflict(eqWatches[watchIdx])
+                resetMergeCursors()
+                return MergeResult.Conflict
+            }
+            diseqsB.appendRange(entriesA, cursor, end)
+            val count = end - cursor
+            cursor = end
+            mergeDiseqs.next = end
+            chargeContext(count.toLong())
+            if (context.cancelled()) {
+                paused = true
+                break
             }
         }
+        // Record each survivor's pre-level length at most once per decision level;
+        // late registrations between interrupted slices append in order and unwind with the same cutoff.
+        if (diseqsB.size > oldSizeB && level > 0 && diseqsB.trailedLevel != level) {
+            diseqUndo.trailSize(diseqsB, oldSizeB, level)
+        }
+        if (paused) return MergeResult.Paused
+        mergeDiseqs.next = Int.MAX_VALUE
+        return MergeResult.Complete
     }
 
     private fun transferEqualityWatches(
@@ -998,21 +1040,34 @@ class CongruenceClosureComponent : SearchComponent {
         val repA = cc.find(a)
         val repB = cc.find(b)
         if (repA == repB) return null
-        val list = if (diseqsByRep[repA].size <= diseqsByRep[repB].size) diseqsByRep[repA] else diseqsByRep[repB]
+        val listA = diseqsByRep[repA]
+        val listB = diseqsByRep[repB]
+        if (listA == null || listB == null) return null
+        val sizeA = listA.size
+        val sizeB = listB.size
+        if (sizeA == 0 || sizeB == 0) return null
+        val list: DiseqList
+        val targetRep: Int
+        if (sizeA <= sizeB) {
+            list = listA
+            targetRep = repB
+        } else {
+            list = listB
+            targetRep = repA
+        }
+        val entries = list.entries
         val size = list.size
-        if (size == 0) return null
+        val reps = cc.repArray()
         val ctx = context
         val chunk = EUF_CHARGE_FLUSH_THRESHOLD.toInt()
         var i = 0
         while (i < size) {
             val end = minOf(i + chunk, size)
             for (j in i until end) {
-                val diseq = eqWatches[list[j]]
-                val dl = cc.find(diseq.lhs)
-                val dr = cc.find(diseq.rhs)
-                if ((dl == repA && dr == repB) || (dl == repB && dr == repA)) {
+                val entry = entries[j]
+                if (reps[CongruenceClosure.unpackFirst(entry)] == targetRep) {
                     chargeContext((j - i + 1).toLong())
-                    return diseq
+                    return eqWatches[CongruenceClosure.unpackSecond(entry)]
                 }
             }
             chargeContext((end - i).toLong())
@@ -1059,6 +1114,161 @@ class CongruenceClosureComponent : SearchComponent {
         return null
     }
 
+    // Packs `(otherTerm, watchIndex)` so merges and lookups check `rep[otherTerm]` without touching `eqWatches`.
+    private class DiseqList {
+        var entries: LongArray = LongArray(2)
+        var size: Int = 0
+        var trailedLevel: Int = 0
+
+        fun add(entry: Long) {
+            val index = size
+            if (index == entries.size) grow(index + 1)
+            entries[index] = entry
+            size = index + 1
+        }
+
+        fun appendRange(src: LongArray, from: Int, to: Int) {
+            val count = to - from
+            val oldSize = size
+            val newSize = oldSize + count
+            if (newSize > entries.size) grow(newSize)
+            if (count == 1) {
+                entries[oldSize] = src[from]
+            } else {
+                src.copyInto(entries, oldSize, from, to)
+            }
+            size = newSize
+        }
+
+        private fun grow(required: Int) {
+            entries = entries.copyOf(maxOf(required, entries.size shl 1))
+        }
+    }
+
+    private class DiseqUndo {
+        private var sizeLists = emptyArray<DiseqList?>()
+        private var sizeValues = emptyIntArray()
+        private var sizeCount = 0
+        private var sizeFrames = emptyIntArray()
+        private var sizeFrameCount = 0
+        private var sizeTopLevel = 0
+
+        private var aliasReps = emptyIntArray()
+        private var aliasOldLists = emptyArray<DiseqList?>()
+        private var aliasCount = 0
+        private var aliasFrames = emptyIntArray()
+        private var aliasFrameCount = 0
+        private var aliasTopLevel = 0
+
+        fun trailSize(list: DiseqList, oldSize: Int, level: Int) {
+            if (level != sizeTopLevel) openSizeFrame(level)
+            list.trailedLevel = level
+            val pos = sizeCount
+            if (pos == sizeLists.size) {
+                val capacity = maxOf(pos + 1, sizeLists.size shl 1)
+                sizeLists = sizeLists.copyOf(capacity)
+                sizeValues = sizeValues.copyOf(capacity)
+            }
+            sizeLists[pos] = list
+            sizeValues[pos] = oldSize
+            sizeCount = pos + 1
+        }
+
+        fun trailAlias(rep: Int, oldList: DiseqList?, level: Int) {
+            if (level != aliasTopLevel) openAliasFrame(level)
+            val pos = aliasCount
+            if (pos == aliasReps.size) {
+                val capacity = maxOf(pos + 1, aliasReps.size shl 1)
+                aliasReps = aliasReps.copyOf(capacity)
+                aliasOldLists = aliasOldLists.copyOf(capacity)
+            }
+            aliasReps[pos] = rep
+            aliasOldLists[pos] = oldList
+            aliasCount = pos + 1
+        }
+
+        fun retract(decisionLevel: Int, diseqsByRep: Array<DiseqList?>) {
+            if (sizeTopLevel > decisionLevel) retractSizes(decisionLevel)
+            if (aliasTopLevel > decisionLevel) retractAliases(decisionLevel, diseqsByRep)
+        }
+
+        private fun openSizeFrame(level: Int) {
+            check(level > sizeTopLevel) {
+                "disequality size undo level $level regressed below $sizeTopLevel"
+            }
+            val pos = sizeFrameCount
+            var frames = sizeFrames
+            if (pos + 2 > frames.size) {
+                frames = frames.copyOf(maxOf(pos + 2, frames.size shl 1))
+                sizeFrames = frames
+            }
+            frames[pos] = level
+            frames[pos + 1] = sizeCount
+            sizeFrameCount = pos + 2
+            sizeTopLevel = level
+        }
+
+        private fun openAliasFrame(level: Int) {
+            check(level > aliasTopLevel) {
+                "disequality alias undo level $level regressed below $aliasTopLevel"
+            }
+            val pos = aliasFrameCount
+            var frames = aliasFrames
+            if (pos + 2 > frames.size) {
+                frames = frames.copyOf(maxOf(pos + 2, frames.size shl 1))
+                aliasFrames = frames
+            }
+            frames[pos] = level
+            frames[pos + 1] = aliasCount
+            aliasFrameCount = pos + 2
+            aliasTopLevel = level
+        }
+
+        private fun retractSizes(decisionLevel: Int) {
+            val frames = sizeFrames
+            var framePos = sizeFrameCount
+            var targetCount = sizeCount
+            while (framePos > 0 && frames[framePos - 2] > decisionLevel) {
+                framePos -= 2
+                targetCount = frames[framePos + 1]
+            }
+            val lists = sizeLists
+            val values = sizeValues
+            var pos = sizeCount
+            while (pos > targetCount) {
+                pos--
+                val list = checkNotNull(lists[pos])
+                lists[pos] = null
+                list.size = values[pos]
+                list.trailedLevel = 0
+            }
+            sizeCount = targetCount
+            sizeFrameCount = framePos
+            sizeTopLevel = if (framePos > 0) frames[framePos - 2] else 0
+        }
+
+        private fun retractAliases(decisionLevel: Int, diseqsByRep: Array<DiseqList?>) {
+            val frames = aliasFrames
+            var framePos = aliasFrameCount
+            var targetCount = aliasCount
+            while (framePos > 0 && frames[framePos - 2] > decisionLevel) {
+                framePos -= 2
+                targetCount = frames[framePos + 1]
+            }
+            val reps = aliasReps
+            val oldLists = aliasOldLists
+            var pos = aliasCount
+            while (pos > targetCount) {
+                pos--
+                diseqsByRep[reps[pos]] = oldLists[pos]
+                oldLists[pos] = null
+            }
+            aliasCount = targetCount
+            aliasFrameCount = framePos
+            aliasTopLevel = if (framePos > 0) frames[framePos - 2] else 0
+        }
+    }
+
     private class EqualityWatch(
         val literal: Int,
         val lhs: Int,
@@ -1075,8 +1285,6 @@ class CongruenceClosureComponent : SearchComponent {
         const val FUNCTION_HEAD_SORT = -1
         const val PARTIAL_APP_SORT = -2
         const val INITIAL_AUTO_DISTINCT_GROUP = 1_000_000
-        const val WATCH_UNDO_DISEQ_ADD = 0
-        const val WATCH_UNDO_DISEQ_MERGE = 1
         const val WATCH_UNDO_DISTINCT_INDEX = 2
         const val WATCH_UNDO_DISTINCT_MOVE = 3
     }
