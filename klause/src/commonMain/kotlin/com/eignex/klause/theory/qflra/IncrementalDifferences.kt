@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.difference.appendRealDifferenceEdges
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
@@ -186,7 +187,8 @@ internal class IncrementalDifferences {
     fun propagate(
         context: SearchContext,
         stop: ExecutionControl,
-        structuralCount: Int = 0,
+        structuralCount: Int,
+        imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         val current = sync(stop, structuralCount) ?: return if (stop()) {
             ComponentResult.Indeterminate
@@ -205,7 +207,7 @@ internal class IncrementalDifferences {
             levels,
             context,
             stop,
-            if (sweep) context::imply else null,
+            if (sweep) imply else null,
             activateLate = if (pendingLate.isNotEmpty()) { localStop ->
                 drainPendingLate(current, context, localStop)
             } else {
