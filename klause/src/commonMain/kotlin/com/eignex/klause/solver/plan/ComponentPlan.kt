@@ -107,6 +107,12 @@ class ComponentPlan internal constructor(
         intOwners[it] == IntVariableOwner.THEORY
     }.toIntArray()
 
+    internal val cpIntIndices: ComponentIndices
+        get() = ComponentIndices.select(intOwners.size) { intOwners[it] == IntVariableOwner.CP }
+
+    internal val theoryIntIndices: ComponentIndices
+        get() = ComponentIndices.select(intOwners.size) { intOwners[it] == IntVariableOwner.THEORY }
+
     /** Whether the composition has finite-domain state. */
     val hasCpComponent: Boolean get() = intOwners.any { it == IntVariableOwner.CP } ||
         source.factors.indices.any { factorOwner(it) == FactorOwner.CP }

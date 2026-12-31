@@ -263,4 +263,103 @@ class PreparedSearchRegistrationTest {
 
         assertEquals(BigFraction.ONE, published.valueOf(SearchExactRealValue(SourceRealId(0))))
     }
+
+    @Test
+    fun `unplanned registrations should reject overlapping contiguous factor ownership`() {
+        val source = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true))),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSearchRegistrations(
+                source,
+                listOf(
+                    booleanRegistration(source, "a", booleans = listOf(0, 1), factors = listOf(0, 1)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                    booleanRegistration(source, "b", booleans = listOf(2), factors = listOf(1, 2)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                ),
+            )
+        }
+        PreparedSearchRegistrations(
+            source,
+            listOf(
+                booleanRegistration(source, "a", booleans = listOf(0, 1), factors = listOf(0, 1)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+                booleanRegistration(source, "b", booleans = listOf(2), factors = listOf(2)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun `unplanned registrations should reject overlapping sparse coordinate ownership`() {
+        val source = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true))),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSearchRegistrations(
+                source,
+                listOf(
+                    booleanRegistration(source, "a", booleans = listOf(0, 2), factors = listOf(0, 2)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                    booleanRegistration(source, "b", booleans = listOf(2), factors = listOf(1)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                ),
+            )
+        }
+        PreparedSearchRegistrations(
+            source,
+            listOf(
+                booleanRegistration(source, "a", booleans = listOf(0, 2), factors = listOf(0, 2)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+                booleanRegistration(source, "b", booleans = listOf(1), factors = listOf(1)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun `unplanned registrations should reject out-of-range factor ownership`() {
+        val source = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true))),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSearchRegistrations(
+                source,
+                listOf(
+                    booleanRegistration(source, "a", booleans = listOf(0, 1, 2), factors = listOf(0, 3)) {
+                        listOf(ClauseSearchComponent(emptyList()))
+                    },
+                ),
+            )
+        }
+        PreparedSearchRegistrations(
+            source,
+            listOf(
+                booleanRegistration(source, "a", booleans = listOf(0, 1, 2), factors = listOf(0, 2)) {
+                    listOf(ClauseSearchComponent(emptyList()))
+                },
+            ),
+        )
+    }
 }

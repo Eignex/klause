@@ -84,24 +84,30 @@ class ExecutionComponentDescriptor internal constructor(
     ),
     participatingFactorIndices: List<Int> = factorIndices,
 ) {
-    /** Canonical Boolean coordinates owned by this component. */
-    val booleanCoordinates: List<Int> = ComponentIndices.snapshot(booleanCoordinates)
-
-    /** Canonical source factor indices enforced by this component. */
-    val factorIndices: List<Int> = ComponentIndices.snapshot(factorIndices)
-
-    /** Factors consumed by this participant; a factor can participate in several components. */
-    val participatingFactorIndices: List<Int> = if (participatingFactorIndices === factorIndices) {
-        this.factorIndices
+    internal val ownedBooleans: ComponentIndices = ComponentIndices.snapshot(booleanCoordinates)
+    internal val ownedFactors: ComponentIndices = ComponentIndices.snapshot(factorIndices)
+    internal val participatingFactors: ComponentIndices = if (participatingFactorIndices === factorIndices) {
+        ownedFactors
     } else {
         ComponentIndices.snapshot(participatingFactorIndices)
     }
+    internal val ownedIntegers: ComponentIndices = ComponentIndices.snapshot(integerCoordinates)
+    internal val ownedReals: ComponentIndices = ComponentIndices.snapshot(realCoordinates)
+
+    /** Canonical Boolean coordinates owned by this component. */
+    val booleanCoordinates: List<Int> get() = ownedBooleans
+
+    /** Canonical source factor indices enforced by this component. */
+    val factorIndices: List<Int> get() = ownedFactors
+
+    /** Factors consumed by this participant; a factor can participate in several components. */
+    val participatingFactorIndices: List<Int> get() = participatingFactors
 
     /** Canonical integer coordinates owned by this component. */
-    val integerCoordinates: List<Int> = ComponentIndices.snapshot(integerCoordinates)
+    val integerCoordinates: List<Int> get() = ownedIntegers
 
     /** Canonical continuous coordinates, including private completion auxiliaries. */
-    val realCoordinates: List<Int> = ComponentIndices.snapshot(realCoordinates)
+    val realCoordinates: List<Int> get() = ownedReals
 }
 
 /** Why preparation cannot construct the required source completion. */
@@ -583,7 +589,7 @@ internal fun Problem.preparedWithComponents(
     } else {
         ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
     }
-    val finiteIntegers = ownership.cpIntVars.toList()
+    val finiteIntegers = ownership.cpIntIndices
     val completion = when (ownership.theoryPipeline) {
         ProblemPipeline.EXACT_LRA -> checkedCompletionContract(ProcedureCompleteness.DECISION)
 
@@ -638,7 +644,7 @@ internal fun Problem.preparedWithComponents(
             "arithmetic",
             ComponentResponsibility.COMPLETION,
             theoryFactors,
-            ownership.theoryIntVars.toList(),
+            ownership.theoryIntIndices,
             ComponentIndices.range(numRealVars),
             execution = completion,
             participatingFactorIndices = ownership.encodedFactorIndices,
