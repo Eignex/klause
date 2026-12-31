@@ -28,7 +28,15 @@ class ProjectionTableTest {
         assertEquals("clause", appended[299])
         assertEquals("bound", appended[300])
         assertEquals("clause", appended[301])
+    }
+
+    @Test
+    fun `keepingPrefix evaluates all across both prefix and appended tail descriptors`() {
+        val base = ProjectionTable.uniform(300, compact = true, "clause")
+        val appended = base.keepingPrefix(300, 302) { index -> if (index == 300) "bound" else "clause" }
+
         assertTrue(appended.all { it == "clause" || it == "bound" })
+        assertFalse(appended.all { it == "clause" })
     }
 
     @Test
