@@ -1,5 +1,7 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
+import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
@@ -7,6 +9,7 @@ import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextUp
 
@@ -55,6 +58,34 @@ internal class ReducedCostFixing private constructor(
         val endpoint = ExactLpNumber.of(model.exactShift(col) + side.number.value).exactLong() ?: return
         val move = integerMove(limit).toLong()
         action(upper, saturatedAdd(endpoint, if (upper) move else -move))
+    }
+
+    // Tightens a continuous or integer box `[lower, upper]` opposite the side `col` rests on.
+    // Calls `onEmpty` if the reduced-cost bound crosses the box, or `onBound` if it strictly tightens it.
+    inline fun onBoxBound(
+        col: Int,
+        lower: Double,
+        upper: Double,
+        real: Boolean,
+        onEmpty: () -> Unit,
+        onBound: (upper: Boolean, next: Double) -> Unit,
+    ) {
+        val limit = moveLimit(col)
+        if (limit.isNaN()) return
+        val boundsAbove = boundsAbove(col)
+        val side = if (boundsAbove) lower else upper
+        if (!side.isFinite()) return
+        val move = if (real) realMove(limit, side) else integerMove(limit)
+        val moved = if (boundsAbove) outwardAddUpper(side, move) else outwardAddLower(side, -move)
+        val next = if (real) moved else if (boundsAbove) floor(moved) else ceil(moved)
+        if (!next.isFinite()) return
+        val empty = if (boundsAbove) next < side else next > side
+        if (empty) {
+            onEmpty()
+            return
+        }
+        val redundant = if (boundsAbove) next >= upper else next <= lower
+        if (!redundant) onBound(boundsAbove, next)
     }
 
     companion object {

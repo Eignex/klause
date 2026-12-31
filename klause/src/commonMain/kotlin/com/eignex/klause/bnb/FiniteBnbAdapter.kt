@@ -30,52 +30,29 @@ import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
-import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RltCutSeparator
-import com.eignex.klause.lp.cut.RootCutDeferred
-import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
-import com.eignex.klause.lp.cut.RootCutProgress
 import com.eignex.klause.lp.cut.RootCutRound
-import com.eignex.klause.lp.cut.RootCutStep
 import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
 import com.eignex.klause.lp.cut.SharedCut
 import com.eignex.klause.lp.cut.SourceCut
 import com.eignex.klause.lp.cut.orNull
-import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.Cut
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpRowTerms
-import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
-import com.eignex.klause.lp.engine.certifyLpBoundOnly
-import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
-import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpHeuristicSchedule
@@ -129,8 +106,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.OriginCounts
 import com.eignex.klause.util.WorkCursor
-import com.eignex.klause.util.sumDown
-import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
@@ -139,9 +114,7 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.toLongSaturated
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.round
-import kotlin.math.sqrt
 
 // Pluggable finite-domain propagation and LP adapter for `BnbEngine`.
 //
@@ -187,13 +160,7 @@ internal class FiniteBnbAdapter(
     private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
     private val objectiveClosureTolerance = bnbObjectiveClosureTolerance(feasibilityTolerance)
     private val rinsTolerance = rinsAgreementTolerance(feasibilityTolerance)
-    private val probeSideWorkLimit: Long = run {
-        val model = relaxation.model
-        val extent = model.n.toLong() + model.m.toLong() + model.csc.colPtr[model.n].toLong()
-        val factor = lpTuning.bounding.sizeBudgetExtentFactor
-        val scaled = extent.coerceAtMost(Long.MAX_VALUE / factor) * factor
-        scaled.coerceIn(lpTuning.bounding.initialNodeWorkOps, lpTuning.bounding.maxNodeWorkOps)
-    }
+    private val probeSideWorkLimit: Long = computeProbeSideWorkLimit(relaxation.model, lpTuning)
     private val discreteRows = BnbDiscreteRows(problem, rowTolerance)
     private val cutPool = CutPool(
         feasibilityTolerance = feasibilityTolerance,
@@ -203,17 +170,18 @@ internal class FiniteBnbAdapter(
     private val pendingImportedCuts = ArrayList<Pair<Cut, Int>>()
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
-    private val roundingFullDepth: Int = tuning.roundingHeuristicFullDepth
-    private val roundingCadence: Long = tuning.roundingHeuristicCadence
-    private var roundingAttempts = 0L
+    private val roundingCadence = BnbDepthCadence(tuning.roundingHeuristicFullDepth, tuning.roundingHeuristicCadence)
     private val heuristicSchedule = LpHeuristicSchedule(primalTuning)
-    private var rootCutsApplied = false
-    private val rootCutProgress = RootCutProgress()
-    private var stalledRootCutDeferrals = 0
-    private var rootLpNeedsCutResolve = false
-    private var pendingRootCutResolveObjective = Double.NaN
-    private var lastRootBasis: Basis? = null
-    private var lastRootCutResult: BnbNodeLpResult.Optimal? = null
+    private val rootCuts = BnbRootCutDriver(
+        driver = driver,
+        sink = sink,
+        tuning = tuning,
+        cutTuning = lpTuning.cut,
+        numericalMode = solveContext.numericalDeductions,
+        feasibilityTolerance = feasibilityTolerance,
+        hasObjective = objective != null,
+    )
+    private val nodeCutSchedule = BnbNodeCutSchedule(tuning)
     private var rootLpSolved = false
     private var leftRoot = false
     private var rootBoundObserved = false
@@ -228,7 +196,6 @@ internal class FiniteBnbAdapter(
     private var pendingRootReprocess = false
     private var rootLpDirty = false
     private var inRootSignalSinceLastRestart = false
-    private var inRootCutRoundsUsed = 0
     private var sharedRootBoundsCursor = 0
     private var sharedGlobalCutsCursor = 0
     private var attachedSharedTree: BnbSharedTree? = null
@@ -263,12 +230,15 @@ internal class FiniteBnbAdapter(
         hasReals && problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() }
     private var createdLeafRealSolver: LeafRealSolver? = null
     private var pendingCompactions: ArrayList<LpLayoutRemap>? = null
-    private var lastNodeCertModel: LpModel? = null
-    private var lastNodeCertDuals: DoubleArray? = null
-    private var lastNodeCert: FloatDeductionCertificate? = null
-    private var cachedIntegralBaseModel: ExactLpModel? = null
-    private var cachedIntegralObjectiveRef: ExactLpObjective? = null
-    private var cachedIntegralObjectiveValue: Boolean? = null
+    private val certifier = BnbDualBoundCertifier(
+        solveContext = solveContext,
+        numericalMode = solveContext.numericalDeductions,
+        sink = sink,
+        objectiveConstant = relaxation.objectiveConstant,
+        retainCitations = false,
+        useContinuousNonIntegralBound = false,
+        roundExactIntegralBound = true,
+    )
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
 
     init {
@@ -284,11 +254,8 @@ internal class FiniteBnbAdapter(
 
     override fun isSatisfactionComplete(): Boolean = objective == null
 
-    var rootCutRoundsRun: Int = 0
-        private set
-    var rootCutsAddedCount: Int = 0
-        private set
-    private var nodeCutOpportunities: Long = 0L
+    val rootCutRoundsRun: Int get() = rootCuts.roundsRun
+    val rootCutsAddedCount: Int get() = rootCuts.cutsAddedCount
     private var nodeCutWork: Long = 0L
     val totalLpWork: Long
         get() = saturatedAdd(
@@ -510,8 +477,8 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult {
-        if (node.depth == 0) lastRootCutResult = null
-        val effectiveWarm = if (node.depth == 0 && warm == null) lastRootBasis else warm
+        if (node.depth == 0) rootCuts.clearPendingResult()
+        val effectiveWarm = if (node.depth == 0 && warm == null) rootCuts.lastRootBasis else warm
         if (!driver.hasPendingFloat(node)) sink.lp.observeNodePass()
         val outcome = driver.solveNodeFloat(node, effectiveWarm, stop, sink.lp, shouldPause)
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
@@ -524,20 +491,14 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
         pause: () -> Boolean,
     ): BnbNodeLpResult {
-        sink.lp.observeSolve()
-        val (term, floatRes) = driver.solveCurrentFloat(node, warm, stop, pause = pause)
-        val metrics = driver.solver.lastMetrics
-        sink.lp.observeEngineCost(LpRoute.ROOT, metrics)
-        if (driver.hasPendingFloat(node)) return cancelledNodeLp(metrics.pivots, paused = true)
-        return interpretLpResult(node, term, floatRes, metrics.pivots, stop)
+        val outcome = driver.solveCurrentFloatWithStats(node, warm, LpRoute.ROOT, stop, sink.lp, pause = pause)
+        if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
+        return interpretLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
     private fun resolveNode(node: BnbNode, warm: Basis?, route: LpRoute, stop: ExecutionControl): BnbNodeLpResult {
-        sink.lp.observeSolve()
-        val (term, floatRes) = driver.solveCurrentFloat(node, warm, stop)
-        val metrics = driver.solver.lastMetrics
-        sink.lp.observeEngineCost(route, metrics)
-        return interpretLpResult(node, term, floatRes, metrics.pivots, stop)
+        val outcome = driver.solveCurrentFloatWithStats(node, warm, route, stop, sink.lp)
+        return interpretLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
     private fun interpretLpResult(
@@ -547,170 +508,50 @@ internal class FiniteBnbAdapter(
         iters: Int,
         stop: ExecutionControl,
     ): BnbNodeLpResult {
-        val workingModel = driver.solver.state.ownerWorkingModel()
         if (node.depth == 0) {
-            rootLpNeedsCutResolve = false
-            if (term != LpFloatTermination.CANCELLED && !stop()) {
-                rootLpSolved = true
-                if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
-                    lastRootBasis = floatRes?.basis ?: lastRootBasis
-                }
-            }
+            val stopped = term == LpFloatTermination.CANCELLED || stop()
+            rootCuts.onRootLpSolved(term, floatRes?.basis, stopped)
+            if (!stopped) rootLpSolved = true
         }
-        return when (term) {
-            LpFloatTermination.INFEASIBLE_CANDIDATE -> {
-                if (numericalMode) {
-                    val cert = if (workingModel != null && canLearnFromNode(node) && !stop()) {
-                        driver.solver.floatFarkasCertificate(stop)
-                    } else null
-                    val refuted = cert != null || (!stop() && driver.solver.floatRayRefutes(stop))
-                    if (refuted) {
-                        if (cert != null && workingModel != null) {
-                            val curRel = rebindRelaxation(workingModel)
-                            LpExplanation.infeasibilityClause(curRel, cert, session)?.let { raw ->
-                                recordLpConflictClause(raw, node)
-                            }
+        return interpretFloatNodeLp(
+            driver = driver,
+            certifier = certifier,
+            term = term,
+            floatRes = floatRes,
+            iters = iters,
+            numColumns = numColumns,
+            hasObjective = objective != null,
+            objectiveConstant = objectiveConstant,
+            stop = stop,
+            onInfeasible = { workingModel, count ->
+                confirmInfeasibleLp(
+                    driver = driver,
+                    workingModel = workingModel,
+                    numericalMode = numericalMode,
+                    canLearn = canLearnFromNode(node),
+                    iters = count,
+                    sink = sink,
+                    stop = stop,
+                    onFloatCertificate = { wm, cert ->
+                        val curRel = rebindRelaxation(wm)
+                        LpExplanation.infeasibilityClause(curRel, cert, session)?.let { raw ->
+                            recordLpConflictClause(raw, node)
                         }
-                        sink.lp.observeInfeasiblePrune()
-                        BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
-                    } else if (stop()) {
-                        cancelledNodeLp(iters)
-                    } else {
-                        driver.forgetLiveBasis()
-                        driver.solver.discardRetainedBasis()
-                        node.fallbackNodeLp(iters, floatRes?.primal)
-                    }
-                } else {
-                    val certified = certifyInfeasibleExact(workingModel, stop)
-                    if (certified != null) {
-                        if (workingModel != null && canLearnFromNode(node) && !stop()) {
-                            val curRel = rebindRelaxation(workingModel)
-                            val raw = certified.farkasRay?.let {
-                                LpExplanation.infeasibilityClause(curRel, it, session)
-                            } ?: certified.infeasibleRows?.let {
-                                LpExplanation.premiseClauseForRows(curRel, it, session)
-                            }
-                            if (raw != null) recordLpConflictClause(raw, node)
+                    },
+                    onExactCertificate = { wm, certified ->
+                        val curRel = rebindRelaxation(wm)
+                        val raw = certified.farkasRay?.let {
+                            LpExplanation.infeasibilityClause(curRel, it, session)
+                        } ?: certified.infeasibleRows?.let {
+                            LpExplanation.premiseClauseForRows(curRel, it, session)
                         }
-                        sink.lp.observeInfeasiblePrune()
-                        BnbNodeLpResult.Infeasible(exactCertified = true, iterations = iters)
-                    } else if (stop()) {
-                        cancelledNodeLp(iters)
-                    } else {
-                        // Exact infeasibility declined on float candidate: retain sound inherited dual bound.
-                        driver.forgetLiveBasis()
-                        driver.solver.discardRetainedBasis()
-                        node.fallbackNodeLp(iters, floatRes?.primal)
-                    }
-                }
-            }
-
-            LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                val res = floatRes ?: return node.fallbackNodeLp(iters, primal = null)
-                val (certBound, exactBound) = computeDualBound(workingModel, res, stop)
-                res.toNodeLp(certBound, exactBound, iters, objective = res.objective + objectiveConstant)
-            }
-
-            LpFloatTermination.UNBOUNDED_CANDIDATE -> {
-                val primal = floatRes?.primal ?: DoubleArray(numColumns)
-                val ray = driver.lastFloatRecession?.direction ?: DoubleArray(numColumns)
-                BnbNodeLpResult.Unbounded(primal, ray, iters)
-            }
-
-            LpFloatTermination.CANCELLED -> cancelledNodeLp(iters)
-
-            else -> if (stop()) {
-                cancelledNodeLp(iters)
-            } else {
-                // Non-fatal LP stop (work/iteration/numerical): preserve parent bound and keep branching.
-                node.fallbackNodeLp(iters, floatRes?.primal)
-            }
-        }
-    }
-
-    private fun floatRayRefutes(stop: ExecutionControl): Boolean = driver.solver.floatRayRefutes(stop)
-
-    private fun certifyInfeasibleExact(workingModel: LpModel?, stop: ExecutionControl): CertifiedLpResult? {
-        if (workingModel == null || stop()) return null
-        val certified = driver.solver.solve(
-            warm = null,
-            token = stop,
-            claim = LpClaim.CONTRADICTION,
+                        if (raw != null) recordLpConflictClause(raw, node)
+                    },
+                    fallback = { node.fallbackNodeLp(count, floatRes?.primal) },
+                )
+            },
+            fallback = { res, count -> node.fallbackNodeLp(count, res?.primal) },
         )
-        return certified?.takeIf { it.farkasRay != null || it.rationalConflict != null }
-    }
-
-    private fun computeDualBound(
-        workingModel: LpModel?,
-        res: FloatLpResult,
-        stop: ExecutionControl,
-    ): Pair<Double, BigFraction?> {
-        if (objective == null) return 0.0 to (if (numericalMode) null else BigFraction.ZERO)
-        if (workingModel == null || stop()) return Double.NEGATIVE_INFINITY to null
-        val observer = sink.lp.certificationObserver(LpRoute.NODE)
-        if (numericalMode) {
-            val state = workingModel.exactState
-            val baseModel = state?.baseModel
-            val objRef = state?.model?.objective
-            val knownIntegral = if (baseModel != null && baseModel === cachedIntegralBaseModel &&
-                objRef === cachedIntegralObjectiveRef
-            ) {
-                cachedIntegralObjectiveValue
-            } else {
-                null
-            }
-            val cert = FloatDeductionCertificate.of(
-                workingModel,
-                res.duals,
-                observer,
-                feasibilityTolerance = feasibilityTolerance,
-                cancellation = stop,
-                retainCitations = false,
-                knownIntegralObjective = knownIntegral,
-            )
-            lastNodeCertModel = workingModel
-            lastNodeCertDuals = res.duals
-            lastNodeCert = cert
-            if (cert != null) {
-                val isIntObj = cert.isIntegralObjective()
-                if (knownIntegral == null && baseModel != null && objRef != null) {
-                    cachedIntegralBaseModel = baseModel
-                    cachedIntegralObjectiveRef = objRef
-                    cachedIntegralObjectiveValue = isIntObj
-                }
-                val full = sumDown(cert.roundedLowerBound, relaxation.objectiveConstant)
-                if (full.isFinite()) return full to null
-            }
-            // Fallback only if duals could not form a FloatDeductionCertificate (e.g. open side):
-            // never over-prune, return -Infinity so search continues safely.
-            return Double.NEGATIVE_INFINITY to null
-        }
-        // Exact mode: Neumaier-Shcherbina / Int128 safe bound, escalating to certifyLpBoundOnly if needed.
-        val tight =
-            certifiedTightObjectiveLowerBound(workingModel, res.duals, observer, solveContext.certificationPolicy)
-        if (tight != null && tight.isFinite()) {
-            val exact = BigFraction.ofDouble(tight)?.plus(BigFraction.ofLong(relaxation.objectiveConstant))
-            if (exact != null) {
-                return exact.toOutwardLowerDouble() to exact
-            }
-        }
-        val boundOnly = certifyLpBoundOnly(
-            workingModel,
-            res.duals,
-            solveContext.reconstructionLimits(workingModel, solveCertificationWork(0L, 0L, stop)),
-            stop,
-            observer,
-            solveContext.certificationPolicy,
-            tuning = solveContext.tuning,
-        ).bound?.value
-        if (boundOnly != null) {
-            val fullExact = boundOnly + BigFraction.ofLong(relaxation.objectiveConstant)
-            val rounded = if (workingModel.hasIntegralObjective()) {
-                fullExact.ceilLongOrNull()?.let(BigFraction::ofLong) ?: fullExact
-            } else fullExact
-            return rounded.toOutwardLowerDouble() to rounded
-        }
-        return Double.NEGATIVE_INFINITY to null
     }
 
     private fun maxRootCutRounds(): Int =
@@ -721,30 +562,10 @@ internal class FiniteBnbAdapter(
         }
 
     private fun hasPendingInitialRootCuts(): Boolean =
-        !rootCutsApplied && !rootCutProgress.completed && lpConfig.resolved(LpTechnique.CUTS) &&
-            (rootLpNeedsCutResolve || rootCutProgress.rounds < maxRootCutRounds())
+        rootCuts.hasPendingInitialCuts(lpConfig.resolved(LpTechnique.CUTS), maxRootCutRounds())
 
-    override fun deferRootCutsForNextSlice(): Boolean {
-        if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS) || rootCutProgress.completed) return false
-        if (!rootLpNeedsCutResolve && rootCutProgress.rounds >= maxRootCutRounds()) {
-            finishRootCuts()
-            return false
-        }
-        if (stalledRootCutDeferrals >= tuning.rootCutMaxStalledDeferrals) {
-            // Yield to branching without abandoning pending progress; later slices or in-root restarts resume it.
-            stalledRootCutDeferrals = 0
-            return false
-        }
-        stalledRootCutDeferrals++
-        return true
-    }
-
-    private fun finishRootCuts() {
-        rootCutsApplied = true
-        rootCutProgress.completed = true
-        pendingRootCutResolveObjective = Double.NaN
-        lastRootCutResult = null
-    }
+    override fun deferRootCutsForNextSlice(): Boolean =
+        rootCuts.deferForNextSlice(lpConfig.resolved(LpTechnique.CUTS), maxRootCutRounds())
 
     // Bounded root cut rounds through unified `lp/cut` (structural separators + `ModelCutSeparator`
     // Gomory/MIR/c-MIR/`{0, 1/2}`), appending global cuts permanently to `driver.solver` and
@@ -755,138 +576,44 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbNodeLpResult = separateRootCuts(node, initial, stop = ExecutionControl.Never, sliceStop = stop)
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     override fun separateRootCuts(
         node: BnbNode,
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
     ): BnbNodeLpResult {
-        if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS)) return initial
-        if (allDiscreteFixed(problem, session) && !rootLpNeedsCutResolve) {
-            finishRootCuts()
-            return initial
-        }
-        val maxRounds = maxRootCutRounds()
-        if (maxRounds <= 0 && !rootLpNeedsCutResolve) {
-            finishRootCuts()
-            return initial
-        }
-        if (stop()) return initial
-        if (sliceStop()) {
-            return if (deferRootCutsForNextSlice()) cancelledNodeLp(0, paused = true) else initial
-        }
-        // Cap root cut separation to 40% of remaining slice time so rounding heuristics and branching
-        // still get budget inside portfolio slices.
-        val cutStop = sliceStop.shorten(tuning.rootCutSliceFraction)
-        var startPoint = lastRootCutResult?.also { lastRootCutResult = null } ?: initial
-        if (rootLpNeedsCutResolve) {
-            when (val resumed = solveNodeLp(node, lastRootBasis, stop) { cutStop() }) {
-                is BnbNodeLpResult.Optimal -> if (resumed.isFallback) {
-                    pendingRootCutResolveObjective = Double.NaN
-                    return if (startPoint.isFallback) resumed else startPoint
-                } else {
-                    startPoint = resumed
-                }
-                is BnbNodeLpResult.Infeasible -> {
-                    finishRootCuts()
-                    return resumed
-                }
-                is BnbNodeLpResult.Indeterminate -> return resumed
-                is BnbNodeLpResult.Unbounded -> {
-                    finishRootCuts()
-                    return resumed
-                }
-            }
-        }
-        if (pendingRootCutResolveObjective.isFinite()) {
-            val previous = pendingRootCutResolveObjective
-            pendingRootCutResolveObjective = Double.NaN
-            if (objective != null) {
-                rootCutProgress.observeObjective(previous, startPoint.objective, lpTuning.cut)
-            }
-        }
-        if (rootCutProgress.completed || rootCutProgress.rounds >= maxRounds) {
-            finishRootCuts()
-            if (!sliceStop()) {
-                exchangeCuts(sliceStop, flushToLp = true)
-            }
-            return startPoint
-        }
-        val roundsBefore = rootCutProgress.rounds
-        val result = runRootCuts(
+        val allowExport = !hasAssumptions
+        return rootCuts.separateInitial(
             node = node,
-            initial = startPoint,
-            maxRounds = maxRounds,
-            cutStop = cutStop,
-            globalStop = stop,
-            progress = rootCutProgress,
-            deferOnStop = true,
+            initial = initial,
+            cutsEnabled = lpConfig.resolved(LpTechnique.CUTS),
+            maxRounds = maxRootCutRounds(),
+            allDiscreteFixed = allDiscreteFixed(problem, session),
+            stop = stop,
+            sliceStop = sliceStop,
+            nextRowId = ::takeCutRowId,
+            separateStructure = { round, point, cutStop ->
+                separateStructuralCuts(round, point.primal, cutStop, allowExport)
+            },
+            admit = { cut ->
+                val intCut = cut.integerCut
+                intCut == null || addToCutPool(intCut, relaxation, allowGlobalExport = cut.global && allowExport)
+            },
+            stopBeforeRound = ::isIntegralRootOptimum,
+            resolvePendingRootLp = ::solveNodeLp,
+            resolveRootPausable = ::resolveRootNodePausable,
+            resolveRootSync = { target, basis, cutStop -> resolveNode(target, basis, LpRoute.ROOT, cutStop) },
+            onGlobalRowsAppended = ::publishAppendedRootCuts,
+            onExchangeCuts = { exchangeStop -> exchangeCuts(exchangeStop, flushToLp = true) },
         )
-        val madeRoundProgress = rootCutProgress.rounds > roundsBefore
-        if (madeRoundProgress) stalledRootCutDeferrals = 0
-        if (result is BnbNodeLpResult.Infeasible) {
-            finishRootCuts()
-            return result
-        }
-        val needsDeferral = rootLpNeedsCutResolve || !rootCutProgress.completed
-        if (needsDeferral) {
-            if (!stop()) {
-                val canDefer = rootLpNeedsCutResolve || madeRoundProgress ||
-                    stalledRootCutDeferrals < tuning.rootCutMaxStalledDeferrals
-                if (canDefer) {
-                    if (!madeRoundProgress && !rootLpNeedsCutResolve) stalledRootCutDeferrals++
-                    if (!rootLpNeedsCutResolve && result is BnbNodeLpResult.Optimal && !result.isFallback) {
-                        lastRootCutResult = result
-                    }
-                    return cancelledNodeLp(0, paused = true)
-                }
-                // Yield to branching while retaining pending progress for later slices or in-root restarts.
-                stalledRootCutDeferrals = 0
-                if (!rootLpNeedsCutResolve && result is BnbNodeLpResult.Optimal && !result.isFallback) {
-                    lastRootCutResult = result
-                }
-            }
-            if (!sliceStop()) {
-                exchangeCuts(sliceStop, flushToLp = true)
-            }
-            return result
-        }
-        finishRootCuts()
-        if (!sliceStop()) {
-            exchangeCuts(sliceStop, flushToLp = true)
-        }
-        return result
     }
 
-    @Suppress("LongParameterList")
-    private fun runRootCuts(
-        node: BnbNode,
-        initial: BnbNodeLpResult.Optimal,
-        maxRounds: Int,
-        cutStop: ExecutionControl,
-        globalStop: ExecutionControl = cutStop,
-        progress: RootCutProgress = RootCutProgress(),
-        deferOnStop: Boolean = false,
-        allowExport: Boolean = !hasAssumptions,
-    ): BnbNodeLpResult = driver.solver.separateRootCuts(
-        initial = rootCutPoint(initial),
-        maxRounds = maxRounds,
-        numericalMode = numericalMode,
-        feasibilityTolerance = feasibilityTolerance,
-        stop = cutStop,
-        nextRowId = ::takeCutRowId,
-        separateStructure = { round, point -> separateStructuralCuts(round, point.primal, cutStop, allowExport) },
-        admit = { cut ->
-            val intCut = cut.integerCut
-            intCut == null || addToCutPool(intCut, relaxation, allowGlobalExport = cut.global && allowExport)
-        },
-        tuning = lpTuning.cut,
-        checkTailingOff = objective != null,
-        progress = progress,
-        stopBeforeRound = { point -> isIntegralRootOptimum(point, cutStop) },
-        resolve = { round, point -> resolveRootCuts(node, round, point, cutStop, globalStop, deferOnStop) },
-    )
+    private fun publishAppendedRootCuts(rows: List<LpScopedRow>) {
+        if (!hasAssumptions && !importedPeerDeductions) {
+            val globalRows = rows.filter { it.metadata.global }
+            if (globalRows.isNotEmpty()) attachedSharedTree?.publishGlobalCuts(attachedSlotId, globalRows)
+        }
+    }
 
     @Suppress("ReturnCount")
     private fun isIntegralRootOptimum(point: RootCutPoint<BnbNodeLpResult>, stop: ExecutionControl): Boolean {
@@ -910,48 +637,26 @@ internal class FiniteBnbAdapter(
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbNodeLpResult {
-        if (node.depth <= 0 || node.depth > tuning.nodeCutMaxDepth || tuning.nodeCutMaxCuts <= 0) return initial
+        if (!nodeCutSchedule.isDepthEligible(node.depth)) return initial
         if (!lpConfig.resolved(LpTechnique.CUTS) || initial.isFallback || driver.solver.floatPaused || stop()) {
             return initial
         }
         if (driver.solver.state.depth != node.depth) return initial
-        val opportunity = nodeCutOpportunities++
-        if (node.depth > tuning.nodeCutFullDepth && (opportunity % tuning.nodeCutCadence) != 0L) return initial
-        if (driver.solver.state.rows.activeCount > baseRelaxation.model.m + lpTuning.cut.nodeCutMaxActiveCuts) {
-            return initial
-        }
-
-        val workingModel = driver.solver.state.ownerWorkingModel() ?: return initial
-        val workLimit = lpTuning.cut.nodeCutWorkLimit
-        if (workLimit <= 0L) return initial
-        val cuts = ModelCutSeparator.separate(
-            exactModel = driver.solver.state.model,
-            lpModel = workingModel,
-            basis = initial.basis,
-            primal = initial.primal,
+        if (!nodeCutSchedule.shouldSeparate(node.depth)) return initial
+        return separateLocalNodeModelCuts(
+            driver = driver,
+            initial = initial,
+            baseRowCount = baseRelaxation.model.m,
             numericalMode = numericalMode,
-            globalBoundsOnly = false,
             maxCuts = tuning.nodeCutMaxCuts,
-            workLimit = workLimit,
-            stop = stop,
-            onWork = { w -> nodeCutWork = saturatedAdd(nodeCutWork, w) },
             feasibilityTolerance = feasibilityTolerance,
-            tuning = lpTuning.cut,
-            live = initial.basis?.let(driver.solver::liveTableauRowSource),
+            cutTuning = lpTuning.cut,
+            sink = sink,
+            stop = stop,
+            nextRowId = ::takeCutRowId,
+            onWork = { w -> nodeCutWork = saturatedAdd(nodeCutWork, w) },
+            resolve = { basis -> resolveNode(node, basis, LpRoute.NODE, stop) },
         )
-        if (cuts.isEmpty() || stop()) return initial
-
-        val localRows = cuts.map { cut -> BnbLocalRow(cut.toScopedRow(takeCutRowId())) }
-        val applied = driver.applyNodeEdits(emptyList(), localRows, stop)
-        if (applied == null || stop()) return initial
-        if (!applied) return BnbNodeLpResult.Infeasible(exactCertified = false)
-        sink.lp.observeCuts(localRows.size)
-        return when (val next = resolveNode(node, initial.basis, LpRoute.NODE, stop)) {
-            is BnbNodeLpResult.Infeasible -> next
-            is BnbNodeLpResult.Optimal -> if (next.isFallback) initial else next
-            is BnbNodeLpResult.Indeterminate -> if (stop()) next else initial
-            is BnbNodeLpResult.Unbounded -> initial
-        }
     }
 
     internal fun layoutKey(): BnbTreeLayoutKey = BnbTreeLayoutKey(
@@ -1327,14 +1032,10 @@ internal class FiniteBnbAdapter(
         var cutsAdded = 0
         val resumeInitialCuts = hasPendingInitialRootCuts()
         val recoveringRootBound = !rootBoundObserved || resumeInitialCuts
-        val maxExtraRounds = minOf(
-            tuning.inRootCutRoundsPerRestart,
-            (tuning.inRootMaxCutRounds - inRootCutRoundsUsed).coerceAtLeast(0),
-        )
+        val maxExtraRounds = rootCuts.remainingInRootExtraRounds()
         if ((resumeInitialCuts || maxExtraRounds > 0) &&
             lpConfig.resolved(LpTechnique.CUTS) && !rootLp.isFallback && !stop()
         ) {
-            val roundsBefore = rootCutRoundsRun
             val cutsBefore = rootCutsAddedCount
             val cutStop = stop.shorten(tuning.rootCutSliceFraction)
             val syntheticRoot = BnbNode.root(
@@ -1343,16 +1044,30 @@ internal class FiniteBnbAdapter(
                 basis = rootLp.basis,
                 lpObjective = rootLp.objective,
             )
+            val allowExport = !hasAssumptions && !importedPeerDeductions
             val cutResult = if (resumeInitialCuts) {
                 resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)
             } else {
-                runRootCuts(
-                    syntheticRoot, rootLp, maxExtraRounds, cutStop,
-                    allowExport = !hasAssumptions && !importedPeerDeductions,
+                rootCuts.separateExtraAtRestart(
+                    syntheticRoot = syntheticRoot,
+                    rootLp = rootLp,
+                    maxExtraRounds = maxExtraRounds,
+                    cutStop = cutStop,
+                    nextRowId = ::takeCutRowId,
+                    separateStructure = { round, point, sepStop ->
+                        separateStructuralCuts(round, point.primal, sepStop, allowExport)
+                    },
+                    admit = { cut ->
+                        val intCut = cut.integerCut
+                        intCut == null || addToCutPool(
+                            intCut, relaxation, allowGlobalExport = cut.global && allowExport,
+                        )
+                    },
+                    stopBeforeRound = ::isIntegralRootOptimum,
+                    resolveRootPausable = ::resolveRootNodePausable,
+                    resolveRootSync = { target, basis, sepStop -> resolveNode(target, basis, LpRoute.ROOT, sepStop) },
+                    onGlobalRowsAppended = ::publishAppendedRootCuts,
                 )
-            }
-            if (!resumeInitialCuts) {
-                inRootCutRoundsUsed += (rootCutRoundsRun - roundsBefore)
             }
             cutsAdded = rootCutsAddedCount - cutsBefore
             when (cutResult) {
@@ -1380,31 +1095,25 @@ internal class FiniteBnbAdapter(
         rootLp: BnbNodeLpResult.Optimal,
         cutStop: ExecutionControl,
     ): BnbNodeLpResult {
-        if (pendingRootCutResolveObjective.isFinite()) {
-            val previous = pendingRootCutResolveObjective
-            pendingRootCutResolveObjective = Double.NaN
-            if (objective != null) {
-                rootCutProgress.observeObjective(previous, rootLp.objective, lpTuning.cut)
-            }
-        }
-        rootLpNeedsCutResolve = false
-        if (rootCutProgress.completed || rootCutProgress.rounds >= maxRootCutRounds()) {
-            finishRootCuts()
-            return rootLp
-        }
-        val cutResult = runRootCuts(
-            node = syntheticRoot,
-            initial = rootLp,
+        val allowExport = !hasAssumptions && !importedPeerDeductions
+        return rootCuts.resumeInitialAtRestart(
+            syntheticRoot = syntheticRoot,
+            rootLp = rootLp,
             maxRounds = maxRootCutRounds(),
             cutStop = cutStop,
-            progress = rootCutProgress,
-            deferOnStop = false,
-            allowExport = !hasAssumptions && !importedPeerDeductions,
+            nextRowId = ::takeCutRowId,
+            separateStructure = { round, point, sepStop ->
+                separateStructuralCuts(round, point.primal, sepStop, allowExport)
+            },
+            admit = { cut ->
+                val intCut = cut.integerCut
+                intCut == null || addToCutPool(intCut, relaxation, allowGlobalExport = cut.global && allowExport)
+            },
+            stopBeforeRound = ::isIntegralRootOptimum,
+            resolveRootPausable = ::resolveRootNodePausable,
+            resolveRootSync = { target, basis, sepStop -> resolveNode(target, basis, LpRoute.ROOT, sepStop) },
+            onGlobalRowsAppended = ::publishAppendedRootCuts,
         )
-        if (rootCutProgress.completed || cutResult is BnbNodeLpResult.Infeasible) {
-            finishRootCuts()
-        }
-        return cutResult
     }
 
     private fun solveInRootLp(stop: ExecutionControl): BnbNodeLpResult.Optimal? {
@@ -1413,29 +1122,21 @@ internal class FiniteBnbAdapter(
     }
 
     private fun settleRootLp(outcome: NodeLpSolveOutcome, stop: ExecutionControl): BnbNodeLpResult.Optimal? {
-        val workingModel = driver.solver.state.ownerWorkingModel()
-        return when (outcome.termination) {
-            LpFloatTermination.INFEASIBLE_CANDIDATE -> {
-                val refuted = if (numericalMode) {
-                    !stop() && driver.solver.floatRayRefutes(stop)
-                } else {
-                    certifyInfeasibleExact(workingModel, stop) != null
-                }
-                if (refuted) {
-                    sink.lp.observeInfeasiblePrune()
-                    globalUnsat = true
-                }
+        val settled = settleRootFloatLp(
+            driver, certifier, outcome, objective != null, objectiveConstant, sink, stop,
+        )
+        return when (settled) {
+            RootLpSettlement.Infeasible -> {
+                globalUnsat = true
                 null
             }
-            LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                val res = outcome.result ?: return null
+            is RootLpSettlement.Optimal -> {
                 rootLpSolved = true
-                res.basis?.let { lastRootBasis = it }
-                val (rawBound, rawExact) = computeDualBound(workingModel, res, stop)
-                recordRestartDualBound(rawBound, rawExact)
-                res.toNodeLp(rawBound, rawExact, outcome.pivots, objective = res.objective + objectiveConstant)
+                settled.result.basis?.let { rootCuts.lastRootBasis = it }
+                recordRestartDualBound(settled.result.certifiedBound, settled.result.exactBound)
+                settled.result
             }
-            else -> null
+            RootLpSettlement.Unsettled -> null
         }
     }
 
@@ -1464,87 +1165,25 @@ internal class FiniteBnbAdapter(
         }
     }
 
-    // Probe a bounded number of fractional discrete columns at level 0 to discover global fixings or root unsat.
-    // Exact mode relies strictly on exact CP propagation; numerical mode may also use bounded float LP probes.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private fun probeAtRoot(rootLp: BnbNodeLpResult.Optimal, stop: ExecutionControl): Int {
-        val maxCandidates = tuning.inRootProbeCandidates
-        if (maxCandidates <= 0 || stop() || globalUnsat || session.decisionLevel != cpTrail.rootLevel) return 0
-        val primal = rootLp.primal
-        val limit = minOf(primal.size, relaxation.colVarId.size)
-        val candidates = ArrayList<Pair<Int, Double>>()
-        for (col in 0 until limit) {
-            val v = relaxation.colVarId[col]
-            if (v < 0 || relaxation.colRealId[col] >= 0) continue
-            val value = primal[col]
-            if (!value.isFinite()) continue
-            val fl = floor(value)
-            val frac = value - fl
-            if (frac <= integralityTolerance || frac >= 1.0 - integralityTolerance) continue
-            if (fl < Long.MIN_VALUE.toDouble() || fl >= Long.MAX_VALUE.toDouble()) continue
-            val distToHalf = abs(frac - 0.5)
-            candidates.add(col to distToHalf)
-        }
-        if (candidates.isEmpty()) return 0
-        candidates.sortBy { it.second }
-        val toProbe = minOf(candidates.size, maxCandidates)
-        var fixings = 0
-        val lpIterCap = if (numericalMode) tuning.inRootProbeLpIterations else 0
-        for (idx in 0 until toProbe) {
-            if (stop() || session.fixpointCancelled || globalUnsat) break
-            val col = candidates[idx].first
-            val v = relaxation.colVarId[col]
-            val isBool = relaxation.colIsBool[col]
-            if (isBool && session.boolValue(v) != null) continue
-            val fl = floor(primal[col]).toLong()
-            if (!isBool) {
-                val dom = session.intDomain(v)
-                if (dom.isFixed || fl < dom.min || fl + 1L > dom.max) continue
-            }
-
-            var downInf = false
-            var upInf = false
-            val savedLevel = session.decisionLevel
-            val downCp = if (isBool) session.pinBool(v, false) else session.pinIntAtMost(v, fl)
-            if (!session.fixpointCancelled && downCp is PropagationResult.Unsat) downInf = true
-            session.popToLevel(savedLevel)
-            if (session.fixpointCancelled || stop()) break
-
-            val upCp = if (isBool) session.pinBool(v, true) else session.pinIntAtLeast(v, fl + 1L)
-            if (!session.fixpointCancelled && upCp is PropagationResult.Unsat) upInf = true
-            session.popToLevel(savedLevel)
-            if (session.fixpointCancelled || stop()) break
-
-            if (!downInf && !upInf && lpIterCap > 0) {
-                val lpProbe = driver.probeColumnFloat(
-                    col, fl, rootLp.basis, lpIterCap, stop, workLimit = probeSideWorkLimit,
-                    refutes = ::floatRayRefutes,
-                )
-                if (lpProbe != null) {
-                    if (lpProbe.down.infeasible) downInf = true
-                    if (lpProbe.up.infeasible) upInf = true
-                }
-            }
-
-            if (downInf && upInf) {
-                globalUnsat = true
-                return fixings
-            }
-            if (downInf || upInf) {
-                val res = when {
-                    isBool -> session.implyBool(v, downInf)
-                    downInf -> session.implyIntAtLeast(v, fl + 1L)
-                    else -> session.implyIntAtMost(v, fl)
-                }
-                if (res is PropagationResult.Unsat) {
-                    globalUnsat = true
-                    return fixings
-                }
-                if (session.fixpointCancelled) break
-                fixings++
-            }
-        }
-        return fixings
+        if (globalUnsat || session.decisionLevel != cpTrail.rootLevel) return 0
+        val outcome = probeDiscreteColumnsAtRoot(
+            driver = driver,
+            session = session,
+            primal = rootLp.primal,
+            basis = rootLp.basis,
+            colVarId = relaxation.colVarId,
+            colIsBool = relaxation.colIsBool,
+            colRealId = relaxation.colRealId,
+            numericalMode = numericalMode,
+            integralityTolerance = integralityTolerance,
+            maxCandidates = tuning.inRootProbeCandidates,
+            lpIterCap = tuning.inRootProbeLpIterations,
+            workLimit = probeSideWorkLimit,
+            stop = stop,
+        )
+        if (outcome.infeasible) globalUnsat = true
+        return outcome.fixings
     }
 
     internal fun onSliceResume(stop: ExecutionControl) {
@@ -1664,9 +1303,6 @@ internal class FiniteBnbAdapter(
         }
     }
 
-    private fun rootCutPoint(result: BnbNodeLpResult.Optimal): RootCutPoint<BnbNodeLpResult> =
-        RootCutPoint(result, result.objective, result.primal, result.basis)
-
     private fun takeCutRowId(): Long {
         // A conditional row that binds at the root takes ids too.
         nextCutRowId = maxOf(nextCutRowId, driver.solver.state.rows.lastId + 1L)
@@ -1744,98 +1380,6 @@ internal class FiniteBnbAdapter(
         }
     }
 
-    private fun cutEfficacyAt(cut: Cut, primal: DoubleArray): Double {
-        val terms = cut.terms
-        var lhs = 0.0
-        var normSq = 0.0
-        for (i in 0 until terms.size) {
-            val col = terms.columnAt(i)
-            val c = terms.coefficientAt(i).toDouble()
-            if (col in primal.indices) lhs += c * primal[col]
-            normSq += c * c
-        }
-        if (!(normSq > 0.0)) return 0.0
-        val rhs = cut.rhs.toDouble()
-        val violation = when (cut.rel) {
-            Relation.LE -> lhs - rhs
-            Relation.GE -> rhs - lhs
-            Relation.EQ -> abs(lhs - rhs)
-        }
-        return if (violation > 0.0) violation / sqrt(normSq) else 0.0
-    }
-
-    // Re-solve warm-started from the previous optimal basis (extended with new cut slacks).
-    @Suppress("LongParameterList", "ReturnCount")
-    private fun resolveRootCuts(
-        node: BnbNode,
-        round: RootCutRound,
-        current: RootCutPoint<BnbNodeLpResult>,
-        cutStop: ExecutionControl,
-        globalStop: ExecutionControl,
-        deferOnStop: Boolean,
-    ): RootCutStep<BnbNodeLpResult>? {
-        val appendStop = if (deferOnStop) globalStop else cutStop
-        val appended = driver.solver.append(emptyList(), round.rows, scoped = false, token = appendStop)
-        if (!appended || appendStop()) return null
-        if (!hasAssumptions && !importedPeerDeductions) {
-            val globalRows = round.rows.filter { it.metadata.global }
-            if (globalRows.isNotEmpty()) attachedSharedTree?.publishGlobalCuts(attachedSlotId, globalRows)
-        }
-        rootCutsAddedCount += round.rows.size
-        rootCutRoundsRun++
-        sink.lp.observeCuts(round.rows.size)
-        sink.lp.observeCutAccounting(round.candidates, round.rows.size, round.totalCuts)
-        if (deferOnStop) {
-            lastRootBasis = current.basis
-            if (cutStop()) {
-                rootLpNeedsCutResolve = true
-                pendingRootCutResolveObjective = current.objective
-                return RootCutDeferred(current.result)
-            }
-            return when (val next = resolveRootNodePausable(node, current.basis, globalStop) { cutStop() }) {
-                is BnbNodeLpResult.Infeasible -> RootCutInfeasible(next)
-                is BnbNodeLpResult.Optimal -> if (next.isFallback) null else {
-                    lastRootBasis = next.basis
-                    rootCutPoint(next)
-                }
-                is BnbNodeLpResult.Indeterminate -> if (next.paused || cutStop()) {
-                    rootLpNeedsCutResolve = true
-                    pendingRootCutResolveObjective = current.objective
-                    RootCutDeferred(current.result)
-                } else {
-                    null
-                }
-                is BnbNodeLpResult.Unbounded -> null
-            }
-        }
-        return when (val next = resolveNode(node, current.basis, LpRoute.ROOT, cutStop)) {
-            is BnbNodeLpResult.Infeasible -> RootCutInfeasible(next)
-            is BnbNodeLpResult.Optimal -> if (next.isFallback) null else rootCutPoint(next)
-            else -> null
-        }
-    }
-
-    private fun cutToScopedRow(cut: Cut, id: Long): LpScopedRow? {
-        val terms = cut.terms
-        val size = terms.size
-        if (size == 0) return null
-        val flip = cut.rel == Relation.GE
-        val cols = IntArray(size) { terms.columnAt(it) }
-        val rowTerms = ExactLpRowTerms.fromColumns(cols) { idx ->
-            val c = terms.coefficientAt(idx)
-            if (flip) ExactLpNumber.of(BigFraction.ofLong(c).negated()) else ExactLpNumber.of(c)
-        }
-        val rhs = if (flip) ExactLpNumber.of(BigFraction.ofLong(cut.rhs).negated()) else ExactLpNumber.of(cut.rhs)
-        val zero = ExactLpSide(ExactLpNumber.of(0L))
-        val slackBounds = if (cut.rel == Relation.EQ) {
-            ExactLpBounds(lower = zero, upper = zero)
-        } else {
-            ExactLpBounds(lower = zero)
-        }
-        val slack = ExactLpColumn(slackBounds, integral = false)
-        return LpScopedRow(id, rowTerms, rhs, slack, ExactLpRow(global = cut.global))
-    }
-
     override fun applyReducedCostFixing(
         node: BnbNode,
         result: BnbNodeLpResult.Optimal,
@@ -1846,17 +1390,8 @@ internal class FiniteBnbAdapter(
             return BnbPropagationOutcome.Consistent()
         }
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return BnbPropagationOutcome.Consistent()
-        val cert = if (lastNodeCertModel === workingModel && lastNodeCertDuals === result.duals) {
-            lastNodeCert
-        } else {
-            FloatDeductionCertificate.of(
-                workingModel,
-                result.duals,
-                feasibilityTolerance = feasibilityTolerance,
-                cancellation = stop,
-                retainCitations = false,
-            )
-        } ?: return BnbPropagationOutcome.Consistent()
+        val cert = certifier.floatCertificate(workingModel, result.duals, stop)
+            ?: return BnbPropagationOutcome.Consistent()
         val fixing = ReducedCostFixing.of(workingModel, cert, cutoff, feasibilityTolerance, objectiveConstant)
             ?: return BnbPropagationOutcome.Consistent()
         if (fixing.infeasible) return BnbPropagationOutcome.Infeasible()
@@ -1943,17 +1478,15 @@ internal class FiniteBnbAdapter(
         floorValue: Long,
         iterationLimit: Int,
         stop: ExecutionControl,
-    ): BnbProbeResult? {
-        val raw = driver.probeColumnFloat(
-            column, floorValue, result.basis, iterationLimit, stop, workLimit = probeSideWorkLimit,
-            refutes = if (numericalMode) ::floatRayRefutes else null,
-        ) ?: return null
-        if (objectiveConstant == 0.0) return raw
-        return BnbProbeResult(
-            down = raw.down.copy(objective = raw.down.objective?.plus(objectiveConstant)),
-            up = raw.up.copy(objective = raw.up.objective?.plus(objectiveConstant)),
-        )
-    }
+    ): BnbProbeResult? = driver.probeColumnFloat(
+        column,
+        floorValue,
+        result.basis,
+        iterationLimit,
+        stop,
+        workLimit = probeSideWorkLimit,
+        refutes = if (numericalMode) ({ driver.floatRayRefutes(it) }) else null,
+    )?.withObjectiveOffset(objectiveConstant)
 
     override fun checkPrimalPoint(
         node: BnbNode,
@@ -2002,7 +1535,7 @@ internal class FiniteBnbAdapter(
         }
 
         // Fractional LP point: periodically run shared primal heuristics (rounding, diving, RINS, and root pump).
-        if (!stop() && (node.depth <= roundingFullDepth || roundingAttempts++ % roundingCadence == 0L)) {
+        if (!stop() && roundingCadence.shouldRun(node.depth)) {
             val found = runPrimalHeuristics(node, result, stop)
             if (found != null) {
                 return found
@@ -2613,9 +2146,7 @@ internal class FiniteBnbAdapter(
     ): Boolean {
         if (objective == null) return false
         val gap = params.optimalityGap ?: return false
-        val inc = exactIncumbent ?: BigFraction.ofDouble(incumbent) ?: return false
-        val bnd = exactBound ?: BigFraction.ofDouble(bound) ?: return false
-        return gap.closes(inc, bnd)
+        return closesExactGap(incumbent, exactIncumbent, bound, exactBound) { inc, bnd -> gap.closes(inc, bnd) }
     }
 
     private fun buildSeparators(): List<CutSeparator> = buildList {
@@ -2650,12 +2181,7 @@ internal class FiniteBnbAdapter(
 
     override fun close() {
         driver.onCompacted = null
-        lastNodeCertModel = null
-        lastNodeCertDuals = null
-        lastNodeCert = null
-        cachedIntegralBaseModel = null
-        cachedIntegralObjectiveRef = null
-        cachedIntegralObjectiveValue = null
+        certifier.clearCache()
         if (clauseExchangeStarted) {
             params.clauseExchange?.onSearchClose(session)
         }
@@ -2793,13 +2319,7 @@ internal class FiniteBnbAdapter(
                     ?: return@WorkCursor OpenOutcome.Unsupported
                 checkpoint(work)
                 val pricing = LpPricingOptions()
-                val scopedSolver = LpScopedSolver(
-                    initial = LpExactState(exactModel),
-                    cancellation = stop,
-                    context = solveContext,
-                    pricing = pricing,
-                )
-                val driver = BnbNodeLpDriver(scopedSolver, tuning)
+                val driver = BnbNodeLpDriver.open(exactModel, solveContext, stop, tuning, pricing)
                 val createLeafSolver: (() -> LeafRealSolver)? = if (problem.numRealVars > 0) {
                     {
                         LeafRealSolver(

@@ -528,16 +528,13 @@ private class NumericalPolynomialExecution(
                     ).takeIf { it.mayDescend }
                 } else null
                 val factorRays = if (quadraticSource == null && objective != null) {
-                    val minimized = if (invocation.maximizeSourceObjective) {
-                        objective.copy(constant = 0L).negatedOrNull()
-                    } else {
-                        objective
-                    }
-                    minimized?.let {
-                        NumericalSourceRays(model.source, it, feasibility, tuning.lp) { id ->
-                            backtrack.assumptions.intValueOrNull(id) != null
-                        }.takeIf { rays -> rays.mayDescend }
-                    }
+                    NumericalSourceRays.forObjective(
+                        model.source,
+                        objective,
+                        invocation.maximizeSourceObjective,
+                        feasibility,
+                        tuning.lp,
+                    ) { id -> backtrack.assumptions.intValueOrNull(id) != null }
                 } else null
                 val rayChecker: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = when {
                     logisticRecession != null || quadraticRays != null -> { primal, direction, checkStop ->

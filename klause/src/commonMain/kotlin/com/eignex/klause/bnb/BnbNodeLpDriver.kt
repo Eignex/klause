@@ -3,17 +3,24 @@ package com.eignex.klause.bnb
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
+import com.eignex.klause.lp.engine.CertifiedLpResult
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpRecession
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
+import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpLayoutRemap
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
@@ -418,6 +425,44 @@ internal class BnbNodeLpDriver(
         )
     }
 
+    // Solve the currently synced node LP once with route/stats accounting (used by root/node cut re-solves).
+    fun solveCurrentFloatWithStats(
+        node: BnbNode,
+        warm: Basis?,
+        route: LpRoute,
+        stop: ExecutionControl,
+        stats: LpStatsSink,
+        pause: (() -> Boolean)? = null,
+    ): NodeLpSolveOutcome {
+        stats.observeSolve()
+        val (term, floatRes) = solveCurrentFloat(node, warm, stop, pause = pause)
+        val metrics = solver.lastMetrics
+        stats.observeEngineCost(route, metrics)
+        return NodeLpSolveOutcome(term, floatRes, metrics.pivots, paused = hasPendingFloat(node))
+    }
+
+    fun floatRayRefutes(stop: ExecutionControl, rowSlack: DoubleArray? = null): Boolean =
+        if (rowSlack == null) solver.floatRayRefutes(stop) else solver.floatRayRefutes(stop, rowSlack)
+
+    fun checkInfeasibleRay(stop: ExecutionControl, rowSlack: DoubleArray? = null): NodeInfeasibleCheck {
+        if (rowSlack == null) {
+            return if (solver.floatRayRefutes(stop)) NodeInfeasibleCheck.REFUTED else NodeInfeasibleCheck.UNREFUTED
+        }
+        if (solver.floatRayRefutes(stop, rowSlack)) return NodeInfeasibleCheck.REFUTED
+        if (!stop() && solver.floatRayRefutes(stop)) return NodeInfeasibleCheck.UNWIDENED_REFUTED
+        return NodeInfeasibleCheck.UNREFUTED
+    }
+
+    fun certifyContradiction(workingModel: LpModel?, stop: ExecutionControl): CertifiedLpResult? {
+        if (workingModel == null || stop()) return null
+        val certified = solver.solve(
+            warm = null,
+            token = stop,
+            claim = LpClaim.CONTRADICTION,
+        )
+        return certified?.takeIf { it.farkasRay != null || it.rationalConflict != null }
+    }
+
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
     // `iterationLimit` iterations per side, reusing the live LU factorization across probe sides and the
     // following child plunge whenever dual-feasible factors survive. Falls back to `parentBasis` only if
@@ -652,5 +697,23 @@ internal class BnbNodeLpDriver(
         scopedOriginDepths.clear()
         scopedOriginIds.clear()
         solver.close()
+    }
+
+    companion object {
+        fun open(
+            exactModel: ExactLpModel,
+            solveContext: LpSolveContext,
+            stop: ExecutionControl,
+            tuning: BnbTuning = BnbTuning.DEFAULT,
+            pricing: LpPricingOptions = LpPricingOptions(),
+        ): BnbNodeLpDriver {
+            val solver = LpScopedSolver(
+                initial = LpExactState(exactModel),
+                cancellation = stop,
+                context = solveContext,
+                pricing = pricing,
+            )
+            return BnbNodeLpDriver(solver, tuning)
+        }
     }
 }

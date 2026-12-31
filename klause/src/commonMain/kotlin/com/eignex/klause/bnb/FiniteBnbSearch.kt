@@ -366,16 +366,14 @@ internal class FiniteBnbSearch(
         val base = sink.snapshot()
         val s = treeStats ?: return base
         cacheRootCuts()
-        val bnbTelemetry = s.telemetry(cachedRootCutRounds, cachedRootCutsAdded) + ("bnbRestarts" to s.restarts)
         return base.copy(
-            search = base.search.copy(
-                nodes = com.eignex.kumulant.stat.summary.SumResult(s.nodesProcessed.toDouble()),
-                fails = com.eignex.kumulant.stat.summary.SumResult(
-                    (s.prunedByBound + s.prunedByInfeasibility + s.prunedByPropagation).toDouble(),
-                ),
-                restarts = com.eignex.kumulant.stat.summary.SumResult(s.restarts.toDouble()),
-                peakDepth = com.eignex.kumulant.stat.summary.MaxResult(s.maxDepth.toDouble()),
-                learning = base.search.learning + bnbTelemetry,
+            search = s.toSearchStats(
+                rootCutRounds = cachedRootCutRounds,
+                rootCutsAdded = cachedRootCutsAdded,
+                base = base.search,
+                includeBoundPrunesInFails = true,
+                includeRestarts = true,
+                extraLearning = mapOf("bnbRestarts" to s.restarts),
             ),
         )
     }

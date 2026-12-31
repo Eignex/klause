@@ -8,10 +8,14 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbLpAdapter
 import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeCutSchedule
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.BranchSelection
+import com.eignex.klause.bnb.closesExactGap
+import com.eignex.klause.bnb.isFractional
+import com.eignex.klause.bnb.refutationOutcome
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -45,7 +49,6 @@ import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.floor
 
 // `BnbLpAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
 // exact linear authority (`LinearAuthority`) onto `com.eignex.klause.bnb.BnbEngine`.
@@ -125,7 +128,7 @@ internal class LinearAuthorityTraversal(
     private var pending = 1L
     private var peakPending = 1L
     private var retained = 1L
-    private var nodeCutOpportunities = 0L
+    private val nodeCutSchedule = BnbNodeCutSchedule(tuning)
 
     val pendingLeaves: Long get() = pending
 
@@ -216,9 +219,9 @@ internal class LinearAuthorityTraversal(
         activeCondition = condition
 
         numerical?.let { search ->
-            numericalClosure(search.rejectsBooleanPrefix(condition, stop), stop)?.let { return it }
+            search.rejectsBooleanPrefix(condition, stop).refutationOutcome(stop)?.let { return it }
             if (booleanCoordinates.all { condition.bools.containsKey(it) }) {
-                numericalClosure(search.isBoxEmpty(condition, stop), stop)?.let { return it }
+                search.isBoxEmpty(condition, stop).refutationOutcome(stop)?.let { return it }
             }
             return BnbPropagationOutcome.Consistent()
         }
@@ -257,15 +260,6 @@ internal class LinearAuthorityTraversal(
             }
         }
         return BnbPropagationOutcome.Consistent()
-    }
-
-    // How a check that may refute a numerical node ends it, or null when the node stays open.
-    private fun numericalClosure(refuted: Boolean?, stop: ExecutionControl): BnbPropagationOutcome? = when (refuted) {
-        null -> BnbPropagationOutcome.Indeterminate(
-            if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
-        )
-        true -> BnbPropagationOutcome.Infeasible()
-        false -> null
     }
 
     override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
@@ -433,11 +427,7 @@ internal class LinearAuthorityTraversal(
         stop: ExecutionControl,
     ): BnbNodeLpResult {
         val search = numerical ?: return initial
-        if (!useCuts || node.depth <= 0 || node.depth > tuning.nodeCutMaxDepth || tuning.nodeCutMaxCuts <= 0) {
-            return initial
-        }
-        val opportunity = nodeCutOpportunities++
-        if (node.depth > tuning.nodeCutFullDepth && (opportunity % tuning.nodeCutCadence) != 0L) return initial
+        if (!useCuts || !nodeCutSchedule.shouldSeparate(node.depth)) return initial
         return search.separateNodeCutsForBnb(initial, tuning.nodeCutMaxCuts, stop)
     }
 
@@ -507,10 +497,7 @@ internal class LinearAuthorityTraversal(
             // Let BnbEngine's ReliabilityBrancher pick when a genuinely fractional integer column exists.
             val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
             val hasFractional = authRes.fractional.any { (coord, value) ->
-                if (!intCoordIndex.containsKey(coord)) return@any false
-                val d = value.toDouble()
-                val f = d - floor(d)
-                d.isFinite() && f > integralityTol && f < 1.0 - integralityTol
+                intCoordIndex.containsKey(coord) && value.toDouble().isFractional(integralityTol)
             }
             if (hasFractional) {
                 return BnbIncumbentCheck.NeedsBranching(null)
@@ -706,9 +693,7 @@ internal class LinearAuthorityTraversal(
         exactBound: BigFraction?,
     ): Boolean {
         numerical?.let { search ->
-            val inc = exactIncumbent ?: BigFraction.ofDouble(incumbent) ?: return false
-            val bnd = exactBound ?: BigFraction.ofDouble(bound) ?: return false
-            return search.closesGap(inc, bnd)
+            return closesExactGap(incumbent, exactIncumbent, bound, exactBound, check = search::closesGap)
         }
         if (!gapEnabled) return false
         updateGlobalBound()
