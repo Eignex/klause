@@ -945,7 +945,6 @@ internal class TablePropagator(
         val supportBits = arrayOfNulls<LongArray>(capacity)
         val wordCounts = IntArray(capacity)
         val remainingSupports = IntArray(capacity)
-        val fullySupported = BooleanArray(capacity)
         val removeBuf = LongArrayList()
         var allocatedWords = 0L
             private set
@@ -954,7 +953,6 @@ internal class TablePropagator(
             domLo[col] = d.min
             domHi[col] = d.max
             remainingSupports[col] = d.valueCount.toInt()
-            fullySupported[col] = false
             // The forward and reverse scans visit exactly the current span, including after undo.
             val words = ((d.max - d.min + 64) ushr 6).toInt()
             wordCounts[col] = words
@@ -1061,8 +1059,6 @@ internal class TablePropagator(
         val domHi = scratch.domHi
         val supportBits = scratch.supportBits
         val remainingSupports = scratch.remainingSupports
-        // A cell whose interval covers the whole domain supports every value of that column.
-        val fullySupported = scratch.fullySupported
         for (col in 0 until arity) {
             poll()
             scratch.resetColumn(col, state.intDomains[xs[col]])
@@ -1070,11 +1066,11 @@ internal class TablePropagator(
         val anyValid = sweepRows(state, s, delta, poll) { row ->
             for (col in 0 until arity) {
                 poll()
-                if (fullySupported[col]) continue
+                if (remainingSupports[col] == 0) continue
                 val lo = cellLo(row, col)
                 val hiC = cellHi(row, col)
                 if (lo <= domLo[col] && hiC >= domHi[col]) {
-                    fullySupported[col] = true
+                    remainingSupports[col] = 0
                     continue
                 }
                 // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
@@ -1087,7 +1083,7 @@ internal class TablePropagator(
                     if (bits[word] and mask == 0L) {
                         bits[word] = bits[word] or mask
                         // Ground cells contribute only live values; the count includes sparse domains.
-                        if (hi == null && --remainingSupports[col] == 0) fullySupported[col] = true
+                        if (hi == null) remainingSupports[col]--
                     }
                 } else {
                     setBitRange(bits, first, last, poll)
@@ -1096,7 +1092,7 @@ internal class TablePropagator(
         }
         if (!delta) rebuildLive()
         if (!anyValid) return SWEEP_CONFLICT
-        if (allIndices(arity) { fullySupported[it] }) return SWEEP_ALL_SUPPORTED
+        if (allIndices(arity) { remainingSupports[it] == 0 }) return SWEEP_ALL_SUPPORTED
         return SWEEP_NEEDS_PRUNE
     }
 
@@ -1112,7 +1108,7 @@ internal class TablePropagator(
         val domLo = scratch.domLo
         val domHi = scratch.domHi
         val supportBits = scratch.supportBits
-        val fullySupported = scratch.fullySupported
+        val remainingSupports = scratch.remainingSupports
         // Without undo logging no lazy reason is recorded, so one coarse sweep reason covers every deduction.
         val needsCoarse = state.currentLevel != 0 && !state.undoLogging
         val needsInterval = state.currentLevel != 0 && state.undoLogging && hi != null
@@ -1121,7 +1117,7 @@ internal class TablePropagator(
         val removeBuf = scratch.removeBuf
         for (col in 0 until arity) {
             poll()
-            if (fullySupported[col]) continue
+            if (remainingSupports[col] == 0) continue
             val bits = requireNotNull(supportBits[col])
             val words = wordCounts[col]
             val firstSet = firstSetBit(bits, words, poll)
