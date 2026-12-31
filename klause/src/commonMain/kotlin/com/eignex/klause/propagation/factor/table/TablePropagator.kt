@@ -168,7 +168,7 @@ internal class TablePropagator(
         val bestLits = IntArrayList()
         visitRemovedRows(state, col, kind, value) { row ->
             state.checkFiniteWork()
-            if (kind != VALUE && cellKilled(state, row, col, snapshot)) return@visitRemovedRows
+            if (kind != VALUE && evalCell(state, row, col, snapshot, order, null) != CELL_LIVE) return@visitRemovedRows
             val killed = explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)
             check(killed) { "a removed ground value must have no historical support" }
         }
@@ -242,7 +242,7 @@ internal class TablePropagator(
         val otherCols = order.cols
         for (row in 0 until numTuples) {
             state.checkFiniteWork()
-            if (cellKilled(state, row, col, snapshot)) continue
+            if (evalCell(state, row, col, snapshot, order, null) != CELL_LIVE) continue
             val a = maxOf(cellLo(row, col), colMin)
             val b = minOf(cellHi(row, col), colMax)
             val cellMask = if (useMask) bitRangeMask((a - colMin).toInt(), (b - colMin).toInt()) else 0L
@@ -424,7 +424,8 @@ internal class TablePropagator(
             into?.add(snapshot.upperLiteral(c))
             return CELL_KILLED_UPPER
         }
-        if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return CELL_LIVE
+        // Overlap suffices for a contiguous domain or a cell containing either endpoint.
+        if (!snapshot.hasHoles[c] || lo <= min || hiC >= max) return CELL_LIVE
         val before = into?.size ?: 0
         if (!interiorCellKilled(c, lo, hiC, snapshot, into)) return CELL_LIVE
         if (into != null && into.size == before) return CELL_COVERED
@@ -457,18 +458,6 @@ internal class TablePropagator(
             cited = true
         }
         if (cited) order?.promoteColumn(col)
-    }
-
-    private fun cellKilled(state: PropagationState, row: Int, c: Int, snapshot: ExplanationSnapshot): Boolean {
-        state.checkFiniteWork()
-        val lo = cellLo(row, c)
-        val hiC = hi?.get(row * arity + c) ?: lo
-        val min = snapshot.minima[c]
-        val max = snapshot.maxima[c]
-        if (hiC < min || lo > max) return true
-        // A cell covering either endpoint or a contiguous domain has a witness even in a sparse domain.
-        if (lo <= min || hiC >= max || !snapshot.hasHoles[c]) return false
-        return interiorCellKilled(c, lo, hiC, snapshot, null)
     }
 
     private fun interiorCellKilled(
