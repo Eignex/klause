@@ -12,10 +12,7 @@ import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.solver.search.WATCH_BINARY_BIT
 import com.eignex.klause.solver.search.compactRetiredIds
-import com.eignex.klause.solver.search.evaluateClauseSlice
-import com.eignex.klause.solver.search.findCircularWatchReplacement
 import com.eignex.klause.solver.search.packWatchPosting
-import com.eignex.klause.solver.search.selectTwoWatches
 import com.eignex.klause.solver.search.watchPostingBlocker
 import com.eignex.klause.solver.search.watchPostingClause
 import com.eignex.klause.solver.search.watchPostingIsBinary
@@ -439,32 +436,31 @@ class NativeSatState internal constructor(
         return h
     }
 
+    // A unit asserted above the root must be revisited when its pin is retracted.
+    private fun assertLearnedUnit(h: Int, lit: Int): Boolean {
+        if (litFalse(lit)) {
+            recordConflict(h)
+            hasNonRootUnits = true
+            return false
+        }
+        if (!litTrue(lit) && !pinUnit(h, lit, falseWatchLevel = state.levelToDecisionVar.size)) {
+            hasNonRootUnits = true
+            return false
+        }
+        if (reasons.levelAt(Lit.variable(lit)) > 0) hasNonRootUnits = true
+        return true
+    }
+
     private fun attachClause(h: Int, lits: IntArray) {
         val len = lits.size
         if (len == 1) {
             learnedUnits.add(h)
-            val unitLit = lits[0]
-            if (litFalse(unitLit)) {
-                hasNonRootUnits = true
-                recordConflict(h)
-                pendingConflict = true
-            } else if (!litTrue(unitLit)) {
-                if (!pinUnit(h, unitLit, falseWatchLevel = state.levelToDecisionVar.size)) {
-                    hasNonRootUnits = true
-                    pendingConflict = true
-                } else if (reasons.levelAt(Lit.variable(unitLit)) > 0) {
-                    hasNonRootUnits = true
-                }
-            } else if (reasons.levelAt(Lit.variable(unitLit)) > 0) {
-                hasNonRootUnits = true
-            }
+            if (!assertLearnedUnit(h, lits[0])) pendingConflict = true
             return
         }
         val binary = len == 2
         selectTwoWatches(
             literals = lits,
-            start = 0,
-            len = len,
             isFalse = ::litFalse,
             levelOf = { reasons.levelAt(Lit.variable(it)) },
         ) { first, second, openCount ->
@@ -919,39 +915,26 @@ class NativeSatState internal constructor(
         val pollable = cancellation !== ExecutionControl.Never
         val polling = cancellation.stopPolling
         var checked = 0
-        while (rechecks.isNotEmpty) {
-            val due = polling?.due(1) ?: ((checked++ and NATIVE_CANCEL_POLL_MASK) == 0)
-            if (pollable && due && cancellation()) {
-                state.runCancelled = true
-                return false
-            }
-            val h = rechecks.ids[rechecks.head]
-            if (!fillClauseSlice(h, clauseSlice)) {
-                rechecks.clearQueued(metadata, h - baseCount)
-                rechecks.head++
-                continue
-            }
-            evaluateClauseSlice(
-                literals = clauseSlice.data,
-                start = clauseSlice.start,
-                len = clauseSlice.end - clauseSlice.start,
-                truth = { lit ->
-                    state.work++
-                    if (litTrue(lit)) 1 else if (litFalse(lit)) 0 else -1
-                },
-                levelOf = { reasons.levelAt(Lit.variable(it)) },
-            ) { open, unitLit, _, maxFalseLevel, _ ->
-                if (open == 0) {
-                    recordConflict(h)
+        return rechecks.drainClauses(
+            metadata, baseCount, learnedPayloads, retainConflict = true,
+            admit = {
+                val due = polling?.due(1) ?: ((checked++ and NATIVE_CANCEL_POLL_MASK) == 0)
+                if (pollable && due && cancellation()) {
+                    state.runCancelled = true
                     return false
                 }
-                rechecks.clearQueued(metadata, h - baseCount)
-                rechecks.head++
-                if (open == 1 && !pinUnit(h, unitLit, maxFalseLevel)) return false
-            }
+                true
+            },
+            truth = { lit ->
+                state.work++
+                if (litTrue(lit)) 1 else if (litFalse(lit)) 0 else -1
+            },
+            levelOf = { reasons.levelAt(Lit.variable(it)) },
+            asserted = {},
+            conflict = { h, _ -> recordConflict(h) },
+        ) { h, slab, start, _, unit, maxFalseLevel ->
+            pinUnit(h, slab[start + unit], maxFalseLevel)
         }
-        rechecks.clear()
-        return true
     }
 
     // The first `allFactors` call pins the base units at root; later calls resume from `bcpHead`. Returns the
@@ -968,24 +951,14 @@ class NativeSatState internal constructor(
         }
         if (unitsPending) {
             unitsPending = false
-            var nonRoot = false
+            hasNonRootUnits = false
             for (i in 0 until learnedUnits.size) {
                 val h = learnedUnits[i]
-                val unitLit = litOf(h, 0)
-                if (litFalse(unitLit)) {
+                if (!assertLearnedUnit(h, litOf(h, 0))) {
                     unitsPending = true
-                    hasNonRootUnits = true
-                    recordConflict(h)
                     return state.conflictLevels
                 }
-                if (!litTrue(unitLit) && !pinUnit(h, unitLit, falseWatchLevel = state.levelToDecisionVar.size)) {
-                    unitsPending = true
-                    hasNonRootUnits = true
-                    return state.conflictLevels
-                }
-                if (reasons.levelAt(Lit.variable(unitLit)) > 0) nonRoot = true
             }
-            hasNonRootUnits = nonRoot
         }
         if (allFactors && !initialized) {
             initialized = true
@@ -1331,85 +1304,36 @@ class NativeSatState internal constructor(
         cancellation: ExecutionControl,
         polling: StopPolling?,
         pending: Int,
-    ): Int = if (
-        pending == 0 && truthPage != null &&
-        (cancellation === ExecutionControl.Never || len <= NATIVE_WATCH_POLL_STRIDE)
-    ) {
-        findNonFalseDense(lits, litStart, len, lIdx, otherIdx, scanStart, truthPage)
-    } else {
-        findNonFalsePolled(lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, pending)
-    }
-
-    private fun findNonFalseDense(
-        lits: IntArray,
-        litStart: Int,
-        len: Int,
-        lIdx: Int,
-        otherIdx: Int,
-        scanStart: Int,
-        truth: ByteArray,
-    ): Int {
-        var inspected = 0
-        val found = findCircularWatchReplacement(lits, litStart, len, lIdx, otherIdx, scanStart) { lit ->
-            inspected++
-            truth[lit ushr 1].toInt() == 1 + (lit and 1)
-        }
-        state.work += inspected
-        return found
-    }
-
-    private fun findNonFalsePolled(
-        lits: IntArray,
-        litStart: Int,
-        len: Int,
-        lIdx: Int,
-        otherIdx: Int,
-        scanStart: Int,
-        truthPage: ByteArray?,
-        cancellation: ExecutionControl,
-        polling: StopPolling?,
-        pending: Int,
     ): Int {
         var inspected = 0L
-        val pollable = cancellation !== ExecutionControl.Never
-        // Backtracking can reopen a prefix that an earlier scan passed while every literal was false.
-        var remaining = if (pending == 0) len else pending
-        var k = if (pending == 0) {
-            scanStart
-        } else if (scanStart >= remaining) {
-            scanStart - remaining
-        } else {
-            len - remaining + scanStart
+        val stride = if (cancellation === ExecutionControl.Never) len else NATIVE_WATCH_POLL_STRIDE
+        // Dense scans that need no poll keep the page check outside the literal loop.
+        if (pending == 0 && truthPage != null && len <= stride) {
+            val found = findCircularWatchReplacement(lits, litStart, len, lIdx, otherIdx, scanStart) { lit ->
+                inspected++
+                truthPage[lit ushr 1].toInt() == 1 + (lit and 1)
+            }
+            state.work += inspected
+            return found
         }
-        while (remaining > 0) {
-            var chunk = if (!pollable || remaining <= NATIVE_WATCH_POLL_STRIDE) remaining else NATIVE_WATCH_POLL_STRIDE
-            remaining -= chunk
-            do {
-                val span = minOf(chunk, len - k)
-                chunk -= span
-                val end = k + span
-                while (k < end) {
-                    if (k == lIdx || k == otherIdx) {
-                        k++
-                        continue
-                    }
-                    val lit = lits[litStart + k]
-                    inspected++
-                    if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
-                        state.work += inspected
-                        return k
-                    }
-                    k++
-                }
-                if (k == len) k = 0
-            } while (chunk > 0)
-            if (remaining > 0 && watchPollDue(polling, NATIVE_WATCH_POLL_STRIDE)) {
+        var remaining = if (pending == 0) len else pending
+        while (true) {
+            val from = if (scanStart >= remaining) scanStart - remaining else len - remaining + scanStart
+            val count = minOf(remaining, stride)
+            val found = findCircularWatchReplacement(lits, litStart, len, lIdx, otherIdx, from, count) { lit ->
+                inspected++
+                watchTruth(lit, truthPage) == 1 + (lit and 1)
+            }
+            remaining -= count
+            if (found >= 0 || remaining == 0) {
+                state.work += inspected
+                return found
+            }
+            if (watchPollDue(polling, stride)) {
                 state.work += inspected
                 inspected = 0L
                 if (cancellation()) return remaining.inv()
             }
         }
-        state.work += inspected
-        return -1
     }
 }
