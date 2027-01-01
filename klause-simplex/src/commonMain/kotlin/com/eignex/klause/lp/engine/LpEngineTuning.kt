@@ -160,18 +160,6 @@ data class LpEngineTuning(
     val perturbationMaxRounds: Int = 3,
     val perturbationBaseScale: Double = DEFAULT_PERTURBATION_BASE_SCALE,
     val perturbationMaxHealRatio: Double = DEFAULT_PERTURBATION_MAX_HEAL_RATIO,
-    // Certification of a float optimum: the share of the remaining budget the exact duals may take, and the pivots
-    // of the cleanup solve that follows when they do not settle it; exceeding either falls through to certifyLpResult.
-    val exactDualBudgetFraction: Double = 0.5,
-    val cleanupPivots: Int = 100,
-    // Exact duals. Reconstruction first tries at exactDualFirstAttemptBits and then at each quarter more; the margin
-    // keeps the precision estimate below the bits the residual actually vouches for.
-    val exactDualFirstAttemptBits: Int = 128,
-    val exactDualPrecisionMargin: Int = 40,
-    // A refinement whose precision gains fewer bits than exactDualMinGainBits over exactDualStallSteps aborts
-    // exactBasisDuals with STALLED and falls through to cleanup and exact certification.
-    val exactDualMinGainBits: Int = 4,
-    val exactDualStallSteps: Int = 3,
     // Rational reconstruction for duals, rays, and exact primal points. Denominators above
     // reconstructionMaxDenominator are not plausibly what a float was rounded from; exceeding returns null and callers
     // fall back to exact reconstruction, refinement, basis verification, or continuation. reconstructionFloorBits sets
@@ -254,12 +242,6 @@ data class LpEngineTuning(
         TuningBounds.nonNegative(perturbationMaxRounds, "perturbationMaxRounds")
         TuningBounds.positive(perturbationBaseScale, "perturbationBaseScale")
         TuningBounds.positive(perturbationMaxHealRatio, "perturbationMaxHealRatio")
-        TuningBounds.positiveFraction(exactDualBudgetFraction, "exactDualBudgetFraction")
-        TuningBounds.nonNegative(cleanupPivots, "cleanupPivots")
-        TuningBounds.positive(exactDualFirstAttemptBits, "exactDualFirstAttemptBits")
-        TuningBounds.nonNegative(exactDualPrecisionMargin, "exactDualPrecisionMargin")
-        TuningBounds.positive(exactDualMinGainBits, "exactDualMinGainBits")
-        TuningBounds.positive(exactDualStallSteps, "exactDualStallSteps")
         TuningBounds.positive(reconstructionMaxDenominator, "reconstructionMaxDenominator")
         require(reconstructionFloorBits in 1..60) { "reconstructionFloorBits must be in [1, 60]" }
         TuningBounds.nonNegative(openPivotMaxCells, "openPivotMaxCells")

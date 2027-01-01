@@ -166,7 +166,10 @@ class BacktrackSolverRealTest {
         // 3 r = 1 has the exact optimum 1/3, which the vetoing policy keeps every exact certifier from proving.
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L)
         val p = problem(0, emptyArray(), 0.0, 2.0, row).bake()
-        val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
+        val vetoed = LpSolveContext(
+            certificationPolicy = LpCertificationPolicy { _, _ -> false },
+            numericalDeductions = true,
+        )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val cases = listOf<Pair<((Sample) -> Boolean)?, Boolean>>(null to false, { _: Sample -> true } to true)
         for ((check, optimal) in cases) {

@@ -163,7 +163,6 @@ class LeafRealSolver(
                     workLimit = workLimit,
                     observer = sink?.certificationObserver(LpRoute.STANDALONE),
                     floatAccept = floatAccept,
-                    floatOffset = relaxation.objectiveConstant.toDouble(),
                     claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
                     acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
                     refinementLimits = refinementLimits,
@@ -212,7 +211,6 @@ class LeafRealSolver(
                         cancellation = cancellation,
                         observer = sink?.certificationObserver(LpRoute.STANDALONE),
                         floatAccept = floatAccept,
-                        floatOffset = relaxation.objectiveConstant.toDouble(),
                         claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
                         acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
                         refinementLimits = refinementLimits,
@@ -251,7 +249,6 @@ class LeafRealSolver(
             await(solvers.openSolveFloat(
                 relaxation.model, cancellation, sink?.certificationObserver(LpRoute.STANDALONE),
                 { result -> accept(relaxation.floatReals(result.primal, problem)) },
-                relaxation.objectiveConstant.toDouble(),
             ))
         }.also { activeSolve = it }
     }

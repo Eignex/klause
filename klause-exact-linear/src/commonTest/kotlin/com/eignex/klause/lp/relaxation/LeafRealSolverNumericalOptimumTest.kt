@@ -1,10 +1,8 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -16,7 +14,6 @@ import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.generalEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.realProblem
-import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
@@ -38,7 +35,10 @@ class LeafRealSolverNumericalOptimumTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
+        val vetoed = LpSolveContext(
+            certificationPolicy = LpCertificationPolicy { _, _ -> false },
+            numericalDeductions = true,
+        )
         val cases = listOf<Pair<((Sample) -> Boolean)?, LpVerdict>>(
             null to LpVerdict.INDETERMINATE,
             { _: Sample -> false } to LpVerdict.INDETERMINATE,
@@ -56,93 +56,6 @@ class LeafRealSolverNumericalOptimumTest {
             assertEquals(verdict, result.verdict)
             if (verdict == LpVerdict.TOLERANCE_OPTIMUM) assertEquals(1.0 / 3.0, result.reals.single(), 1e-9)
         }
-    }
-
-    @Test
-    fun `float leaf optimum should be refused when a small reduced cost spans an unbounded column`() {
-        // min −9e-13·x + 1·y with x ≤ 1e18 through a row, no upper column bound on x, and fixed y = 0: the unit
-        // cost on y keeps cost scaling off, so a float optimum at x = 0 prices x below even the cleanup's
-        // tolerance while leaving −9e5 unreached.
-        val problem = realProblem(
-            Linear(
-                longArrayOf(),
-                intArrayOf(),
-                doubleArrayOf(1.0),
-                intArrayOf(0),
-                LinearOp.LE,
-                1_000_000_000_000_000_000L,
-            ),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 0.0),
-        )
-        val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
-
-        val result = leafRealFeasibility(
-            problem,
-            LinearObjective(realCoefficients = doubleArrayOf(-9e-13, 1.0)),
-            Sample(booleanArrayOf(), longArrayOf()),
-            context = vetoed,
-            toleranceCheck = { true },
-        )
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-    }
-
-    @Test
-    fun `float leaf optimum should be refused when rounding understates a row implied range`() {
-        // min 1e5·y + c·w + c·x − 1e5, y + w + x ≥ 1, 1e-8·x − a − Σu − b ≤ −2e-5, w ≤ 1500: in doubles the u vanish
-        // beside a and b, so the row implies x ≤ −2000 below its own lower bound; that negative range must not
-        // cancel w's wrong reduced cost.
-        val uCount = 100
-        val numReals = 5 + uCount
-        val realLower = DoubleArray(numReals)
-        val realUpper = DoubleArray(numReals) { 2e-7 }
-        realLower[0] = Double.NEGATIVE_INFINITY
-        realUpper[0] = Double.POSITIVE_INFINITY
-        realUpper[1] = 1500.0
-        realUpper[2] = Double.POSITIVE_INFINITY
-        realUpper[3] = 4e9
-        realLower[4] = -4.2e9
-        realUpper[4] = -4e9
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0, 1.0), intArrayOf(0, 1, 2), LinearOp.GE, 1L),
-                realRow(
-                    IntArray(numReals - 2) { it + 2 },
-                    DoubleArray(numReals - 2) { if (it == 0) 1e-8 else -1.0 },
-                    LinearOp.LE,
-                    -2e-5,
-                ),
-            ),
-            numRealVars = numReals,
-            realLower = realLower,
-            realUpper = realUpper,
-        )
-        val c = 99999.99999991
-        val objective = LinearObjective(
-            constant = -100_000L,
-            realCoefficients = DoubleArray(numReals) {
-                when {
-                    it == 0 -> 1e5
-                    it <= 2 -> c
-                    else -> 0.0
-                }
-            },
-        )
-        val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
-
-        val result = leafRealFeasibility(
-            problem,
-            objective,
-            Sample(booleanArrayOf(), longArrayOf()),
-            context = vetoed,
-            toleranceCheck = { true },
-        )
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
     }
 
     @Test

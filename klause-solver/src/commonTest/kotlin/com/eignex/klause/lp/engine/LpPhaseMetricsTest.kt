@@ -7,13 +7,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LpPhaseMetricsTest {
+    private val numerical = LpSolveContext.finite(numerical = true)
+
     @Test
     fun `a source coefficient outside exact binary64 range should import authority before accepting`() {
         val model = singleRowLp(longArrayOf(9_007_199_254_740_993L), Relation.GE, 9_007_199_254_740_993L) {
             addVar(0L, 2L, cost = 1L)
         }
 
-        val result = solveAndCertify(model, floatAccept = { candidate ->
+        val result = solveAndCertify(model, context = numerical, floatAccept = { candidate ->
             assertNotNull(candidate.exactState)
             true
         })
@@ -29,6 +31,7 @@ class LpPhaseMetricsTest {
         val result = solveAndCertify(
             model,
             cancellation = ExecutionControl { cancelled },
+            context = numerical,
             floatAccept = {
                 cancelled = true
                 true

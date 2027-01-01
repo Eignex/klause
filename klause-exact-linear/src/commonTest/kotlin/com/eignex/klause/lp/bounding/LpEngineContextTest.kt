@@ -183,7 +183,7 @@ class LpEngineContextTest {
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
             LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
             SolveStatsSink(backend = "leaf-tolerance"),
-            LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }),
+            LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }, numericalDeductions = true),
         )
 
         val leaf = engine.use { it.leafCertify(PropagationSession(problem), toleranceCheck = { true }) }

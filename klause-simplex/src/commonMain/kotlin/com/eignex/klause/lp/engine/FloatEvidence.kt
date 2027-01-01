@@ -127,8 +127,6 @@ class RowView(private val exact: FloatEvidenceModel, keepMembers: Boolean = true
         terms[i]++
     }
 
-    fun impliedRange(j: Int): Double = impliedBounds(j).let { max(it.second - it.first, 0.0) }
-
     fun impliedBounds(j: Int): Pair<Double, Double> {
         var low = lower[j]
         var high = upper[j]

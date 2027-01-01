@@ -184,7 +184,10 @@ class LeafRealCompletionTest {
             DoubleArray(source.model.numRealVars) { 1.0 },
             List(source.model.numRealVars) { BigFraction.ONE },
         )
-        val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
+        val context = LpSolveContext(
+            certificationPolicy = LpCertificationPolicy { _, _ -> false },
+            numericalDeductions = true,
+        )
         val values: (LongArray, DoubleArray) -> List<BigFraction> = { ints, reals ->
             source.columns.mapNotNull {
                 if (it.real) BigFraction.ofDouble(reals[it.id]) else BigFraction.ofLong(ints[it.id])
@@ -230,6 +233,7 @@ class LeafRealCompletionTest {
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
             toleranceCheck = { ++calls == 1 },
+            numericalLp = true,
         )
             .complete(candidate(2, 0.4), ExecutionControl.Never)
 
@@ -246,6 +250,7 @@ class LeafRealCompletionTest {
                 stopped = true
                 true
             },
+            numericalLp = true,
         )
             .complete(candidate(2, 0.4), ExecutionControl { stopped })
 
