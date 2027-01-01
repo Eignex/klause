@@ -60,21 +60,26 @@ class RowView(private val exact: FloatEvidenceModel, keepMembers: Boolean = true
     @InternalKlauseApi
     class Implied(val row: Int, val coefficient: Double, val value: Double)
 
+    private inline fun forEachTerm(j: Int, visit: (Int, Double) -> Unit) {
+        if (j >= exact.n) visit(j - exact.n, 1.0) else exact.forEachInColumn(j, visit)
+    }
+
     // Rows a reason can cite are preferred; another row serves only when none of them bounds `j`.
     fun impliedBy(j: Int, lowSide: Boolean): Implied? {
         var best: Implied? = null
-        var bestCitable: Implied? = null
-        fun offer(i: Int, a: Double) {
+        var bestCitable = false
+        forEachTerm(j) { i, a ->
             val value = implied(i, j, a, lowSide)
-            if (!value.isFinite()) return
-            val candidate = Implied(i, a, value)
-            if (best.let { it == null || lowSide == value > it.value }) best = candidate
-            if (exact.rowCitable(i) && bestCitable.let { it == null || lowSide == value > it.value }) {
-                bestCitable = candidate
+            if (!value.isFinite()) return@forEachTerm
+            val citable = exact.rowCitable(i)
+            if (bestCitable && !citable) return@forEachTerm
+            val current = best
+            if (current == null || citable != bestCitable || lowSide == value > current.value) {
+                best = Implied(i, a, value)
+                bestCitable = citable
             }
         }
-        if (j >= exact.n) offer(j - exact.n, 1.0) else exact.forEachInColumn(j) { row, a -> offer(row, a) }
-        return bestCitable ?: best
+        return best
     }
 
     // Sides are 1 for lower, 2 for upper. `cache`, two slots per row, holds the first column cited through each row and
@@ -130,14 +135,9 @@ class RowView(private val exact: FloatEvidenceModel, keepMembers: Boolean = true
     fun impliedBounds(j: Int): Pair<Double, Double> {
         var low = lower[j]
         var high = upper[j]
-        if (j >= exact.n) {
-            low = max(low, implied(j - exact.n, j, 1.0, lowSide = true))
-            high = minOf(high, implied(j - exact.n, j, 1.0, lowSide = false))
-        } else {
-            exact.forEachInColumn(j) { row, a ->
-                low = max(low, implied(row, j, a, lowSide = true))
-                high = minOf(high, implied(row, j, a, lowSide = false))
-            }
+        forEachTerm(j) { row, a ->
+            low = max(low, implied(row, j, a, lowSide = true))
+            high = minOf(high, implied(row, j, a, lowSide = false))
         }
         return low to high
     }
