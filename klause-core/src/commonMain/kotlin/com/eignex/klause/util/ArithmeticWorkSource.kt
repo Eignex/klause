@@ -52,7 +52,7 @@ fun ArithmeticWorkSource.withoutQuotaViews(): ArithmeticWorkSource {
 }
 
 private fun tighter(own: Long?, bound: Long?): Long? =
-    if (own == null) bound else if (bound == null) own else minOf(own, bound)
+    if (bound == null || (own != null && own <= bound)) own else bound
 
 @InternalKlauseApi
 fun ArithmeticWorkSource.withQuota(bound: ArithmeticWorkSource): ArithmeticWorkSource =
