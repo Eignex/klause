@@ -280,16 +280,13 @@ internal class SurvivorRestrictionHistory(
 
     fun removalOf(value: Long): SurvivorRestrictionHistory? {
         if (value == lastValue && lastRemoval != null) return lastRemoval
-        var entry: SurvivorRestrictionHistory? = this
-        while (entry != null) {
-            if (value in entry.before && value !in entry.after) {
-                lastValue = value
-                lastRemoval = entry
-                return entry
-            }
-            entry = entry.previous
-        }
-        return null
+        var entry = this
+        while (value !in entry.before) entry = entry.previous ?: return null
+        // Earlier restrictions must also have kept a value still present here.
+        if (value in entry.after) return null
+        lastValue = value
+        lastRemoval = entry
+        return entry
     }
 }
 
