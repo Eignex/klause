@@ -96,6 +96,7 @@ internal object ComparisonProvenance {
         "klause-simplex",
         "klause-simplex-exact",
         "klause-smt",
+        "klause-solver",
         "klause-transcendental",
         "klause-cli",
     )

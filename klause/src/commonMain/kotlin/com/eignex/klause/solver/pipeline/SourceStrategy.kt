@@ -47,7 +47,6 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.stats.SolveStats
@@ -400,26 +399,13 @@ class SourceStrategy internal constructor(
         scope: SourceInvocation,
         declined: (TerminationReason) -> Nothing,
     ): SourceExecutionRequest {
-        val route = invocation.route
         // Execution declines such a source too, but it can first charge the caller for a layout of its components.
         invocation.declineReason?.let { declined(it) }
-        val optimizing = invocation.operation == ExecutionOperation.OPTIMIZE
         // Whether the engine that runs the route honours every control attached to this strategy.
-        val supported = when (route) {
-            is SourceProblemRoute.Finite -> invocation.admission?.runnable == true
-
-            is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen,
-            is SourceProblemRoute.NativeSession -> scope.supportsOpen(engine)
-
-            // A polynomial optimum needs the algebraic result of `optimize`.
-            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial ->
-                !optimizing && scope.supportsPolynomial(engine)
-
-            // Function optimization refuses the controls it cannot honour itself, after a plan's own decline.
-            is SourceProblemRoute.Functions -> optimizing || scope.supportsPolynomial(engine)
-
-            is SourceProblemRoute.Declined, SourceProblemRoute.Refuted -> true
-        }
+        val supported = invocation.supportsStrategyControls(
+            supportsOpen = scope.supportsOpen(engine),
+            supportsPolynomial = scope.supportsPolynomial(engine),
+        )
         if (!supported) declined(TerminationReason.Unsupported)
         return SourceExecutionRequest(
             invocation,

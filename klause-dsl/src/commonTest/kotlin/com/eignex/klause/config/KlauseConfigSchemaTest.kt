@@ -1,6 +1,7 @@
 package com.eignex.klause.config
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -20,5 +21,10 @@ class KlauseConfigSchemaTest {
             assertTrue(name !in keys)
             assertTrue(property in error.message.orEmpty())
         }
+    }
+
+    @Test
+    fun `config schema property keys match core config keys`() {
+        assertEquals(KlauseConfig.propertyKeys, KlauseConfigSchema.keys.map { it.propertyKey })
     }
 }

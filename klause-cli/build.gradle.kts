@@ -155,7 +155,11 @@ kotlin {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
                 implementation("com.eignex:util:0.0.1-ci.52926816227.1-20261231.075410-1")
-                implementation(project(":klause"))
+                implementation(project(":klause-solver"))
+                implementation(project(":klause-format-discrete"))
+                implementation(project(":klause-format-flatzinc"))
+                implementation(project(":klause-format-math"))
+                implementation(project(":klause-format-smtlib"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
                 // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.

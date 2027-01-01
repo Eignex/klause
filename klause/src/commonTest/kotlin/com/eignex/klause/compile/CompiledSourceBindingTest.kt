@@ -22,14 +22,11 @@ import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.bindOriginalSample
 import com.eignex.klause.solver.pipeline.linear.toSample
 import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
@@ -143,26 +140,5 @@ class CompiledSourceBindingTest : RuntimeInitializedTest() {
         assertNull(compiled.decode(schema.x, point))
         assertEquals(0.0, compiled.decode(schema.x.value, point))
         assertEquals(0, compiled.problem.numIntVars)
-    }
-
-    @Test
-    fun `a compiled real affine objective should retain the declared coordinate beside product auxiliaries`() {
-        val x = FloatHandle("x", -1.0, 1.0)
-        val y = FloatHandle("y", 0.0, 1.0)
-        val source = SchemaDef<SchemaEntry>(
-            mapOf(
-                "x" to FloatSpec(-1.0, 1.0),
-                "y" to FloatSpec(0.0, 1.0),
-                "square" to NamedConstraint((x * x) eq y),
-            ),
-        ).compile()
-        val objective = source.minimize(y)
-
-        val exact = objective.toQuadraticObjectiveSpec()
-        val route = assertIs<SourceProblemRoute.Polynomial>(source.problem.pipelineRoute(objective))
-
-        assertSame(objective, route.objective)
-        assertSame(objective, route.preparedPlan.objective)
-        assertEquals(QuadraticVariable.Real(assertNotNull(source.sourceRealId(y))), exact.terms.single().first)
     }
 }

@@ -30,12 +30,12 @@ import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.prepareSourceExecution
-import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.io.useSource
 import com.eignex.util.numbers.BigFraction
@@ -75,10 +75,11 @@ internal object MiniZincMode : CliMode {
             val objective = program.linearObjective()
             val maximize = program.solve is SolveDirective.Maximize
             val sourceObjective = if (maximize) objective?.negated() else objective
+            val attachment = SourceAttachment(program.problem, program.definitionHints, program.searchHints)
             val (invocation, lpStats) = context.routeSource(
-                prepare = program::prepareSourceExecution,
+                prepare = SourceSetup::prepare,
             ) { stop ->
-                context.sourceRequest(program.sourceAttachment(), stop, sourceObjective, maximize)
+                context.sourceRequest(attachment, stop, sourceObjective, maximize)
             }
             return preparedSourceSolvable(invocation, writer::render, writer::render, lpStats)
         }
