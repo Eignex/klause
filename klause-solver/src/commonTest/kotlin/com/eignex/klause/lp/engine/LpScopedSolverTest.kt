@@ -336,10 +336,8 @@ class LpScopedSolverTest {
         LpScopedSolver(state).use { owner ->
             assertTrue(owner.push())
             assertTrue(owner.assertBound(x, false, ExactLpSide(one), 42L))
-            val temporary = LpWorkingModel.overrides(
-                owner.state,
-                ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero)),
-            )
+            val objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero))
+            val temporary = LpWorkingModel(owner.state, owner.state.model.copy(objective = objective))
             owner.withWorkingModel(temporary) { scope ->
                 assertEquals(BigFraction.ofLong(-2L), assertNotNull(scope.solve()).lowerBound)
             }

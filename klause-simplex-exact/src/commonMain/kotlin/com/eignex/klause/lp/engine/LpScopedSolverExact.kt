@@ -249,10 +249,6 @@ val LpScopedSolver.lastWorkingMetrics: LpWorkingMetrics?
 fun LpScopedSolver.restrictPreparation(grant: LpCertificationGrant) =
     restrictPreparation(grant.work, grant.allocation)
 
-@InternalKlauseApi
-fun <T> LpScopedSolver.withinPreparation(grant: LpCertificationGrant, block: () -> T): T =
-    withinPreparation(grant.work, grant.allocation, block)
-
 @Suppress("TooGenericExceptionCaught")
 @InternalKlauseApi
 fun LpScopedSolver.solve(

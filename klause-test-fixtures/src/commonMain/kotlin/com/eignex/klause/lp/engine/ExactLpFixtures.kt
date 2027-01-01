@@ -76,3 +76,36 @@ fun scopedLowerBoundModel(): ExactLpModel = exactModel(
     rhs = longArrayOf(-1L),
     costs = longArrayOf(1L, 0L),
 )
+
+// Compare independently built exact relaxations in the same coordinates.
+@InternalKlauseApi
+fun ExactLpModel.recentered(origins: List<ExactLpNumber>): ExactLpModel {
+    require(origins.size == n)
+    if (origins.indices.all { origins[it] == column(it).origin }) return this
+    require(objective.constant.ieeeBits == null)
+    val rhs = MutableList(m) { rhs(it) }
+    val columns = MutableList(numVars) { column(it) }
+    var constant = objective.constant.value
+    for (j in origins.indices) {
+        val column = columns[j]
+        if (origins[j] == column.origin) continue
+        require(origins[j].ieeeBits == null && column.origin.ieeeBits == null && objective.cost(j).ieeeBits == null)
+        val delta = origins[j].value - column.origin.value
+        for (entry in columnEntries(j)) {
+            require(rhs[entry.row].ieeeBits == null && entry.number.ieeeBits == null)
+            rhs[entry.row] = ExactLpNumber.of(rhs[entry.row].value - entry.number.value * delta)
+        }
+        constant += objective.cost(j).value * delta
+        fun shift(side: ExactLpSide?): ExactLpSide? {
+            require(side?.number?.ieeeBits == null)
+            return side?.copy(number = ExactLpNumber.of(side.number.value - delta))
+        }
+        val bounds = ExactLpBounds(shift(column.bounds.lower), shift(column.bounds.upper))
+        columns[j] = column.copy(bounds = bounds, origin = origins[j])
+    }
+    val shifted = ExactLpObjective(
+        List(numVars) { objective.cost(it) }, ExactLpNumber.of(constant),
+        objective.scale, objective.externalConstant, objective.sense,
+    )
+    return ExactLpModel(List(n) { columnEntries(it) }, rhs, columns, List(m) { row(it) }, shifted)
+}

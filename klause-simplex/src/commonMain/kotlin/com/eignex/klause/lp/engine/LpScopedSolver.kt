@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.runFinally
@@ -221,9 +220,6 @@ class LpScopedSolver(
     fun replaceObjective(objective: ExactLpObjective, token: ExecutionControl = cancellation): Boolean =
         edit(token) { it.replaceObjective(objective, token) }
 
-    fun recenter(origins: List<ExactLpNumber>, token: ExecutionControl = cancellation): Boolean =
-        edit(token) { it.recenter(origins, token) }
-
     fun append(row: LpScopedRow, scoped: Boolean, token: ExecutionControl = cancellation): Boolean = edit(token, true) {
         state.model.m < maxRetainedRows && it.append(row, scoped, token)
     }
@@ -239,9 +235,6 @@ class LpScopedSolver(
     }
 
     fun deactivate(id: Long, token: ExecutionControl = cancellation): Boolean = edit(token) { it.deactivate(id, token) }
-
-    fun suspend(ids: Set<Long>, token: ExecutionControl = cancellation): Boolean =
-        edit(token) { it.suspend(ids, token) }
 
     fun replaceRows(
         retired: Set<Long>,
@@ -262,8 +255,6 @@ class LpScopedSolver(
 
     fun compact(remap: LpLayoutRemap, token: ExecutionControl = cancellation): Boolean =
         edit(token, compaction = remap) { it.compact(remap, token) }
-
-    val basisLifecycleWork: BasisOperationWork? get() = (solver as? PersistentLpSolver)?.basisLifecycleWork
 
     fun liveTableauRowSource(basis: Basis): TableauRowSource? {
         if (closed || workingActive || pendingFloat != null) return null
@@ -545,27 +536,6 @@ class LpScopedSolver(
 
     private val preparationRestricted: Boolean
         get() = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
-
-    // The caller supplies the objective-independent region; root depth alone is not provenance.
-    fun replaceObjective(
-        objective: ExactLpObjective,
-        baseRegion: LpExactState,
-        token: ExecutionControl = cancellation,
-    ): Boolean {
-        requireAvailable()
-        if (closed || token() || baseRegion.depth != 0) return false
-        val next = LpBoundTrail(baseRegion)
-        if (!next.replaceObjective(objective, token)) return false
-        if (state.sameMatrix(next.state)) return resetRoot(next.state, token)
-        discardFloatProgress()
-        editAttempts++
-        val replacement = prepared(next.state, token, allowComponents = false) ?: return false
-        return install(replacement.first, next) {
-            if (token()) return@install false
-            retirePendingAppendSolve()
-            true
-        }
-    }
 
     // Publishes `next` under its new numerical owner, which is closed unless `admit` accepts it.
     private inline fun install(replacement: RetainedLpSolver, next: LpBoundTrail, admit: () -> Boolean): Boolean {
