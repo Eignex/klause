@@ -72,6 +72,10 @@ private class BoundsSweep(n: Int, val vars: IntArray?, val checkWork: (() -> Uni
     val bounds = LongArray(2 * n + 2)
     val minrank = IntArray(n)
     val maxrank = IntArray(n)
+    // Mirroring maps each endpoint x to 1 - x, so both passes have the same number of intervals.
+    var predecessors: IntArray? = null
+    var capacities: LongArray? = null
+    var hallLinks: IntArray? = null
 }
 
 private fun BoundsSweep.raiseMins(
@@ -86,7 +90,6 @@ private fun BoundsSweep.raiseMins(
     // `bounds` holds the distinct interval endpoints (values, Long); `minrank`/`maxrank` index into
     // it, and `t`/`h` are union-find pointer chains over those indices — all small Ints.
     var nb = 0
-    var last = Long.MIN_VALUE
     var i = 0
     var j = 0
     while (i < n || j < n) {
@@ -95,10 +98,9 @@ private fun BoundsSweep.raiseMins(
         val nextMax = if (j < n) hi[maxsorted[j]] + 1 else Long.MAX_VALUE
         val takeMin = nextMin <= nextMax
         val value = if (takeMin) nextMin else nextMax
-        if (nb == 0 || value != last) {
+        if (nb == 0 || value != bounds[nb]) {
             nb++
             bounds[nb] = value
-            last = value
         }
         if (takeMin) {
             minrank[minsorted[i]] = nb
@@ -111,20 +113,18 @@ private fun BoundsSweep.raiseMins(
     bounds[0] = bounds[1] - 2
     bounds[nb + 1] = bounds[nb] + 2
 
-    val t = IntArray(nb + 2)
-    // Interval capacities (count of values between consecutive endpoints); Long, since a wide
-    // union domain can hold more values than fit in an Int.
-    val d = LongArray(nb + 2)
-    val h = IntArray(nb + 2)
+    val t = predecessors ?: IntArray(nb + 2).also { predecessors = it }
+    // A wide interval can contain more values than fit in an Int.
+    val d = capacities ?: LongArray(nb + 2).also { capacities = it }
+    val h = hallLinks ?: IntArray(nb + 2).also { hallLinks = it }
     for (k in 1..nb + 1) {
         checkWork?.invoke()
         t[k] = k - 1
         h[k] = k - 1
         d[k] = bounds[k] - bounds[k - 1]
     }
-    for (idx in 0 until n) {
+    for (v in maxsorted) {
         checkWork?.invoke()
-        val v = maxsorted[idx]
         val x = minrank[v]
         val y = maxrank[v]
         var z = pathmax(t, x + 1)
