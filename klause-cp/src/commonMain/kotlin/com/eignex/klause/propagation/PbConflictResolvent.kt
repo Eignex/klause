@@ -22,6 +22,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.checkedAdd
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
@@ -96,28 +97,23 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (nowLive) currentLevelCount++ else currentLevelCount--
             }
         }
-        if (compactTrackingValid) {
-            val oldAbs = if (oldCoef < 0L) -oldCoef else oldCoef
-            val newAbs = if (newCoef < 0L) -newCoef else newCoef
-            val nextTotal = addExactOrNull(compactTotalAbs - oldAbs, newAbs)
-            if (nextTotal == null) {
+        if (!compactTrackingValid) return
+        val oldAbs = if (oldCoef < 0L) -oldCoef else oldCoef
+        val newAbs = if (newCoef < 0L) -newCoef else newCoef
+        compactTotalAbs = checkedAdd(compactTotalAbs - oldAbs, newAbs) {
+            compactTrackingValid = false
+            return
+        }
+        if (!state.boolAssignedAt(v) || lvl >= conflictLevel) return
+        var below = compactFalseBelow
+        if (oldCoef != 0L && state.litFalse(Lit.make(v, oldCoef > 0L))) below -= oldAbs
+        if (newCoef != 0L && state.litFalse(Lit.make(v, newCoef > 0L))) {
+            below = checkedAdd(below, newAbs) {
                 compactTrackingValid = false
-            } else {
-                compactTotalAbs = nextTotal
-                if (state.boolAssignedAt(v) && lvl < conflictLevel) {
-                    val wasFalse = oldCoef != 0L && state.litFalse(Lit.make(v, oldCoef > 0L))
-                    val nowFalse = newCoef != 0L && state.litFalse(Lit.make(v, newCoef > 0L))
-                    var fb = compactFalseBelow
-                    if (wasFalse) fb -= oldAbs
-                    if (nowFalse) {
-                        val nextFb = addExactOrNull(fb, newAbs)
-                        if (nextFb == null) compactTrackingValid = false else compactFalseBelow = nextFb
-                    } else {
-                        compactFalseBelow = fb
-                    }
-                }
+                return
             }
         }
+        compactFalseBelow = below
     }
 
     var failed = false
