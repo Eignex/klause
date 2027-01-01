@@ -63,6 +63,7 @@ internal class SmtLibScope(
     val obligations: List<Pair<String, Int>> get() = sourceObligations.toList()
     private val freeSorts = HashMap<String, Int>()
     private val freeSortNames = HashMap<String, String>()
+    private val sortCheckpoint = { cancellation.polynomialSourceCheckpoint(1) }
     val datatypes = SmtDatatypes(cancellation)
     private data class SortAlias(val parameters: List<String>, val body: SmtSort)
     private val sortAliases = HashMap<String, SortAlias>()
@@ -163,7 +164,7 @@ internal class SmtLibScope(
         sort: SmtSort,
         datatype: SmtTypedDatatypeOperator? = null,
     ): Int {
-        sort.checkpointStructure(cancellation)
+        sort.checkpointStructure(sortCheckpoint)
         if (datatype == null && operator == "log") hasPartialLog = true
         if (!hasRealFunction && operator in smtRealFunctionOperators) hasRealFunction = true
         if (sort is SmtSort.BitVector) hasBitVector = true
@@ -656,7 +657,7 @@ internal class SmtLibScope(
                 is Frame.Record -> {
                     val sourceSort = nodeSort(values.last())
                     val result = if (substitution.isEmpty()) sourceSort else {
-                        sourceSort.checkpointStructure(cancellation)
+                        sourceSort.checkpointStructure(sortCheckpoint)
                         specialized.getOrPut(sourceSort) { substituteSmtSort(sourceSort, substitution, cancellation) }
                     }
                     resultSorts!![SmtExpressionIdentity(frame.expression)] = result

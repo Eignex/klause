@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.graph.foldTree
 import com.eignex.util.graph.graphsEqual
 
@@ -12,10 +10,6 @@ internal fun SmtSort.children(): List<SmtSort> = when (this) {
 }
 
 // Sort structure may be deeply nested; traversal, equality and hashing use work stacks.
-internal fun SmtSort.checkpointStructure(control: ExecutionControl) {
-    checkpointStructure { control.polynomialSourceCheckpoint(1) }
-}
-
 internal fun SmtSort.checkpointStructure(checkpoint: () -> Unit) {
     forEachPart { checkpoint() }
 }
