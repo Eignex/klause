@@ -189,19 +189,15 @@ class ReginCache internal constructor(
 
     fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
         ensureCompactIds(state, vars)
-        val old = rows
-        if (old != null && old.holds(state, vars)) return old.advance(state, this)
-        // Layer distances depend on every edge. Completed matches can still seed
-        // a different graph once each edge has been checked against its new row.
-        matching?.let { seed = it.matchVar }
-        matching = null
-        if (old != null && (old.vars === vars || old.vars.contentEquals(vars))) {
-            old.refresh(state)
-            return old.advance(state, this)
+        val current = rows?.takeIf { it.sameVariables(vars) } ?: ReginRows(state, vars)
+        if (current !== rows || current.refresh(state)) {
+            // Layer distances depend on every edge. Completed matches can still seed
+            // a different graph once each edge has been checked against its new row.
+            matching?.let { seed = it.matchVar }
+            matching = null
+            rows = current
         }
-        val fresh = ReginRows(state, vars)
-        rows = fresh
-        return fresh.advance(state, this)
+        return current.advance(state, this)
     }
 
     internal fun existingIncremental(vars: IntArray): ReginIncrementalState? {
@@ -281,19 +277,23 @@ private class ReginRows(state: PropagationState, val vars: IntArray) {
     private var source = 0L
     private val ready = BooleanArray(vars.size)
 
-    fun holds(state: PropagationState, current: IntArray): Boolean =
-        (vars === current || vars.contentEquals(current)) &&
-            vars.indices.all { domains[it] === state.intDomains[vars[it]] }
+    fun sameVariables(current: IntArray): Boolean = vars === current || vars.contentEquals(current)
 
-    fun refresh(state: PropagationState) {
+    fun holds(state: PropagationState, current: IntArray): Boolean =
+        sameVariables(current) && vars.indices.all { domains[it] === state.intDomains[vars[it]] }
+
+    fun refresh(state: PropagationState): Boolean {
+        var changed = false
         for (i in vars.indices) {
             val current = state.intDomains[vars[i]]
             if (domains[i] === current) continue
             domains[i] = current
             ready[i] = false
+            row = 0
+            edge = 0
+            changed = true
         }
-        row = 0
-        edge = 0
+        return changed
     }
 
     fun advance(state: PropagationState, cache: ReginCache): Array<IntArray> {
