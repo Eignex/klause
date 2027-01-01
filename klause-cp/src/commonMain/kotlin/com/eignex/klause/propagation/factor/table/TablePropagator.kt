@@ -175,7 +175,7 @@ internal class TablePropagator(
         return out.toArray()
     }
 
-    private fun visitRemovedRows(state: PropagationState, col: Int, kind: Int, value: Long, visit: (Int) -> Unit) {
+    private inline fun visitRemovedRows(state: PropagationState, col: Int, kind: Int, value: Long, visit: (Int) -> Unit) {
         if ((kind == LOWER && value == Long.MIN_VALUE) || (kind == UPPER && value == Long.MAX_VALUE)) return
         val lower = if (kind == LOWER) Long.MIN_VALUE else if (kind == UPPER) value + 1 else value
         val upper = if (kind == UPPER) Long.MAX_VALUE else if (kind == LOWER) value - 1 else value
