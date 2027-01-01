@@ -52,6 +52,36 @@ class ContinuousPresolveTest {
     }
 
     @Test
+    fun `a productive interrupted elimination can finish without another writer`() = executionScope(2) { scope ->
+        val count = 64
+        val model = Problem(2 * count, 0, emptyArray(), List(count) { i -> clause(pos(2 * i), pos(2 * i + 1)) })
+        val passes = listOf(PresolvePass.ELIMINATE_BOOL_VARS)
+        val probe = assertNotNull(PresolveMatrixCodec.load(model))
+        val full = PresolveBudget(Long.MAX_VALUE)
+        BoundedVariableElimination.eliminateOnMatrix(
+            probe, probe.newCursor(), control = full.orSpent(ExecutionControl.Never),
+        )
+        fun reduce(rounds: Int): PresolveMatrix {
+            val budget = PresolveBudget(1_000_000L)
+            val stop = budget.orSpent(ExecutionControl.Never)
+            val ctx = PresolveContext(presolveBudget = budget)
+            val host = MatrixRoundHost(model, false, passes, ctx, stop)
+            val input = assertNotNull(host.ensureMatrix(stop))
+            val grant = input.snapshotWork() + full.spent() * 9 / 10
+            ContinuousPresolve(host, passes, null, budget, scope, stop, PresolveTuning.DEFAULT, grant)
+                .run(passes, maxRounds = rounds)
+            return assertNotNull(host.matrix)
+        }
+
+        assertTrue(reduce(1).liveSlotCount in 1 until count)
+        val reduced = reduce(2)
+        assertEquals(0, reduced.liveSlotCount)
+        val values = BooleanArray(model.numBoolVars)
+        reduced.composedRebuilds().rebuildInto(values)
+        assertTrue(clausesHold(model.factors, values))
+    }
+
+    @Test
     fun `competing clause passes should preserve reconstruction`() {
         val budget = PresolveBudget(10_000_000L)
         val config = PresolveConfig.parse("off,+clause-subsume,+bce").withEffort(maxRounds = 1).withPassLanes(4)
