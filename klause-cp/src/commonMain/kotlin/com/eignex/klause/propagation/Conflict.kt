@@ -196,12 +196,12 @@ internal class ConflictFactorScratch {
 
     fun clear() {
         visitedInts.clear()
-        for (i in 0 until frontier.size) seen[frontier[i]] = false
+        for (i in 0 until frontier.size) seen.clear(frontier[i])
         frontier.clear()
     }
 
     fun add(fid: Int) {
-        if (fid >= seen.size || !seen[fid]) {
+        if (!seen.getOrFalse(fid)) {
             seen.set(fid)
             frontier.add(fid)
         }
