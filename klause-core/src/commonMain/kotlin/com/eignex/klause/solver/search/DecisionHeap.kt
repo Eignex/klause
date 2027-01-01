@@ -76,14 +76,13 @@ class DecisionHeap(
         if (slot >= 0) heap.updateKey(slot, heap.keyOf(slot) + amount)
     }
 
-    private fun isOpen(slot: Int, state: BranchingState): Boolean =
-        if (slot < boolCount) state.needsBoolDecision(firstBool + slot) else state.needsIntDecision(slot - boolCount)
+    fun isOpen(slot: Int, state: BranchingState): Boolean =
+        if (slot < boolCount) state.needsBoolDecision(firstBool + slot) else state.needsIntDecision(intIdAt(slot))
 
-    private fun variableAt(slot: Int): VarRef =
-        if (slot < boolCount) VarRef.Bool(firstBool + slot) else VarRef.IntVar(slot - boolCount)
+    fun variableAt(slot: Int): VarRef =
+        if (slot < boolCount) VarRef.Bool(firstBool + slot) else VarRef.IntVar(intIdAt(slot))
 
-    fun openVariable(slot: Int, state: BranchingState): VarRef? =
-        if (isOpen(slot, state)) variableAt(slot) else null
+    fun intIdAt(slot: Int): Int = slot - boolCount
 
     // The open variable with the highest score, or null when nothing in this tier needs a decision. A picked integer
     // stays in the heap, because its branch may only narrow the domain and no backtrack would offer it again.

@@ -30,7 +30,7 @@ abstract class PerValueHeapSelector :
         val heap = tier.heap
         while (true) {
             skipped.clear()
-            var best: VarRef? = null
+            var bestSlot = -1
             var bestScore = Double.NEGATIVE_INFINITY
             while (heap.size > 0) {
                 val slot = heap.peekMax()
@@ -38,19 +38,20 @@ abstract class PerValueHeapSelector :
                 // dom ≥ 2 when free, so key / 2 bounds every remaining score.
                 if (key / 2.0 <= bestScore) break
                 heap.extractMax()
-                val variable = tier.openVariable(slot, state) ?: continue
+                if (!tier.isOpen(slot, state)) continue
                 skipped.add(slot)
-                val dom = if (variable is VarRef.IntVar) session.intDomain(variable.varId).valueCount else 2L
+                val id = tier.intIdAt(slot)
+                val dom = if (id >= 0) session.intDomain(id).valueCount else 2L
                 val score = key / dom.toDouble()
                 if (score > bestScore) {
                     bestScore = score
-                    best = variable
+                    bestSlot = slot
                 }
             }
             for (i in 0 until skipped.size) heap.restore(skipped[i])
-            if (best != null || heap.size > 0) return best
+            if (bestSlot >= 0) return tier.variableAt(bestSlot)
             // Rescan before giving up so callers without an unassign listener still observe every open variable.
-            if (!tier.refill(state)) return null
+            if (heap.size > 0 || !tier.refill(state)) return null
         }
     }
 
