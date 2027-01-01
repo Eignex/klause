@@ -115,6 +115,7 @@ class LpStateKey private constructor(model: LpModel) {
         constant == model.objConstant && sense == model.sense && continuous.contentEquals(model.colContinuous) &&
         integer.matches(model) && (floating?.matches(model.doubleView) ?: (model.doubleView == null))
 
+    @InternalKlauseApi
     companion object {
         fun capture(model: LpModel, previous: LpStateKey? = null): LpStateKey? {
             if (!model.canCaptureKey()) return null
