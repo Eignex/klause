@@ -1,10 +1,8 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.lp.bnb.bnbBoundPruningTolerance
-import com.eignex.klause.lp.engine.LpFloatSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.lp
 import com.eignex.klause.propagation.BakedProblem
@@ -13,7 +11,9 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.resources.stopReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
@@ -39,12 +39,12 @@ data class ExternalBnbIncumbent(
 class NumericalSpatialBnbSearch(
     private val build: SpatialBnbGraphBuild,
     private val bakedFinite: BakedProblem?,
-    private val backtrack: BacktrackParams,
+    private val assumptions: Assumptions,
+    nodeBudget: NodeBudget?,
     sink: SolveStatsSink,
     private val config: SpatialBnbConfig,
     private val witnessChecker: SpatialWitnessChecker,
     private val checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)?,
-    private val extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)?,
     lifetimeStop: ExecutionControl,
     private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
     private val externalExactCutoff: () -> BigFraction? = { null },
@@ -56,7 +56,7 @@ class NumericalSpatialBnbSearch(
     lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
         ExecutionControl { scope.isCancelled },
     ),
-    nodeBudget = backtrack.nodeBudget,
+    nodeBudget = nodeBudget,
     lpWorkPerNode = config.tuning.bnbLpWorkPerNode,
 ), ReseedGuard {
 
@@ -97,16 +97,7 @@ class NumericalSpatialBnbSearch(
     }
 
     private fun buildTree(stop: ExecutionControl): BnbTerminal? {
-        val session = if (bakedFinite != null) {
-            val s = PropagationSession(bakedFinite, stop)
-            if (s.isUnsatAtRoot || s.seed(backtrack.assumptions) is PropagationResult.Unsat) {
-                s.releaseRetainedState()
-                return BnbTerminal.Infeasible
-            }
-            s
-        } else {
-            null
-        }
+        val session = openSession(stop) { return BnbTerminal.Infeasible }
         val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
         val opened = openAdapter(session, sink, stop) ?: return stopped(TerminationReason.Unsupported)
         // Exact BigFraction optimality-gap checks in NumericalSpatialBnbAdapter.closesGap govern all gap pruning.
@@ -144,14 +135,17 @@ class NumericalSpatialBnbSearch(
 
     private fun openHelper(): NumericalSpatialBnbAdapter? {
         val local = SolveStatsSink(sink.backend, LpRoute.STANDALONE)
-        val session = bakedFinite?.let { PropagationSession(it, lifetimeStop) }
-        if (session != null && (session.isUnsatAtRoot ||
-                session.seed(backtrack.assumptions) is PropagationResult.Unsat)
-        ) {
-            session.releaseRetainedState()
-            return null
-        }
+        val session = openSession(lifetimeStop) { return null }
         return openAdapter(session, local, lifetimeStop)?.also { helperStats += local }
+    }
+
+    private inline fun openSession(stop: ExecutionControl, onInfeasible: () -> Nothing): PropagationSession? {
+        val session = PropagationSession(bakedFinite ?: return null, stop)
+        if (session.isUnsatAtRoot || session.seed(assumptions) is PropagationResult.Unsat) {
+            session.releaseRetainedState()
+            onInfeasible()
+        }
+        return session
     }
 
     private fun adapterConfig(): SpatialBnbConfig {
@@ -168,22 +162,19 @@ class NumericalSpatialBnbSearch(
         session: PropagationSession?,
         local: SolveStatsSink,
         stop: ExecutionControl,
-    ): NumericalSpatialBnbAdapter? {
-        val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
-        return NumericalSpatialBnbAdapter.open(
+    ): NumericalSpatialBnbAdapter? =
+        NumericalSpatialBnbAdapter.open(
             graph = build.graph,
             config = adapterConfig(),
             witnessChecker = SpatialWitnessChecker { point, exact, token ->
                 checking.withLock { witnessChecker.check(point, exact, token) }
             },
-            solveContext = LpFloatSolveContext.numerical(simplexTolerance, tuning = config.lpEngineTuning),
             sink = local,
             session = session,
             rootCpLevel = session?.decisionLevel ?: 0,
             checkUnboundedRay = checkUnboundedRay?.let { check ->
                 { point, ray, token -> checking.withLock { check(point, ray, token) } }
             },
-            extraPrimalProposals = extraPrimalProposals,
             externalCutoff = externalCutoff,
             externalExactCutoff = externalExactCutoff,
             onIncumbent = if (scope != null) null else { objective, _, witness ->
@@ -197,7 +188,6 @@ class NumericalSpatialBnbSearch(
             session?.releaseRetainedState()
             null
         }
-    }
 
     // Adopts any tighter source-checked incumbent found by a peer arm onto B&B's own thread so
     // frontier plunging, primal heuristic cadences, open-tree pruning, and gap closure see it immediately.

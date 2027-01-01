@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
@@ -37,7 +36,7 @@ import kotlin.math.round
 internal class NumericalSpatialNeighborhood(
     private val build: SpatialBnbGraphBuild,
     private val bakedFinite: BakedProblem?,
-    private val backtrack: BacktrackParams,
+    private val sourceAssumptions: Assumptions,
     private val config: SpatialBnbConfig,
     private val budget: NodeBudget?,
     private val stop: ExecutionControl,
@@ -295,20 +294,15 @@ internal class NumericalSpatialNeighborhood(
         activeSearchStop = subproblemStop
         // Pass `subproblemStop` as lifetime so ephemeral slice pauses keep the B&B tree and LP basis open for
         // resumption while hard work/budget exhaustion stops any active LP, OBBT, cut or polish phase immediately.
-        val subBacktrack = backtrack.copy(
-            assumptions = subAssumptions,
-            nodeBudget = null,
-            cancellation = subproblemStop,
-        )
         return NumericalSpatialBnbSearch(
             build = subBuild,
             bakedFinite = bakedFinite,
-            backtrack = subBacktrack,
+            assumptions = subAssumptions,
+            nodeBudget = null,
             sink = SolveStatsSink("alns-spatial-repair", LpRoute.STANDALONE),
             config = config,
             witnessChecker = makeChecker(subBuild),
             checkUnboundedRay = null,
-            extraPrimalProposals = null,
             lifetimeStop = subproblemStop,
             externalCutoff = readCutoff,
             externalExactCutoff = readExactCutoff,
@@ -356,9 +350,9 @@ internal class NumericalSpatialNeighborhood(
     override fun close() = closeActiveSearch()
 
     private fun restrictedSubproblem(center: Sample?): Pair<SpatialBnbGraphBuild, Assumptions> {
-        if (center == null || decisionCols.isEmpty()) return build to backtrack.assumptions
+        if (center == null || decisionCols.isEmpty()) return build to sourceAssumptions
         val cols = build.graph.columns.toMutableList()
-        var assumptions = backtrack.assumptions
+        var assumptions = sourceAssumptions
         var changed = false
         for (idx in decisionCols.indices) {
             if (idx in selectedCols) continue

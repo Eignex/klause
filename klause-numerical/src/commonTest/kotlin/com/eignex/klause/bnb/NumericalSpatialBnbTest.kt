@@ -1,10 +1,10 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -52,9 +52,9 @@ class NumericalSpatialBnbTest {
         }
         return executionScope(3) { scope ->
             NumericalSpatialBnbSearch(
-                build, null, BacktrackParams(nodeBudget = budget), SolveStatsSink("spatial"),
+                build, null, Assumptions.None, budget, SolveStatsSink("spatial"),
                 SpatialBnbConfig(optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-3))),
-                checker, null, null, ExecutionControl.Never, scope = scope,
+                checker, null, ExecutionControl.Never, scope = scope,
             ).use { it.runToEnd() }
         }
     }

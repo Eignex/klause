@@ -31,7 +31,6 @@ abstract class NumericalSpatialPrimal(
     witnessChecker: SpatialWitnessChecker,
     solveContext: LpFloatSolveContext,
     sink: SolveStatsSink,
-    private val extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)?,
 ) : SpatialBnbAdapterBase(
     graph = graph,
     driver = driver,
@@ -132,9 +131,6 @@ abstract class NumericalSpatialPrimal(
                 tryPoint(nudged)?.let { return it }
                 tryRepaired(nudged, withBand = false)?.let { return it }
             }
-        }
-        extraPrimalProposals?.invoke(primal, stop)?.forEach { proposal ->
-            tryPoint(proposal)?.let { return it }
         }
         return null
     }

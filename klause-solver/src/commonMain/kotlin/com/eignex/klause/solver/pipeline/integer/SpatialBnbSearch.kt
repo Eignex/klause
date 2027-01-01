@@ -324,12 +324,12 @@ private fun searchNumericalNonlinearInteger(
             NumericalSpatialBnbSearch(
                 build = build,
                 bakedFinite = bakedFinite,
-                backtrack = backtrack.copy(nodeBudget = budget, cancellation = stop),
+                assumptions = backtrack.assumptions,
+                nodeBudget = budget,
                 sink = sink,
                 config = config,
                 witnessChecker = checker,
                 checkUnboundedRay = rayChecker,
-                extraPrimalProposals = null,
                 lifetimeStop = stop,
             ).use { it.runToEnd(maxNodes) }
         }

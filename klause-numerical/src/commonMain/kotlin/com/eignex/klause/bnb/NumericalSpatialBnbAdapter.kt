@@ -44,23 +44,21 @@ import kotlin.math.sqrt
 // Purely numerical (binary64 float simplex and outward interval) spatial branch-and-bound adapter.
 @Suppress("LongParameterList", "TooManyFunctions")
 @InternalKlauseApi
-class NumericalSpatialBnbAdapter(
+class NumericalSpatialBnbAdapter private constructor(
     graph: SpatialExpressionGraph,
     driver: BnbNodeLpDriver,
     config: SpatialBnbConfig,
     witnessChecker: SpatialWitnessChecker,
     solveContext: LpFloatSolveContext,
     sink: SolveStatsSink,
-    private val baseRowSources: List<SpatialLinearRow?> = emptyList(),
-    private val session: PropagationSession? = null,
-    rootCpLevel: Int = 0,
-    private val checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = null,
-    extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)? = null,
-    private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
-    private val externalExactCutoff: () -> BigFraction? = { null },
-    private val onIncumbent: ((Double, BigFraction?, Any) -> Unit)? = null,
-    private val onDualBound: ((Double, BigFraction?) -> Unit)? = null,
-) : NumericalSpatialPrimal(graph, driver, config, witnessChecker, solveContext, sink, extraPrimalProposals) {
+    private val baseRowSources: List<SpatialLinearRow?>,
+    private val session: PropagationSession?,
+    rootCpLevel: Int,
+    private val checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)?,
+    private val externalCutoff: () -> Double,
+    private val externalExactCutoff: () -> BigFraction?,
+    private val onIncumbent: ((Double, BigFraction?, Any) -> Unit)?,
+) : NumericalSpatialPrimal(graph, driver, config, witnessChecker, solveContext, sink) {
     private val cpTrail = session?.let { cp ->
         BnbCpTrail(cp, rootCpLevel) { step -> applyBoundsToCp(cp, step.boundChanges) }
     }
@@ -110,10 +108,6 @@ class NumericalSpatialBnbAdapter(
     override fun externalIncumbentCutoff(): Double = externalCutoff()
 
     override fun externalIncumbentExactCutoff(): BigFraction? = externalExactCutoff()
-
-    override fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {
-        onDualBound?.invoke(bound, exactBound)
-    }
 
     override fun onIncumbentFound(objective: Double, exactObjective: BigFraction?, witness: Any) {
         if (objective.isFinite() && objective < bestLocalIncumbentObjective) {
@@ -1316,11 +1310,9 @@ class NumericalSpatialBnbAdapter(
             session: PropagationSession? = null,
             rootCpLevel: Int = 0,
             checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = null,
-            extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)? = null,
             externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
             externalExactCutoff: () -> BigFraction? = { null },
             onIncumbent: ((Double, BigFraction?, Any) -> Unit)? = null,
-            onDualBound: ((Double, BigFraction?) -> Unit)? = null,
             stop: ExecutionControl = ExecutionControl.Never,
         ): NumericalSpatialBnbAdapter? {
             val base = graph.buildBaseLpModelWithRows() ?: return null
@@ -1336,11 +1328,9 @@ class NumericalSpatialBnbAdapter(
                 session = session,
                 rootCpLevel = rootCpLevel,
                 checkUnboundedRay = checkUnboundedRay,
-                extraPrimalProposals = extraPrimalProposals,
                 externalCutoff = externalCutoff,
                 externalExactCutoff = externalExactCutoff,
                 onIncumbent = onIncumbent,
-                onDualBound = onDualBound,
             )
         }
     }

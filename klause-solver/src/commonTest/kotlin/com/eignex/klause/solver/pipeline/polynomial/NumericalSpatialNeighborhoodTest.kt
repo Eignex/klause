@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbConfig
@@ -13,6 +12,7 @@ import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -99,7 +99,7 @@ class NumericalSpatialNeighborhoodTest {
             tuning = BnbTuning(bnbLpWorkPerNode = 200L, spatialAlnsSubproblemNodes = subproblemNodes),
         )
         return NumericalSpatialNeighborhood(
-            build, null, BacktrackParams(randomSeed = 7L), config, budget, ExecutionControl.Never,
+            build, null, Assumptions.None, config, budget, ExecutionControl.Never,
             { SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected } },
             { center to 0.0 }, { center }, { 0.0 }, { null },
         )
