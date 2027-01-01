@@ -72,11 +72,15 @@ internal class TestBacktrackSourceStrategy(
     fun solve(params: BacktrackParams = BacktrackParams()): OpenTheoryResult = solve(
         PolynomialTheoryParams(
             cancellation = params.cancellation,
-            strategy = PolynomialTheoryParams().strategy.copy(backtrack = params),
+            strategy = PolynomialTheoryParams().strategy.copy(
+                backtrack = params,
+                assumptions = params.assumptions,
+            ),
         ),
         TheoryParams(
             randomSeed = params.randomSeed ?: 0L,
             cancellation = params.cancellation,
+            maxDecisions = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE),
             nodeBudget = params.nodeBudget,
         ),
     )
@@ -211,11 +215,15 @@ internal class TestBacktrackSourceStrategy(
                 theory = TheoryParams(
                     randomSeed = params.randomSeed ?: 0L,
                     cancellation = stop,
+                    maxDecisions = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE),
                     nodeBudget = params.nodeBudget,
                 ),
                 polynomial = PolynomialTheoryParams(
                     cancellation = stop,
-                    strategy = PolynomialTheoryParams().strategy.copy(backtrack = params),
+                    strategy = PolynomialTheoryParams().strategy.copy(
+                        backtrack = params,
+                        assumptions = params.assumptions,
+                    ),
                 ),
             ),
         )

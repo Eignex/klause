@@ -394,7 +394,7 @@ private fun tracePaths(options: Map<String, String>): List<Path> {
 
 private fun corpusDirectory(): Path {
     val root = System.getProperty("klause.workspace.root")?.let(Path::of) ?: Path.of("").toAbsolutePath()
-    return root.resolve("klause/src/jvmTest/resources/basis-corpus")
+    return root.resolve("klause-solver/src/jvmTest/resources/basis-corpus")
 }
 
 private fun Map<String, String>.required(key: String): String =
