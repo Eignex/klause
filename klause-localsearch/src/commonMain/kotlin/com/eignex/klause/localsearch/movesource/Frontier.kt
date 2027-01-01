@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.forEachBoolean
 
 /**
  * Plateau-escape frontier moves. When the violated-only repair pool traps the search, every repair
@@ -29,10 +30,8 @@ class Frontier(
     override val pool: Pool = Pool.NoiseEligible
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (state.violated.isEmpty()) return
         var budget = moveCap
         repeat(minOf(violatedSampleCount, state.violated.size)) {
-            if (budget <= 0) return
             val fid = state.violated.random(state.rng)
             val f = state.problem.factors[fid]
             for (v in f.intVars) {
@@ -42,7 +41,7 @@ class Frontier(
                     if (budget <= 0) return
                 }
             }
-            for (v in f.boolVars) {
+            f.forEachBoolean { v ->
                 for (nf in state.projection.boolOccurrences[v]) {
                     if (nf == fid) continue
                     budget = addNeighbourMoves(state, sink, nf, budget)
@@ -56,23 +55,20 @@ class Frontier(
         var b = budget
         val nfac = state.problem.factors[nf]
         for (u in nfac.intVars) {
-            if (b <= 0) return b
             val cur = state.assignment.intValue(u)
             val d = state.rootDomains[u]
             if (cur < d.max) {
                 sink.addChannelingIntSet(state, u, d.higher(cur))
-                b--
+                if (--b == 0) return 0
             }
-            if (b <= 0) return b
             if (cur > d.min) {
                 sink.addChannelingIntSet(state, u, d.lower(cur))
-                b--
+                if (--b == 0) return 0
             }
         }
-        for (u in nfac.boolVars) {
-            if (b <= 0) return b
+        nfac.forEachBoolean { u ->
             sink.addChannelingBoolFlip(state, u)
-            b--
+            if (--b == 0) return 0
         }
         return b
     }

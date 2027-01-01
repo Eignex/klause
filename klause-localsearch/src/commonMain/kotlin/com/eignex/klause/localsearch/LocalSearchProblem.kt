@@ -20,8 +20,14 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
 // Occurrences count every literal. Scoring needs distinct variables when both polarities occur.
-internal inline fun <T> Factor.withBooleanScope(distinct: Boolean, read: (IntArray, Boolean) -> T): T =
+private inline fun <T> Factor.withBooleanScope(distinct: Boolean, read: (IntArray, Boolean) -> T): T =
     if (this is Clause && (!distinct || !tautological)) read(literals, true) else read(boolVars, false)
+
+internal inline fun Factor.forEachBoolean(charge: (Int) -> Unit = {}, visit: (Int) -> Unit) =
+    withBooleanScope(distinct = true) { scope, literals ->
+        charge(scope.size)
+        for (entry in scope) visit(if (literals) Lit.variable(entry) else entry)
+    }
 
 @InternalKlauseApi
 class LocalSearchOccurrences(val bools: Array<IntArray>, val ints: Array<IntArray>, val reals: Array<IntArray>)
