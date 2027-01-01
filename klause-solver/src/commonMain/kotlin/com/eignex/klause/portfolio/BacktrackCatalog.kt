@@ -184,27 +184,3 @@ object BacktrackCatalog {
     /** Per-arm factories of fresh recipes for [kind], in credit order. */
     fun factories(kind: Kind): List<() -> BacktrackRecipe> = rankedArms(kind).map(::factory)
 }
-
-internal val BacktrackRecipe.arm: BacktrackArm? get() = origin as? BacktrackArm
-
-internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs: Set<ArmNeed> = emptySet()) :
-    BacktrackRecipeOrigin {
-    SatOptimized("satOptimized", ArmRole.LearningProof),
-    ClausalBalanced("clausal-balanced", ArmRole.LearningProof, setOf(ArmNeed.PureBoolean)),
-    ConflictDriven("conflictDriven", ArmRole.LearningProof),
-    SupportAware("support-aware", ArmRole.SelectorDiversity, setOf(ArmNeed.ExtensionalSupports)),
-    PropagationGuided("propagation-guided", ArmRole.SelectorDiversity, setOf(ArmNeed.ExtensionalSupports)),
-    CoreGuided("core-guided", ArmRole.ObjectiveCores, setOf(ArmNeed.BooleanObjective)),
-    LpAggressive("lp-aggressive", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.AGGRESSIVE))),
-    LpDefault("lp-default", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.DEFAULT))),
-    LpConservative("lp-conservative", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.CONSERVATIVE))),
-    Free("free", ArmRole.SelectorDiversity),
-    DomWdeg("domwdeg", ArmRole.SelectorDiversity),
-    FirstFail("first-fail", ArmRole.SelectorDiversity),
-    Activity("activity", ArmRole.SelectorDiversity),
-    ObjectiveGuided(
-        "objective-guided",
-        ArmRole.SelectorDiversity,
-        setOf(ArmNeed.Objective, ArmNeed.LinearObjective),
-    ),
-}

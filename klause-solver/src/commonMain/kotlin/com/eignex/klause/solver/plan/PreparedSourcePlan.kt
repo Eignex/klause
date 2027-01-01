@@ -262,6 +262,22 @@ class PreparedSourcePlan private constructor(
     /** Direction of [objective]. */
     val maximize: Boolean get() = operation.maximize
 
+    internal val planView: SourcePlanView by lazy {
+        SourcePlanView(
+            planIdentity = this,
+            originalSource = originalSource,
+            model = model,
+            objective = objective,
+            sourceLinearObjective = sourceLinearObjective,
+            quadraticObjective = quadraticObjective,
+            quadraticSense = quadraticSense,
+            maximize = maximize,
+            sourceBoolCount = sourceBoolCount,
+            sourceIntCount = sourceIntCount,
+            sourceRealCount = sourceRealCount,
+        )
+    }
+
     /** Explicit preparation cause carried by the selected execution payload. */
     val decline: PreparedPlanDecline? get() = execution.decline
 

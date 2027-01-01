@@ -8,6 +8,7 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
+import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.result.QuadraticIncumbent
@@ -25,7 +26,7 @@ internal fun assertPublicationVerifies(
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     assumptions: Assumptions = Assumptions.None,
 ) {
-    val publication = assertNotNull(point.sample.witnessCertificate?.quadraticPublication)
+    val publication = assertIs<QuadraticWitnessPublication>(point.sample.witnessCertificate?.quadraticPublication)
     val expected = assertNotNull(plan.quadraticEngineInvocation(objective, sense, assumptions))
     assertIs<SourceEvidenceCheck.Checked>(
         publication.verify(expected, point, AlgebraicArithmetic()) { checkQuadraticPoint(plan, it) },

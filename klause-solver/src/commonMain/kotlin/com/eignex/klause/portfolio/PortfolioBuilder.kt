@@ -247,6 +247,7 @@ object PortfolioBuilder {
                         nodeBudget = budget ?: admitted.nodeBudget, localSearchTuning = localSearchTuning,
                         backtrackTuning = backtrackTuning, lpTuning = lpTuning,
                     )
+                    else -> error("unsupported worker config: $admitted")
                 }
                 val worker = if (weighted != null) {
                     weighted.materialize(configured, index, armId, seed, onEvent)
@@ -398,6 +399,7 @@ object PortfolioBuilder {
             is LocalSearchWorkerConfig -> weighted == null ||
                 config.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
             is AlnsWorkerConfig -> weighted == null
+            else -> error("unsupported worker config: $config")
         }
         val restartingSearch = sampleParams != null && (sampleParams.emaRestart ||
             sampleParams.adaptiveRestart || sampleParams.lubyRestartBase != null)
@@ -436,6 +438,7 @@ private val WorkerConfig.strategy: ExecutionStrategy
         is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> ExecutionStrategy.COMPLETE
         is LocalSearchWorkerConfig -> ExecutionStrategy.LOCAL_SEARCH
         is AlnsWorkerConfig -> ExecutionStrategy.ALNS
+        else -> error("unsupported worker config: $this")
     }
 
 internal class FinitePortfolioFactory(

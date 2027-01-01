@@ -11,9 +11,9 @@ import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.result.QuadraticIncumbent
 
 internal class QuadraticWitnessPublication(
-    val invocation: QuadraticEngineInvocation,
+    override val invocation: QuadraticEngineInvocation,
     val incumbent: QuadraticIncumbent,
-) {
+) : PublishedQuadraticWitness {
     fun verify(
         expected: QuadraticEngineInvocation,
         candidate: QuadraticIncumbent,

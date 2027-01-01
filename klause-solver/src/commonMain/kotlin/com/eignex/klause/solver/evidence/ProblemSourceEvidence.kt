@@ -29,13 +29,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
-/** Exact explicit invocation pins in original coordinates; derived restrictions need separate justifications. */
-fun Assumptions.sourceCondition(): SourceCondition {
-    val integers = ints.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
-        .mapValues { (_, value) -> BigFraction.ofLong(value) }
-    return SourceCondition(bools, integers, integers)
-}
-
 /**
  * Assemble original-IR affine premises while retaining a complete source witness checker.
  * Returns null for sparse Boolean declarations, which have no explicit premise for each gap.

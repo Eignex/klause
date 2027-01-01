@@ -114,7 +114,7 @@ internal class QuadraticSourceSearch(
         if (sense == ObjectiveSense.MINIMIZE) value else value.negated()
 
     private fun incumbentOf(sample: Sample): QuadraticIncumbent =
-        sample.witnessCertificate?.quadraticPublication?.incumbent
+        (sample.witnessCertificate?.quadraticPublication as? QuadraticWitnessPublication)?.incumbent
             ?: QuadraticIncumbent(sample, invocation.objective.evaluateExact(sample, arithmetic)).also {
                 sample.witnessCertificate =
                     EvidenceCertificate.published(identity, QuadraticWitnessPublication(invocation, it))
