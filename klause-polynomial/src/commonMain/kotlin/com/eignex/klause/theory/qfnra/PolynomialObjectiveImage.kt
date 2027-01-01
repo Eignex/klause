@@ -28,7 +28,7 @@ fun preparePolynomialObjectiveImage(
     realCount: Int,
     params: QfNraParams = QfNraParams(),
     condition: PolynomialCondition = PolynomialCondition(),
-): RetainedArithmeticCursor<PolynomialObjectiveResult> = RetainedArithmeticCursor { own ->
+): RetainedArithmeticCursor<PolynomialObjectiveExecution> = RetainedArithmeticCursor { own ->
     sequence {
         val work = ObjectiveImageWork(params)
         val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also {
@@ -97,15 +97,14 @@ fun preparePolynomialObjectiveImage(
                 val checked = awaitNext { fibre.next() }
                 own(null)
                 work.projected = saturatedAdd(work.projected, checked.stats.projectedPolynomials)
+                work.lifted = saturatedAdd(work.lifted, checked.stats.liftedCells)
                 when (checked) {
                     is QfNraResult.Unknown -> {
-                        work.lifted = saturatedAdd(work.lifted, checked.stats.liftedCells)
-                        result = PolynomialObjectiveResult.Unknown(checked.reason, work.snapshot(), checked.resource)
+                        result = PolynomialObjectiveResult.Unknown(checked.resource)
                         break
                     }
-                    is QfNraResult.Unsatisfiable -> work.lifted = saturatedAdd(work.lifted, checked.stats.liftedCells)
+                    is QfNraResult.Unsatisfiable -> continue
                     is QfNraResult.Satisfiable -> {
-                        work.lifted = saturatedAdd(work.lifted, checked.stats.liftedCells)
                         yield(null)
                         check(algebraic.compare(checked.assignment.realValue(0), value) == 0)
                         val assignment = QfNraAssignment(checked.assignment.bools, checked.assignment.reals.drop(1))
@@ -133,33 +132,24 @@ fun preparePolynomialObjectiveImage(
                         check(algebraic.compare(algebraic.evaluate(originalObjective, coordinates), value) == 0)
                         arithmetic.step()
                         result = when {
-                            cell and 1 != 0 -> PolynomialObjectiveResult.Optimum(
-                                checked.assignment.realValue(0), assignment, work.snapshot(),
+                            cell and 1 != 0 -> PolynomialObjectiveResult.Minimum(
+                                assignment, checked.assignment.realValue(0), attained = true,
                             )
-                            cell == 0 -> PolynomialObjectiveResult.Unbounded(assignment, work.snapshot())
-                            else -> PolynomialObjectiveResult.Infimum(
-                                roots[root - 1], assignment, work.snapshot(),
-                            )
+                            cell == 0 -> PolynomialObjectiveResult.Unbounded(assignment)
+                            else -> PolynomialObjectiveResult.Minimum(assignment, roots[root - 1], attained = false)
                         }
                         break
                     }
                 }
             }
             arithmetic.step()
-            when (result) {
-                is PolynomialObjectiveResult.Optimum -> result.copy(stats = work.snapshot())
-                is PolynomialObjectiveResult.Infimum -> result.copy(stats = work.snapshot())
-                is PolynomialObjectiveResult.Unbounded -> result.copy(stats = work.snapshot())
-                is PolynomialObjectiveResult.Infeasible -> result.copy(stats = work.snapshot())
-                is PolynomialObjectiveResult.Unknown -> result.copy(stats = work.snapshot())
-                null -> PolynomialObjectiveResult.Infeasible(work.snapshot())
-            }
+            result ?: PolynomialObjectiveResult.Infeasible
         } catch (_: PolynomialInterrupted) {
-            PolynomialObjectiveResult.Unknown(work.interruptionReason, work.snapshot())
+            PolynomialObjectiveResult.Unknown()
         } catch (stop: PolynomialResourceLimit) {
-            PolynomialObjectiveResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource)
+            PolynomialObjectiveResult.Unknown(stop.resource)
         }
-        yield(decided)
+        yield(PolynomialObjectiveExecution(decided, work.snapshot()))
     }.iterator()
 }
 

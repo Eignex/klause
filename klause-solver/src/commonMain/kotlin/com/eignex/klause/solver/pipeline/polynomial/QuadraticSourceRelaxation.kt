@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.arithmetic.quadratic.QuadraticCertification
@@ -56,17 +55,6 @@ import com.eignex.klause.util.work.resumeOwned
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BigFraction
 
-internal sealed interface QuadraticRelaxationResult {
-    data class Minimum(
-        val assignment: QfNraAssignment,
-        val value: AlgebraicReal,
-        val attained: Boolean,
-    ) : QuadraticRelaxationResult
-    data class Unbounded(val assignment: QfNraAssignment) : QuadraticRelaxationResult
-    data object Infeasible : QuadraticRelaxationResult
-    data class Unknown(val resource: PolynomialResource? = null) : QuadraticRelaxationResult
-}
-
 internal class QuadraticSourceRelaxation(
     private val formula: PolynomialRealFormula,
     private val objective: PolynomialExpression,
@@ -110,7 +98,7 @@ internal class QuadraticSourceRelaxation(
         proposed: PolynomialCondition,
         cancellation: ExecutionControl,
         onFeasible: ((QfNraAssignment) -> Unit)? = null,
-    ): RetainedArithmeticCursor<QuadraticRelaxationResult> = boundQuadraticCondition(
+    ): RetainedArithmeticCursor<PolynomialObjectiveResult> = boundQuadraticCondition(
         formula, objective, boolCount, numericCount, proposed, limits, native,
         JoinedStop(native.polynomial) { cancellation }, JoinedStop(native.numerical) { cancellation }, pointFixings,
         tuning = tuning,
@@ -153,7 +141,7 @@ internal fun <R : Any> boundQuadraticCondition(
     tuning: EngineTuning = EngineTuning.DEFAULT,
     onFeasible: ((QfNraAssignment) -> Unit)? = null,
     feasibilityOnly: Boolean = false,
-    conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
+    conclude: (result: PolynomialObjectiveResult, searched: Boolean, AlgebraicArithmetic) -> R,
 ): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
     sequence {
         val arithmetic = PolynomialArithmetic(polynomial, limits)
@@ -169,8 +157,8 @@ internal fun <R : Any> boundQuadraticCondition(
             }
             val condition = PolynomialCondition(proposed.bools, lower, upper)
             var searched = false
-            val result: QuadraticRelaxationResult = if (boundsCross(lower, upper, arithmetic)) {
-                QuadraticRelaxationResult.Infeasible
+            val result: PolynomialObjectiveResult = if (boundsCross(lower, upper, arithmetic)) {
+                PolynomialObjectiveResult.Infeasible
             } else {
                 val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
                 val fixed = LinkedHashMap<Int, BigFraction>()
@@ -204,12 +192,12 @@ internal fun <R : Any> boundQuadraticCondition(
                                     expandedPolynomial(objective, arithmetic), coordinates,
                                 )
                                 onFeasible?.invoke(checked.assignment)
-                                QuadraticRelaxationResult.Minimum(
+                                PolynomialObjectiveResult.Minimum(
                                     checked.assignment, exactValue, false,
                                 )
                             }
-                            is QfNraResult.Unsatisfiable -> QuadraticRelaxationResult.Infeasible
-                            is QfNraResult.Unknown -> QuadraticRelaxationResult.Unknown(checked.resource)
+                            is QfNraResult.Unsatisfiable -> PolynomialObjectiveResult.Infeasible
+                            is QfNraResult.Unknown -> PolynomialObjectiveResult.Unknown(checked.resource)
                         }
                     }
                     else -> {
@@ -219,28 +207,17 @@ internal fun <R : Any> boundQuadraticCondition(
                         )
                         val outcome = resumeOwned(image, own)
                         native.observe(outcome.stats)
-                        when (outcome) {
-                            is PolynomialObjectiveResult.Optimum -> QuadraticRelaxationResult.Minimum(
-                                outcome.assignment, outcome.value, true,
-                            )
-                            is PolynomialObjectiveResult.Infimum -> QuadraticRelaxationResult.Minimum(
-                                outcome.incumbent, outcome.value, false,
-                            )
-                            is PolynomialObjectiveResult.Unbounded ->
-                                QuadraticRelaxationResult.Unbounded(outcome.incumbent)
-                            is PolynomialObjectiveResult.Infeasible -> QuadraticRelaxationResult.Infeasible
-                            is PolynomialObjectiveResult.Unknown -> QuadraticRelaxationResult.Unknown(outcome.resource)
-                        }
+                        outcome.result
                     }
                 }
             }
             conclude(result, searched, algebraic)
         } catch (_: PolynomialInterrupted) {
-            conclude(QuadraticRelaxationResult.Unknown(), false, algebraic)
+            conclude(PolynomialObjectiveResult.Unknown(), false, algebraic)
         } catch (stop: PolynomialResourceLimit) {
-            conclude(QuadraticRelaxationResult.Unknown(stop.resource), false, algebraic)
+            conclude(PolynomialObjectiveResult.Unknown(stop.resource), false, algebraic)
         } catch (_: QuadraticInterrupted) {
-            conclude(QuadraticRelaxationResult.Unknown(), false, algebraic)
+            conclude(PolynomialObjectiveResult.Unknown(), false, algebraic)
         }
         yield(finished)
     }.iterator()
@@ -263,10 +240,10 @@ private class ConditionSolve(
     private val onFeasible: ((QfNraAssignment) -> Unit)?,
     private val feasibilityOnly: Boolean,
 ) {
-    private val infeasible = QuadraticRelaxationResult.Infeasible
+    private val infeasible = PolynomialObjectiveResult.Infeasible
     private val checker = QuadraticCertification(QuadraticControl(polynomial))
 
-    fun withoutReals(): QuadraticRelaxationResult {
+    fun withoutReals(): PolynomialObjectiveResult {
         val normalized = normalized(emptyMap())
         val bools = (if (normalized.isConstantFalse) null else completedBools(normalized)) ?: return infeasible
         val value = expandedPolynomial(objective, arithmetic).coefficient(Monomial.ONE)
@@ -274,7 +251,7 @@ private class ConditionSolve(
     }
 
     @Suppress("ReturnCount")
-    suspend fun <R : Any> SequenceScope<R?>.withReals(fixed: Map<Int, BigFraction>): QuadraticRelaxationResult? {
+    suspend fun <R : Any> SequenceScope<R?>.withReals(fixed: Map<Int, BigFraction>): PolynomialObjectiveResult? {
         val normalized = normalized(fixed)
         if (normalized.isConstantFalse) return infeasible
         val direct = if (normalized.booleanVariables.isEmpty()) {
@@ -334,7 +311,7 @@ private class ConditionSolve(
         assignment: QfNraAssignment,
         value: BigFraction,
         attained: Boolean = true,
-    ) = QuadraticRelaxationResult.Minimum(assignment, algebraic.rational(value), attained)
+    ) = PolynomialObjectiveResult.Minimum(assignment, algebraic.rational(value), attained)
 
     private fun verify(assignment: QfNraAssignment, value: BigFraction?) =
         verifyExactAssignment(conditioned, objective, boolCount, assignment, value, arithmetic, algebraic)
@@ -344,7 +321,7 @@ private class ConditionSolve(
         bools: BooleanArray,
         fixed: Map<Int, BigFraction>,
         reduction: PolynomialFormulaReduction?,
-    ): QuadraticRelaxationResult {
+    ): PolynomialObjectiveResult {
         val assignment = assignment(bools, fixed, reduction)
         val value = objectivePoly.coefficient(Monomial.ONE)
         verify(assignment, value)
@@ -357,7 +334,7 @@ private class ConditionSolve(
         freeVars: List<Int>,
         fixed: Map<Int, BigFraction>,
         reduction: PolynomialFormulaReduction?,
-    ): QuadraticRelaxationResult? {
+    ): PolynomialObjectiveResult? {
         val outcome = when (val solved = solveCompactAffine(atoms, objectivePoly, freeVars)) {
             CompactAffineOutcome.Infeasible -> return infeasible
             CompactAffineOutcome.Undecided -> return null
@@ -367,7 +344,7 @@ private class ConditionSolve(
         for ((index, id) in freeVars.withIndex()) coordinates[id] = outcome.point[index]
         val assignment = assignment(assumedBools(), coordinates, reduction)
         verify(assignment, outcome.value)
-        val value = outcome.value ?: return QuadraticRelaxationResult.Unbounded(assignment)
+        val value = outcome.value ?: return PolynomialObjectiveResult.Unbounded(assignment)
         if (outcome.optimal) return minimum(assignment, value)
         onFeasible?.invoke(assignment)
         return if (feasibilityOnly) minimum(assignment, value, attained = false) else null

@@ -44,7 +44,6 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioInvocation
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticRepair
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceArms
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
@@ -72,6 +71,7 @@ import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialObjectiveResult
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -326,8 +326,8 @@ internal class QuadraticIntegerOptimization(
 
         // The node being evaluated, with the arithmetic a slice may have interrupted.
         private var active: BnbNode? = null
-        private var relaxing: RetainedArithmeticCursor<QuadraticRelaxationResult>? = null
-        private var relaxed: QuadraticRelaxationResult? = null
+        private var relaxing: RetainedArithmeticCursor<PolynomialObjectiveResult>? = null
+        private var relaxed: PolynomialObjectiveResult? = null
         private var completing: RetainedArithmeticCursor<BnbIncumbentCheck>? = null
 
         // No relaxation bounds a node before its Booleans are decided, so one plunge has to get past all of them.
@@ -398,8 +398,8 @@ internal class QuadraticIntegerOptimization(
             val result = finish(query) ?: return BnbNodeEvaluation.Paused()
             relaxing = null
             relaxed = result
-            if (result is QuadraticRelaxationResult.Infeasible) return BnbNodeEvaluation.Refuted()
-            if (global && node.depth == 0 && result is QuadraticRelaxationResult.Minimum && !lifetime()) {
+            if (result is PolynomialObjectiveResult.Infeasible) return BnbNodeEvaluation.Refuted()
+            if (global && node.depth == 0 && result is PolynomialObjectiveResult.Minimum && !lifetime()) {
                 ledger.boundRoot(sourceValue(result.value), !result.attained)
             }
             return RelaxedNode(result)
@@ -411,8 +411,8 @@ internal class QuadraticIntegerOptimization(
             return null
         }
 
-        private inner class RelaxedNode(private val result: QuadraticRelaxationResult) : BnbNodePoint {
-            private val minimum = result as? QuadraticRelaxationResult.Minimum
+        private inner class RelaxedNode(private val result: PolynomialObjectiveResult) : BnbNodePoint {
+            private val minimum = result as? PolynomialObjectiveResult.Minimum
             override val exactBound: BigFraction? = minimum?.value?.lowerBound
             override val certifiedBound: Double = exactBound?.floorDouble() ?: Double.NEGATIVE_INFINITY
             override val objective: Double get() = certifiedBound
@@ -424,22 +424,22 @@ internal class QuadraticIntegerOptimization(
 
         private fun completion(
             condition: PolynomialCondition,
-            result: QuadraticRelaxationResult,
+            result: PolynomialObjectiveResult,
         ): RetainedArithmeticCursor<BnbIncumbentCheck> = RetainedArithmeticCursor { own ->
             sequence<BnbIncumbentCheck?> { yield(classify(condition, result, own)) }.iterator()
         }
 
         private suspend fun SequenceScope<BnbIncumbentCheck?>.classify(
             condition: PolynomialCondition,
-            result: QuadraticRelaxationResult,
+            result: PolynomialObjectiveResult,
             own: (AutoCloseable?) -> Unit,
         ): BnbIncumbentCheck {
             val fixed = source.integerCoordinates.all {
                 condition.lower[it] != null && condition.lower[it] == condition.upper[it]
             }
             val assignment = when (result) {
-                is QuadraticRelaxationResult.Minimum -> result.assignment
-                is QuadraticRelaxationResult.Unbounded -> result.assignment
+                is PolynomialObjectiveResult.Minimum -> result.assignment
+                is PolynomialObjectiveResult.Unbounded -> result.assignment
                 else -> null
             }
             val exact = assignment?.let { point ->
@@ -447,7 +447,7 @@ internal class QuadraticIntegerOptimization(
             }
             val integral = exact?.all { it != null } == true
             if (integral) ledger.accept(capture(assignment), heuristic = !global)
-            if (result is QuadraticRelaxationResult.Minimum) {
+            if (result is PolynomialObjectiveResult.Minimum) {
                 if (result.attained && integral) return closed(result.assignment, result.value, true)
                 // The engine compares isolating bounds, so an irrational value that ties the incumbent ends here.
                 val best = incumbentValue()
@@ -460,7 +460,7 @@ internal class QuadraticIntegerOptimization(
                     return closed(result.assignment, result.value, result.attained)
                 }
             }
-            if (result is QuadraticRelaxationResult.Unbounded && fixed && integral) {
+            if (result is PolynomialObjectiveResult.Unbounded && fixed && integral) {
                 return unbounded(result.assignment)
             }
             val proposed = source.integerCoordinates.associateWith { id ->
@@ -470,24 +470,24 @@ internal class QuadraticIntegerOptimization(
             }
             val rounded = condition.tightened(proposed, proposed, relaxation.arithmetic::step)
             when (val candidate = resumeOwned(relaxation.prepare(rounded, lifetime), own)) {
-                is QuadraticRelaxationResult.Minimum -> {
+                is PolynomialObjectiveResult.Minimum -> {
                     ledger.accept(capture(candidate.assignment), heuristic = !global)
-                    if (result is QuadraticRelaxationResult.Unbounded && relaxation.hasIntegerRecession(
+                    if (result is PolynomialObjectiveResult.Unbounded && relaxation.hasIntegerRecession(
                             condition, candidate.assignment, source.integerCoordinates, lifetime,
                         )
                     ) return unbounded(candidate.assignment)
-                    if (result is QuadraticRelaxationResult.Minimum && integral &&
+                    if (result is PolynomialObjectiveResult.Minimum && integral &&
                         algebraic.compare(candidate.value, result.value) == 0
                     ) return closed(candidate.assignment, result.value, candidate.attained)
                 }
-                is QuadraticRelaxationResult.Unbounded -> {
+                is PolynomialObjectiveResult.Unbounded -> {
                     ledger.accept(capture(candidate.assignment), heuristic = !global)
                     return unbounded(candidate.assignment)
                 }
                 else -> Unit
             }
-            if (result is QuadraticRelaxationResult.Unknown || fixed || lifetime()) {
-                if (global && result is QuadraticRelaxationResult.Unknown) result.resource?.let(native::decline)
+            if (result is PolynomialObjectiveResult.Unknown || fixed || lifetime()) {
+                if (global && result is PolynomialObjectiveResult.Unknown) result.resource?.let(native::decline)
                 return BnbIncumbentCheck.UnresolvedLeaf(Double.NEGATIVE_INFINITY)
             }
             val (id, threshold) = splitPoint(condition, requireNotNull(assignment), requireNotNull(exact), proposed)

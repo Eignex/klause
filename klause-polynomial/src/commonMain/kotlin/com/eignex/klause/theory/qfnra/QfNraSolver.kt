@@ -53,15 +53,8 @@ data class QfNraStats(
     val coupledWorkDeclines: Long? = null,
     val dyadicPreExtractionDeclines: Long? = null,
     val booleanTheoryRegions: Long? = null,
-    val booleanTheoryAtoms: Long? = null,
-    val booleanTheoryConstantRefutations: Long? = null,
-    val booleanTheoryResourceRefusals: Long? = null,
-    val lastBooleanTheoryResource: PolynomialResource? = null,
     val equationalSections: Long? = null,
-    val equationalRootLevels: Long? = null,
-    val envelopeQueries: Long = 0,
     val envelopeRefutations: Long = 0,
-    val envelopeRefinements: Long = 0,
 )
 
 @InternalKlauseApi
@@ -74,17 +67,8 @@ fun QfNraStats.followedBy(next: QfNraStats): QfNraStats = QfNraStats(
     coupledWorkDeclines = addMeasured(coupledWorkDeclines, next.coupledWorkDeclines),
     dyadicPreExtractionDeclines = addMeasured(dyadicPreExtractionDeclines, next.dyadicPreExtractionDeclines),
     booleanTheoryRegions = addMeasured(booleanTheoryRegions, next.booleanTheoryRegions),
-    booleanTheoryAtoms = addMeasured(booleanTheoryAtoms, next.booleanTheoryAtoms),
-    booleanTheoryConstantRefutations = addMeasured(
-        booleanTheoryConstantRefutations, next.booleanTheoryConstantRefutations,
-    ),
-    booleanTheoryResourceRefusals = addMeasured(booleanTheoryResourceRefusals, next.booleanTheoryResourceRefusals),
-    lastBooleanTheoryResource = next.lastBooleanTheoryResource ?: lastBooleanTheoryResource,
     equationalSections = addMeasured(equationalSections, next.equationalSections),
-    equationalRootLevels = addMeasured(equationalRootLevels, next.equationalRootLevels),
-    envelopeQueries = saturatedAdd(envelopeQueries, next.envelopeQueries),
     envelopeRefutations = saturatedAdd(envelopeRefutations, next.envelopeRefutations),
-    envelopeRefinements = saturatedAdd(envelopeRefinements, next.envelopeRefinements),
 )
 
 // Null while neither side measured the quantity.
@@ -537,11 +521,7 @@ class QfNraQuery(
     }
 
     private fun initRegionStats() {
-        work.equationalRootLevels = work.equationalRootLevels ?: 0
         work.booleanTheoryRegions = work.booleanTheoryRegions ?: 0
-        work.booleanTheoryAtoms = work.booleanTheoryAtoms ?: 0
-        work.booleanTheoryConstantRefutations = work.booleanTheoryConstantRefutations ?: 0
-        work.booleanTheoryResourceRefusals = work.booleanTheoryResourceRefusals ?: 0
     }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
@@ -661,7 +641,6 @@ class QfNraQuery(
                 continue
             }
             work.booleanTheoryRegions = countOne(work.booleanTheoryRegions)
-            work.booleanTheoryAtoms = saturatedAdd(checkNotNull(work.booleanTheoryAtoms), region.atoms.size.toLong())
             try {
                 val regionAtomIds = IntArray(region.atoms.size)
                 val regionalAtoms = ArrayList<PolynomialAtom>(region.atoms.size)
@@ -677,7 +656,6 @@ class QfNraQuery(
                     ) failedConstant = id
                 }
                 if (failedConstant >= 0) {
-                    work.booleanTheoryConstantRefutations = countOne(work.booleanTheoryConstantRefutations)
                     regionSearch.rejectLastRegion(intArrayOf(failedConstant))
                     continue
                 }
@@ -706,8 +684,6 @@ class QfNraQuery(
             } catch (stop: PolynomialResourceLimit) {
                 // An incomplete region can be skipped for SAT search, but withholds source exhaustion.
                 if (incomplete == null) incomplete = stop.resource
-                work.booleanTheoryResourceRefusals = countOne(work.booleanTheoryResourceRefusals)
-                work.lastBooleanTheoryResource = stop.resource
                 yield(null)
             }
         }
@@ -928,7 +904,6 @@ class QfNraQuery(
             conjunctionRegion(regionFormula, region)
         } else region
         if (!regionFeasible(regionFormula, regionForSearch, emptyMap(), arithmetic, algebraic)) {
-            work.booleanTheoryConstantRefutations = countOne(work.booleanTheoryConstantRefutations)
             return RegionComponentOutcome.Refuted(regionAtomIds)
         }
         if (regionIntegerRefuter != null && regionIntegerRefuter.invoke(activeRegionalAtoms, arithmetic)) {
@@ -1157,21 +1132,14 @@ class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, par
     // when polynomial arithmetic charges them, and that arithmetic checks them directly.
     override val stopPolling: StopPolling get() = containing.stopPolling ?: ownPolling
 
-    var envelopeQueries: Long = 0
     var envelopeRefutations: Long = 0
-    var envelopeRefinements: Long = 0
     var projectedPolynomials: Long = 0
     var liftedCells: Long = 0
     var dyadicAttempts: Long = 0
     var dyadicBases: Long = 0
     var dyadicPreExtraction = false
     var booleanTheoryRegions: Long? = null
-    var booleanTheoryAtoms: Long? = null
-    var booleanTheoryConstantRefutations: Long? = null
-    var booleanTheoryResourceRefusals: Long? = null
-    var lastBooleanTheoryResource: PolynomialResource? = null
     var equationalSections: Long? = null
-    var equationalRootLevels: Long? = null
     private var coupledWorkDeclines: Long = 0
     private var dyadicPreExtractionDeclines: Long = 0
     val spentWork: Long get() = spent
@@ -1283,7 +1251,5 @@ class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, par
     fun interrupted(): QfNraResult.Unknown = QfNraResult.Unknown(interruptionReason, snapshot())
     fun snapshot(): QfNraStats = QfNraStats(projectedPolynomials, liftedCells, spent,
         dyadicAttempts, dyadicBases, coupledWorkDeclines, dyadicPreExtractionDeclines,
-        booleanTheoryRegions, booleanTheoryAtoms, booleanTheoryConstantRefutations,
-        booleanTheoryResourceRefusals, lastBooleanTheoryResource, equationalSections, equationalRootLevels,
-        envelopeQueries, envelopeRefutations, envelopeRefinements)
+        booleanTheoryRegions, equationalSections, envelopeRefutations)
 }

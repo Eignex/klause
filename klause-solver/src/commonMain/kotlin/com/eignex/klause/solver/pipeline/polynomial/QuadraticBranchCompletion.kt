@@ -17,6 +17,7 @@ import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialObjectiveResult
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -86,19 +87,19 @@ internal class QuadraticBranchCompletion(
             feasibilityOnly = feasibilityOnly,
         ) { result, searched, algebraic ->
             when (result) {
-                is QuadraticRelaxationResult.Minimum -> {
+                is PolynomialObjectiveResult.Minimum -> {
                     val point = capture(result.assignment, finite, algebraic)
                     val limit = if (searched) sourceValue(result.value, algebraic) else point.value
                     if (result.attained) QuadraticBranchResult.Optimal(point, limit)
                     else QuadraticBranchResult.Limit(point, limit)
                 }
-                is QuadraticRelaxationResult.Unbounded ->
+                is PolynomialObjectiveResult.Unbounded ->
                     QuadraticBranchResult.Unbounded(capture(result.assignment, finite, algebraic))
-                is QuadraticRelaxationResult.Infeasible -> {
+                is PolynomialObjectiveResult.Infeasible -> {
                     if (!searched) algebraic.arithmetic.step()
                     QuadraticBranchResult.Infeasible
                 }
-                is QuadraticRelaxationResult.Unknown -> {
+                is PolynomialObjectiveResult.Unknown -> {
                     result.resource?.let(native::decline)
                     QuadraticBranchResult.Unknown
                 }
