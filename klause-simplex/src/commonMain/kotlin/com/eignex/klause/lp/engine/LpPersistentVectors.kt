@@ -107,6 +107,18 @@ private fun forEachLeaf(node: Any, shift: Int, base: Int, action: (leaf: Any, ba
     return true
 }
 
+private fun interface VectorLeaf {
+    fun build(base: Int, length: Int): Any?
+}
+
+private fun buildNode(size: Int, shift: Int, base: Int, leaf: VectorLeaf): Any? {
+    val length = nodeLength(size, base, shift)
+    if (shift == 0) return leaf.build(base, length)
+    return Array(length) { slot ->
+        buildNode(size, shift - CHUNK_SHIFT, base + (slot shl shift), leaf) ?: return null
+    }
+}
+
 // Fixed-size persistent 32-ary vector of primitive Doubles sharing `LpPersistentTrail`'s chunk geometry.
 // Unchanged chunks are shared across snapshots; bit-identical writes preserve signed zero and allocate nothing.
 @InternalKlauseApi
@@ -261,19 +273,31 @@ class LpDoubleVector private constructor(
     }
 
     @InternalKlauseApi
+    fun interface Source {
+        operator fun invoke(index: Int): Double
+    }
+
+    @InternalKlauseApi
     companion object {
         val EMPTY: LpDoubleVector = LpDoubleVector(0, 0, EMPTY_DOUBLES)
 
-        fun build(size: Int, valueAt: (Int) -> Double): LpDoubleVector =
+        fun build(size: Int, valueAt: Source): LpDoubleVector =
             checkNotNull(build(size, rejectNaN = false, valueAt))
 
-        fun buildOrNull(size: Int, valueAt: (Int) -> Double): LpDoubleVector? = build(size, rejectNaN = true, valueAt)
+        fun buildOrNull(size: Int, valueAt: Source): LpDoubleVector? = build(size, rejectNaN = true, valueAt)
 
-        private fun build(size: Int, rejectNaN: Boolean, valueAt: (Int) -> Double): LpDoubleVector? {
+        private fun build(size: Int, rejectNaN: Boolean, valueAt: Source): LpDoubleVector? {
             require(size >= 0)
             if (size == 0) return EMPTY
             val shift = rootShiftFor(size)
-            return LpDoubleVector(size, shift, buildNode(size, shift, 0, rejectNaN, valueAt) ?: return null)
+            val root = buildNode(size, shift, 0) { base, length ->
+                DoubleArray(length) {
+                    val value = valueAt(base + it)
+                    if (rejectNaN && value.isNaN()) return@buildNode null
+                    value
+                }
+            } ?: return null
+            return LpDoubleVector(size, shift, root)
         }
 
         // Takes ownership of `values` when it fits in a single leaf.
@@ -287,21 +311,6 @@ class LpDoubleVector private constructor(
         fun updateCopyWorkBound(size: Int, updates: Int): Long {
             if (size <= 0 || updates <= 0) return 0L
             return minOf(size.toLong(), updates.toLong() * CHUNK_SIZE)
-        }
-
-        private fun buildNode(size: Int, shift: Int, base: Int, rejectNaN: Boolean, valueAt: (Int) -> Double): Any? {
-            val len = nodeLength(size, base, shift)
-            if (shift == 0) {
-                return DoubleArray(len) {
-                    val value = valueAt(base + it)
-                    if (rejectNaN && value.isNaN()) return null
-                    value
-                }
-            }
-            val childShift = shift - CHUNK_SHIFT
-            return Array(len) { slot ->
-                buildNode(size, childShift, base + (slot shl shift), rejectNaN, valueAt) ?: return null
-            }
         }
     }
 }
@@ -410,42 +419,33 @@ class LpBitVector private constructor(
     }
 
     @InternalKlauseApi
+    fun interface Source {
+        operator fun invoke(index: Int): Boolean
+    }
+
+    @InternalKlauseApi
     companion object {
         val EMPTY: LpBitVector = LpBitVector(0, 0, EMPTY_LONGS)
 
-        fun build(size: Int, valueAt: (Int) -> Boolean): LpBitVector {
+        fun build(size: Int, valueAt: Source): LpBitVector {
             require(size >= 0)
             if (size == 0) return EMPTY
             val wordCount = ((size - 1) ushr WORD_SHIFT) + 1
             val shift = rootShiftFor(wordCount)
-            return LpBitVector(size, shift, buildNode(size, wordCount, shift, 0, valueAt))
-        }
-
-        fun of(values: BooleanArray): LpBitVector = build(values.size) { values[it] }
-
-        private fun buildNode(
-            size: Int,
-            wordCount: Int,
-            shift: Int,
-            baseWord: Int,
-            valueAt: (Int) -> Boolean,
-        ): Any {
-            val len = nodeLength(wordCount, baseWord, shift)
-            if (shift == 0) {
-                val leaf = LongArray(len)
-                for (w in 0 until len) {
+            val root = buildNode(wordCount, shift, 0) { baseWord, length ->
+                LongArray(length) { w ->
                     val baseBit = (baseWord + w) shl WORD_SHIFT
                     val limit = minOf(WORD_BITS, size - baseBit)
                     var word = 0L
                     for (bit in 0 until limit) {
                         if (valueAt(baseBit + bit)) word = word or (1L shl bit)
                     }
-                    leaf[w] = word
+                    word
                 }
-                return leaf
             }
-            val childShift = shift - CHUNK_SHIFT
-            return Array(len) { slot -> buildNode(size, wordCount, childShift, baseWord + (slot shl shift), valueAt) }
+            return LpBitVector(size, shift, checkNotNull(root))
         }
+
+        fun of(values: BooleanArray): LpBitVector = build(values.size) { values[it] }
     }
 }
