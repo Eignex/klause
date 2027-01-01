@@ -124,7 +124,7 @@ class LpScopedSolverEditTest {
         var reject = false
         val factory = rejectingEngineFactory { reject }
         LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(state)) { scope ->
+            owner.withWorkingModel(LpWorkingModel(state, state.model)) { scope ->
                 val first = assertNotNull(scope.solveFloat(allowance = LpFloatAllowance(1L, 100)))
                 assertNull(first.second)
                 assertEquals(LpFloatTermination.WORK, scope.lastFloatTermination)

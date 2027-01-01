@@ -247,7 +247,7 @@ class LpScopedRowsTest {
     }
 
     @Test
-    fun `logical assertions should remap and keep coordinates when structural columns recenter`() {
+    fun `logical assertions should remap and keep coordinates across compaction`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val source = exactModel(listOf(exactColumn()), costs = longArrayOf(1L))
@@ -260,13 +260,12 @@ class LpScopedRowsTest {
         assertTrue(trail.deactivate(3))
 
         assertTrue(trail.compact())
-        assertTrue(trail.recenter(listOf(one)))
 
         assertEquals(listOf(1, 1), trail.state.assertions.map { it.column })
         assertEquals(listOf(77L, 78L), trail.state.assertions.map { it.witness })
         assertEquals(one, trail.state.assertions.first().side.number)
-        assertEquals(zero, trail.state.baseModel.rhs(0))
-        assertEquals(one, trail.state.model.objective.constant)
+        assertEquals(one, trail.state.baseModel.rhs(0))
+        assertEquals(zero, trail.state.model.objective.constant)
         assertEquals(listOf(0), trail.state.scopes)
         assertTrue(trail.pop(0))
         assertTrue(trail.state.assertions.isEmpty())

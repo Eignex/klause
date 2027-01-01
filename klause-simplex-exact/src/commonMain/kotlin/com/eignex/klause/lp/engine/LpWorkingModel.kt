@@ -10,34 +10,6 @@ import com.eignex.util.numbers.saturatedAdd
 @InternalKlauseApi
 class LpWorkingModel(val source: LpExactState, auxiliary: ExactLpModel) {
     val state = LpExactState(auxiliary)
-
-    @InternalKlauseApi
-    companion object {
-        fun overrides(
-            source: LpExactState,
-            objective: ExactLpObjective = source.model.objective,
-            bounds: List<ExactLpBounds> = List(source.model.numVars) { source.model.column(it).bounds },
-            rhs: List<ExactLpNumber> = List(source.model.m) { source.model.rhs(it) },
-        ): LpWorkingModel {
-            val model = source.model
-            require(bounds.size == model.numVars && rhs.size == model.m && objective.size == model.numVars)
-            require(
-                (0 until model.m).all {
-                    source.rows.row(it).active || objective.cost(model.n + it).value.isZero
-                },
-            ) { "inactive logical costs require explicit auxiliary authority" }
-            return LpWorkingModel(
-                source,
-                ExactLpModel(
-                    List(model.n) { model.entries(it) },
-                    rhs,
-                    List(model.numVars) { model.column(it).copy(bounds = bounds[it]) },
-                    List(model.m) { model.row(it) },
-                    objective,
-                ),
-            )
-        }
-    }
 }
 
 @InternalKlauseApi

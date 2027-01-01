@@ -50,7 +50,6 @@ class LpExactStateProjectionTest {
             { it.push() },
             { it.assertBound(0, false, ExactLpSide(one, strict = true), 1L) },
             { it.pop(0) },
-            { it.recenter(listOf(third)) },
             { it.replaceObjective(ExactLpObjective(listOf(one, zero), constant = third)) },
             { it.push() },
             { it.append(LpScopedRow(10L, listOf(0 to one), one, exactColumn()), scoped = true) },

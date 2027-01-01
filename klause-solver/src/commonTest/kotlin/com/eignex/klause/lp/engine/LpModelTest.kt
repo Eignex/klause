@@ -247,24 +247,6 @@ class LpModelTest {
     }
 
     @Test
-    fun `IEEE recenter should not erase source authority by deriving integral values`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(
-            listOf(exactEntries(1L)),
-            listOf(ExactLpNumber.ofIeee(2.0)),
-            listOf(exactColumn(ExactLpNumber.ofIeee(1.0), ExactLpNumber.ofIeee(3.0)), exactColumn(0L)),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero), ExactLpNumber.ofIeee(0.0)),
-        )
-
-        assertFailsWith<IllegalArgumentException> { model.recentered(listOf(one)) }
-        assertTrue(model.sameAuthority(model.recentered(listOf(zero))))
-        assertEquals(2.0.toRawBits(), model.rhs(0).ieeeBits)
-        assertNotNull(exactLpStateKey(assertNotNull(LpExactState(model).toWorkingModel())))
-    }
-
-    @Test
     fun `nonintegral values in any numeric slot should keep a state key and exact authority`() {
         val zero = ExactLpNumber.of(0L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
@@ -322,38 +304,6 @@ class LpModelTest {
         assertEquals(one.value.toDouble(), next.value.toDouble())
         assertTrue(bounds.consistent)
         assertFalse(bounds.fixed)
-    }
-
-    @Test
-    fun `recenter should preserve source equations and both objective constants`() {
-        val zero = ExactLpNumber.of(0L)
-        val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val model = exactModel(
-            listOf(exactColumn(0L, 9L), exactColumn(0L)),
-            matrix = listOf(exactEntries(2L)),
-            rhs = longArrayOf(10L),
-            rows = listOf(ExactLpRow(strict = true)),
-            objective = ExactLpObjective(
-                listOf(ExactLpNumber.of(3L), zero),
-                ExactLpNumber.of(5L),
-                ExactLpNumber.of(2L),
-                ExactLpNumber.of(7L),
-                Sense.MAXIMIZE,
-            ),
-        )
-
-        val next = model.recentered(listOf(third))
-        val oldPoint = listOf(BigFraction.ONE, BigFraction.ofLong(8L))
-        val newPoint = listOf(BigFraction.ONE - third.value, BigFraction.ofLong(8L))
-
-        assertEquals(model.objective.sourceValue(oldPoint), next.objective.sourceValue(newPoint))
-        assertEquals(BigFraction.ofLong(-11L), next.objective.sourceValue(newPoint))
-        assertEquals(BigFraction.ofLong(10L) - third.value * BigFraction.ofLong(2L), next.rhs(0).value)
-        assertEquals(third.value.negated(), next.column(0).bounds.lower?.number?.value)
-        assertEquals(ExactLpNumber.of(6L), next.objective.constant)
-        assertEquals(ExactLpNumber.of(7L), next.objective.externalConstant)
-        assertTrue(next.row(0).strict)
-        assertFalse(model.sameAuthority(next))
     }
 
     @Test

@@ -116,8 +116,6 @@ class LpScopedRows private constructor(
         }
     }
 
-    fun append(id: Long, depth: Int?): LpScopedRows = append(listOf(id), depth)
-
     fun append(ids: List<Long>, depth: Int?, permanent: Set<Long> = emptySet()): LpScopedRows = if (ids.isEmpty()) {
         this
     } else {
@@ -186,8 +184,6 @@ class LpScopedRow(
     val coefficientCount: Int get() = terms.size
 
     fun withId(id: Long): LpScopedRow = LpScopedRow(id, terms, rhs, logical, metadata, cost)
-
-    fun validFor(model: ExactLpModel): Boolean = validFor(model.n)
 
     fun validFor(structuralColumns: Int): Boolean = id >= 0L && logical.origin.value.isZero &&
         terms.validColumns(structuralColumns) &&
