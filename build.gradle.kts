@@ -34,6 +34,7 @@ val publishedLibraryModules = listOf(
     ":klause-lp",
     ":klause-numerical",
     ":klause-exact-linear",
+    ":klause-polynomial",
     ":klause",
 )
 

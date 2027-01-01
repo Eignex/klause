@@ -1,0 +1,10 @@
+public final class com/eignex/klause/theory/qfnra/ExactNraAssignment {
+	public fun <init> ([ZLjava/util/List;)V
+	public final fun boolValue (I)Z
+	public final fun getBoolCount ()I
+	public final fun getBools ()[Z
+	public final fun getRealCount ()I
+	public final fun getReals ()Ljava/util/List;
+	public final fun realValue (I)Lcom/eignex/klause/util/AlgebraicReal;
+}
+

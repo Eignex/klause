@@ -6487,16 +6487,6 @@ public final class com/eignex/klause/theory/euf/EqualitySharingComponent : com/e
 	public final fun shareRealTerm (II)V
 }
 
-public final class com/eignex/klause/theory/qfnra/ExactNraAssignment {
-	public fun <init> ([ZLjava/util/List;)V
-	public final fun boolValue (I)Z
-	public final fun getBoolCount ()I
-	public final fun getBools ()[Z
-	public final fun getRealCount ()I
-	public final fun getReals ()Ljava/util/List;
-	public final fun realValue (I)Lcom/eignex/klause/util/AlgebraicReal;
-}
-
 public final class com/eignex/klause/theory/smt/SmtArraySelectEntry {
 	public fun <init> (Lcom/eignex/klause/theory/smt/SmtTerm;Lcom/eignex/klause/theory/smt/SmtTerm;Lcom/eignex/klause/theory/smt/SmtTerm;)V
 	public final fun component1 ()Lcom/eignex/klause/theory/smt/SmtTerm;
