@@ -253,7 +253,7 @@ private class OrExecutionControl(owner: ExecutionControl, private val other: Exe
         val identity = selected.quotaOwner ?: return selected
         var bound: ArithmeticWorkSource? = null
         var remaining = selected.quotaRemaining
-        val attached = other.admission
+        val attached = other.admission?.takeUnless { it === selected }
         val attachedCredit = if (attached?.quotaOwner === identity) attached.quotaRemaining else null
         if (attachedCredit != null && (remaining == null || attachedCredit < remaining)) {
             remaining = attachedCredit
@@ -261,7 +261,7 @@ private class OrExecutionControl(owner: ExecutionControl, private val other: Exe
         }
         for (predicate in predicates) {
             val observed = predicate.admission ?: continue
-            if (observed.quotaOwner !== identity) continue
+            if (observed === selected || observed === attached || observed.quotaOwner !== identity) continue
             val credit = observed.quotaRemaining ?: continue
             if (remaining == null || credit < remaining) {
                 remaining = credit
