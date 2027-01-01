@@ -683,9 +683,9 @@ private fun liftBudget(c: Long, t: Long, offset: Long): Long {
     return (head + offset).coerceAtLeast(0L)
 }
 
-// The magnitude check spares the propagation hot loop a division on ordinary domains.
+// Magnitudes needing at most 63 bits together fit even when one operand is wider than an Int.
 private fun mulOverflows(a: Long, b: Long): Boolean {
-    if (((a xor (a shr 63)) or (b xor (b shr 63))) ushr 31 == 0L) return false
+    if (abs(a).countLeadingZeroBits() + abs(b).countLeadingZeroBits() > Long.SIZE_BITS) return false
     if (a == 0L || b == 0L) return false
     if (b == -1L) return a == Long.MIN_VALUE
     return (a * b) / b != a
