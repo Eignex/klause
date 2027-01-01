@@ -116,7 +116,7 @@ class LocalSearchEngine(
     internal val unscoredCandidateCheck = UnscoredCandidateCheck(
         problem,
         model.selection,
-        (completion as? FiniteFactorEnforcer)?.enforcingFiniteFactors(problem).orEmpty(),
+        (completion as? FiniteFactorEnforcer)?.enforcingFiniteFactors(problem),
     ).takeIf { it.required }
 
     // Discrete-only Float64 rows must be certified before publication so floating-point cancellation or
