@@ -24,6 +24,7 @@ import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.portfolio.expandStrategyArms
+import com.eignex.klause.portfolio.factory
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
@@ -35,6 +36,7 @@ import com.eignex.klause.solver.execution.leadingWith
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.incumbent.refusal
@@ -159,7 +161,7 @@ internal class QuadraticPortfolioInvocation(
                 nodeBudget = params.strategy.nodeBudget,
                 reseedStaleThreshold = 0), PortfolioEvidence(identity, CandidateVerifier { candidate ->
                 val sample = candidate.assignment
-                val publication = sample.witnessCertificate?.quadraticPublication
+                val publication = sample.witnessCertificate?.quadraticPublication as? QuadraticWitnessPublication
                 if (publication == null) {
                     Verification.Indeterminate("quadratic witness has no actual source publication")
                 } else witness(
@@ -329,7 +331,7 @@ internal class QuadraticPortfolioInvocation(
     }
 
     private fun witness(point: QuadraticIncumbent, arithmetic: AlgebraicArithmetic): SourceEvidenceCheck {
-        val publication = point.sample.witnessCertificate?.quadraticPublication
+        val publication = point.sample.witnessCertificate?.quadraticPublication as? QuadraticWitnessPublication
             ?: return SourceEvidenceCheck.Unavailable("quadratic witness has no actual source publication")
         return publication.verify(requireNotNull(expected), point, arithmetic) { sample ->
             checkQuadraticSourceWitness(plan, sample, verification, limits)

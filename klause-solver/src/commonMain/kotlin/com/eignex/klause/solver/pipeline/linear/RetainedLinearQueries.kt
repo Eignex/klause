@@ -291,10 +291,11 @@ internal class RetainedLinearQueries(
         } else {
             requireNotNull(sample.exactReals)[id - model.numIntVars]
         }
+        val cutoff = condition.cutoff
         return condition.bools.all { (id, value) -> sample.boolValue(id) == value } &&
             condition.lower.all { (id, value) -> coordinate(id) >= value } &&
             condition.upper.all { (id, value) -> coordinate(id) <= value } &&
-            (condition.cutoff == null || requireNotNull(objective).evaluateExact(sample) < condition.cutoff)
+            (cutoff == null || requireNotNull(objective).evaluateExact(sample) < cutoff)
     }
 
     override fun close() {

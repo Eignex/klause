@@ -160,7 +160,10 @@ class FiniteSourceArmsTest {
         )
         val factory = arms.factories(0, binding, { BacktrackSolver(problem) }, toleranceCheck = null).single()
 
-        val result = factory.materialize(plan, PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, 1, setOf(0)))
+        val result = factory.materialize(
+            plan.planView,
+            PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, 1, setOf(0)),
+        )
             .use { worker ->
                 assertNotNull(worker.newResumableSearch { Double.POSITIVE_INFINITY })
                     .use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { } }
@@ -259,7 +262,7 @@ private fun FiniteSourceArms.decide(problem: BakedProblem): SolveResult? {
     val binding = EngineInvocation(plan, ModelIdentity.of(problem))
     val factory = factories(0, binding, { BacktrackSolver(problem) }, toleranceCheck = null).single()
     val slot = PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, 1, setOf(0))
-    return factory.materialize(plan, slot).use { worker ->
+    return factory.materialize(plan.planView, slot).use { worker ->
         assertNotNull(worker.newResumableSolve()).use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) }
     }
 }

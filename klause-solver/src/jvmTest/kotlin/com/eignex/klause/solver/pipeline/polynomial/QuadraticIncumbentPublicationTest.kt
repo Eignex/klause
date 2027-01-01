@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
+import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -63,7 +64,7 @@ class QuadraticIncumbentPublicationTest(
 
         val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
         val point = result.incumbent
-        val publication = assertNotNull(point.sample.witnessCertificate?.quadraticPublication)
+        val publication = assertIs<QuadraticWitnessPublication>(point.sample.witnessCertificate?.quadraticPublication)
         assertSame(point.sample, publication.incumbent.sample)
         assertEquals(sense, publication.invocation.sense)
         if (affine) {

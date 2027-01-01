@@ -3839,6 +3839,10 @@ public abstract class com/eignex/klause/solution/VariablePins {
 	public final fun isEmpty ()Z
 }
 
+public final class com/eignex/klause/solver/evidence/AssumptionsSourceEvidenceKt {
+	public static final fun sourceCondition (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/evidence/SourceCondition;
+}
+
 public final class com/eignex/klause/solver/incumbent/Candidate {
 	public fun <init> (Ljava/lang/Object;Ljava/lang/Object;)V
 	public final fun component1 ()Ljava/lang/Object;
@@ -4390,6 +4394,29 @@ public final class com/eignex/klause/solver/open/TranscendentalAssignment : com/
 public final class com/eignex/klause/solver/open/TranscendentalAssignmentKt {
 	public static final fun symbolicRealValue (Lcom/eignex/klause/solver/open/OpenTheoryAssignment;I)Lcom/eignex/klause/util/ExactRealValue;
 	public static final fun toExactString (Lcom/eignex/klause/util/ExactRealValue;)Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/plan/ExecutionOperation : java/lang/Enum {
+	public static final field APPROXIMATE_COUNT Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static final field ENUMERATE Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static final field EXACT_COUNT Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static final field OPTIMIZE Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static final field SAMPLE Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static final field SATISFY Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static final field UNIFORM_SAMPLE Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/ExecutionOperation;
+	public static fun values ()[Lcom/eignex/klause/solver/plan/ExecutionOperation;
+}
+
+public final class com/eignex/klause/solver/plan/ExecutionStrategy : java/lang/Enum {
+	public static final field ALNS Lcom/eignex/klause/solver/plan/ExecutionStrategy;
+	public static final field COMPLETE Lcom/eignex/klause/solver/plan/ExecutionStrategy;
+	public static final field LOCAL_SEARCH Lcom/eignex/klause/solver/plan/ExecutionStrategy;
+	public static final field MIXED Lcom/eignex/klause/solver/plan/ExecutionStrategy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/ExecutionStrategy;
+	public static fun values ()[Lcom/eignex/klause/solver/plan/ExecutionStrategy;
 }
 
 public final class com/eignex/klause/solver/resources/NodeBudget {

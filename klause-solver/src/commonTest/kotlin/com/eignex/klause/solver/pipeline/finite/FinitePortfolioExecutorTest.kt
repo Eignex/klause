@@ -84,7 +84,7 @@ class FinitePortfolioExecutorTest {
         val result = invocation.use { it.solve(ExecutionControl.Never) }
 
         val witness = assertIs<SolveResult.Sat>(result).assignment
-        assertSame(prepared, invocation.preparedPlan)
+        assertSame(prepared, invocation.preparedPlan.planIdentity)
         assertTrue(witness.intValue(0) in 1L..2L)
     }
 }

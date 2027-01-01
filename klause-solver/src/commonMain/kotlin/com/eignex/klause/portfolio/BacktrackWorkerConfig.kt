@@ -86,7 +86,7 @@ internal data class BacktrackWorkerConfig(
                 ),
             )
         }
-        matchedPools?.cuts?.let {
+        (matchedPools?.cuts as? SharedCutPool)?.let {
             params = params.withLp(
                 cutExchange = PoolCutExchange(it, origin = index, tally = matchedPools.contributions, meter = meter),
             )

@@ -30,6 +30,7 @@ import com.eignex.klause.portfolio.automaticLocalSearch
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
 import com.eignex.klause.portfolio.isLinearBnbModel
+import com.eignex.klause.portfolio.of
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.BakedProblem
