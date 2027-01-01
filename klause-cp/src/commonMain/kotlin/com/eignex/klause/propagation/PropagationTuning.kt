@@ -45,21 +45,15 @@ internal const val PROPAGATION_SCHEDULE_MAX_BYPASSES: Int = 8
 // Atom keys staged before a merge into the main run. Below this the array shift is cheaper than the bookkeeping.
 internal const val ATOM_MIN_PENDING: Int = 8
 
-// Native watch lists: postings below the tail floor or byte budgets above the cap stay paged instead of promoting
-// or shrinking. Admission charges extra retained capacity; shrink can withdraw credit without funding a new copy.
-// Contiguous flat arrays double on growth up to NATIVE_POSTING_SIZE and halve on trim only when live postings drop
-// to at most 1 / NATIVE_CONTIGUOUS_TRIM_DIVISOR of capacity while staying at least NATIVE_CONTIGUOUS_MIN_CAPACITY,
-// avoiding trim/grow thrashing across transient false sweeps. Paged tails start their first overflow page at
-// NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE before growing to full page size, while later pages allocate full size.
+// Native watch lists: overflow arrays start at NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE and grow by doubling.
+// Zero-capacity overflow arrays shrink after large spikes when live postings drop to at most
+// 1 / NATIVE_CONTIGUOUS_TRIM_DIVISOR of capacity while staying at least NATIVE_CONTIGUOUS_MIN_CAPACITY.
 // Up to NATIVE_WATCH_SPARE_TAIL_LIMIT released initial-sized overflow arrays are pooled LIFO to keep reused tails
 // L1-hot without retaining empty arrays per literal across GCs; excess released tails are left for GC.
-internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
-internal const val NATIVE_CONTIGUOUS_MIN_CAPACITY: Int = NATIVE_MIN_TAIL_POSTINGS * 4
+internal const val NATIVE_CONTIGUOUS_MIN_CAPACITY: Int = 64
 internal const val NATIVE_CONTIGUOUS_TRIM_DIVISOR: Int = 4
 internal const val NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE: Int = 4
 internal const val NATIVE_WATCH_SPARE_TAIL_LIMIT: Int = 32
-internal const val NATIVE_CONTIGUOUS_BYTE_BUDGET: Long = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
-internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_BUDGET * 4L
 
 // Native base watch positions: promote up to 256K base clauses into a flat byte array; wider models stay paged.
 internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 262_144

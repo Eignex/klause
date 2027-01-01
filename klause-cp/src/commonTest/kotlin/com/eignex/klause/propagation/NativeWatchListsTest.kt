@@ -8,7 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NativeWatchListsTest {
@@ -58,17 +57,15 @@ class NativeWatchListsTest {
 
     @Test
     fun `a scan should move the last posting across overflow pages`() {
-        for (budget in listOf(0L, Long.MAX_VALUE)) {
-            val watches = NativeWatchLists(emptyArray(), 6)
-            val entries = LongArray(33) { packNativeWatch(it, 4) }
-            for (entry in entries) watches.append(2, entry, budget)
+        val watches = NativeWatchLists(emptyArray(), 6)
+        val entries = LongArray(33) { packNativeWatch(it, 4) }
+        for (entry in entries) watches.append(2, entry)
 
-            watches.swapRemoveScanned(2, 1, watches.sizeForScan(2), 0, watches.borrowContiguous(2))
+        watches.swapRemoveScanned(2, 1, watches.sizeForScan(2), 0, watches.borrowContiguous(2))
 
-            val expected = entries.copyOf(32)
-            expected[1] = entries.last()
-            assertContentEquals(expected, LongArray(watches.size(2)) { watches[2, it] })
-        }
+        val expected = entries.copyOf(32)
+        expected[1] = entries.last()
+        assertContentEquals(expected, LongArray(watches.size(2)) { watches[2, it] })
     }
 
     @Test
@@ -129,72 +126,6 @@ class NativeWatchListsTest {
 
         assertEquals(1, watches.size(62))
         assertEquals(survivor, watches[62, 0])
-    }
-
-    @Test
-    fun `contiguous postings retain order across tail pages and retirement compaction`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val learned = LongArray(33) { packNativeWatch(it + 1, 4) }
-        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
-        for (entry in learned) watches.append(0, entry, Long.MAX_VALUE)
-        assertNotNull(watches.borrowContiguous(0))
-        watches.markLearnedRetired(0)
-
-        watches[0, 0] = watches[0, 15]
-        watches[0, 1] = watches[0, 16]
-        watches.truncateTo(0, 2)
-
-        assertTrue(watches.sizeForScan(0) < 0)
-        assertContentEquals(learned.copyOfRange(14, 16), LongArray(watches.size(0)) { watches[0, it] })
-        watches.truncateTo(0, 0)
-        assertNull(watches.borrowContiguous(0))
-        val reinserted = packNativeWatch(0, 6)
-        watches.append(0, reinserted, Long.MAX_VALUE)
-        assertEquals(reinserted, watches[0, 0])
-    }
-
-    @Test
-    fun `a list that outgrows its contiguous limit restores the split postings`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val entries = LongArray(NATIVE_POSTING_SIZE + 1) { packNativeWatch(it, 4) }
-        watches.refreshBlocker(0, 0, entries[0])
-        for (index in 1 until entries.lastIndex) watches.append(0, entries[index], Long.MAX_VALUE)
-        assertEquals(NATIVE_POSTING_SIZE, assertNotNull(watches.borrowContiguous(0)).size)
-
-        watches.append(0, entries.last(), Long.MAX_VALUE)
-
-        assertNull(watches.borrowContiguous(0))
-        assertContentEquals(entries, LongArray(watches.size(0)) { watches[0, it] })
-        watches.truncateTo(0, 2)
-        for (index in 2..12) watches.append(0, entries[index], Long.MAX_VALUE)
-        assertNull(watches.borrowContiguous(0))
-        watches.truncateTo(0, 0)
-        for (index in 0..16) watches.append(0, entries[index], Long.MAX_VALUE)
-        assertNotNull(watches.borrowContiguous(0))
-    }
-
-    @Test
-    fun `oscillating a promoted list inside its hysteresis band should not trim or recopy`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val entries = LongArray(97) { packNativeWatch(it, 4) }
-        watches.refreshBlocker(0, 0, entries[0])
-        for (index in 1 until entries.size) watches.append(0, entries[index], Long.MAX_VALUE)
-        watches.truncateTo(0, 20)
-        assertTrue(watches.trimAfterFalseSweep(0, Long.MAX_VALUE) > 0L)
-        val backing = assertNotNull(watches.borrowContiguous(0))
-        val trimsBefore = watches.trimmedLists
-        val workBefore = watches.materializationWork
-
-        repeat(16) {
-            for (index in 20 until 50) watches.append(0, entries[index], Long.MAX_VALUE)
-            watches.truncateTo(0, 20)
-            assertEquals(0L, watches.trimAfterFalseSweep(0, Long.MAX_VALUE))
-        }
-
-        assertSame(backing, watches.borrowContiguous(0))
-        assertEquals(trimsBefore, watches.trimmedLists)
-        assertEquals(workBefore, watches.materializationWork)
-        assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
     }
 
     @Test
@@ -297,7 +228,7 @@ class NativeWatchListsTest {
         val watches = NativeWatchLists(emptyArray(), 8)
         val peakSize = NATIVE_POSTING_SIZE + 1
         val entries = LongArray(peakSize) { packNativeWatch(it, 4) }
-        for (entry in entries) watches.append(2, entry, Long.MAX_VALUE)
+        for (entry in entries) watches.append(2, entry)
         val peak = assertNotNull(watches.borrowContiguous(2))
         assertTrue(peak.size >= peakSize)
 
@@ -306,7 +237,7 @@ class NativeWatchListsTest {
         assertTrue(shrunk.size < peak.size)
         assertContentEquals(entries.copyOf(10), LongArray(watches.size(2)) { watches[2, it] })
 
-        for (index in 10 until peakSize) watches.append(2, entries[index], Long.MAX_VALUE)
+        for (index in 10 until peakSize) watches.append(2, entries[index])
         val repeaked = assertNotNull(watches.borrowContiguous(2))
         repeat(peakSize - 10) { watches.removeLast(2) }
         assertTrue(watches.trimAfterFalseSweep(2, Long.MAX_VALUE) > 0L)
