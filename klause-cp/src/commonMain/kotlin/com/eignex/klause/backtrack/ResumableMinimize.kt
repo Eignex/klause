@@ -1422,6 +1422,9 @@ class ResumableMinimize(
     }
 
     private inner class OptimizationNodePolicy : SearchNodePolicy {
+        private var gapAt = Double.POSITIVE_INFINITY
+        private var gapBound = gapAt
+
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             if (pendingNodeIncumbent != null) return SearchNodeDisposition.Pause
             slice.charge()
@@ -1435,21 +1438,19 @@ class ResumableMinimize(
             if (rebindable && discreteObjective) {
                 val externalExact = exactObjectiveBoundSupplier?.invoke()
                 val localExact = incumbents.current()?.objective?.exact
-                val exactBound = when {
-                    externalExact == null -> localExact
-                    localExact == null || externalExact < localExact -> externalExact
-                    else -> localExact
-                }
-                val dominated = if (exactBound != null)
-                    linearBoundDominates(objective, session, exactBound)
-                else
-                    linearBoundDominates(objective, session, effectiveBound)
+                val exactBound = if (localExact != null && externalExact != null) minOf(localExact, externalExact)
+                else localExact ?: externalExact
+                val dominated = exactBound?.let { linearBoundDominates(objective, session, it) }
+                    ?: linearBoundDominates(objective, session, effectiveBound)
                 if (dominated) return SearchNodeDisposition.Prune
             }
-            // Persistent LP fixings may use only a cutoff that survives every later repair. Elsewhere a node whose
-            // bound lies within the optimality gap of the incumbent holds no point the search must still find.
-            val lpBound = if (rebindable) externalBound
-            else params.optimalityGap?.cutoff(effectiveBound) ?: effectiveBound
+            // Repair fixings must survive rebinding. Elsewhere the gap cutoff depends only on the effective bound.
+            val gap = params.optimalityGap
+            if (!rebindable && gap != null && effectiveBound.toBits() != gapAt.toBits()) {
+                gapBound = gap.cutoff(effectiveBound)
+                gapAt = effectiveBound
+            }
+            val lpBound = if (rebindable) externalBound else if (gap == null) effectiveBound else gapBound
             val gapCutoff = lpBound < effectiveBound
             val result = relaxation?.pruneNode(
                 BacktrackNodePruneRequest(
@@ -1468,7 +1469,6 @@ class ResumableMinimize(
             if (result !is BacktrackPruneResult.Pruned) return SearchNodeDisposition.Expand
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
-            val gap = params.optimalityGap
             if (gapCutoff && gap != null) {
                 val proved = gap.proved(result.bound)
                 if (proved < effectiveBound) {
