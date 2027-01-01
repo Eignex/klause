@@ -171,6 +171,10 @@ public final class com/eignex/klause/formats/flatzinc/FlatZincProgram {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/formats/flatzinc/FlatZincProgramKt {
+	public static final fun sourceAttachment (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;)Lcom/eignex/klause/solver/source/SourceAttachment;
+}
+
 public final class com/eignex/klause/formats/flatzinc/FlatZincSemanticsKt {
 	public static final fun getFlatZincSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 }

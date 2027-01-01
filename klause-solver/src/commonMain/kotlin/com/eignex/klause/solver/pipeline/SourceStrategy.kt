@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.compile.CompiledSchema
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -60,25 +60,25 @@ import com.eignex.klause.util.work.ArithmeticBudget
  * The source arrays and factor payloads are borrowed read-only for this strategy's lifetime.
  * Finite sessions, enumeration and resumable tuning remain on the finite solver facades.
  */
-class SourceStrategy internal constructor(
+class SourceStrategy @InternalKlauseApi constructor(
     /** Original model, before strategy projections or source-safe bound preparation. */
     val source: Problem,
     /** Default traversal or heuristic execution, without changing source constraints. */
     val engine: FiniteEngine,
-    /** Captured schema names and typed source locations, when constructed from a schema or compilation. */
-    val compiledSchema: CompiledSchema? = null,
+    @InternalKlauseApi
+    val compiledBinding: CompiledSourceBinding? = null,
     /** Factor mechanisms selected afresh for each operation's canonical source preparation. */
     val projectionProviders: FactorProjectionProviders = (source as? BakedProblem)?.projectionProviders
         ?: FactorProjectionProviders.default(),
 ) {
     init {
         require(engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.LOCAL_SEARCH)
-        require(compiledSchema == null || compiledSchema.problem === source)
+        require(compiledBinding == null || compiledBinding.problem === source)
     }
 
     /** Use this provider bundle for subsequent invocations over the same immutable source. */
     fun withProjectionProviders(providers: FactorProjectionProviders): SourceStrategy =
-        SourceStrategy(source, engine, compiledSchema, providers)
+        SourceStrategy(source, engine, compiledBinding, providers)
 
     /** Run an explicit engine with common options and the containing source allowances. */
     fun solve(
@@ -113,7 +113,7 @@ class SourceStrategy internal constructor(
     )
 
     private fun originalObjective(objective: LinearObjective): QuadraticObjectiveSpec {
-        compiledSchema?.let { return it.sourceObjective(objective) }
+        compiledBinding?.let { return it.sourceObjective(objective) }
         require(objective.sourceOwner == null) { "compiled helper objective requires its compiled source strategy" }
         return objective.toQuadraticObjectiveSpec()
     }
@@ -165,7 +165,7 @@ class SourceStrategy internal constructor(
         val stop = timeout.withAccounting(cancellation) or cancellation
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             sourceAttachment(), engine, objective, projectionProviders, stop, stop,
-            scoreFrame = compiledSchema?.problem,
+            scoreFrame = compiledBinding?.problem,
         ))
         val execution = invocation.execute(executionOptions, cores, timeout, cancellation, nodeBudget)
         return scoredMinimum(execution).withSourceSemantics(source.semantics)
@@ -191,8 +191,8 @@ class SourceStrategy internal constructor(
         }
         val found = (scored.point as OpenTheoryAssignment.Sampled).sample
         // The search already stopped, so its token cannot cut the check of the point it kept.
-        val sample = if (compiledSchema == null) found else {
-            compiledSchema.bindOriginalSample(found, ExecutionControl.Never)
+        val sample = if (compiledBinding == null) found else {
+            compiledBinding.problem.bindOriginalSample(found, ExecutionControl.Never)
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
         val finite = (execution.evidence as NativeEvidence.Finite).result
@@ -239,8 +239,8 @@ class SourceStrategy internal constructor(
         return when (val answer = execution.answer) {
             is SourceAnswer.Satisfied -> {
                 val sample = (answer.point as? OpenTheoryAssignment.Sampled)?.sample
-                if (compiledSchema == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
-                val bound = compiledSchema.bindOriginalSample(sample, stop) ?: return interrupted()
+                if (compiledBinding == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
+                val bound = compiledBinding.problem.bindOriginalSample(sample, stop) ?: return interrupted()
                 OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(bound), stats)
             }
             SourceAnswer.Infeasible -> OpenTheoryResult.Unsat(stats)
@@ -340,7 +340,7 @@ class SourceStrategy internal constructor(
     ): QuadraticOptimizationExecution {
         val native = (execution.evidence as? NativeEvidence.Quadratic)?.execution
             ?: return undecidedQuadratic(sense, execution.incompleteReason)
-        return compiledSchema?.bindResult(execution.invocation, native, stopped) ?: native
+        return compiledBinding?.bindResult(execution.invocation, native, stopped) ?: native
     }
 
     /**
@@ -366,11 +366,11 @@ class SourceStrategy internal constructor(
         fun incomplete(reason: TerminationReason): OpenTheoryExecution = OpenTheoryExecution.Optimize(
             OpenTheoryOptimum.Bounded(null, null, reason, SolveStats.EMPTY),
         )
-        require(compiledSchema != null || objective.sourceOwner == null) {
+        require(compiledBinding != null || objective.sourceOwner == null) {
             "compiled helper objective requires its compiled source strategy"
         }
-        val sourceObjective = if (compiledSchema == null) objective else {
-            compiledSchema.openObjective(objective) ?: return incomplete(TerminationReason.Unsupported)
+        val sourceObjective = if (compiledBinding == null) objective else {
+            compiledBinding.openObjective(objective) ?: return incomplete(TerminationReason.Unsupported)
         }
         val scope = scope(polynomial, theory)
         if (scope.stop()) return incomplete(scope.stopReason())

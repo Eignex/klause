@@ -7,6 +7,7 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
@@ -43,6 +44,10 @@ data class FlatZincProgram(
     /** Original source declarations and metadata. */
     val sourceProgram: FlatZincProgram get() = this
 }
+
+/** Attach original source declarations and construction hints. */
+fun FlatZincProgram.sourceAttachment(): SourceAttachment =
+    SourceAttachment(problem, definitionHints, searchHints)
 
 /** Bool-indicator layout of one FlatZinc set variable. */
 data class SetVarLayout(
