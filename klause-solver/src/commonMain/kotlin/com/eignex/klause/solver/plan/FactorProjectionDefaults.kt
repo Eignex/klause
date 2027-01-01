@@ -20,10 +20,10 @@ import com.eignex.klause.propagation.PropagationProjectionRole
 import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.propagation.propagationRoleBinding
 import com.eignex.klause.theory.BuiltInEncoderProvider
-import com.eignex.klause.theory.EncoderProjectionRole
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget
-import com.eignex.klause.theory.encoderRoleBinding
+import com.eignex.klause.theory.encoderRoleBindings
+import com.eignex.klause.theory.withEncoder
 
 private val DEFAULT_PROJECTION_PROVIDERS: FactorProjectionProviders = FactorProjectionProviders.builtInDefault(
     roles = mapOf(
@@ -31,9 +31,7 @@ private val DEFAULT_PROJECTION_PROVIDERS: FactorProjectionProviders = FactorProj
         ScoringProjectionRole to scoringRoleBinding(BuiltInScoringProjectionProvider),
         RelaxationProjectionRole to relaxationRoleBinding(BuiltInRelaxationProjectionProvider),
     ),
-    keyedRoles = mapOf(
-        EncoderProjectionRole to encoderRoleBinding(BuiltInEncoderProvider),
-    ),
+    targets = encoderRoleBindings(BuiltInEncoderProvider),
 )
 
 /** Built-in provider selection wiring propagation, scoring, relaxation, and theory encoders. */
@@ -51,7 +49,7 @@ fun FactorProjectionProviders(
     .withRole(propagationRoleBinding(propagation))
     .withRole(scoringRoleBinding(scoring))
     .withRole(relaxationRoleBinding(relaxation))
-    .withKeyedRole(encoderRoleBinding(encoder, encodingTargets))
+    .withEncoder(encoder, encodingTargets)
 
 internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =
     attachedFactorProjections() ?: DEFAULT_PROJECTION_PROVIDERS.prepare(this)

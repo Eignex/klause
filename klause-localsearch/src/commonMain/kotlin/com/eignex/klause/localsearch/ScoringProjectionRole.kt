@@ -1,26 +1,21 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ScoringCapability
-import com.eignex.klause.projection.CLAUSE_FAST_PATH_TOKEN
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.ProjectionRoleBinding
 import com.eignex.klause.projection.ProjectionRoleKey
-import com.eignex.klause.projection.UniformFactorFastPath
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.rootBakeSupport
 
 @InternalKlauseApi
-val ScoringProjectionRole = ProjectionRoleKey<ScoringProjection>("scoring")
-
-private val clauseFastPath = UniformFactorFastPath(CLAUSE_FAST_PATH_TOKEN) { it is Clause }
+object ScoringProjectionRole : ProjectionRoleKey<ScoringProjection>
 
 @InternalKlauseApi
 fun scoringRoleBinding(
@@ -31,20 +26,16 @@ fun scoringRoleBinding(
         key = ScoringProjectionRole,
         provider = provider,
         isBuiltIn = builtIn,
-        select = provider::select,
+        select = { factor, providers ->
+            provider.select(factor) ?: if (builtIn && providers.rootBakeSupport?.isPropagationFactor(factor) == true) {
+                BuiltInScoringProjectionProvider.propagationOnlyProjection
+            } else null
+        },
         contributeCapabilities = { descriptor, builder ->
             builder.scoring = descriptor?.capability ?: ScoringCapability.UNSUPPORTED
             builder.assignmentCheck = descriptor?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED
             builder.scoringInertReason = descriptor?.inertReason
         },
-        uniformFastPath = if (builtIn) clauseFastPath else null,
-        selectWithProviders = if (builtIn) {
-            { factor, providers ->
-                provider.select(factor) ?: if (providers.rootBakeSupport?.isPropagationFactor(factor) == true) {
-                    BuiltInScoringProjectionProvider.propagationOnlyProjection
-                } else null
-            }
-        } else null,
     )
 }
 

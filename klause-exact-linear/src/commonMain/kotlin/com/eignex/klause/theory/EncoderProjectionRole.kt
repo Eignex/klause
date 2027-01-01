@@ -1,65 +1,59 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.projection.CLAUSE_FAST_PATH_TOKEN
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.ProjectionKeyedRoleBinding
-import com.eignex.klause.projection.ProjectionKeyedRoleKey
-import com.eignex.klause.projection.UniformFactorFastPath
+import com.eignex.klause.projection.ProjectionRoleBinding
+import com.eignex.klause.projection.ProjectionRoleKey
 import com.eignex.klause.propagation.attachedFactorProjections
+import kotlin.jvm.JvmInline
+
+@JvmInline
+private value class EncoderKey(val target: EncodingTarget) : ProjectionRoleKey<Encoder>
 
 @InternalKlauseApi
-val EncoderProjectionRole = ProjectionKeyedRoleKey<EncodingTarget, Encoder>("encoder")
-
-private val clauseFastPath = UniformFactorFastPath(CLAUSE_FAST_PATH_TOKEN) { it is Clause }
-
-@InternalKlauseApi
-fun encoderRoleBinding(
+fun encoderRoleBindings(
     provider: EncoderProvider,
     encodingTargets: Set<EncodingTarget> = emptySet(),
-): ProjectionKeyedRoleBinding<EncodingTarget, Encoder> {
-    val builtIn = provider === BuiltInEncoderProvider
-    val selectedTargets = EncodingTarget.entries.toSet() + encodingTargets
-    return ProjectionKeyedRoleBinding(
-        key = EncoderProjectionRole,
-        provider = provider,
-        keys = selectedTargets,
-        isBuiltIn = builtIn,
-        select = provider::select,
-        remap = { encoder, mapping -> encoder.remapped(mapping) },
-        uniformFastPath = if (builtIn) clauseFastPath else null,
-        hasRequirements = { it.requiredBooleans.isNotEmpty() || it.requiredIntegers.isNotEmpty() },
-    )
-}
+): Map<ProjectionRoleKey<*>, ProjectionRoleBinding<*>> =
+    (EncodingTarget.entries.toSet() + encodingTargets).associate { target ->
+        val key = EncoderKey(target)
+        key to ProjectionRoleBinding(
+            key = key,
+            provider = provider,
+            isBuiltIn = provider === BuiltInEncoderProvider,
+            select = { factor, _ -> provider.select(factor, target) },
+            remap = { encoder, mapping -> encoder.remapped(mapping) },
+            hasRequirements = { it.requiredBooleans.isNotEmpty() || it.requiredIntegers.isNotEmpty() },
+        )
+    }
 
 internal val defaultEncoderProviders: FactorProjectionProviders =
     FactorProjectionProviders.Empty.withEncoder(BuiltInEncoderProvider)
 
 /** Relation-encoder selector registered on these providers, or `null` when absent. */
 val FactorProjectionProviders.encoder: EncoderProvider?
-    get() = keyedBinding(EncoderProjectionRole)?.provider as? EncoderProvider
+    get() = roleBinding(EncoderKey(EncodingTarget.LINEAR))?.provider as? EncoderProvider
 
 /** Consumer languages captured at preparation, including every built-in target when an encoder is registered. */
 val FactorProjectionProviders.encodingTargets: Set<EncodingTarget>
-    get() = keyedBinding(EncoderProjectionRole)?.keys?.toSet().orEmpty()
+    get() = targets.keys.mapNotNullTo(linkedSetOf()) { (it as? EncoderKey)?.target }
 
 /** Return a copy of these providers with [provider] selecting relation encoders across [encodingTargets]. */
 fun FactorProjectionProviders.withEncoder(
     provider: EncoderProvider,
     encodingTargets: Set<EncodingTarget> = emptySet(),
-): FactorProjectionProviders = withKeyedRole(encoderRoleBinding(provider, encodingTargets))
+): FactorProjectionProviders = withTargets(encoderRoleBindings(provider, encodingTargets))
 
 /** Immutable whole-relation selection in this canonical source's factor namespace. */
 fun PreparedFactorProjections.encoder(factorId: Int, target: EncodingTarget): Encoder =
-    keyedRoleTable(EncoderProjectionRole, target)?.get(factorId)
+    roleTable(EncoderKey(target))?.get(factorId)
         ?: throw NoSuchElementException("encoding target ${target.id} was not captured")
 
 @InternalKlauseApi
 fun PreparedFactorProjections.capturedEncoder(factorId: Int, target: EncodingTarget): Encoder? =
-    keyedRoleTable(EncoderProjectionRole, target)?.getOrNull(factorId)
+    roleTable(EncoderKey(target))?.getOrNull(factorId)
 
 @InternalKlauseApi
 fun PreparedFactorProjections.encoderForRequest(factorId: Int, target: EncodingTarget): Encoder? {
@@ -75,13 +69,7 @@ fun PreparedFactorProjections.encoderForRequest(factorId: Int, target: EncodingT
 }
 
 internal fun PreparedFactorProjections.hasCapturedTarget(target: EncodingTarget): Boolean =
-    keyedRoleTable(EncoderProjectionRole, target) != null
-
-@InternalKlauseApi
-val PreparedFactorProjections.hasEncoderRequirements: Boolean
-    get() = keyedRoleTables(EncoderProjectionRole)?.values?.any { table ->
-        !table.all { it.requiredBooleans.isEmpty() && it.requiredIntegers.isEmpty() }
-    } == true
+    roleTable(EncoderKey(target)) != null
 
 @InternalKlauseApi
 fun Problem.selectedEncoderProjections(): PreparedFactorProjections =

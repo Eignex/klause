@@ -20,7 +20,6 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.capturedEncoder
 import com.eignex.klause.theory.encodingTargets
-import com.eignex.klause.theory.hasEncoderRequirements
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
@@ -103,7 +102,7 @@ private fun PreparedFactorProjections.independentGroups(
     if (count != null) count.work = width
     if (stop.stoppedAfter(width)) return null
     if (items == 0) return emptyList()
-    val targets = if (hasEncoderRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
+    val targets = if (hasTargetRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
     val components = FactorComponents(items, source.numBoolVars, source.numIntVars, source.numRealVars)
     ScanMeter(stop).use { scan ->
         fun visit(units: Long = 1L): Boolean {
@@ -329,7 +328,7 @@ private inline fun PreparedFactorProjections.readCoordinates(
     onInt: (Int) -> Unit,
     onReal: (Int) -> Unit,
 ): Boolean {
-    val targets = if (hasEncoderRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
+    val targets = if (hasTargetRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
     val factors = problem.factors
     for (index in indices) {
         val factor = factors[index]

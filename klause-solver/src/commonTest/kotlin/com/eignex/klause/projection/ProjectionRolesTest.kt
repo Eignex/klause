@@ -33,7 +33,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ProjectionRolesTest {
-    private val stateRole = ProjectionRoleKey<Any>("test-state-role")
+    private object StateRole : ProjectionRoleKey<Any>
 
     private class TrackedPreparationState(
         val group: Any = Any(),
@@ -52,15 +52,15 @@ class ProjectionRolesTest {
         val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(clause))
         val providers = FactorProjectionProviders.Empty.withRole(
             ProjectionRoleBinding(
-                key = stateRole,
+                key = StateRole,
                 provider = Any(),
                 isBuiltIn = false,
-                select = { it },
+                select = { factor, _ -> factor },
                 createPreparationState = ::TrackedPreparationState,
             ),
         )
         val base = providers.prepare(source)
-        return base to (base.rolePreparationState(stateRole) as TrackedPreparationState)
+        return base to (base.rolePreparationState(StateRole) as TrackedPreparationState)
     }
 
     @Test
@@ -101,7 +101,7 @@ class ProjectionRolesTest {
         val (base, baseState) = prepareTrackedBase(c0)
 
         val engineView = base.forEngineView(Problem(2, 0, emptyArray(), arrayOf<Factor>(c0)))
-        val engineState = engineView.rolePreparationState(stateRole) as TrackedPreparationState
+        val engineState = engineView.rolePreparationState(StateRole) as TrackedPreparationState
 
         assertSame(baseState.group, engineState.group)
         assertSame(baseState.factorLayout, engineState.factorLayout)
@@ -114,7 +114,7 @@ class ProjectionRolesTest {
         val (base, baseState) = prepareTrackedBase(c0)
 
         val engineView = base.forEngineView(Problem(2, 0, emptyArray(), arrayOf<Factor>(c1)))
-        val engineState = engineView.rolePreparationState(stateRole) as TrackedPreparationState
+        val engineState = engineView.rolePreparationState(StateRole) as TrackedPreparationState
 
         assertSame(baseState.group, engineState.group)
         assertNotSame(baseState.factorLayout, engineState.factorLayout)
@@ -126,7 +126,7 @@ class ProjectionRolesTest {
         val (base, baseState) = prepareTrackedBase(c0)
 
         val projectedView = base.projected(Problem(2, 0, emptyArray(), arrayOf<Factor>(c0)), intArrayOf(0))
-        val projectedState = projectedView.rolePreparationState(stateRole) as TrackedPreparationState
+        val projectedState = projectedView.rolePreparationState(StateRole) as TrackedPreparationState
 
         assertSame(baseState.group, projectedState.group)
         assertNotSame(baseState.factorLayout, projectedState.factorLayout)
@@ -142,7 +142,7 @@ class ProjectionRolesTest {
             intArrayOf(0),
             VarRemap(intArrayOf(0, 1), intArrayOf()),
         )
-        val remappedState = remappedView.rolePreparationState(stateRole) as TrackedPreparationState
+        val remappedState = remappedView.rolePreparationState(StateRole) as TrackedPreparationState
 
         assertNotSame(baseState.group, remappedState.group)
     }
@@ -154,7 +154,7 @@ class ProjectionRolesTest {
         val (base, baseState) = prepareTrackedBase(c0)
 
         val appendedView = base.appended(Problem(2, 0, emptyArray(), arrayOf<Factor>(c0, c1)))
-        val appendedState = appendedView.rolePreparationState(stateRole) as TrackedPreparationState
+        val appendedState = appendedView.rolePreparationState(StateRole) as TrackedPreparationState
 
         assertNotSame(baseState.group, appendedState.group)
     }

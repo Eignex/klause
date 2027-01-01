@@ -13,19 +13,7 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @InternalKlauseApi
-class ProjectionRoleKey<D : Any>(val name: String)
-
-@InternalKlauseApi
-class ProjectionKeyedRoleKey<K : Any, D : Any>(val name: String)
-
-@InternalKlauseApi
-const val CLAUSE_FAST_PATH_TOKEN: String = "clause"
-
-@InternalKlauseApi
-class UniformFactorFastPath(
-    val token: Any,
-    val matches: (Factor) -> Boolean,
-)
+interface ProjectionRoleKey<D : Any>
 
 @InternalKlauseApi
 class FactorCapabilityBuilder {
@@ -59,45 +47,27 @@ class ProjectionRoleBinding<D : Any>(
     val key: ProjectionRoleKey<D>,
     val provider: Any,
     val isBuiltIn: Boolean,
-    val select: (Factor) -> D?,
+    val select: (Factor, FactorProjectionProviders) -> D?,
     val contributeCapabilities: ((D?, FactorCapabilityBuilder) -> Unit)? = null,
-    val uniformFastPath: UniformFactorFastPath? = null,
+    val remap: ((D, VarRemap) -> D)? = null,
+    val hasRequirements: ((D) -> Boolean)? = null,
     val createPreparationState: (() -> RolePreparationState)? = null,
     val support: Any? = null,
-    val selectWithProviders: ((Factor, FactorProjectionProviders) -> D?)? = null,
 ) {
-    internal fun selectValue(factor: Factor, providers: FactorProjectionProviders): Any? =
-        selectWithProviders?.invoke(factor, providers) ?: select(factor)
-
     @Suppress("UNCHECKED_CAST")
     internal fun contribute(descriptor: Any?, builder: FactorCapabilityBuilder) {
         contributeCapabilities?.invoke(descriptor as D?, builder)
     }
-}
-
-@InternalKlauseApi
-class ProjectionKeyedRoleBinding<K : Any, D : Any>(
-    val key: ProjectionKeyedRoleKey<K, D>,
-    val provider: Any,
-    val keys: Set<K>,
-    val isBuiltIn: Boolean,
-    val select: (Factor, K) -> D,
-    val remap: ((D, VarRemap) -> D)? = null,
-    val uniformFastPath: UniformFactorFastPath? = null,
-    val hasRequirements: ((D) -> Boolean)? = null,
-) {
-    @Suppress("UNCHECKED_CAST")
-    internal fun selectValue(factor: Factor, subKey: Any): Any = select(factor, subKey as K)
 
     @Suppress("UNCHECKED_CAST")
     internal fun remapValue(descriptor: Any?, mapping: VarRemap): Any? {
-        val mapper = remap ?: return descriptor
-        return mapper(descriptor as D, mapping)
+        if (descriptor == null || remap == null) return descriptor
+        return remap(descriptor as D, mapping)
     }
 
     @Suppress("UNCHECKED_CAST")
     internal fun hasRequirementsValue(descriptor: Any?): Boolean =
-        hasRequirements?.invoke(descriptor as D) == true
+        descriptor != null && hasRequirements?.invoke(descriptor as D) == true
 }
 
 @InternalKlauseApi
@@ -108,14 +78,13 @@ internal class ProjectionSlotMap {
 
     @Suppress("UNCHECKED_CAST")
     fun <T> getOrCompute(key: ProjectionSlotKey<T>, compute: () -> T): T {
-        find(entries.load(), key)?.let { return it.unwrapped() as T }
+        find(entries.load(), key)?.let { return it.value as T }
         val computed = compute()
-        val wrapped = wrap(computed)
         while (true) {
             val current = entries.load()
-            find(current, key)?.let { return it.unwrapped() as T }
+            find(current, key)?.let { return it.value as T }
             val next = Array(current.size + 1) { index ->
-                if (index < current.size) current[index] else SlotEntry(key, wrapped)
+                if (index < current.size) current[index] else SlotEntry(key, computed)
             }
             if (entries.compareAndSet(current, next)) return computed
         }
@@ -126,12 +95,5 @@ internal class ProjectionSlotMap {
         return null
     }
 
-    private class SlotEntry(val key: ProjectionSlotKey<*>, private val value: Any) {
-        fun unwrapped(): Any? = if (value === NULL_VALUE) null else value
-    }
-
-    private companion object {
-        val NULL_VALUE = Any()
-        fun wrap(value: Any?): Any = value ?: NULL_VALUE
-    }
+    private class SlotEntry(val key: ProjectionSlotKey<*>, val value: Any?)
 }

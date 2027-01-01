@@ -57,7 +57,7 @@ object ComponentRootBake {
 
     fun supportsDefault(selection: PreparedFactorProjections?, problem: Problem): Boolean {
         val defaultSelection = selection == null ||
-            (selection.providers.isBuiltInDefault && !selection.hasKeyedRoleRequirements)
+            (selection.providers.isBuiltInDefault && !selection.hasTargetRequirements)
         val defaultBaked = problem !is BakedProblem || problem.projectionProviders?.isBuiltInDefault != false
         return defaultSelection && defaultBaked
     }
