@@ -117,11 +117,9 @@ class HeuristicBooleanBranching @InternalKlauseApi constructor(
 
     override fun onUnassign(variable: Int) {
         if (!heuristic.tracksUnassign) return
-        when (heuristic) {
-            is Vsids -> heuristic.onUnassignBool(variable)
-            is BooleanVariableBranching -> heuristic.onUnassign(variable)
-            else -> heuristic.onUnassign(VarRef.Bool(variable))
-        }
+        if (heuristic is Vsids) heuristic.onUnassignBool(variable)
+        else if (heuristic is BooleanVariableBranching) heuristic.onUnassign(variable)
+        else heuristic.onUnassign(VarRef.Bool(variable))
     }
 
     internal fun onUnassignValue(variable: Int, value: Boolean) {
