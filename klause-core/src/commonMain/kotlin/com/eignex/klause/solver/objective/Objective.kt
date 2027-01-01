@@ -275,7 +275,8 @@ class LinearObjective private constructor(
         return if (numbered.layout === booleanLayout) numbered.compact else sample
     }
 
-    private var capturedSourcePairing: SourceObjectivePairing? = null
+    internal var sourcePairing: SourceObjectivePairing? = null
+        private set
     private var capturedBinaryIntegerSource: BinaryIntegerObjectiveSource? = null
 
     @InternalKlauseApi
@@ -287,7 +288,7 @@ class LinearObjective private constructor(
     }
 
     @InternalKlauseApi
-    val sourcePairing: SourceObjectivePairing? get() = capturedSourcePairing
+    val sourceOwner: Any? get() = sourcePairing?.owner
 
     /** Copy this objective, capturing every replacement coefficient buffer. */
     fun copy(
@@ -296,12 +297,10 @@ class LinearObjective private constructor(
         constant: Long = this.constant,
         realCoefficients: DoubleArray = realCoefficientValues,
     ): LinearObjective = LinearObjective(boolWeights, intCoefficients, constant, realCoefficients).also {
-        if (sourceCost != null && constant == this.constant && boolWeights.contentEquals(boolWeightValues) &&
-            intCoefficients.contentEquals(intCoefficientValues) && realCoefficients.contentEquals(realCoefficientValues)
-        ) {
+        if (sourceCost != null && it == this) {
             it.inBooleanLayout(booleanLayout, sourceCost)
         } else if (boolWeights === boolWeightValues) it.booleanLayout = booleanLayout
-        it.capturedSourcePairing = capturedSourcePairing?.copied(this, it)
+        it.sourcePairing = sourcePairing?.copied(this, it)
         it.capturedBinaryIntegerSource = capturedBinaryIntegerSource?.takeIf {
             constant == this.constant && sameObjectiveTerms(boolWeights, boolWeightValues) &&
                 sameObjectiveTerms(intCoefficients, intCoefficientValues) &&
@@ -309,13 +308,14 @@ class LinearObjective private constructor(
         }
     }
 
+    internal fun coefficientSnapshot(): LinearObjective =
+        LinearObjective(boolWeightValues, intCoefficientValues, constant, realCoefficientValues)
+
     @InternalKlauseApi
-    fun paired(pairing: SourceObjectivePairing): LinearObjective =
-        LinearObjective(boolWeightValues, intCoefficientValues, constant, realCoefficientValues).also {
-            it.booleanLayout = booleanLayout
-            it.capturedSourcePairing = pairing
-            it.capturedBinaryIntegerSource = capturedBinaryIntegerSource
-        }
+    fun paired(owner: Any, source: Problem): LinearObjective = apply {
+        check(sourcePairing == null)
+        sourcePairing = SourceObjectivePairing(owner, source, coefficientSnapshot())
+    }
 
     /**
      * This objective with every coefficient and the constant negated: minimizing it maximizes this one.
@@ -328,7 +328,7 @@ class LinearObjective private constructor(
         realCoefficients = DoubleArray(realCoefficientValues.size) { -realCoefficientValues[it] },
     ).also {
         it.inBooleanLayout(booleanLayout, sourceCost?.let { cost -> { sample -> cost(sample).negated() } })
-        it.capturedSourcePairing = capturedSourcePairing?.negated()
+        it.sourcePairing = sourcePairing?.negated()
         it.capturedBinaryIntegerSource = capturedBinaryIntegerSource?.let { source ->
             BinaryIntegerObjectiveSource(source.problem, source.objective.negated())
         }

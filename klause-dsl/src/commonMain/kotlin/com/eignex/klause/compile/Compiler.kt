@@ -201,20 +201,16 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
     if (pinAbsentOptVars) emitOptVarPins(def)
 
     // Probing bake tiers run later in presolve (RootBaker); compile depending on presolve would cycle.
-    val source = buildProblem()
-    val namedReals = realVarIdByName.toMap()
-    val binding = CompiledSourceBinding(source, intVarIdByName, namedReals,
-        representations = schemaFloatRepresentations(def))
     return CompiledSchema(
-        problem = source,
-        boolVarIdByName = boolVarIdByName.toMap(),
-        intVarIdByName = intVarIdByName.toMap(),
-        nominalIndicators = nominalIndicators.mapValues { it.value.toMap() },
-        floatDecoders = floatDecoders.toMap(),
-        setLayouts = setLayouts.toMap(),
-        setNominalLabels = setLabelOrder.toMap(),
-        realVarIdByName = realVarIdByName.toMap(),
-        sourceBinding = binding,
+        problem = buildProblem(),
+        boolVarIdByName = boolVarIdByName,
+        intVarIdByName = intVarIdByName,
+        nominalIndicators = nominalIndicators,
+        floatDecoders = floatDecoders,
+        setLayouts = setLayouts,
+        setNominalLabels = setLabelOrder,
+        realVarIdByName = realVarIdByName,
+        floatRepresentations = schemaFloatRepresentations(def),
     )
 }
 

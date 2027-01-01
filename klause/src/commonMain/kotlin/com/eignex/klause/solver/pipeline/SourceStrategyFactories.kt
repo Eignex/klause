@@ -15,7 +15,7 @@ fun BacktrackSolver.Companion.source(problem: Problem): SourceStrategy = SourceS
 
 /** Select this strategy for the original compiled source, including continuous products. */
 fun BacktrackSolver.Companion.source(compiled: CompiledSchema): SourceStrategy =
-    SourceStrategy(compiled.sourceBinding.originalProblem, FiniteEngine.BACKTRACK, compiled)
+    SourceStrategy(compiled.problem, FiniteEngine.BACKTRACK, compiled)
 
 /** Compile once and select this strategy for the resulting original source. */
 fun BacktrackSolver.Companion.source(schema: VariableSchema): SourceStrategy = source(schema.compile())
@@ -26,7 +26,7 @@ fun LocalSearchSolver.Companion.source(problem: Problem): SourceStrategy =
 
 /** Select this strategy for the original compiled source, including continuous products. */
 fun LocalSearchSolver.Companion.source(compiled: CompiledSchema): SourceStrategy =
-    SourceStrategy(compiled.sourceBinding.originalProblem, FiniteEngine.LOCAL_SEARCH, compiled)
+    SourceStrategy(compiled.problem, FiniteEngine.LOCAL_SEARCH, compiled)
 
 /** Compile once and select this strategy for the resulting original source. */
 fun LocalSearchSolver.Companion.source(schema: VariableSchema): SourceStrategy = source(schema.compile())

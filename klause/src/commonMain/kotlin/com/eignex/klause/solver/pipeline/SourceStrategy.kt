@@ -73,7 +73,7 @@ class SourceStrategy internal constructor(
 ) {
     init {
         require(engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.LOCAL_SEARCH)
-        require(compiledSchema == null || compiledSchema.sourceBinding.originalProblem === source)
+        require(compiledSchema == null || compiledSchema.problem === source)
     }
 
     /** Use this provider bundle for subsequent invocations over the same immutable source. */
@@ -113,8 +113,8 @@ class SourceStrategy internal constructor(
     )
 
     private fun originalObjective(objective: LinearObjective): QuadraticObjectiveSpec {
-        compiledSchema?.let { return it.sourceBinding.originalObjective(objective) }
-        require(objective.sourcePairing == null) { "compiled helper objective requires its compiled source strategy" }
+        compiledSchema?.let { return it.sourceObjective(objective) }
+        require(objective.sourceOwner == null) { "compiled helper objective requires its compiled source strategy" }
         return objective.toQuadraticObjectiveSpec()
     }
 
@@ -165,7 +165,7 @@ class SourceStrategy internal constructor(
         val stop = timeout.withAccounting(cancellation) or cancellation
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             sourceAttachment(), engine, objective, projectionProviders, stop, stop,
-            scoreFrame = compiledSchema?.sourceBinding?.originalProblem,
+            scoreFrame = compiledSchema?.problem,
         ))
         val execution = invocation.execute(executionOptions, cores, timeout, cancellation, nodeBudget)
         return scoredMinimum(execution).withSourceSemantics(source.semantics)
@@ -192,7 +192,7 @@ class SourceStrategy internal constructor(
         val found = (scored.point as OpenTheoryAssignment.Sampled).sample
         // The search already stopped, so its token cannot cut the check of the point it kept.
         val sample = if (compiledSchema == null) found else {
-            compiledSchema.sourceBinding.bindOriginalSample(found, ExecutionControl.Never)
+            compiledSchema.bindOriginalSample(found, ExecutionControl.Never)
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
         val finite = (execution.evidence as NativeEvidence.Finite).result
@@ -238,10 +238,9 @@ class SourceStrategy internal constructor(
         if (stop()) return interrupted()
         return when (val answer = execution.answer) {
             is SourceAnswer.Satisfied -> {
-                val binding = compiledSchema?.sourceBinding
                 val sample = (answer.point as? OpenTheoryAssignment.Sampled)?.sample
-                if (binding == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
-                val bound = binding.bindOriginalSample(sample, stop) ?: return interrupted()
+                if (compiledSchema == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
+                val bound = compiledSchema.bindOriginalSample(sample, stop) ?: return interrupted()
                 OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(bound), stats)
             }
             SourceAnswer.Infeasible -> OpenTheoryResult.Unsat(stats)
@@ -341,7 +340,7 @@ class SourceStrategy internal constructor(
     ): QuadraticOptimizationExecution {
         val native = (execution.evidence as? NativeEvidence.Quadratic)?.execution
             ?: return undecidedQuadratic(sense, execution.incompleteReason)
-        return compiledSchema?.sourceBinding?.bindResult(execution.invocation, native, stopped) ?: native
+        return compiledSchema?.bindResult(execution.invocation, native, stopped) ?: native
     }
 
     /**
@@ -367,11 +366,11 @@ class SourceStrategy internal constructor(
         fun incomplete(reason: TerminationReason): OpenTheoryExecution = OpenTheoryExecution.Optimize(
             OpenTheoryOptimum.Bounded(null, null, reason, SolveStats.EMPTY),
         )
-        require(compiledSchema != null || objective.sourcePairing == null) {
+        require(compiledSchema != null || objective.sourceOwner == null) {
             "compiled helper objective requires its compiled source strategy"
         }
         val sourceObjective = if (compiledSchema == null) objective else {
-            compiledSchema.sourceBinding.openObjective(objective) ?: return incomplete(TerminationReason.Unsupported)
+            compiledSchema.openObjective(objective) ?: return incomplete(TerminationReason.Unsupported)
         }
         val scope = scope(polynomial, theory)
         if (scope.stop()) return incomplete(scope.stopReason())

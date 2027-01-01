@@ -39,7 +39,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
-class CompiledSourceBindingTest : RuntimeInitializedTest() {
+class CompiledSchemaSourceTest : RuntimeInitializedTest() {
     @Test
     fun `local source witnesses should retain optional values after private helper capture`() {
         for (pinAbsent in listOf(true, false)) {
@@ -56,10 +56,10 @@ class CompiledSourceBindingTest : RuntimeInitializedTest() {
 
             val result = assertIs<OpenTheoryResult.Sat>(LocalSearchSolver.source(compiled).solve(
                 LocalSearchParams(maxFlips = 1000, randomSeed = 17)))
-            val point = assertNotNull(compiled.sourceBinding.bindOriginalSample(
+            val point = assertNotNull(compiled.bindOriginalSample(
                 result.assignment.toSample(compiled.problem), ExecutionControl.Never))
 
-            assertSame(compiled.sourceBinding.originalProblem, point.coordinateFrame)
+            assertSame(compiled.problem, point.coordinateFrame)
             assertNull(compiled.decode(schema.x, point))
             val x = compiled.decode(schema.x.value, point)
             if (pinAbsent) assertEquals(0.0, x)
@@ -94,7 +94,7 @@ class CompiledSourceBindingTest : RuntimeInitializedTest() {
         ))
         val compiled = definition.compile()
         val other = definition.compile()
-        val original = assertNotNull(compiled.sourceBinding.bindOriginalSample(
+        val original = assertNotNull(compiled.bindOriginalSample(
             Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.25),
                 listOf(BigFraction.ofLong(4).reciprocal())), ExecutionControl.Never))
         val unbound = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
@@ -114,11 +114,11 @@ class CompiledSourceBindingTest : RuntimeInitializedTest() {
         val definition = SchemaDef<SchemaEntry>(mapOf("x" to FloatSpec(0.0, 1.0)))
         val first = definition.compile()
         val second = definition.compile()
-        val objective = first.minimize(x)
+        val objective = first.minimize(x).copy().negated()
 
         for (strategy in listOf(BacktrackSolver.source(second),
-            LocalSearchSolver.source(second), BacktrackSolver.source(second.sourceBinding.originalProblem),
-            LocalSearchSolver.source(second.sourceBinding.originalProblem))) {
+            LocalSearchSolver.source(second), BacktrackSolver.source(second.problem),
+            LocalSearchSolver.source(second.problem))) {
             assertFailsWith<IllegalArgumentException> { strategy.optimize(objective) }
             assertFailsWith<IllegalArgumentException> { strategy.optimizeOpen(objective) }
         }
