@@ -109,6 +109,11 @@ class ComparisonProvenanceTest {
             "solver-orchestrator",
             "solver-transcendental",
             "solver-cli",
+            "solver-cli-core",
+            "solver-cli-minizinc",
+            "solver-cli-mip",
+            "solver-cli-sat",
+            "solver-cli-smt",
         ],
     )
     fun `comparison identities separate harness and library changes from solver revisions`(
@@ -136,11 +141,16 @@ class ComparisonProvenanceTest {
         val solverOrchestrator = root.resolve("klause-solver-jvm-SNAPSHOT.jar")
         val solverTranscendental = root.resolve("klause-transcendental-jvm-SNAPSHOT.jar")
         val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
+        val solverCliCore = root.resolve("klause-cli-core-jvm-SNAPSHOT.jar")
+        val solverCliMinizinc = root.resolve("klause-cli-minizinc-jvm-SNAPSHOT.jar")
+        val solverCliMip = root.resolve("klause-cli-mip-jvm-SNAPSHOT.jar")
+        val solverCliSat = root.resolve("klause-cli-sat-jvm-SNAPSHOT.jar")
+        val solverCliSmt = root.resolve("klause-cli-smt-jvm-SNAPSHOT.jar")
         val classpath = listOf(
             harness, library, solver, solverCore, solverCp, solverDsl, solverExactLinear, solverFormatDiscrete,
             solverFormatFlatzinc, solverFormatMath, solverFormatSmtlib, solverLocalSearch, solverLp, solverNumerical,
             solverPolynomial, solverSimplex, solverSimplexExact, solverSmt, solverOrchestrator,
-            solverTranscendental, solverCli,
+            solverTranscendental, solverCli, solverCliCore, solverCliMinizinc, solverCliMip, solverCliSat, solverCliSmt,
         )
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
@@ -171,6 +181,11 @@ class ComparisonProvenanceTest {
             "solver-orchestrator" -> solverOrchestrator
             "solver-transcendental" -> solverTranscendental
             "solver-cli" -> solverCli
+            "solver-cli-core" -> solverCliCore
+            "solver-cli-minizinc" -> solverCliMinizinc
+            "solver-cli-mip" -> solverCliMip
+            "solver-cli-sat" -> solverCliSat
+            "solver-cli-smt" -> solverCliSmt
             else -> solver
         }
 

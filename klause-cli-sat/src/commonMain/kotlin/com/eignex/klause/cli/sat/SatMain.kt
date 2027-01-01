@@ -1,0 +1,249 @@
+package com.eignex.klause.cli.sat
+
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.dimacs.Dimacs
+import com.eignex.klause.formats.opb.Opb
+import com.eignex.klause.formats.xcsp3.Xcsp3
+import com.eignex.klause.ir.LinearObjectiveSpec
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.UnsoundnessException
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.source.DeferredSource
+import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.util.io.openStandardInput
+import com.eignex.util.io.openTextFile
+import com.eignex.util.io.useSource
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.process.exitProcess
+import com.eignex.util.process.printErrorLine
+
+private const val EXIT_OK = 0
+private const val EXIT_ERROR = 2
+private const val EXIT_UNSOUND = 3
+private val COMPRESSION_EXTS = setOf("gz", "xz", "bz2", "zst")
+
+/** Runs the standalone discrete SAT/MaxSAT/PB/XCSP3 CLI without LP or continuous solver dependencies. */
+fun main(args: Array<String>) {
+    val code = runSatCli(args)
+    if (code != EXIT_OK) exitProcess(code)
+}
+
+internal fun runSatCli(args: Array<String>): Int = try {
+    execute(args)
+    EXIT_OK
+} catch (e: FormatException) {
+    printErrorLine(e.message.orEmpty())
+    EXIT_ERROR
+} catch (e: UnsoundnessException) {
+    printErrorLine("klause-sat: UNSOUND: ${e.message}")
+    EXIT_UNSOUND
+} catch (e: IllegalArgumentException) {
+    printErrorLine("klause-sat: ${e.message}")
+    EXIT_ERROR
+}
+
+private fun execute(args: Array<String>) {
+    if (args.isEmpty() || "-h" in args || "--help" in args) {
+        println("${BuildInfo.versionLine()} — standalone discrete CP/SAT/MaxSAT/PB/XCSP3 solver.")
+        println("Usage: klause-sat [--format dimacs|wcnf|opb|xcsp3] [-e cp|ls] [-r SEED] [--node-limit N] <file>")
+        return
+    }
+    if (args.singleOrNull() == "--version") {
+        println(BuildInfo.versionLine())
+        return
+    }
+    var format: String? = null
+    var engine = "cp"
+    var seed = 0L
+    var nodeLimit: Long? = null
+    var path: String? = null
+    var i = 0
+    while (i < args.size) {
+        when (val arg = args[i]) {
+            "--format" -> format = requireArg(args, ++i, arg)
+            "-e", "--engine" -> engine = requireArg(args, ++i, arg)
+            "-r", "--random-seed" -> seed = requireArg(args, ++i, arg).toLongOrNull()
+                ?: badArg("$arg expects an integer")
+            "--node-limit" -> nodeLimit = requireArg(args, ++i, arg).toLongOrNull()?.takeIf { it > 0 }
+                ?: badArg("--node-limit expects a positive integer")
+            else -> path = arg
+        }
+        i++
+    }
+    val input = path ?: badArg("no input file given")
+    require(engine == "cp" || engine == "ls") { "unknown engine `$engine` (expected cp or ls)" }
+    val loaded = loadDiscrete(input, (format ?: detectFormat(input)).lowercase())
+    if (loaded == null) {
+        println("s UNSATISFIABLE")
+        return
+    }
+    solveInstance(loaded, engine == "ls", seed, nodeLimit?.let(::NodeBudget))
+}
+
+private fun badArg(message: String): Nothing = throw IllegalArgumentException(message)
+
+private fun requireArg(args: Array<String>, index: Int, flag: String): String =
+    args.getOrNull(index) ?: badArg("$flag requires a value")
+
+private fun solveInstance(loaded: DiscreteInstance, localSearch: Boolean, seed: Long, budget: NodeBudget?) {
+    val baked = loaded.problem.bake()
+    val objective = loaded.objective
+    if (objective == null) {
+        val result = if (localSearch) {
+            LocalSearchSolver(baked).solve(LocalSearchParams(randomSeed = seed, nodeBudget = budget))
+        } else {
+            BacktrackSolver(baked).solve(BacktrackParams(randomSeed = seed, nodeBudget = budget))
+        }
+        when (result) {
+            is SolveResult.Sat -> {
+                println("s SATISFIABLE")
+                println(loaded.render(result.assignment))
+            }
+            is SolveResult.Unsat -> println("s UNSATISFIABLE")
+            is SolveResult.Unknown -> println("s UNKNOWN")
+        }
+    } else {
+        val minObj = if (loaded.maximize) objective.negated() else objective
+        val result = if (localSearch) {
+            LocalSearchSolver(baked).minimize(minObj, LocalSearchParams(randomSeed = seed, nodeBudget = budget))
+        } else {
+            BacktrackSolver(baked).minimize(minObj, BacktrackParams(randomSeed = seed, nodeBudget = budget))
+        }
+        when (result) {
+            is MinimizeResult.Optimal -> emitOpt(loaded, result.sample, optimal = true)
+            is MinimizeResult.BestFound -> emitOpt(loaded, result.sample, optimal = false)
+            is MinimizeResult.Infeasible -> println("s UNSATISFIABLE")
+            is MinimizeResult.Unbounded -> println("s UNBOUNDED")
+            is MinimizeResult.Unknown -> println("s UNKNOWN")
+        }
+    }
+}
+
+private fun emitOpt(loaded: DiscreteInstance, sample: Sample, optimal: Boolean) {
+    val score = loaded.score(sample)
+    println("o ${if (score.den == BIG_ONE) score.num else score}")
+    println(if (optimal) "s OPTIMUM FOUND" else "s SATISFIABLE")
+    println(loaded.render(sample))
+}
+
+private class DiscreteInstance(
+    val problem: Problem,
+    val objective: LinearObjective?,
+    val maximize: Boolean,
+    val score: (Sample) -> BigFraction,
+    val render: (Sample) -> String,
+)
+
+private fun loadDiscrete(path: String, format: String): DiscreteInstance? {
+    val settings = KlauseConfig.DEFAULT.problemSettings()
+    val source = if (path == "-") openStandardInput() else openTextFile(path)
+    return source.useSource { chars ->
+        when (format) {
+            "dimacs", "cnf", "sat" -> lower(Dimacs.parse(chars), settings) { d, p, s ->
+                (0 until d.numBoolVars).joinToString(" ", "v ", " 0") { v ->
+                    if (s.boolValueIn(p, v)) "${v + 1}" else "${-(v + 1)}"
+                }
+            }
+            "wcnf", "maxsat" -> lower(Dimacs.parseWcnf(chars), settings) { d, p, s ->
+                buildString {
+                    append("v ")
+                    for (v in 0 until d.numOriginalBoolVars) append(if (s.boolValueIn(p, v)) '1' else '0')
+                }
+            }
+            "opb", "pb", "wbo" -> lower(Opb.parse(chars), settings) { d, p, s ->
+                (0 until d.numDeclaredVars).joinToString(" ", "v ") { v ->
+                    if (s.boolValueIn(p, v)) "x${v + 1}" else "-x${v + 1}"
+                }
+            }
+            "xcsp3", "xcsp" -> Xcsp3.parse(chars, settings).let { p ->
+                val maximize = p.sense == ObjectiveSense.MAXIMIZE
+                // Xcsp3Problem.objective is already stored in minimization direction.
+                val obj = p.objective?.toLinearObjective()?.let { if (maximize) it.negated() else it }
+                val list = p.intVarNames.keys.joinToString(" ")
+                DiscreteInstance(
+                    p.problem, obj, maximize,
+                    score = { s -> checkNotNull(obj).evaluateExact(s) },
+                ) { s ->
+                    val vals = p.intVarNames.values.joinToString(" ") { s.intValue(it).toString() }
+                    "v <instantiation> <list> $list </list> <values> $vals </values> </instantiation>"
+                }
+            }
+            else -> throw IllegalArgumentException("unknown format `$format`")
+        }
+    }
+}
+
+private fun <S : DeferredSource> lower(
+    doc: S,
+    settings: ProblemSettings,
+    render: (S, Problem, Sample) -> String,
+): DiscreteInstance? = when (val out = doc.prepare(settings)) {
+    is DeferredSourceOutcome.Ready -> {
+        val weighted = out.attachment.weightedClauses
+        val (problem, objective) = if (weighted != null) {
+            materializeWeighted(weighted)
+        } else {
+            (out.attachment.originalSource as Problem) to out.objective
+        }
+        val eval = out.exactObjectiveValue ?: objective?.let { it::evaluateExact } ?: { BigFraction.ZERO }
+        DiscreteInstance(problem, objective, out.sense == ObjectiveSense.MAXIMIZE, eval) { render(doc, problem, it) }
+    }
+    is DeferredSourceOutcome.Refuted -> null
+    is DeferredSourceOutcome.Declined -> throw IllegalArgumentException(out.detail ?: "source declined: ${out.reason}")
+}
+
+private fun materializeWeighted(source: WeightedClauseSource): Pair<Problem, LinearObjective> {
+    val base = source.problem
+    val extraVars = source.numSoftClauses
+    val weights = LongArray(base.numBoolVars + extraVars)
+    val extraFactors = Array(extraVars) { i ->
+        val relaxation = base.numBoolVars + i
+        weights[relaxation] = source.softWeights[i]
+        val clause = source.softLiterals[i]
+        Clause(IntArray(clause.size + 1) { k -> if (k < clause.size) clause[k] else Lit.make(relaxation, true) })
+    }
+    val combined = base.copy(
+        numBoolVars = base.numBoolVars + extraVars,
+        factors = base.factors + extraFactors,
+    )
+    return combined to LinearObjectiveSpec(boolWeights = weights, constant = source.fixedCost).toLinearObjective()
+}
+
+private fun Sample.boolValueIn(problem: Problem, sourceId: Int): Boolean {
+    val column = problem.sourceLayout?.column(sourceId) ?: sourceId
+    return if (column >= 0) boolValue(column) else false
+}
+
+private fun detectFormat(path: String): String {
+    val name = path.substringAfterLast('/').substringAfterLast('\\')
+    val raw = name.substringAfterLast('.', "").lowercase()
+    val ext = if (raw in COMPRESSION_EXTS) {
+        name.substringBeforeLast('.').substringAfterLast('.', "").lowercase()
+    } else {
+        raw
+    }
+    return when (ext) {
+        "cnf" -> "dimacs"
+        "wcnf" -> "wcnf"
+        "opb", "wbo" -> "opb"
+        "xml", "xcsp", "xcsp3" -> "xcsp3"
+        else -> throw IllegalArgumentException("unrecognized extension `.$ext`; pass --format")
+    }
+}

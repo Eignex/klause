@@ -99,6 +99,11 @@ internal object ComparisonProvenance {
         "klause-solver",
         "klause-transcendental",
         "klause-cli",
+        "klause-cli-core",
+        "klause-cli-minizinc",
+        "klause-cli-mip",
+        "klause-cli-sat",
+        "klause-cli-smt",
     )
 
     private val CLI_RECORDING_PATH = Regex(
