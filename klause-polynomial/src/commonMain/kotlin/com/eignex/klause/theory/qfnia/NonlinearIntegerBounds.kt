@@ -1,0 +1,67 @@
+package com.eignex.klause.theory.qfnia
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.tighten
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+
+@InternalKlauseApi
+fun NonlinearIntegerProblem.integerBounds(
+    condition: PolynomialCondition,
+    arithmetic: PolynomialArithmetic,
+): PolynomialCondition {
+    val integers = integerCoordinates.toSet()
+    val rounded = condition.tightenedToIntegers(integers, condition.lower, condition.upper, arithmetic::step)
+    val lower = rounded.lower.toMutableMap()
+    val upper = rounded.upper.toMutableMap()
+    fun bound(id: Int, value: BigFraction, minimum: Boolean) =
+        (if (minimum) lower else upper).tighten(id, value, upper = !minimum)
+    fun atom(variable: PolynomialExpression, relation: PolynomialRelation, constant: PolynomialExpression) {
+        if (variable !is PolynomialExpression.Variable || variable.id.index !in integers ||
+            constant !is PolynomialExpression.Constant
+        ) return
+        val value = constant.fraction()
+        val ceiling = value.ceilInteger()
+        val floor = value.floorInteger()
+        when (relation) {
+            PolynomialRelation.EQ -> {
+                bound(variable.id.index, BigFraction.ofInteger(ceiling), true)
+                bound(variable.id.index, BigFraction.ofInteger(floor), false)
+            }
+            PolynomialRelation.LE -> bound(variable.id.index, BigFraction.ofInteger(floor), false)
+            PolynomialRelation.LT -> bound(variable.id.index, BigFraction.ofInteger(ceiling - BIG_ONE), false)
+            PolynomialRelation.GE -> bound(variable.id.index, BigFraction.ofInteger(ceiling), true)
+            PolynomialRelation.GT -> bound(variable.id.index, BigFraction.ofInteger(floor + BIG_ONE), true)
+            PolynomialRelation.NE -> Unit
+        }
+    }
+    val work = ArrayDeque<PolynomialRealFormula>()
+    work.addLast(formula)
+    while (work.isNotEmpty()) {
+        arithmetic.step()
+        when (val node = work.removeLast()) {
+            is PolynomialRealFormula.And -> work.addAll(node.operands)
+            is PolynomialRealFormula.Atom -> {
+                atom(node.left, node.relation, node.right)
+                val reversed = when (node.relation) {
+                    PolynomialRelation.LE -> PolynomialRelation.GE
+                    PolynomialRelation.LT -> PolynomialRelation.GT
+                    PolynomialRelation.GE -> PolynomialRelation.LE
+                    PolynomialRelation.GT -> PolynomialRelation.LT
+                    else -> node.relation
+                }
+                atom(node.right, reversed, node.left)
+            }
+            else -> Unit
+        }
+    }
+    return PolynomialCondition(condition.bools, lower, upper)
+}
