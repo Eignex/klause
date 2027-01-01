@@ -218,7 +218,6 @@ class RefinementMeter(
     private val cache: LpRefinementCache,
     private val cancellation: ExecutionControl,
     private val perAttempt: Boolean = false,
-    val diagnostic: LpRefinementPath? = null,
 ) {
     private val started = TimeSource.Monotonic.markNow()
     private val initialWork = cache.work
@@ -249,13 +248,6 @@ class RefinementMeter(
         Long.MAX_VALUE - cache.allocation,
     ).coerceAtLeast(0L)
     val remainingPivots: Int get() = (limits.maxPivots - cache.pivots).coerceAtLeast(0)
-
-    fun diagnosticBudget(): LpRefinementBudget = when {
-        remainingWork == 0L && remainingAllocation == 0L -> LpRefinementBudget.BOTH_EMPTY
-        remainingWork == 0L -> LpRefinementBudget.WORK_EMPTY
-        remainingAllocation == 0L -> LpRefinementBudget.ALLOCATION_EMPTY
-        else -> LpRefinementBudget.AVAILABLE
-    }
 
     fun poll() {
         if (cancellation()) stop(LpRefinementDecline.CANCELLED)
@@ -473,8 +465,6 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
     val bounds: List<ExactLpBounds>
 
     init {
-        val previousStage = meter.diagnostic?.stage
-        meter.diagnostic?.stage = LpRefinementStage.SOURCE_AUTHORITY
         if (source.numVars > meter.limits.maxCoordinates) meter.stop(LpRefinementDecline.DIMENSION)
         meter.charge(source.m.toLong(), source.m * 32L)
         if (source.keySize > meter.limits.maxEntries * 3L + source.numVars * 16L + source.m * 16L) {
@@ -521,7 +511,6 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
         } finally {
             meter.completed(projection.work, projection.allocation)
         }
-        previousStage?.let { meter.diagnostic.stage = it }
     }
 
     fun activity(x: List<BigFraction>): List<BigFraction> {

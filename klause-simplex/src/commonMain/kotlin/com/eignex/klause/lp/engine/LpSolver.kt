@@ -86,7 +86,6 @@ interface LpSolveObserver {
     }
     fun observeDualLeavingPricing(metrics: LpSolveMetrics) {}
     fun observePhase(metrics: LpPhaseMetrics) {}
-    fun observeContinuationRejection(key: String, count: Long) {}
 }
 
 @InternalKlauseApi

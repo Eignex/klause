@@ -302,7 +302,6 @@ class LpSolveTest {
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
         assertEquals(BigFraction.ofLong(10L) + third, assertNotNull(result.exactPrimal).single())
         assertEquals(BigFraction.ofLong(7L) + third + third, result.lowerBound)
-        assertNull(result.integerObjectiveLowerBound)
         assertNull(result.certificate)
         assertEquals(Sense.MAXIMIZE, assertNotNull(result.bound?.support).state.model.objective.sense)
     }

@@ -408,7 +408,7 @@ fun LpScopedSolver.solvePartialConflict(
         attempt.first.infeasibleRay == null && attempt.first.infeasibleBasis == null
     }
     if (deferWithoutCertification) {
-        val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
+        val quick = CertifiedLpResult(floatRes)
         rememberPartialResult(exact, ctx, state.model, strictMarginColumn, quick, allowBoundReconstruction = true)
         exact.lastResult = quick
         return quick
@@ -600,7 +600,7 @@ private fun LpScopedSolver.solveDirectPartialBound(
         exact.lastPartial = null
         return null
     }
-    val certified = CertifiedLpResult(floatRes, bound, null, null, null, working.hasIntegralObjective(), { null })
+    val certified = CertifiedLpResult(floatRes, bound)
     if (bound != null) {
         exact.checkedResults.remember(working, certified, ctx.certificationPolicy)
     }
@@ -676,7 +676,7 @@ private fun LpScopedSolver.tryRetainedFeasibility(
     return RetainedFeasibilityAttempt(
         attempted = true,
         result = CertifiedLpResult(
-            null, null, witness, null, conflict, false, { null },
+            null, null, witness, null, conflict,
             conflictSupport = continued.support.takeIf { conflict != null },
             continuation = continued.metrics,
         ),

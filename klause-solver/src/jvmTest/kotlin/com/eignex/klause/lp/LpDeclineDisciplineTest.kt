@@ -62,6 +62,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -271,13 +272,11 @@ class LpDeclineDisciplineTest {
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, solveAndCertify(model, componentSplit = false).verdict)
         assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
-        assertNull(declined.integerObjectiveLowerBound)
+        assertNull(declined.lowerBound)
         assertNull(declined.exactPrimal)
-        assertNull(declined.safeLowerBound)
         assertTrue(harness.policy.observedSuccess(LpCertifier.EXACT_BASIS))
         assertTrue(harness.policy.observedSuccess(LpCertifier.EXACT_POINT))
         assertTrue(harness.policy.observedSuccess(LpCertifier.RATIONAL))
-        assertTrue(harness.policy.observedSuccess(LpCertifier.SAFE_OBJECTIVE))
     }
 
     @Test
@@ -296,9 +295,9 @@ class LpDeclineDisciplineTest {
 
         val accepted = newLpSolver(model).use { certifyLpResult(model, it, it.solve()) }
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, accepted.verdict)
-        assertEquals(3L, accepted.integerObjectiveLowerBound)
+        assertEquals(BigFraction.ofLong(3L), accepted.lowerBound)
         assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
-        assertNull(declined.integerObjectiveLowerBound)
+        assertNull(declined.lowerBound)
         val opened = harness.factory.calls.count { it == DeclineCall.GENERAL || it == DeclineCall.COMPONENT }
         assertEquals(opened, harness.factory.calls.count { it == DeclineCall.CLOSE })
         assertTrue(harness.policy.attempts.count { it == LpCertifier.INTEGER to true } >= 2)

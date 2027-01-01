@@ -923,7 +923,7 @@ private fun LpEngine.strictSourcePrune(
         checkedLpWitness(model, witness.primal)?.let {
             lpCounterResults.remember(
                 model,
-                CertifiedLpResult(null, null, it, null, null, false, { null }),
+                CertifiedLpResult(null, null, it),
                 solveContext.certificationPolicy,
             )
         }

@@ -595,7 +595,7 @@ class LpCounterResults {
         state = model.exactState
         key = current
         // No float vectors, lazy model views, candidate rejections or infeasibility claims are cached.
-        evidence = CertifiedLpResult(null, result.bound, result.witness, null, null, false, { null })
+        evidence = CertifiedLpResult(null, result.bound, result.witness)
         acceptedBy = policy
     }
 
