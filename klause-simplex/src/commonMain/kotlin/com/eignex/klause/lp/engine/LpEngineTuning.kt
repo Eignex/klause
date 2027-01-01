@@ -190,9 +190,7 @@ data class LpEngineTuning(
     val tableauMinViolation: Double = DEFAULT_TABLEAU_MIN_VIOLATION,
     val maxTableauCutDivisors: Int = 32,
     val maxTableauExactBits: Int = 128,
-    // Retained component deductions: exceeding cache bytes skips caching and recomputes on miss; excess unadmitted
-    // blocks are packed into block-diagonal groups.
-    val maxComponentDeductionCacheBytes: Long = 8L * 1024L * 1024L,
+    // Excess unadmitted component blocks are packed into block-diagonal groups.
     val maxUnadmittedComponentOwners: Int = 128,
     // Pre-float retained exact-continuation backoff on sustained decline streaks.
     // Threshold (4) tolerates brief transient misses before backing off 100%-declining streaks observed on strict
@@ -255,7 +253,6 @@ data class LpEngineTuning(
         TuningBounds.positive(tableauMinViolation, "tableauMinViolation")
         TuningBounds.nonNegative(maxTableauCutDivisors, "maxTableauCutDivisors")
         TuningBounds.positive(maxTableauExactBits, "maxTableauExactBits")
-        TuningBounds.nonNegative(maxComponentDeductionCacheBytes, "maxComponentDeductionCacheBytes")
         TuningBounds.positive(maxUnadmittedComponentOwners, "maxUnadmittedComponentOwners")
         TuningBounds.positive(retainedFeasibilityBackoffThreshold, "retainedFeasibilityBackoffThreshold")
         TuningBounds.positive(retainedFeasibilityBackoffInitial, "retainedFeasibilityBackoffInitial")

@@ -286,14 +286,11 @@ internal fun LpEngine.applySparseReducedCostFixing(
             .also { sink.observeReason("FIXING", it != null) }
     }
     val canLearn = reasonSupport != null
-    val columns = cert.fixingColumns()
-    val size = columns?.size ?: relaxation.colVarId.size
+    val size = relaxation.colVarId.size
     noteNodeOverhead(size.toLong() * LpNodeOverhead.FIXING)
     var cutUseObserved = false
-    for (index in 0 until size) {
+    for (col in 0 until size) {
         if (cancellation.pollStop()) return false
-        val col = columns?.get(index) ?: index
-        if (col !in relaxation.colVarId.indices) continue
         val varId = relaxation.colVarId[col]
         if (varId < 0 || relaxation.model.colContinuous[col] ||
             relaxation.model.exactState?.model?.column(col)?.integral == false

@@ -431,7 +431,6 @@ private fun certifyLpResultWithin(
         if (result != null && claim == LpClaim.BOUND) {
             val direct = remembered?.bound
                 ?: certifyLpBound(model, result.duals, observer, policy, cancellation, tuning)
-                ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
             val targeted = certifyLpBoundAtTarget(
                 model, result, direct, boundTarget, reconstructionGrant(), cancellation, observer, policy, tuning,
             )
@@ -487,13 +486,11 @@ private fun certifyLpResultWithin(
         }
     }
     val remembered = counterResults?.read(model, policy)
-    val component = solver as? ComponentLpSolverCapability
     val direct = result?.takeUnless {
         meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
     }
     var bound = direct
         ?.let { certifyLpBound(model, it.duals, observer, policy, cancellation, tuning) }
-        ?: direct?.let { component?.exactBound(observer, policy) }
         ?: remembered?.bound
     var witness = remembered?.witness ?: earlyWitness
     var ray: LongArray? = null
@@ -622,10 +619,6 @@ private fun certifyLpResultWithin(
         numericalBound = reconstruction.bound ?: numericalBound
         keepPoint(policy.acceptNullable(LpCertifier.RATIONAL, reconstruction.witness))
         keepBound(policy.acceptNullable(LpCertifier.RATIONAL, reconstruction.bound))
-    }
-    if (!meteredProofs && result != null && witness == null && !stopped()) {
-        witness = component?.exactWitness(observer, policy, cancellation)
-        numericalWitness = witness ?: numericalWitness
     }
     val strictEndpointRejected = reconstruction?.pointRejection?.isStrictEndpoint == true
     if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&

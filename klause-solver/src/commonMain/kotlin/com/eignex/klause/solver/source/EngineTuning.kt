@@ -295,7 +295,6 @@ private val LP_ENGINE_FIELDS = listOf<TuningField<LpEngineTuning>>(
     field("max-exact-farkas-folds", nonNegativeInt) { copy(maxExactFarkasFolds = it) },
     field("tableau-min-violation", positiveDouble) { copy(tableauMinViolation = it) },
     field("max-tableau-cut-divisors", nonNegativeInt) { copy(maxTableauCutDivisors = it) },
-    field("max-component-deduction-cache-bytes", nonNegativeLong) { copy(maxComponentDeductionCacheBytes = it) },
     field("max-unadmitted-component-owners", positiveInt) { copy(maxUnadmittedComponentOwners = it) },
 )
 

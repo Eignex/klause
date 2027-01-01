@@ -14,13 +14,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 
-@InternalKlauseApi
-interface ComponentLpExactAttachment {
-    fun invalidatePart(index: Int)
-    fun remap(origins: IntArray)
-    fun clear()
-}
-
 // Blocks of columns coupled by shared rows solve as separate `LpModel`s and stitch into one full-model
 // `FloatLpResult`. Unlike a neighborhood restriction this is exact: no dropped row shares a variable with a kept one,
 // so the stitched optimum, primal and duals equal the monolithic solve's. An infeasible block's Farkas ray, zero on
@@ -49,7 +42,6 @@ class ComponentLpSolver(
     private var reusable = arrayOfNulls<FloatLpResult>(parts.size)
     val identity = Any()
     val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
-    var exactAttachment: ComponentLpExactAttachment? = null
     override val componentOwner: ComponentLpSolver get() = this
     private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var activeChild: LpSolver? = null
@@ -240,10 +232,7 @@ class ComponentLpSolver(
         if (token()) return false
         try {
             for (index in solvers.indices) {
-                if (nextParts[index] !== parts[index]) {
-                    reusable[index] = null
-                    exactAttachment?.invalidatePart(index)
-                }
+                if (nextParts[index] !== parts[index]) reusable[index] = null
                 if (!(solvers[index] as RetainedLpSolver).adopt(
                         checkNotNull(nextParts[index].model.exactState),
                         token,
@@ -283,7 +272,6 @@ class ComponentLpSolver(
     private fun clearRetained() {
         clearEvidence()
         reusable.fill(null)
-        exactAttachment?.clear()
     }
 
     @Suppress("TooGenericExceptionCaught") // Child reporting preserves the preparation failure.
@@ -478,7 +466,6 @@ class ComponentLpSolver(
         parts = plan.parts
         solvers = nextSolvers
         reusable = nextReusable
-        exactAttachment?.remap(origins)
         solveOrder = nextOrder
         clearEvidence()
         return retired

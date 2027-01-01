@@ -16,12 +16,11 @@ fun nodeDualCertificate(
     onAdditionalCertificate: ((LpDeductionCertificate) -> Unit)? = null,
     sharedMeter: MixedCertificateMeter? = null,
     preferredColumns: IntArray? = null,
-    scaleBits: Int? = null,
     requireIntegerPrimary: Boolean = false,
     tuning: LpEngineTuning = sharedMeter?.tuning ?: LpEngineTuning.DEFAULT,
 ): LpDeductionCertificate? {
-    val effectiveScaleBits = scaleBits ?: tuning.defaultDualScaleBits
-    if (!model.hasContinuous) return integerCertify(model, duals, effectiveScaleBits, observer)
+    val scaleBits = tuning.defaultDualScaleBits
+    if (!model.hasContinuous) return integerCertify(model, duals, scaleBits, observer)
     val meter = sharedMeter ?: MixedCertificateMeter(cancellation, tuning)
     val initialWork = meter.work
     val certificate = unlessStopped {
@@ -29,7 +28,7 @@ fun nodeDualCertificate(
         val state = model.exactState ?: throw LpProjectionStop()
         meter.reserve(model.numVars.toLong() * 16L + model.m * 8L + 128L)
         val integer = meter.attempt(observer, "INTEGER") {
-            integerCertifyUnchecked(model, duals, effectiveScaleBits, allowMixed = true, scan = meter::step)
+            integerCertifyUnchecked(model, duals, scaleBits, allowMixed = true, scan = meter::step)
         }
         if (requireIntegerPrimary) {
             integer

@@ -413,7 +413,7 @@ fun LpScopedSolver.solvePartialConflict(
     if (claim == LpClaim.BOUND && floatRes != null &&
         (!allowBoundReconstruction || partialBoundDimensionDeclined(exact, ctx))
     ) {
-        return solveDirectPartialBound(exact, ctx, attempt.first, floatRes, strictMarginColumn, observer, token)
+        return solveDirectPartialBound(exact, ctx, floatRes, strictMarginColumn, observer, token)
     }
     val working = requireNotNull(state.ownerWorkingModel())
     val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
@@ -546,7 +546,6 @@ private fun LpScopedSolver.partialBoundDimensionDeclined(
 private fun LpScopedSolver.solveDirectPartialBound(
     exact: LpScopedExactState,
     ctx: LpSolveContext,
-    solver: LpSolver,
     floatRes: FloatLpResult,
     strictMarginColumn: Int,
     observer: LpCertificationObserver?,
@@ -565,7 +564,7 @@ private fun LpScopedSolver.solveDirectPartialBound(
             missingColumn = column
             missingUpper = upper
             missingMultipliers = multipliers
-        } ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, ctx.certificationPolicy)
+        }
         val multipliers = missingMultipliers
         if (checked == null && missingColumn >= 0 && multipliers != null && !token()) {
             exact.failedDirectDual = FailedDirectDual(state, floatRes.duals, missingColumn, missingUpper, multipliers)

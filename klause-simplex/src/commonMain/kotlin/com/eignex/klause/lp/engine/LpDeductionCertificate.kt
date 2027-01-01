@@ -12,7 +12,6 @@ interface LpDeductionCertificate {
     fun exactObjectiveBound(): BigFraction
     fun integralObjectiveRows(): IntArray? = null
     fun usesRationalArithmetic(): Boolean = false
-    fun fixingColumns(): IntArray? = null
 
     fun dualNonzeroRow(row: Int): Boolean = !exactMultiplier(row).isZero
 
