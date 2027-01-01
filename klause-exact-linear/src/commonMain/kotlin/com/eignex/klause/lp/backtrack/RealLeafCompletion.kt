@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.backtrack
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackLeafOutcome
 import com.eignex.klause.backtrack.BacktrackLeafRequest
 import com.eignex.klause.backtrack.BacktrackRealLeaf
@@ -37,6 +38,7 @@ import com.eignex.util.numbers.BigFraction
 internal class RealLeafCompletion(
     request: BacktrackLeafRequest,
     private val context: LpSolveContext,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : BacktrackRealLeaf {
     private val problem = request.problem
     private val objective = request.objective
@@ -253,7 +255,8 @@ internal class RealLeafCompletion(
 
     // The leaf an optimization decided, with each point checked exactly against the source.
     private fun optimizedLeaf(sample: Sample, real: LeafRealResult, result: RealOptimizationResult): LeafRealResult {
-        fun accepted(point: Sample) = verifyRealCoordinates(problem, point) is Verification.Accepted
+        fun accepted(point: Sample) =
+            verifyRealCoordinates(problem, point, realArithmetic = realArithmetic) is Verification.Accepted
 
         // A point without an optimality proof completes the leaf without deciding it.
         fun incomplete(point: Sample, infimum: BigFraction? = null) =
@@ -289,8 +292,9 @@ internal class RealLeafCompletion(
             AbsRealCompletion.Result.Undecided -> real
             is AbsRealCompletion.Result.Witness -> {
                 val point = sample.withExactReals(result.reals)
-                if (verifyRealCoordinates(problem, point) !is Verification.Accepted) real
-                else LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, result.reals)
+                if (verifyRealCoordinates(problem, point, realArithmetic = realArithmetic) !is Verification.Accepted) {
+                    real
+                } else LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, result.reals)
             }
         }
         if (!stop()) cacheSearched(searched)
@@ -311,7 +315,9 @@ internal class RealLeafCompletion(
         val completed = sample.copy(reals = result.reals, exactReals = result.exactReals)
         val tolerated = result.toleranceCompletion &&
             toleranceCheck()?.invoke(completed) == true
-        return if (tolerated || verifyRealCoordinates(problem, completed) is Verification.Accepted)
+        val exactAccepted =
+            verifyRealCoordinates(problem, completed, realArithmetic = realArithmetic) is Verification.Accepted
+        return if (tolerated || exactAccepted)
             result
         else
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -103,6 +104,7 @@ internal fun executeFiniteNonlinearInteger(
     val solver = BacktrackSolver.withLp(
         cp.problem, LpSolveContext.Production.copy(tuning = tuning.lp.engine), tuning = tuning.backtrack,
         lpTuning = tuning.lp, clauseEliminator = PresolveClauseEliminator,
+        realArithmetic = ::TranscendentalArithmetic,
     )
     val solved = solveDeepening(
         backtrack.decisionLimit, stopped = { traversalStop() }, deepen = work::deepen,

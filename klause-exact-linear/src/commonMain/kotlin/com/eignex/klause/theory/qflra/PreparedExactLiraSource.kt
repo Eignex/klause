@@ -18,7 +18,7 @@ import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.minOf
 
 @InternalKlauseApi
-class PreparedExactLiraComponentFactory(
+class PreparedExactLiraComponentFactory internal constructor(
     private val source: PreparedExactLiraSource,
 ) {
     fun withTrailingFactor(factor: Factor, stop: ExecutionControl): PreparedExactLiraComponentFactory? {
@@ -45,8 +45,7 @@ fun prepareExactLiraSource(
 ): PreparedExactLiraComponentFactory? = sharedExactLiraSource(fragment, stop)
     ?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
 
-@InternalKlauseApi
-class PreparedExactLiraSource(
+internal class PreparedExactLiraSource(
     val model: Problem,
     val exactForms: List<List<ExactRowForm>>,
 )

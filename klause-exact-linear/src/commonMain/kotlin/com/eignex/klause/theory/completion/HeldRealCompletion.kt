@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.completion
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -55,6 +56,7 @@ internal class HeldRealCompletion(
     private val held: (ExecutionControl) -> IntArray?,
     private val encoders: PreparedFactorProjections = problem.selectedEncoderProjections(),
     private val lpContext: LpSolveContext? = null,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : HeldRealCompleter {
     constructor(problem: Problem, held: IntArray) : this(problem, { held })
 
@@ -306,7 +308,7 @@ internal class HeldRealCompletion(
             return if (accepted) Completion.Witness(candidate, work()) else Completion.Refuted(work = work())
         }
         val point = candidate.exactly() ?: return Completion.Refuted(work = work())
-        return when (verifyRealCoordinates(problem, point, counted)) {
+        return when (verifyRealCoordinates(problem, point, counted, realArithmetic)) {
             is Verification.Accepted -> Completion.Witness(point, work())
             is Verification.Rejected -> Completion.Refuted(work = work())
             is Verification.Indeterminate -> Completion.Undecided(work())
@@ -368,7 +370,7 @@ internal class HeldRealCompletion(
     // An exact point of a view that pins coordinates, checked against the relations the view restated.
     private fun verified(point: Sample, pinned: IntArray, work: Long, cancellation: ExecutionControl): Completion {
         val decided = pinned.isEmpty() ||
-            verifyRealCoordinates(problem, point, cancellation) is Verification.Accepted
+            verifyRealCoordinates(problem, point, cancellation, realArithmetic) is Verification.Accepted
         return if (decided) Completion.Witness(point, work) else Completion.Undecided(work)
     }
 
@@ -404,7 +406,13 @@ internal class HeldRealCompletion(
 
     private fun leaf(view: Problem, objective: LinearObjective?, acceptance: FiniteSourceAcceptance?) =
         if (lpContext == null) {
-            LeafRealCompletion(view, objective, acceptance, encoders = encoders.forEngineView(view))
+            LeafRealCompletion(
+                view,
+                objective,
+                acceptance,
+                encoders = encoders.forEngineView(view),
+                realArithmetic = realArithmetic,
+            )
         } else {
             LeafRealCompletion(
                 view,
@@ -412,6 +420,7 @@ internal class HeldRealCompletion(
                 acceptance,
                 context = lpContext,
                 encoders = encoders.forEngineView(view),
+                realArithmetic = realArithmetic,
             )
         }
 }

@@ -26,8 +26,7 @@ fun Problem.rebindEncoding(source: Problem, factors: Array<Factor>, implied: Boo
     if (this is EncodedTheoryModel) EncodedTheoryModel(source, factors, implied, numRealVars, sourceRealCount)
     else source.withFactors(factors, implied)
 
-@InternalKlauseApi
-class EncodingRealAllocator(first: Int) {
+internal class EncodingRealAllocator(first: Int) {
     var count: Int = first
         private set
     fun allocate(): TheoryRealId {

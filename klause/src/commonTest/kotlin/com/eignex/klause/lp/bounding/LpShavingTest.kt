@@ -48,8 +48,11 @@ class LpShavingTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
-        val engine = boundingEngine(
-            p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
+        val engine = LpEngine(
+            p,
+            LinearObjective(intCoefficients = longArrayOf(1L)),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "shave"),
         )
         assertEquals(listOf(0), engine.redundantConstraintReductions(ExecutionControl.Never)
             .droppedIndices.toIntArray().sorted())
@@ -61,8 +64,11 @@ class LpShavingTest {
             arrayOf(IntDomain(0L, 9_007_199_254_740_996L)),
             Linear(longArrayOf(1L), intArrayOf(0), LinearOp.LE, 9_007_199_254_740_995L),
         )
-        val engine = boundingEngine(
-            p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
+        val engine = LpEngine(
+            p,
+            LinearObjective(intCoefficients = longArrayOf(1L)),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "shave"),
         )
         assertEquals(emptyList(), engine.redundantConstraintReductions(ExecutionControl.Never)
             .droppedIndices.toIntArray().sorted())

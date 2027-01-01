@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
@@ -90,11 +91,15 @@ internal data class AlnsWorkerConfig(
         // Scored searches keep the real values they graded and learn clauses conditioned on their incumbent.
         val meter = if (scorer == null) SharingMeter() else null
         val completion = if (scorer == null && problem.numRealVars > 0) {
-            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp, lpTuning.engine)
+            LeafRealCompletion(
+                problem, objective, toleranceCheck, numericalLp, lpTuning.engine,
+                realArithmetic = ::TranscendentalArithmetic,
+            )
         } else null
         val local = LocalSearchSolver(
             problem, definitionalSweep = sweep, perMoveInvariants = sweep != null, completion = completion,
-        ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport).apply {
+        ).withTuning(localSearchTuning)
+            .withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic)).apply {
             if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
             reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
         }
@@ -152,6 +157,7 @@ internal data class AlnsWorkerConfig(
             backtrackTuning,
             lpTuning,
             clauseEliminator = PresolveClauseEliminator,
+            realArithmetic = ::TranscendentalArithmetic,
         )
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
@@ -208,6 +214,7 @@ internal data class AlnsWorkerConfig(
         backtrackTuning,
         lpTuning,
         clauseEliminator = PresolveClauseEliminator,
+        realArithmetic = ::TranscendentalArithmetic,
     ).apply {
         sharedPropagationIndexes = pools?.propagationIndexes
     }

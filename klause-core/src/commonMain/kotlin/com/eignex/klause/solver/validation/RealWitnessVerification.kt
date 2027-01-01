@@ -19,6 +19,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -116,7 +118,13 @@ private fun checkExactRealRelation(
     if (factor is RealFunction) {
         val arith = realArithmetic(cancellation)
         val args = List(factor.arguments.size) { ExactBox.point(reals[factor.arguments[it]]) }
-        val img = ExactNonlinearTable.forward(factor.toNonlinearOperator(), args, arith)
+        val img = try {
+            ExactNonlinearTable.forward(factor.toNonlinearOperator(), args, arith)
+        } catch (_: ArithmeticInterrupted) {
+            return Verification.Indeterminate("source function check cancelled")
+        } catch (_: ArithmeticResourceLimit) {
+            return Verification.Indeterminate("source function check exceeded limits")
+        }
         if (cancellation()) return Verification.Indeterminate("source function check cancelled")
         val target = reals[factor.result]
         if (img.isEmpty || target !in img) return Verification.Rejected("real factor $id refutes the assignment")

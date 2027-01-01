@@ -102,7 +102,18 @@ fun PreparedFactorProjections.installLinearFactor(
     integerPins: Map<SourceIntId, BigInt> = emptyMap(),
     booleanPins: Map<SourceBoolId, Boolean> = emptyMap(),
     cancellation: ExecutionControl = ExecutionControl.Never,
-    allocator: EncodingRealAllocator? = null,
+    onDecline: (EncoderDecline) -> Unit = {},
+): List<EncodedTheoryFactor>? = installLinearFactor(
+    index, target, integerPins, booleanPins, cancellation, allocator = null, onDecline = onDecline,
+)
+
+internal fun PreparedFactorProjections.installLinearFactor(
+    index: Int,
+    target: EncodingTarget,
+    integerPins: Map<SourceIntId, BigInt> = emptyMap(),
+    booleanPins: Map<SourceBoolId, Boolean> = emptyMap(),
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    allocator: EncodingRealAllocator?,
     onDecline: (EncoderDecline) -> Unit = {},
 ): List<EncodedTheoryFactor>? {
     val request = requestEncoders(target, listOf(index), integerPins, booleanPins, cancellation,
