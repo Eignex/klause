@@ -63,28 +63,6 @@ data class NodeLpSolveOutcome(
     val basisDiscarded: Boolean = false,
 )
 
-@InternalKlauseApi
-interface BnbPrimalLpScope {
-    fun pushScope(stepStop: ExecutionControl): Int
-
-    fun popScope(depth: Int)
-
-    fun assertBoundsAndSolve(
-        bounds: List<BnbBoundChange>,
-        workLimit: Long,
-        iterationLimit: Int,
-        stepStop: ExecutionControl,
-    ): LpDiveStep
-
-    fun appendRowAndSolve(
-        row: LpScopedRow,
-        bounds: List<BnbBoundChange>,
-        workLimit: Long,
-        iterationLimit: Int,
-        stepStop: ExecutionControl,
-    ): LpDiveStep
-}
-
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
 // and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
 // LP solves, and LP-iteration-budgeted float strong-branching probes.
@@ -443,58 +421,20 @@ class BnbNodeLpDriver(
     fun <T> withPrimalScope(
         parentBasis: Basis?,
         stop: ExecutionControl,
-        block: (BnbPrimalLpScope) -> T?,
+        block: (PrimalScope) -> T?,
     ): T? {
         if (solver.floatPaused || stop()) return null
         val savedDepth = solver.state.depth
         if (!solver.push(stop)) return null
         clearPendingFloat()
         val dive = LpDiveScope(solver, parentBasis, liveBasisReusable)
-        val scope = object : BnbPrimalLpScope {
-            override fun pushScope(stepStop: ExecutionControl): Int {
-                if (stepStop()) return -1
-                val depthBefore = solver.state.depth
-                return if (solver.push(stepStop)) depthBefore else -1
-            }
-
-            override fun popScope(depth: Int) {
-                if (solver.state.depth > depth) {
-                    solver.pop(depth, ExecutionControl.Never)
-                }
-            }
-
-            override fun assertBoundsAndSolve(
-                bounds: List<BnbBoundChange>,
-                workLimit: Long,
-                iterationLimit: Int,
-                stepStop: ExecutionControl,
-            ): LpDiveStep = dive.solve(
-                iterationLimit, stepStop,
-                assertions = { buildBoundAssertions(bounds) },
-                workLimit = { workLimit },
-                settle = { settleBoundedStep(solver.lastMetrics) },
-                optimum = { it },
-            )
-
-            override fun appendRowAndSolve(
-                row: LpScopedRow,
-                bounds: List<BnbBoundChange>,
-                workLimit: Long,
-                iterationLimit: Int,
-                stepStop: ExecutionControl,
-            ): LpDiveStep {
-                val appended = dive.append(iterationLimit, stepStop) { stampRows(listOf(BnbLocalRow(row))) }
-                if (!appended) return LpDiveStep.Stopped
-                return assertBoundsAndSolve(bounds, workLimit, iterationLimit, stepStop)
-            }
-        }
         return try {
-            block(scope)
+            block(PrimalScope(dive, stop))
         } finally {
             solver.pop(savedDepth, ExecutionControl.Never)
             val retired = solver.state.rows.retiredCount
             val shouldCompact = retired > 0 &&
-                (dive.appendedRow || retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
+                (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
             if (shouldCompact && compactRows(ExecutionControl.Never)) {
                 dive.liveFactors = false
             }
@@ -502,6 +442,35 @@ class BnbNodeLpDriver(
                 forgetLiveBasis()
             }
         }
+    }
+
+    inner class PrimalScope internal constructor(
+        private val dive: LpDiveScope,
+        private val stepStop: ExecutionControl,
+    ) {
+        fun pushScope(): Int {
+            if (stepStop()) return -1
+            val depthBefore = solver.state.depth
+            return if (solver.push(stepStop)) depthBefore else -1
+        }
+
+        fun popScope(depth: Int) {
+            if (solver.state.depth > depth) {
+                solver.pop(depth, ExecutionControl.Never)
+            }
+        }
+
+        fun assertBoundsAndSolve(
+            bounds: List<BnbBoundChange>,
+            workLimit: Long,
+            iterationLimit: Int,
+        ): LpDiveStep = dive.solve(
+            iterationLimit, stepStop,
+            assertions = { buildBoundAssertions(bounds) },
+            workLimit = { workLimit },
+            settle = { settleBoundedStep(solver.lastMetrics) },
+            optimum = { it },
+        )
     }
 
     private fun compactRows(stop: ExecutionControl): Boolean {

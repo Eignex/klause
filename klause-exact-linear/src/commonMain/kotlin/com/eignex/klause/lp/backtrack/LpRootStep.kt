@@ -2,7 +2,6 @@ package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.bnb.BnbBoundChange
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
-import com.eignex.klause.lp.bnb.bnbObjectiveClosureTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
@@ -184,7 +183,7 @@ internal class LpRootStep private constructor(
     // First among the points that keep the integral values of the cut optimum, then by a dive from it.
     private fun dive(stop: ExecutionControl, guide: Sample?, accept: (Sample) -> Sample?): Sample? {
         val root = checkNotNull(point)
-        return probe(root, stop, accept) { runLpRens(root.primal, guide, Double.POSITIVE_INFINITY) }
+        return probe(root, stop, accept) { runLpRens(root.primal, guide) }
             ?: probe(root, stop, accept) { runLpDiving(root.primal, guide, tuning.divingMaxSteps) }
     }
 
@@ -192,22 +191,20 @@ internal class LpRootStep private constructor(
         root: FloatLpResult,
         stop: ExecutionControl,
         accept: (Sample) -> Sample?,
-        search: LpPrimalScope<Sample>.() -> Sample?,
+        search: LpPrimalScope.() -> Sample?,
     ): Sample? {
         if (stop() || session.fixpointCancelled) return null
         return try {
             session.withProbeInvocation(stop) {
                 driver.withPrimalScope(root.basis, stop) { lpScope ->
-                    fun resolve(iterationLimit: Int, step: ExecutionControl): LpDiveStep = lpScope.assertBoundsAndSolve(
-                        sessionBounds(), engine.effectiveRootWorkLimit(), iterationLimit, step,
+                    fun resolve(iterationLimit: Int): LpDiveStep = lpScope.assertBoundsAndSolve(
+                        sessionBounds(), engine.effectiveRootWorkLimit(), iterationLimit,
                     ).also { engine.observeRootWork(solver.lastMetrics) }
                     LpPrimalScope(
                         problem = engine.problem, session = session, relaxation = relaxation,
-                        objectiveConstant = relaxation.objectiveConstant.toDouble(),
-                        objectiveClosureTolerance = bnbObjectiveClosureTolerance(tolerance),
                         integralityTolerance = lpIntegralityTolerance(tolerance),
                         tuning = tuning, stop = stop, resolveLp = ::resolve,
-                        completeLeaf = { leafStop -> complete(::resolve, leafStop)?.let(accept) },
+                        completeLeaf = { complete(::resolve)?.let(accept) },
                     ).search()
                 }
             }
@@ -217,11 +214,11 @@ internal class LpRootStep private constructor(
     }
 
     // The fixed leaf with the continuous values its own LP gives, which spares the acceptance a second LP.
-    private fun complete(resolve: (Int, ExecutionControl) -> LpDiveStep, stop: ExecutionControl): Sample? {
+    private fun complete(resolve: (Int) -> LpDiveStep): Sample? {
         val problem = engine.problem
         val leaf = pinnedDiscreteLeaf(session)?.takeIf { allDiscreteFixed(problem, session) } ?: return null
         if (problem.numRealVars == 0 || !numericalMode) return leaf
-        return when (val step = resolve(Int.MAX_VALUE, stop)) {
+        return when (val step = resolve(Int.MAX_VALUE)) {
             is LpDiveStep.Optimal -> leaf.copy(reals = relaxation.floatReals(step.result.primal, problem))
             LpDiveStep.Infeasible, LpDiveStep.Stopped -> null
         }
@@ -235,7 +232,7 @@ internal class LpRootStep private constructor(
         if (proposal.numRealVars == problem.numRealVars || basis == null || stop()) return proposal
         val bounds = tightenedBounds(proposal::boolValue) { proposal.intValue(it).let { v -> v..v } }
         val solved = driver.withPrimalScope(basis, stop) {
-            it.assertBoundsAndSolve(bounds, engine.effectiveRootWorkLimit(), Int.MAX_VALUE, stop)
+            it.assertBoundsAndSolve(bounds, engine.effectiveRootWorkLimit(), Int.MAX_VALUE)
         }
         engine.observeRootWork(solver.lastMetrics)
         return when (solved) {

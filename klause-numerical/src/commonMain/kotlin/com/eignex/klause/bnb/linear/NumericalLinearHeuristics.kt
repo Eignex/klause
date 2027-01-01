@@ -1,15 +1,12 @@
 package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.NumericalLinearLp
+import com.eignex.klause.lp.optimization.NumericalLinearLp.PrimalScope
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
-import com.eignex.klause.lp.optimization.NumericalPrimalLpScope
 import com.eignex.klause.lp.primal.LpDiveStep
-import com.eignex.klause.lp.primal.LpHeuristicSchedule
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.binaryValue
@@ -57,9 +54,14 @@ internal class NumericalLinearHeuristics(
     private val rinsTol = rinsAgreementTolerance(feasibilityTolerance)
     private val nReal = source.problem.numRealVars
     private val nInt = source.problem.numIntVars
-    private val schedule = LpHeuristicSchedule(tuning)
+    private var rensAttempts = 0L
+    private var divingAttempts = 0L
+    private var rinsAttempts = 0L
+    private var localBranchingAttempts = 0L
+    private var pumpAttempts = 0L
+    private var rootPumpAttempted = false
 
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "CyclomaticComplexMethod")
     fun runNodeHeuristics(
         depth: Int,
         condition: SourceCondition,
@@ -74,28 +76,44 @@ internal class NumericalLinearHeuristics(
         val standingVal = incumbent?.second
         val node = Node(ctx, primal, stop) { point -> tryAccept(point, condition, ctx.box, ctx.rows, stop) }
 
-        fun guideNear(point: NumericalLinearWitness?): Sample = checkNotNull(point?.sample ?: guide)
-        fun cutoff(point: NumericalLinearWitness?): Double = minOf(
-            point?.value?.toDouble() ?: Double.POSITIVE_INFINITY,
+        var best = node.roundDirected(guide)
+        fun adopt(candidate: NumericalLinearWitness?) {
+            val current = best
+            if (candidate != null && (current == null || candidate.value < current.value)) best = candidate
+        }
+
+        fun needsPoint(): Boolean = best?.let { standingVal != null && it.value >= standingVal } ?: true
+        fun guideNear(): Sample = checkNotNull(best?.sample ?: guide)
+        fun cutoff(): Double = minOf(
+            best?.value?.toDouble() ?: Double.POSITIVE_INFINITY,
             standingVal?.toDouble() ?: Double.POSITIVE_INFINITY,
         )
-        return schedule.run(
-            depth = depth,
-            found = node.roundDirected(guide),
-            guided = guide != null,
-            anyPoint = false,
-            stop = stop,
-            better = { a, b -> a.value < b.value },
-            trails = { standingVal != null && it.value >= standingVal },
-            rens = { node.runRens(guide, cutoff(it)) },
-            dive = {
-                if (tuning.divingMaxSteps <= 0 || stop()) null
-                else node.inScope { scope -> node.dive(scope, primal, guide, tuning.divingMaxSteps) }
-            },
-            rins = { node.runRins(guideNear(it), cutoff(it)) },
-            localBranching = { node.runLocalBranching(guideNear(it), cutoff(it)) },
-            pump = node::runFeasibilityPump,
-        )
+
+        if (needsPoint() && !stop() && (depth == 0 || rensAttempts++ % tuning.rensCadence == 0L)) {
+            adopt(node.runRens(guide, cutoff()))
+        }
+        if (needsPoint() && !stop() && (depth == 0 || divingAttempts++ % tuning.divingCadence == 0L)) {
+            if (tuning.divingMaxSteps > 0 && !stop()) {
+                adopt(node.inScope { node.dive(it, primal, guide, tuning.divingMaxSteps) })
+            }
+        }
+        if ((guide != null || best != null) && !stop()) {
+            val beforeRins = best
+            if (depth == 0 || rinsAttempts++ % tuning.rinsCadence == 0L) adopt(node.runRins(guideNear(), cutoff()))
+            if (best === beforeRins && !stop() &&
+                localBranchingAttempts++ % tuning.localBranchingCadence == 0L
+            ) {
+                adopt(node.runLocalBranching(guideNear(), cutoff()))
+            }
+        }
+        if (best == null && guide == null && !stop()) {
+            val due = if (depth == 0) !rootPumpAttempted else ++pumpAttempts % tuning.pumpPeriodicCadence == 0L
+            if (due) {
+                if (depth == 0) rootPumpAttempted = true
+                adopt(node.runFeasibilityPump(pumpAttempts))
+            }
+        }
+        return best
     }
 
     // One node the heuristics search from: its relaxation, the relaxation's point and how to offer a candidate.
@@ -107,7 +125,7 @@ internal class NumericalLinearHeuristics(
     ) {
         private val box = ctx.box
 
-        fun <T> inScope(search: (NumericalPrimalLpScope) -> T?): T? =
+        fun <T> inScope(search: (PrimalScope) -> T?): T? =
             lp.withPrimalScope(ctx.rows, (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis, stop, search)
 
         fun roundDirected(guide: Sample?): NumericalLinearWitness? {
@@ -168,7 +186,7 @@ internal class NumericalLinearHeuristics(
             guide: Sample?,
             cutoff: Double,
         ): NumericalLinearWitness? = inScope { scope ->
-            val step = scope.assertBoundsAndSolve(pins(scope, ids, targets), iterationLimit, stop)
+            val step = scope.assertBoundsAndSolve(pins(scope, ids, targets), iterationLimit)
             diveBelow(scope, step, cutoff, guide, tuning.divingMaxSteps)
         }
 
@@ -179,7 +197,7 @@ internal class NumericalLinearHeuristics(
         }
 
         private fun diveBelow(
-            scope: NumericalPrimalLpScope,
+            scope: PrimalScope,
             step: LpDiveStep,
             cutoff: Double,
             guide: Sample?,
@@ -199,8 +217,7 @@ internal class NumericalLinearHeuristics(
                 if (binary) binaryValue(center[id]) else null
             } ?: return null
             return inScope { scope ->
-                val row = ball.withId(scope.takeRowId())
-                val step = scope.appendRowAndSolve(row, emptyList(), tuning.localBranchingMaxSubLpIterations, stop)
+                val step = scope.appendRowAndSolve(ball, tuning.localBranchingMaxSubLpIterations)
                 diveBelow(scope, step, cutoff, guide, tuning.localBranchingMaxDiveSteps)
             }
         }
@@ -245,7 +262,7 @@ internal class NumericalLinearHeuristics(
                         }
                     }
                     if (!anyCost) return@inScope null
-                    val next = scope.solveDistanceObjective(distCosts, tuning.rinsMaxSubLpIterations, stop)
+                    val next = scope.solveDistanceObjective(distCosts, tuning.rinsMaxSubLpIterations)
                         ?: return@inScope null
                     if (isAllIntegral(next.primal)) offer(next.primal)?.let { return@inScope it }
                     next.primal
@@ -255,7 +272,7 @@ internal class NumericalLinearHeuristics(
         }
 
         fun dive(
-            scope: NumericalPrimalLpScope,
+            scope: PrimalScope,
             initialPrimal: DoubleArray,
             guide: Sample?,
             maxSteps: Int,
@@ -273,8 +290,8 @@ internal class NumericalLinearHeuristics(
                 val target = clampToBox(id, near, box) ?: return null
                 pinned[id] = true
                 val bounds = ArrayList<LpBoundAssertion>(2)
-                addPin(bounds, scope, id, target)
-                val step = scope.assertBoundsAndSolve(bounds, tuning.divingStepIterations, stop)
+                scope.addPin(bounds, nReal + id, target)
+                val step = scope.assertBoundsAndSolve(bounds, tuning.divingStepIterations)
                 if (step is LpDiveStep.Optimal && isAllIntegral(step.result.primal)) {
                     offer(step.result.primal)?.let { return it }
                 }
@@ -295,25 +312,19 @@ internal class NumericalLinearHeuristics(
         }
 
         private fun completeReals(
-            scope: NumericalPrimalLpScope,
+            scope: PrimalScope,
             ids: IntArrayList,
             targets: LongArray,
         ): NumericalLinearWitness? {
-            val step = scope.assertBoundsAndSolve(pins(scope, ids, targets), tuning.rinsMaxSubLpIterations, stop)
+            val step = scope.assertBoundsAndSolve(pins(scope, ids, targets), tuning.rinsMaxSubLpIterations)
             return if (step is LpDiveStep.Optimal) offer(step.result.primal) else null
         }
     }
 
-    private fun pins(scope: NumericalPrimalLpScope, ids: IntArrayList, targets: LongArray): List<LpBoundAssertion> {
+    private fun pins(scope: PrimalScope, ids: IntArrayList, targets: LongArray): List<LpBoundAssertion> {
         val out = ArrayList<LpBoundAssertion>(ids.size * 2)
-        for (i in 0 until ids.size) addPin(out, scope, ids[i], targets[ids[i]])
+        for (i in 0 until ids.size) scope.addPin(out, nReal + ids[i], targets[ids[i]])
         return out
-    }
-
-    private fun addPin(out: MutableList<LpBoundAssertion>, scope: NumericalPrimalLpScope, id: Int, target: Long) {
-        val side = ExactLpSide(ExactLpNumber.of(target))
-        out.add(LpBoundAssertion(nReal + id, false, side, scope.takeWitnessId(), scope.scopeDepth))
-        out.add(LpBoundAssertion(nReal + id, true, side, scope.takeWitnessId(), scope.scopeDepth))
     }
 
     private fun roundIntegerTargets(

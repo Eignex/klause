@@ -248,7 +248,7 @@ abstract class NumericalSpatialPrimal(
         }
         if (fixBounds.isEmpty()) return null
         return driver.withPrimalScope(lpResult.lpBasis, stop) { lpScope ->
-            val step = lpScope.assertBoundsAndSolve(fixBounds, 0L, stepIterations, stop)
+            val step = lpScope.assertBoundsAndSolve(fixBounds, 0L, stepIterations)
             val completed = (step as? LpDiveStep.Optimal)?.result?.primal ?: return@withPrimalScope null
             if (completed.size < graph.numColumns) return@withPrimalScope null
             tryIntegralPrimalCandidates(node, completed, null, lpResult, stop)
@@ -302,9 +302,9 @@ abstract class NumericalSpatialPrimal(
                 batchBounds.addAll(fixedAt(col, target))
                 chosen[chosenCount++] = col
             }
-            val saved = lpScope.pushScope(stop)
+            val saved = lpScope.pushScope()
             if (saved < 0) return@withPrimalScope null
-            when (val res = lpScope.assertBoundsAndSolve(batchBounds, 0L, stepIterations, stop)) {
+            when (val res = lpScope.assertBoundsAndSolve(batchBounds, 0L, stepIterations)) {
                 is LpDiveStep.Optimal -> {
                     curPrimal = res.result.primal
                     for (k in 0 until chosenCount) fixed[chosen[k]] = true
@@ -314,10 +314,10 @@ abstract class NumericalSpatialPrimal(
                     val bestCol = chosen[0]
                     val pref = roundedDiscreteTarget(bestCol, curPrimal[bestCol]) ?: return@withPrimalScope null
                     if (chosenCount > 1) {
-                        val singleSaved = lpScope.pushScope(stop)
+                        val singleSaved = lpScope.pushScope()
                         if (singleSaved < 0) return@withPrimalScope null
                         val singleRes =
-                            lpScope.assertBoundsAndSolve(fixedAt(bestCol, pref), 0L, stepIterations, stop)
+                            lpScope.assertBoundsAndSolve(fixedAt(bestCol, pref), 0L, stepIterations)
                         if (singleRes is LpDiveStep.Optimal) {
                             curPrimal = singleRes.result.primal
                             fixed[bestCol] = true
@@ -327,7 +327,7 @@ abstract class NumericalSpatialPrimal(
                     }
                     val alt = alternateDiscreteTarget(bestCol, curPrimal[bestCol], pref)
                         ?: return@withPrimalScope null
-                    val altRes = lpScope.assertBoundsAndSolve(fixedAt(bestCol, alt), 0L, stepIterations, stop)
+                    val altRes = lpScope.assertBoundsAndSolve(fixedAt(bestCol, alt), 0L, stepIterations)
                     if (altRes is LpDiveStep.Optimal) {
                         curPrimal = altRes.result.primal
                         fixed[bestCol] = true

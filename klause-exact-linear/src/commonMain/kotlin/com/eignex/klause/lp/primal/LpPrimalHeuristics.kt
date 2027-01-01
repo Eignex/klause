@@ -174,24 +174,22 @@ internal fun pinIntTowardLp(
 
 // The CP session and restricted LP one scoped primal heuristic tightens, how it re-solves that LP and how it
 // completes a discrete leaf. The caller owns pushing/popping `session` and the scoped LP around it.
-internal class LpPrimalScope<T>(
+internal class LpPrimalScope(
     val problem: Problem,
     val session: PropagationSession,
     val relaxation: LpRelaxation,
-    val objectiveConstant: Double,
-    val objectiveClosureTolerance: Double,
     val integralityTolerance: Double,
     val tuning: LpPrimalTuning,
     val stop: ExecutionControl,
-    val resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    val completeLeaf: (stop: ExecutionControl) -> T?,
+    val resolveLp: (iterationLimit: Int) -> LpDiveStep,
+    val completeLeaf: () -> Sample?,
 )
 
 // Fractionality-guided LP diving: iteratively fixes the most-confident fractional discrete column in `session`,
 // forwards all CP-propagated bounds to the caller's scoped LP via `resolveLp`, and re-solves warm-started for a
 // bounded number of steps before finishing any remaining discrete columns with `pinTowardLp`.
 @Suppress("ReturnCount")
-internal fun <T> LpPrimalScope<T>.runLpDiving(initialPrimal: DoubleArray, guide: Sample?, maxSteps: Int): T? {
+internal fun LpPrimalScope.runLpDiving(initialPrimal: DoubleArray, guide: Sample?, maxSteps: Int): Sample? {
     if (stop() || maxSteps <= 0) return null
     val last = diveRounds(
         initialPrimal, maxSteps, relaxation.colVarId.size, integralityTolerance,
@@ -205,13 +203,13 @@ internal fun <T> LpPrimalScope<T>.runLpDiving(initialPrimal: DoubleArray, guide:
         val pinned = pinColumnForDive(session, relaxation, col, value, guide, integralityTolerance)
         if (!pinned || session.fixpointCancelled || session.probeCancelled) return null
         if (allDiscreteFixed(problem, session)) return completePinnedLeaf()
-        val step = resolveLp(tuning.divingStepIterations, stop)
+        val step = resolveLp(tuning.divingStepIterations)
         if (step is LpDiveStep.Optimal && step.result.primal.isEmpty()) LpDiveStep.Stopped else step
     } ?: return null
     val leaf = pinTowardLp(problem, session, relaxation, LpRoundingMode.NEAREST, guide, integralityTolerance) { col ->
         last.getOrNull(col)?.takeIf { it.isFinite() }
     } ?: return null
-    return if (leaf.numIntVars == problem.numIntVars) completeLeaf(stop) else null
+    return if (leaf.numIntVars == problem.numIntVars) completeLeaf() else null
 }
 
 private fun pinColumnForDive(
@@ -234,49 +232,23 @@ private fun pinColumnForDive(
     }
 }
 
-private fun <T> LpPrimalScope<T>.diveBelow(cutoff: Double, step: LpDiveStep, guide: Sample?, maxSteps: Int): T? {
-    val restricted = step.resultBelow(cutoff, objectiveConstant, objectiveClosureTolerance) ?: return null
-    return runLpDiving(restricted.primal, guide, maxSteps)
-}
-
-// Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014):
-// fixes unfixed discrete LP columns already integral in the node LP relaxation when at least
-// `tuning.rensMinIntegralFraction` qualify, re-solves the restricted sub-LP, prunes if the restricted
-// bound cannot beat `cutoff`, and dives on the remaining fractional columns.
+// Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014).
+// Keep the integral columns of the root optimum, re-solve and dive on the rest.
 @Suppress("ReturnCount")
-internal fun <T> LpPrimalScope<T>.runLpRens(primal: DoubleArray, guide: Sample?, cutoff: Double): T? {
+internal fun LpPrimalScope.runLpRens(primal: DoubleArray, guide: Sample?): Sample? {
     if (stop() || session.fixpointCancelled || session.probeCancelled) return null
-    val integral = discreteNeighborhood(primal, tuning.rensMinIntegralFraction) { col, _, x ->
-        if (relaxation.isUnfixed(col, session)) abs(x - round(x)) <= integralityTolerance else null
+    val count = minOf(primal.size, relaxation.colVarId.size)
+    val columns = neighborhood(count, tuning.rensMinIntegralFraction) { col ->
+        val x = primal[col]
+        if (relaxation.colVarId[col] < 0 || relaxation.colRealId[col] >= 0 ||
+            !x.isFinite() || !relaxation.isUnfixed(col, session)
+        ) null else abs(x - round(x)) <= integralityTolerance
     } ?: return null
-    return fixAndDive(integral, guide, cutoff, tuning.rensMaxSubLpIterations) { col, _ ->
-        round(primal[col]).toLong()
-    }
-}
-
-private inline fun LpPrimalScope<*>.discreteNeighborhood(
-    primal: DoubleArray,
-    minFraction: Double,
-    joins: (col: Int, varId: Int, value: Double) -> Boolean?,
-): IntArrayList? = neighborhood(minOf(primal.size, relaxation.colVarId.size), minFraction) { col ->
-    val v = relaxation.colVarId[col]
-    if (v < 0 || relaxation.colRealId[col] >= 0 || !primal[col].isFinite()) null else joins(col, v, primal[col])
-}
-
-// A Boolean column's target is 0 for false and anything else for true.
-@Suppress("ReturnCount")
-private inline fun <T> LpPrimalScope<T>.fixAndDive(
-    columns: IntArrayList,
-    guide: Sample?,
-    cutoff: Double,
-    subLpIterations: Int,
-    targetOf: (col: Int, varId: Int) -> Long,
-): T? {
     for (i in 0 until columns.size) {
         if (stop() || session.fixpointCancelled || session.probeCancelled) return null
         val col = columns[i]
         val v = relaxation.colVarId[col]
-        val target = targetOf(col, v)
+        val target = round(primal[col]).toLong()
         val holds = if (relaxation.colIsBool[col]) {
             val want = target != 0L
             when (val current = session.boolValue(v)) {
@@ -294,11 +266,12 @@ private inline fun <T> LpPrimalScope<T>.fixAndDive(
         if (!holds) return null
     }
     if (allDiscreteFixed(problem, session)) return completePinnedLeaf()
-    return diveBelow(cutoff, resolveLp(subLpIterations, stop), guide, tuning.divingMaxSteps)
+    val step = resolveLp(tuning.rensMaxSubLpIterations) as? LpDiveStep.Optimal ?: return null
+    return runLpDiving(step.result.primal, guide, tuning.divingMaxSteps)
 }
 
-private fun <T> LpPrimalScope<T>.completePinnedLeaf(): T? =
-    if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
+private fun LpPrimalScope.completePinnedLeaf(): Sample? =
+    if (pinnedDiscreteLeaf(session) != null) completeLeaf() else null
 
 private fun probeBoolWithFallback(session: PropagationSession, v: Int, pref: Boolean): Boolean {
     val first = session.probeBool(v, pref) ?: return false

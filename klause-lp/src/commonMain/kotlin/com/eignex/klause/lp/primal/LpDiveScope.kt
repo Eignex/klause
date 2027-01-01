@@ -6,7 +6,6 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.util.ExecutionControl
@@ -14,11 +13,8 @@ import com.eignex.klause.util.ExecutionControl
 // The restricted LP a primal heuristic tightens inside a scope its owner pushed on `solver`. Each step starts from the
 // live factors while they survive and from `parentBasis` otherwise. The owner restores `solver` when the search ends.
 internal class LpDiveScope(val solver: LpScopedSolver, val parentBasis: Basis?, var liveFactors: Boolean) {
-    var appendedRow = false
-
     // `workLimit` is read once the bounds hold: 0 leaves the solve uncapped, null abandons the step. `settle` charges
     // the solve and answers whether its factors can start the next one.
-    @Suppress("LongParameterList")
     inline fun solve(
         iterationLimit: Int,
         stop: ExecutionControl,
@@ -47,13 +43,5 @@ internal class LpDiveScope(val solver: LpScopedSolver, val parentBasis: Basis?, 
             LpFloatTermination.INFEASIBLE_CANDIDATE -> LpDiveStep.Infeasible
             else -> LpDiveStep.Stopped
         }
-    }
-
-    inline fun append(iterationLimit: Int, stop: ExecutionControl, rows: () -> List<LpScopedRow>): Boolean {
-        if (stop() || iterationLimit <= 0) return false
-        if (!solver.append(emptyList(), rows(), scoped = true, token = stop)) return false
-        appendedRow = true
-        liveFactors = false
-        return true
     }
 }

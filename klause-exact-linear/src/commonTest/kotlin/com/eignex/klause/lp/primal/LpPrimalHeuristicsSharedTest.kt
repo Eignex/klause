@@ -162,12 +162,10 @@ class LpPrimalHeuristicsSharedTest {
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    objectiveConstant = 0.0,
-                    objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
                     tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
-                    resolveLp = { _, _ ->
+                    resolveLp = {
                         LpDiveStep.Optimal(FloatLpResult(basis, 2.0, DoubleArray(0), steppedPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
@@ -204,12 +202,10 @@ class LpPrimalHeuristicsSharedTest {
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    objectiveConstant = 0.0,
-                    objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
                     tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
-                    resolveLp = { _, _ -> LpDiveStep.Infeasible },
+                    resolveLp = { LpDiveStep.Infeasible },
                     completeLeaf = {
                         completedAfterInfeasible = true
                         snapshotDiscreteAssignment(session)
@@ -253,12 +249,10 @@ class LpPrimalHeuristicsSharedTest {
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    objectiveConstant = 0.0,
-                    objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
                     tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
-                    resolveLp = { _, _ ->
+                    resolveLp = {
                         assertEquals(1L, session.intDomain(0).min)
                         assertEquals(1L, session.intDomain(0).max)
                         assertEquals(0L, session.intDomain(1).min)
@@ -266,7 +260,7 @@ class LpPrimalHeuristicsSharedTest {
                         LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), resolved, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
-                ).runLpRens(primal, guide = null, cutoff = 5.0)
+                ).runLpRens(primal, guide = null)
             }
             session.popToLevel(saved)
 
@@ -343,12 +337,10 @@ class LpPrimalHeuristicsSharedTest {
                         problem = problem,
                         session = session,
                         relaxation = relaxation,
-                        objectiveConstant = 0.0,
-                        objectiveClosureTolerance = 1e-6,
                         integralityTolerance = 1e-6,
                         tuning = LpPrimalTuning.DEFAULT,
                         stop = ExecutionControl.Never,
-                        resolveLp = { _, _ ->
+                        resolveLp = {
                             LpDiveStep.Optimal(FloatLpResult(basis, 2.0, DoubleArray(0), steppedPrimal, optimal = true))
                         },
                         completeLeaf = { snapshotDiscreteAssignment(session) },
