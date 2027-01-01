@@ -143,11 +143,15 @@ class ReginCache internal constructor(
         return true
     }
 
-    fun recordFixpoint(state: PropagationState, vars: IntArray) {
+    internal fun recordFixpoint(state: PropagationState, vars: IntArray, matching: ReginIncrementalState? = null) {
         if (lastDoms.size < vars.size) lastDoms = arrayOfNulls(vars.size)
         val lv = lastVars
         if (lv == null || (lv !== vars && !lv.contentEquals(vars))) lastVars = vars.copyOf()
-        for (i in vars.indices) lastDoms[i] = state.intDomains[vars[i]]
+        for (i in vars.indices) {
+            val domain = state.intDomains[vars[i]]
+            matching?.domRef?.get(i)?.set(domain)
+            lastDoms[i] = domain
+        }
     }
 
     private var rows: ReginRows? = null
