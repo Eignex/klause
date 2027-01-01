@@ -15,6 +15,7 @@ kotlin {
         commonMain.dependencies {
             implementation(project(":klause-core"))
             implementation(project(":klause-cp"))
+            implementation(project(":klause-presolve"))
             implementation(project(":klause-localsearch"))
             implementation(project(":klause-format-discrete"))
         }
