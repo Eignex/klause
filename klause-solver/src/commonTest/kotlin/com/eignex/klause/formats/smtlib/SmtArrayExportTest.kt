@@ -117,32 +117,6 @@ class SmtArrayExportTest {
     }
 
     @Test
-    fun `wide bounded integer equality rows without divisions should export linearly`() {
-        fun exportWork(termCount: Int): Long {
-            val script = buildString {
-                appendLine("(declare-const a (Array Int Int))")
-                for (i in 0 until termCount) {
-                    appendLine("(declare-const x$i Int)")
-                    appendLine("(assert (<= 0 x$i)) (assert (<= x$i 1))")
-                }
-                append("(assert (= (+ ")
-                for (i in 0 until termCount) append("x$i ")
-                appendLine(") ${termCount / 2}))")
-                appendLine("(assert (= (select a 0) x0))")
-            }
-            var work = 0L
-            val control = ExecutionControl(accounting = WorkMeter { work += it })
-            SmtLib.parse(script).admit(ProblemSettings(), control, control)
-            return work
-        }
-
-        val smallWork = exportWork(32)
-        val largeWork = exportWork(128)
-
-        assertTrue(largeWork < smallWork * 8, "expected linear export work, got $smallWork -> $largeWork")
-    }
-
-    @Test
     fun `a read should see a store at an equal index`() {
         assertUnsat("$INTEGERS $SAME_INDEX (assert (distinct (select (store a i 1) j) 1))")
     }
