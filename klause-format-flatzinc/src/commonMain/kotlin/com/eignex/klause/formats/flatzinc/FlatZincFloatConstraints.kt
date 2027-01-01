@@ -14,7 +14,7 @@ import kotlin.math.*
 
 internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint) {
     val target = reificationTarget(c, 3)
-    val variables = evalFloatVarArray(c.args[1])
+    val variables = floatArray<FloatCoordinate>(c.args[1], ::resolveFloatElement, ::constFloat) { it }
     val coefficients = evalFloatConstArray(c.args[0])
     if (coefficients.size != variables.size) {
         failHere("float linear coefficient and variable arrays have different lengths")
@@ -39,33 +39,6 @@ internal fun FlatZincCompiler.emitInt2Float(c: FznConstraint) {
     factors.add(
         Linear(intArrayOf(xInt), doubleArrayOf(1.0), intArrayOf(yBk.varId), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
     )
-}
-
-internal fun FlatZincCompiler.resolveFloatVarOrConst(e: FznExpr): FloatRef = when (e) {
-    is FznExpr.FloatLit -> FloatRef.Const(e.value)
-
-    is FznExpr.IntLit -> FloatRef.Const(exactFloatInteger(e.value))
-
-    is FznExpr.Ident -> floatVars[e.name]?.let { FloatRef.Var(it) }
-        ?: (params[e.name] as? FlatZincCompiler.ParamValue.Float)?.let { FloatRef.Const(it.value) }
-        ?: (params[e.name] as? FlatZincCompiler.ParamValue.Int)?.let { FloatRef.Const(exactFloatInteger(it.value)) }
-        ?: failHere("`${e.name}` is not a float var or float param")
-
-    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.Vars -> {
-            val coordinates = arr.floatCoordinates ?: failHere("`${e.name}` is not a float var array")
-            FloatRef.Var(coordinates[arrayOffset(coordinates.size, e.index, e.name)])
-        }
-
-        is FlatZincArray.FloatParam -> FloatRef.Const(arr.values[arrayOffset(arr.length, e.index, e.name)])
-
-        is FlatZincArray.IntParam ->
-            FloatRef.Const(exactFloatInteger(arr.values[arrayOffset(arr.length, e.index, e.name)]))
-
-        else -> failHere("`${e.name}` is not a float array")
-    }
-
-    else -> failHere("expected float var or float constant, got ${e::class.simpleName}")
 }
 
 internal sealed interface FloatRef {
@@ -218,22 +191,16 @@ internal fun FlatZincCompiler.emitFloatUnaryFunction(c: FznConstraint, kind: Rea
     factors.add(RealFunction(kind, x.varId, y.varId))
 }
 
-internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinate> = when (e) {
-    is FznExpr.ArrayLit -> {
-        e.elements.map { resolveFloatElement(it) }
+internal inline fun <T> FlatZincCompiler.floatArray(
+    e: FznExpr,
+    literal: (FznExpr) -> T,
+    constant: (Double) -> T,
+    variables: (List<FloatCoordinate>) -> List<T>,
+): List<T> = arrayArgument(e, "a float var array", { it.map(literal) }) { array ->
+    when (array) {
+        is FlatZincArray.Vars -> array.floatCoordinates?.let(variables)
+        is FlatZincArray.FloatParam -> array.values.map(constant)
+        is FlatZincArray.IntParam -> array.values.map { constant(exactFloatInteger(it)) }
+        else -> null
     }
-
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.Vars ->
-            arr.floatCoordinates
-                ?: failHere("`${e.name}` is not a float var array")
-
-        is FlatZincArray.FloatParam -> arr.values.map(::constFloat)
-
-        is FlatZincArray.IntParam -> arr.values.map { constFloat(exactFloatInteger(it)) }
-
-        else -> failHere("`${e.name}` is not a float var array")
-    }
-
-    else -> failHere("expected float var array, got ${e::class.simpleName}")
 }

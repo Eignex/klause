@@ -71,6 +71,7 @@ class FlatZincFiniteFloatProductsTest {
             val sources = listOf(
                 "constraint float_times($value, 1.0, 0.0); solve satisfy;",
                 "int: n = $value; constraint float_times(n, 1.0, 0.0); solve satisfy;",
+                "array[1..1] of int: ns = [$value]; constraint float_times(ns[1], 1.0, 0.0); solve satisfy;",
             )
             for (source in sources) {
                 assertFailsWith<UnsupportedFlatZincException> { parseFlatZinc(source, exactFloats = true) }

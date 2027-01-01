@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.formats.flatzinc.FlatZincArray.Vars.ElementKind
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.DefinitionHint.Operand
@@ -142,11 +143,7 @@ private fun FlatZincIntSet.intersectionRuns(domain: LongArray): LongArray {
     return result.toLongArray()
 }
 
-private fun FlatZincCompiler.definitionIntId(e: FznExpr): Int? {
-    if (evalIntConstOrNull(e) != null) return null
-    if (e is FznExpr.Ident) return intVars[e.name]
-    return runCatching { resolveIntVar(e) }.getOrNull()
-}
+private fun FlatZincCompiler.definitionIntId(e: FznExpr): Int? = declaredId(e, ElementKind.Int)
 
 private fun FlatZincCompiler.definitionBoolId(e: FznExpr): Int? = runCatching {
     resolveBoolLit(e).takeIf { Lit.isPositive(it) }?.let(Lit::variable)
@@ -154,7 +151,7 @@ private fun FlatZincCompiler.definitionBoolId(e: FznExpr): Int? = runCatching {
 
 private fun FlatZincCompiler.definitionOperand(e: FznExpr): Operand? =
     evalIntConstOrNull(e)?.let { Operand.Constant(it) }
-        ?: runCatching { Operand.Variable(resolveIntVar(e)) }.getOrNull()
+        ?: declaredId(e, ElementKind.Int)?.let { Operand.Variable(it) }
 
 private fun FlatZincCompiler.definitionOperands(e: FznExpr): Array<Operand>? = when (e) {
     is FznExpr.ArrayLit -> Array(e.elements.size) { definitionOperand(e.elements[it]) ?: return null }

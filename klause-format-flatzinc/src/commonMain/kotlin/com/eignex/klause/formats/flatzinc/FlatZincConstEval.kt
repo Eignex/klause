@@ -1,26 +1,28 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.flatzinc.FlatZincArray.Vars.ElementKind
-import com.eignex.klause.formats.flatzinc.FlatZincCompiler.ParamValue
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
-internal fun FlatZincCompiler.evaluateParam(name: String, e: FznExpr, type: FznType): ParamValue {
+internal fun FlatZincCompiler.parameter(e: FznExpr): FznParam? =
+    if (e is FznExpr.Ident) params[e.name] else e as? FznParam
+
+internal fun FlatZincCompiler.evaluateParam(name: String, e: FznExpr, type: FznType): FznParam {
     if (e is FznExpr.ArrayLit || (e is FznExpr.Ident && e.name in arrays)) {
         failHere("scalar parameter `$name` cannot be initialized with an array")
     }
     return when (type) {
-        FznType.Bool -> ParamValue.Bool(evalBoolConst(e))
-        FznType.IntAny, is FznType.IntRange, is FznType.IntSet -> ParamValue.Int(intParameter(name, e))
-        FznType.FloatAny, is FznType.FloatRange -> ParamValue.Float(evalFloatConst(e))
-        is FznType.SetOfInt -> ParamValue.IntSet(resolveCompactSet(e))
+        FznType.Bool -> FznExpr.BoolLit(evalBoolConst(e))
+        FznType.IntAny, is FznType.IntRange, is FznType.IntSet -> FznExpr.IntLit(intParameter(name, e))
+        FznType.FloatAny, is FznType.FloatRange -> FznExpr.FloatLit(evalFloatConst(e))
+        is FznType.SetOfInt -> FznParam.IntSet(resolveCompactSet(e))
         is FznType.Array -> failHere("expected scalar parameter `$name`")
     }
 }
 
 private fun FlatZincCompiler.intParameter(name: String, e: FznExpr): Long {
-    if (e is FznExpr.BoolLit || (e is FznExpr.Ident && params[e.name] is ParamValue.Bool)) {
+    if (parameter(e) is FznExpr.BoolLit) {
         failHere("integer parameter `$name` cannot contain a Boolean")
     }
     return evalIntConst(e)
@@ -88,84 +90,123 @@ internal fun FlatZincCompiler.compileParamArray(name: String, elem: FznType, lit
     }
 }
 
-internal fun FlatZincCompiler.evalBoolConst(e: FznExpr): Boolean = when (e) {
-    is FznExpr.BoolLit -> e.value
-
-    is FznExpr.Ident -> when (val p = params[e.name]) {
-        is ParamValue.Bool -> p.value
-        null -> failHere("`${e.name}` is not a constant bool")
-        else -> failHere("`${e.name}` is not a bool")
-    }
-
-    is FznExpr.ArrayAccess -> {
-        val arr = arrays[e.name] as? FlatZincArray.BoolParam
-            ?: failHere("`${e.name}` is not a bool parameter array")
-        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-    }
-
-    else -> failHere("expected bool constant, got ${e::class.simpleName}")
+internal fun FlatZincCompiler.arrayOffset(e: FznExpr.ArrayAccess, array: FlatZincArray): Int {
+    if (e.index !in 1..array.length) failHere("array `${e.name}` index ${e.index} out of bounds (1..${array.length})")
+    return e.index - 1
 }
 
-internal fun FlatZincCompiler.evalIntConst(e: FznExpr): Long = intConstant(e, checkedIndex = true) {
-    when (e) {
-        is FznExpr.Ident -> if (e.name in params) {
-            failHere("`${e.name}` is not an int")
-        } else {
-            failHere("`${e.name}` is not a constant int")
-        }
-        is FznExpr.ArrayAccess -> failHere("`${e.name}` is not an int parameter array")
-        else -> failHere("expected int constant, got ${e::class.simpleName}")
+internal fun FlatZincCompiler.invalidValue(e: FznExpr, expected: String): Nothing {
+    val actual = when (e) {
+        is FznExpr.Ident -> "`${e.name}`"
+        is FznExpr.ArrayAccess -> "`${e.name}[${e.index}]`"
+        else -> e::class.simpleName
+    }
+    failHere("expected $expected, got $actual")
+}
+
+private inline fun FlatZincCompiler.boolConstant(e: FznExpr, missing: () -> Nothing): Boolean {
+    if (e !is FznExpr.ArrayAccess) return (parameter(e) as? FznExpr.BoolLit)?.value ?: missing()
+    val array = arrays[e.name] as? FlatZincArray.BoolParam ?: missing()
+    return array.values[arrayOffset(e, array)]
+}
+
+internal fun FlatZincCompiler.evalBoolConst(e: FznExpr): Boolean =
+    boolConstant(e) { invalidValue(e, "a bool constant") }
+
+private inline fun FlatZincCompiler.intConstant(
+    e: FznExpr,
+    allowBoolean: Boolean = true,
+    checkedIndex: Boolean = true,
+    missing: () -> Nothing,
+): Long {
+    if (e is FznExpr.ArrayAccess) {
+        val array = arrays[e.name] as? FlatZincArray.IntParam ?: missing()
+        if (checkedIndex) return array.values[arrayOffset(e, array)]
+        return array.values.getOrNull(e.index - 1) ?: missing()
+    }
+    return when (val value = parameter(e)) {
+        is FznExpr.IntLit -> value.value
+        is FznExpr.BoolLit -> if (!allowBoolean) missing() else if (value.value) 1L else 0L
+        else -> missing()
     }
 }
 
-// 1-based index to 0-based offset, with a located diagnostic rather than an index crash.
-internal fun FlatZincCompiler.arrayOffset(size: Int, index: Int, name: String): Int {
-    if (index < 1 || index > size) failHere("array `$name` index $index out of bounds (1..$size)")
-    return index - 1
-}
+internal fun FlatZincCompiler.evalIntConst(e: FznExpr): Long =
+    intConstant(e) { invalidValue(e, "an int constant") }
 
 internal fun FlatZincCompiler.evalIntConstOrNull(e: FznExpr): Long? =
     intConstant(e, checkedIndex = false) { return null }
 
-private inline fun FlatZincCompiler.intConstant(e: FznExpr, checkedIndex: Boolean, missing: () -> Nothing): Long =
-    when (e) {
-        is FznExpr.IntLit -> e.value
-        is FznExpr.BoolLit -> if (e.value) 1L else 0L
-        is FznExpr.Ident -> when (val p = params[e.name]) {
-            is ParamValue.Int -> p.value
-            is ParamValue.Bool -> if (p.value) 1L else 0L
+// Membership requires an integer even where a linear expression accepts a Boolean coefficient.
+internal fun FlatZincCompiler.resolveIntConstOrNull(e: FznExpr): Long? =
+    intConstant(e, allowBoolean = false) { return null }
+
+private inline fun FlatZincCompiler.floatConstant(e: FznExpr, missing: () -> Nothing): Double {
+    if (e is FznExpr.ArrayAccess) {
+        return when (val a = arrays[e.name]) {
+            is FlatZincArray.FloatParam -> a.values[arrayOffset(e, a)]
+            is FlatZincArray.IntParam -> exactFloatInteger(a.values[arrayOffset(e, a)])
             else -> missing()
         }
-        is FznExpr.ArrayAccess -> {
-            val values = (arrays[e.name] as? FlatZincArray.IntParam)?.values ?: missing()
-            if (checkedIndex) values[arrayOffset(values.size, e.index, e.name)]
-            else values.getOrNull(e.index - 1) ?: missing()
-        }
+    }
+    return when (val value = parameter(e)) {
+        is FznExpr.FloatLit -> value.value
+        is FznExpr.IntLit -> exactFloatInteger(value.value)
         else -> missing()
     }
+}
 
-internal fun FlatZincCompiler.evalFloatConst(e: FznExpr): Double = when (e) {
-    is FznExpr.FloatLit -> e.value
+internal fun FlatZincCompiler.evalFloatConst(e: FznExpr): Double =
+    floatConstant(e) { invalidValue(e, "a float constant") }
 
-    is FznExpr.IntLit -> exactFloatInteger(e.value)
-
-    is FznExpr.Ident -> when (val p = params[e.name]) {
-        is ParamValue.Float -> p.value
-        is ParamValue.Int -> exactFloatInteger(p.value)
-        null -> failHere("`${e.name}` is not a constant float")
-        else -> failHere("`${e.name}` is not a float")
-    }
-
-    is FznExpr.ArrayAccess -> {
-        when (val arr = arrays[e.name]) {
-            is FlatZincArray.FloatParam -> arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-            is FlatZincArray.IntParam -> exactFloatInteger(arr.values[arrayOffset(arr.values.size, e.index, e.name)])
-            else -> failHere("`${e.name}` is not a numeric parameter array")
+internal fun FlatZincCompiler.resolveFloatVarOrConst(e: FznExpr): FloatRef {
+    if (e is FznExpr.Ident) floatVars[e.name]?.let { return FloatRef.Var(it) }
+    if (e is FznExpr.ArrayAccess) {
+        val array = arrays[e.name]
+        if (array is FlatZincArray.Vars) {
+            val coordinates = array.floatCoordinates ?: failHere("`${e.name}` is not a float var array")
+            return FloatRef.Var(coordinates[arrayOffset(e, array)])
         }
     }
-
-    else -> failHere("expected float constant, got ${e::class.simpleName}")
+    return FloatRef.Const(floatConstant(e) { invalidValue(e, "a float var or float constant") })
 }
+
+// Hints ignore unknown references and invalid indices. Constraints require a located error and
+// may instead materialize a constant as a singleton column.
+private inline fun FlatZincCompiler.discreteId(
+    e: FznExpr,
+    kind: ElementKind,
+    strict: Boolean,
+    missing: () -> Int,
+): Int = when (e) {
+    is FznExpr.Ident -> (if (kind == ElementKind.Bool) boolVars else intVars)[e.name] ?: missing()
+    is FznExpr.ArrayAccess -> {
+        val array = arrays[e.name] as? FlatZincArray.Vars
+        when {
+            array == null -> missing()
+            strict && array.elementKind != kind -> invalidValue(e, "${kind.name.lowercase()} variable")
+            strict -> array.varIds[arrayOffset(e, array)]
+            array.elementKind == kind && e.index in 1..array.length -> array.varIds[e.index - 1]
+            else -> missing()
+        }
+    }
+    else -> missing()
+}
+
+internal fun FlatZincCompiler.declaredId(e: FznExpr, kind: ElementKind): Int? =
+    discreteId(e, kind, strict = false) { return null }
+
+internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int {
+    val id = discreteId(e, ElementKind.Bool, strict = true) {
+        constBool(boolConstant(e) { invalidValue(e, "a bool var or literal") })
+    }
+    return Lit.make(id, true)
+}
+
+internal fun FlatZincCompiler.resolveIntVar(e: FznExpr): Int =
+    discreteId(e, ElementKind.Int, strict = true) {
+        constInt(intConstant(e, allowBoolean = false) { invalidValue(e, "an int var") })
+    }
 
 internal fun FlatZincCompiler.checkedIntConstant(value: Long): Int {
     if (value !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
@@ -179,133 +220,80 @@ internal fun FlatZincCompiler.evalIntConstArray(e: FznExpr): IntArray {
     return IntArray(values.size) { checkedIntConstant(values[it]) }
 }
 
-// Named arrays are source-owned. Tables, element factors and definition hints borrow the same read-only buffer.
-internal fun FlatZincCompiler.evalIntConstArrayLong(e: FznExpr): LongArray = when (e) {
-    is FznExpr.ArrayLit -> LongArray(e.elements.size) { evalIntConst(e.elements[it]) }
-
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.IntParam -> arr.values
-        else -> failHere("`${e.name}` is not an int parameter array")
-    }
-
-    else -> failHere("expected int array, got ${e::class.simpleName}")
+internal inline fun <T : Any> FlatZincCompiler.arrayArgument(
+    e: FznExpr,
+    expected: String,
+    literal: (List<FznExpr>) -> T,
+    named: (FlatZincArray) -> T?,
+): T = when (e) {
+    is FznExpr.ArrayLit -> literal(e.elements)
+    is FznExpr.Ident -> arrays[e.name]?.let(named) ?: invalidValue(e, expected)
+    else -> invalidValue(e, expected)
 }
 
-internal fun FlatZincCompiler.tryEvalIntConstArray(e: FznExpr): IntArray? =
-    tryIntConstants(e) { checkedIntConstant(it).toLong() }?.let { v -> IntArray(v.size) { v[it].toInt() } }
+// Tables, element factors and definition hints borrow the same read-only buffer.
+internal fun FlatZincCompiler.evalIntConstArrayLong(e: FznExpr): LongArray =
+    arrayArgument(e, "an int parameter array", { items ->
+        LongArray(items.size) { evalIntConst(items[it]) }
+    }) { (it as? FlatZincArray.IntParam)?.values }
 
-// For durations and rectangle sizes past 32-bit range, where the caller must tell a constant array from a
-// variable one.
-internal fun FlatZincCompiler.tryEvalIntConstArrayLong(e: FznExpr): LongArray? = tryIntConstants(e) { it }
-
-private inline fun FlatZincCompiler.tryIntConstants(e: FznExpr, checked: (Long) -> Long): LongArray? = when (e) {
-    is FznExpr.ArrayLit -> LongArray(e.elements.size) { i ->
-        checked(evalIntConstOrNull(e.elements[i]) ?: return null)
+internal fun FlatZincCompiler.tryEvalIntConstArray(e: FznExpr): IntArray? = when (e) {
+    is FznExpr.ArrayLit -> IntArray(e.elements.size) {
+        checkedIntConstant(evalIntConstOrNull(e.elements[it]) ?: return null)
     }
-
-    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.IntParam)?.values
-        ?.let { v -> LongArray(v.size) { checked(v[it]) } }
-
+    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.IntParam)?.values?.let { values ->
+        IntArray(values.size) { checkedIntConstant(values[it]) }
+    }
     else -> null
 }
 
-internal fun FlatZincCompiler.evalFloatConstArray(e: FznExpr): DoubleArray = when (e) {
-    is FznExpr.ArrayLit -> DoubleArray(e.elements.size) { evalFloatConst(e.elements[it]) }
-
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.FloatParam -> arr.values
-        is FlatZincArray.IntParam -> DoubleArray(arr.values.size) { exactFloatInteger(arr.values[it]) }
-        else -> failHere("`${e.name}` is not a float parameter array")
-    }
-
-    else -> failHere("expected float array, got ${e::class.simpleName}")
+internal fun FlatZincCompiler.tryEvalIntConstArrayLong(e: FznExpr): LongArray? = when (e) {
+    is FznExpr.ArrayLit -> LongArray(e.elements.size) { evalIntConstOrNull(e.elements[it]) ?: return null }
+    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.IntParam)?.values?.copyOf()
+    else -> null
 }
 
-private fun FlatZincCompiler.varIds(arr: FlatZincArray.Vars, kind: ElementKind): IntArray {
-    if (arr.elementKind != kind) {
-        val expected = if (kind == ElementKind.Bool) "a bool" else "an int"
-        failHere("`${arr.name}` is not $expected var array")
-    }
-    return arr.varIds
-}
-
-internal fun FlatZincCompiler.evalBoolVarArray(e: FznExpr): IntArray = when (e) {
-    is FznExpr.ArrayLit -> IntArray(e.elements.size) { resolveBoolLit(e.elements[it]) }
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.BoolParam -> IntArray(arr.length) { Lit.make(constBool(arr.values[it]), true) }
-        is FlatZincArray.Vars -> {
-            val ids = varIds(arr, ElementKind.Bool)
-            IntArray(ids.size) { Lit.make(ids[it], true) }
+internal fun FlatZincCompiler.evalFloatConstArray(e: FznExpr): DoubleArray =
+    arrayArgument(e, "a float parameter array", { items ->
+        DoubleArray(items.size) { evalFloatConst(items[it]) }
+    }) { array ->
+        when (array) {
+            is FlatZincArray.FloatParam -> array.values
+            is FlatZincArray.IntParam -> DoubleArray(array.length) { exactFloatInteger(array.values[it]) }
+            else -> null
         }
-        else -> failHere("`${e.name}` is not a bool var array")
     }
-    else -> failHere("expected bool var array, got ${e::class.simpleName}")
-}
 
-internal fun FlatZincCompiler.evalBoolConstArray(e: FznExpr): LongArray = when (e) {
-    is FznExpr.ArrayLit -> LongArray(e.elements.size) { if (evalBoolConst(e.elements[it])) 1L else 0L }
-
-    is FznExpr.Ident -> {
-        val values = (arrays[e.name] as? FlatZincArray.BoolParam)?.values
-            ?: failHere("`${e.name}` is not a bool parameter array")
+internal fun FlatZincCompiler.evalBoolConstArray(e: FznExpr): LongArray =
+    arrayArgument(e, "a bool parameter array", { items ->
+        LongArray(items.size) { if (evalBoolConst(items[it])) 1L else 0L }
+    }) { array ->
+        val values = (array as? FlatZincArray.BoolParam)?.values ?: return@arrayArgument null
         booleanArrayValues.getOrPut(values) { LongArray(values.size) { if (values[it]) 1L else 0L } }
     }
 
-    else -> failHere("expected bool const array, got ${e::class.simpleName}")
-}
-
-internal fun FlatZincCompiler.evalIntVarArray(e: FznExpr): IntArray = when (e) {
-    is FznExpr.ArrayLit -> IntArray(e.elements.size) { resolveIntVar(e.elements[it]) }
-
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.Vars -> varIds(arr, ElementKind.Int).copyOf()
-
-        // A par array in a var-array position becomes fixed singleton vars so the global sees uniform ids.
-        is FlatZincArray.IntParam -> IntArray(arr.values.size) { constInt(arr.values[it]) }
-
-        else -> failHere("`${e.name}` is not an int var array")
-    }
-
-    else -> failHere("expected int var array, got ${e::class.simpleName}")
-}
-
-internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
-    is FznExpr.Ident -> {
-        val id = boolVars[e.name]
-            ?: (params[e.name] as? ParamValue.Bool)?.let { p -> constBool(p.value) }
-            ?: failHere("undefined bool var `${e.name}`")
-        Lit.make(id, true)
-    }
-
-    is FznExpr.BoolLit -> Lit.make(constBool(e.value), true)
-
-    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.Vars -> {
-            val ids = varIds(arr, ElementKind.Bool)
-            Lit.make(ids[arrayOffset(arr.length, e.index, e.name)], true)
+internal fun FlatZincCompiler.evalBoolVarArray(e: FznExpr): IntArray =
+    arrayArgument(e, "a bool var array", { items ->
+        IntArray(items.size) { resolveBoolLit(items[it]) }
+    }) { array ->
+        when (array) {
+            is FlatZincArray.BoolParam -> IntArray(array.length) { Lit.make(constBool(array.values[it]), true) }
+            is FlatZincArray.Vars if array.elementKind == ElementKind.Bool ->
+                IntArray(array.length) { Lit.make(array.varIds[it], true) }
+            else -> null
         }
-        is FlatZincArray.BoolParam -> Lit.make(constBool(arr.values[arrayOffset(arr.length, e.index, e.name)]), true)
-        else -> failHere("`${e.name}` is not a bool array")
     }
 
-    else -> failHere("expected bool var or literal, got ${e::class.simpleName}")
-}
-
-internal fun FlatZincCompiler.resolveIntVar(e: FznExpr): Int = when (e) {
-    is FznExpr.Ident -> intVars[e.name] ?: (params[e.name] as? ParamValue.Int)?.let { p ->
-        constInt(p.value)
-    } ?: failHere("undefined int var `${e.name}`")
-
-    is FznExpr.IntLit -> constInt(e.value)
-
-    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.Vars -> varIds(arr, ElementKind.Int)[arrayOffset(arr.length, e.index, e.name)]
-        is FlatZincArray.IntParam -> constInt(arr.values[arrayOffset(arr.length, e.index, e.name)])
-        else -> failHere("`${e.name}` is not an int array")
+internal fun FlatZincCompiler.evalIntVarArray(e: FznExpr): IntArray =
+    arrayArgument(e, "an int var array", { items ->
+        IntArray(items.size) { resolveIntVar(items[it]) }
+    }) { array ->
+        when (array) {
+            is FlatZincArray.Vars if array.elementKind == ElementKind.Int -> array.varIds.copyOf()
+            is FlatZincArray.IntParam -> IntArray(array.length) { constInt(array.values[it]) }
+            else -> null
+        }
     }
-
-    else -> failHere("expected int var, got ${e::class.simpleName}")
-}
 
 internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double =
     BigFraction.ofLong(value).toDoubleExactOrNull()
