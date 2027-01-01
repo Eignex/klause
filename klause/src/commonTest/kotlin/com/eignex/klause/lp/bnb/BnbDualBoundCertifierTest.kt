@@ -25,7 +25,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class BnbNodeLpCertifierTest {
+class BnbDualBoundCertifierTest {
     private fun unsettled(iterations: Int, primal: DoubleArray? = null) = BnbNodeLpResult.Optimal(
         objective = -10.0,
         certifiedBound = -10.0,

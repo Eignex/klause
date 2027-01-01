@@ -1,10 +1,7 @@
 package com.eignex.klause.lp.backtrack
 
-import com.eignex.klause.InternalKlauseApi
-
 // Deterministic 1:1 duty cycle for repeated root LP work.
-@InternalKlauseApi
-class RootLpDutyCycle {
+internal class RootLpDutyCycle {
     private var lastRootCost = 0L
     private var lastRootEnd = 0L
     private var hasRun = false
