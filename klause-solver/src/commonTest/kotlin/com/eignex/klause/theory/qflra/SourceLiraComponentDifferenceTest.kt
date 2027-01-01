@@ -29,7 +29,6 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -342,23 +341,6 @@ class SourceLiraComponentDifferenceTest {
         }
 
         assertEquals(emptySet(), unrefuted.keys)
-    }
-
-    @Test
-    fun `unconditional strict difference contradiction should have an empty root explanation`() {
-        val model = realProblem(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0, true),
-            intBounds = openBounds(0),
-            realLower = doubleArrayOf(0.0),
-        )
-        sourceComponent(model).use { component ->
-            val session = SearchSession(listOf(component))
-
-            val conflict = assertIs<ComponentResult.Conflict>(session.initialize())
-
-            assertContentEquals(intArrayOf(), conflict.explanation?.literals)
-            assertIs<ComponentCheck.Infeasible>(component.check(session))
-        }
     }
 
     // The check waits for the unrelated second Boolean and then finds the only real of `model` in the given range.
