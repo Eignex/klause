@@ -1,11 +1,11 @@
-package com.eignex.klause.portfolio
+package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Publication
-import com.eignex.klause.solver.pipeline.polynomial.algebraic
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class PortfolioIncumbentsTest {
+class AlgebraicPortfolioIncumbentsTest {
     @Test
     fun `algebraic sharing should order exact rational objectives with identical floating scores`() {
         val arithmetic = AlgebraicArithmetic()
