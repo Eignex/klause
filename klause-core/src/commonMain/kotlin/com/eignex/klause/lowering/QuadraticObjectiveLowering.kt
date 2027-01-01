@@ -13,6 +13,34 @@ import com.eignex.util.numbers.powerBySquaring
 
 private typealias QuadraticTerms = Map<List<Int>, BigFraction>
 
+private fun <K> MutableMap<K, BigFraction>.accumulate(key: K, coefficient: BigFraction) {
+    val combined = (this[key] ?: BigFraction.ZERO) + coefficient
+    if (combined.isZero) remove(key) else this[key] = combined
+}
+
+// Keep insertion order, including a new position when a cancelled term is introduced again.
+@InternalKlauseApi
+class QuadraticTermSums(
+    val linear: LinkedHashMap<QuadraticVariable, BigFraction> = LinkedHashMap(),
+    val quadratic: LinkedHashMap<Pair<QuadraticVariable, QuadraticVariable>, BigFraction> = LinkedHashMap(),
+) {
+    fun add(coefficient: BigFraction, first: QuadraticVariable, second: QuadraticVariable? = null) {
+        if (second == null || (first is QuadraticVariable.Bool && first == second)) {
+            linear.accumulate(first, coefficient)
+        } else {
+            quadratic.accumulate(if (ordered(first, second)) first to second else second to first, coefficient)
+        }
+    }
+
+    // Boolean, integer, real, then source index within each namespace.
+    private fun ordered(a: QuadraticVariable, b: QuadraticVariable): Boolean = when (a) {
+        is QuadraticVariable.Bool -> b !is QuadraticVariable.Bool || a.id.index <= b.id.index
+        is QuadraticVariable.Int ->
+            b is QuadraticVariable.Real || (b is QuadraticVariable.Int && a.id.index <= b.id.index)
+        is QuadraticVariable.Real -> b is QuadraticVariable.Real && a.id.index <= b.id.index
+    }
+}
+
 @InternalKlauseApi
 fun lowerQuadraticObjective(
     expression: PolynomialExpression,
@@ -22,8 +50,7 @@ fun lowerQuadraticObjective(
     fun step() = cancellation.polynomialSourceCheckpoint(1)
     fun add(target: MutableMap<List<Int>, BigFraction>, powers: List<Int>, coefficient: BigFraction) {
         step()
-        val combined = (target[powers] ?: BigFraction.ZERO) + coefficient
-        if (combined == BigFraction.ZERO) target.remove(powers) else target[powers] = combined
+        target.accumulate(powers, coefficient)
     }
     fun multiply(left: QuadraticTerms, right: QuadraticTerms): QuadraticTerms? {
         val result = LinkedHashMap<List<Int>, BigFraction>()

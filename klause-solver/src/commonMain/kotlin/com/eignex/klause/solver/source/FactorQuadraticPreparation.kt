@@ -1,8 +1,5 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -38,38 +35,21 @@ internal fun prepareFactorQuadratic(
     }
     if (stop()) return request.declinedInvocation(stop)
     val quadratic = request.quadraticObjective
-    if (quadratic != null && source.semantics.relaxesFeasibility) {
-        return prepareNumericalFactorQuadratic(request, source, bounded, quadratic, polynomialStop, stop)
-    }
-    val plan = bounded.observedPolynomialPlan(
-        request.boundCancellation.presolveBudget(), projections.forEngineView(bounded), polynomialStop,
-        original = source,
-    ).bindObjective(request)
-    if (stop()) return request.declinedInvocation(stop)
-    val route = plan.sourceRoute(request, PolynomialRouteForm.EXACT_OBJECTIVE, request.objective)
-    return PreparedSourceInvocation(request, route, stop)
-}
-
-private fun prepareNumericalFactorQuadratic(
-    request: SourceSetupRequest,
-    source: Problem,
-    bounded: Problem,
-    quadratic: QuadraticObjectiveSpec,
-    polynomialStop: ExecutionControl,
-    stop: ExecutionControl,
-): PreparedSourceInvocation {
-    val lowered = lowerFactorQuadratic(source, bounded, quadratic, request.maximize, stop)
-        ?: return request.declinedInvocation(
+    val factor = if (quadratic != null && source.semantics.relaxesFeasibility) {
+        lowerFactorQuadratic(source, bounded, quadratic, stop) ?: return request.declinedInvocation(
             stop, if (stop()) TerminationReason.Cancelled else TerminationReason.Unsupported,
         )
-    val sense = if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
-    val plan = lowered.lowered.observedPolynomialPlan(
-        request.boundCancellation.presolveBudget(), request.providers.prepare(lowered.lowered), polynomialStop,
-        original = source,
-    ).withObjective(quadratic, sense, lowered.linearObjective)
+    } else null
+    val working = factor?.lowered ?: bounded
+    val plan = working.observedPolynomialPlan(
+        request.boundCancellation.presolveBudget(),
+        if (factor == null) projections.forEngineView(working) else request.providers.prepare(working),
+        polynomialStop, original = source,
+    ).bindObjective(request, factor?.linearObjective)
     if (stop()) return request.declinedInvocation(stop)
-    val route = plan.sourceRoute(request, PolynomialRouteForm.FACTOR_MODEL, null)
-    return PreparedSourceInvocation(request, route, stop, factorQuadratic = lowered)
+    val route = if (factor == null) plan.sourceRoute(request, PolynomialRouteForm.EXACT_OBJECTIVE, request.objective)
+    else plan.sourceRoute(request, PolynomialRouteForm.FACTOR_MODEL, null)
+    return PreparedSourceInvocation(request, route, stop, factorQuadratic = factor)
 }
 
 private fun PreparedSourcePlan.sourceRoute(

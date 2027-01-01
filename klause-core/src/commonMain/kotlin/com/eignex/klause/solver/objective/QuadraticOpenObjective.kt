@@ -46,16 +46,22 @@ fun QuadraticObjectiveSpec.openPolynomial(
             }
         }
     }
-    val expression = PolynomialExpression.Sum(
-        listOf(PolynomialExpression.Constant.of(constant.fraction())) + terms.map { term ->
-            step()
-            PolynomialExpression.Product(buildList {
-                add(PolynomialExpression.Constant.of(term.coefficient.fraction()))
-                add(coordinate(term.first))
-                term.second?.let { add(coordinate(it)) }
-            })
-        },
-    )
+    val expression = polynomialExpression(step, ::coordinate)
     step()
     return QuadraticOpenObjective(lowering.formula(listOf(source.formula)), expression, lowering.realCount)
 }
+
+@InternalKlauseApi
+inline fun QuadraticObjectiveSpec.polynomialExpression(
+    step: () -> Unit = {},
+    coordinate: (QuadraticVariable) -> PolynomialExpression,
+): PolynomialExpression = PolynomialExpression.Sum(
+    listOf(PolynomialExpression.Constant.of(constant.fraction())) + terms.map { term ->
+        step()
+        PolynomialExpression.Product(buildList {
+            add(PolynomialExpression.Constant.of(term.coefficient.fraction()))
+            add(coordinate(term.first))
+            term.second?.let { add(coordinate(it)) }
+        })
+    },
+)

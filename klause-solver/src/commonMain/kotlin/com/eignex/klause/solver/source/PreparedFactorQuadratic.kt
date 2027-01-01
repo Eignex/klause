@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.QuadraticTermSums
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -17,10 +18,12 @@ import com.eignex.util.numbers.BigFraction
 internal class PreparedFactorQuadratic(
     val original: Problem,
     val objective: QuadraticObjectiveSpec,
-    val maximize: Boolean,
     val lowered: Problem,
     val linearObjective: LinearObjective,
-    private val auxiliaries: ObjectiveAuxiliaries,
+    private val intRealLinks: List<Pair<Int, Int>>,
+    private val boolRealLinks: List<Pair<Int, Int>>,
+    private val products: List<Product>,
+    private val objectiveColumn: Int,
 ) {
     fun projectSample(sample: Sample): Sample {
         if (sample.numRealVars == original.numRealVars) return sample
@@ -66,20 +69,21 @@ internal class PreparedFactorQuadratic(
             val exact = originalSample.exactReals?.get(r) ?: BigFraction.ofDouble(approx) ?: return null
             if (!setReal(r, exact, approx)) return null
         }
-        for ((intVar, realCol) in auxiliaries.intRealLinks) {
+        for ((intVar, realCol) in intRealLinks) {
             val exact = BigFraction.ofInteger(originalSample.exactIntValue(intVar))
             if (stop.stoppedAfter() || !setReal(realCol, exact)) return null
         }
-        for ((boolVar, realCol) in auxiliaries.boolRealLinks) {
+        for ((boolVar, realCol) in boolRealLinks) {
             if (stop.stoppedAfter()) return null
             val holds = originalSample.boolValue(boolVar)
             setReal(realCol, if (holds) BigFraction.ONE else BigFraction.ZERO, if (holds) 1.0 else 0.0)
         }
-        for ((ra, rb, prodCol) in auxiliaries.products) {
-            if (stop.stoppedAfter() || !setReal(prodCol, exactReals[ra] * exactReals[rb])) return null
+        for (product in products) {
+            if (stop.stoppedAfter()) return null
+            if (!setReal(product.result, exactReals[product.a] * exactReals[product.b])) return null
         }
         val exactObj = evaluateExact(originalSample, stop) ?: return null
-        if (!setReal(auxiliaries.objectiveColumn, exactObj)) return null
+        if (!setReal(objectiveColumn, exactObj)) return null
         return Sample(
             bools = originalSample.bools,
             ints = originalSample.ints,
@@ -90,18 +94,6 @@ internal class PreparedFactorQuadratic(
     }
 }
 
-internal class ObjectiveAuxiliaries(
-    val intRealLinks: List<Pair<Int, Int>>,
-    val boolRealLinks: List<Pair<Int, Int>>,
-    val products: List<Triple<Int, Int, Int>>,
-    val objectiveColumn: Int,
-)
-
-private class CoalescedQuadraticTerms(
-    val linear: Map<QuadraticVariable, BigFraction>,
-    val quadratic: Map<Pair<QuadraticVariable, QuadraticVariable>, BigFraction>,
-)
-
 private fun Sample.coordinateFraction(variable: QuadraticVariable): BigFraction? = when (variable) {
     is QuadraticVariable.Bool -> if (boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO
     is QuadraticVariable.Int -> BigFraction.ofInteger(exactIntValue(variable.id.index))
@@ -109,51 +101,26 @@ private fun Sample.coordinateFraction(variable: QuadraticVariable): BigFraction?
         ?: BigFraction.ofDouble(approximateRealValue(variable.id.index))
 }
 
-private fun coalesceQuadraticTerms(
-    original: Problem,
-    objective: QuadraticObjectiveSpec,
-    stop: ExecutionControl,
-): CoalescedQuadraticTerms? {
-    fun inRange(variable: QuadraticVariable): Boolean = when (variable) {
-        is QuadraticVariable.Bool -> variable.id.index in 0 until original.numBoolVars
-        is QuadraticVariable.Int -> variable.id.index in 0 until original.numIntVars
-        is QuadraticVariable.Real -> variable.id.index in 0 until original.numRealVars
-    }
-    val linearCoeffs = LinkedHashMap<QuadraticVariable, BigFraction>()
-    val quadCoeffs = LinkedHashMap<Pair<QuadraticVariable, QuadraticVariable>, BigFraction>()
-    for (term in objective.terms) {
-        if (stop.stoppedAfter()) return null
-        val second = term.second
-        if (!inRange(term.first) || (second != null && !inRange(second))) return null
-        val coefficient = term.coefficient.fraction()
-        if (coefficient.isZero) continue
-        if (second == null || (term.first is QuadraticVariable.Bool && second == term.first)) {
-            val combined = (linearCoeffs[term.first] ?: BigFraction.ZERO) + coefficient
-            if (combined.isZero) linearCoeffs.remove(term.first) else linearCoeffs[term.first] = combined
-        } else {
-            val pair = canonicalPair(term.first, second)
-            val combined = (quadCoeffs[pair] ?: BigFraction.ZERO) + coefficient
-            if (combined.isZero) quadCoeffs.remove(pair) else quadCoeffs[pair] = combined
-        }
-    }
-    return CoalescedQuadraticTerms(linearCoeffs, quadCoeffs)
-}
-
 internal fun lowerFactorQuadratic(
     original: Problem,
     working: Problem,
     objective: QuadraticObjectiveSpec,
-    maximize: Boolean,
     stop: ExecutionControl,
 ): PreparedFactorQuadratic? {
     if (stop()) return null
-    val terms = coalesceQuadraticTerms(original, objective, stop) ?: return null
+    val terms = QuadraticTermSums()
+    for (term in objective.terms) {
+        if (stop.stoppedAfter()) return null
+        if (!term.fits(original.numBoolVars, original.numIntVars, original.numRealVars)) return null
+        val coefficient = term.coefficient.fraction()
+        if (!coefficient.isZero) terms.add(coefficient, term.first, term.second)
+    }
     val realLower = working.realLower.toMutableList()
     val realUpper = working.realUpper.toMutableList()
     val addedFactors = ArrayList<Factor>()
     val intRealLinks = LinkedHashMap<Int, Int>()
     val boolRealLinks = LinkedHashMap<Int, Int>()
-    val products = ArrayList<Triple<Int, Int, Int>>(terms.quadratic.size)
+    val products = ArrayList<Product>(terms.quadratic.size)
 
     fun addRealColumn(lower: Double = Double.NEGATIVE_INFINITY, upper: Double = Double.POSITIVE_INFINITY): Int {
         val id = realLower.size
@@ -187,8 +154,9 @@ internal fun lowerFactorQuadratic(
         val ra = realOperand(pair.first)
         val rb = realOperand(pair.second)
         val product = addRealColumn()
-        addedFactors += Product.real(ra, rb, product)
-        products += Triple(ra, rb, product)
+        val factor = Product.real(ra, rb, product)
+        addedFactors += factor
+        products += factor
         rowRefs += Term.ofRealVar(product)
         rowCoeffs += coefficient
     }
@@ -211,42 +179,16 @@ internal fun lowerFactorQuadratic(
     val linearObjective = LinearObjective(
         realCoefficients = DoubleArray(lowered.numRealVars) { if (it == objectiveColumn) 1.0 else 0.0 },
     )
-    val auxiliaries = ObjectiveAuxiliaries(
+    return PreparedFactorQuadratic(
+        original, objective, lowered, linearObjective,
         intRealLinks.entries.map { it.key to it.value },
         boolRealLinks.entries.map { it.key to it.value },
-        products,
-        objectiveColumn,
+        products, objectiveColumn,
     )
-    return PreparedFactorQuadratic(original, objective, maximize, lowered, linearObjective, auxiliaries)
 }
 
 private fun QuadraticVariable.toTermRef(): Int = when (this) {
     is QuadraticVariable.Bool -> Term.ofLit(Lit.make(id.index, true))
     is QuadraticVariable.Int -> Term.ofIntVar(id.index)
     is QuadraticVariable.Real -> Term.ofRealVar(id.index)
-}
-
-private fun canonicalPair(
-    first: QuadraticVariable,
-    second: QuadraticVariable,
-): Pair<QuadraticVariable, QuadraticVariable> =
-    if (compareVariables(first, second) <= 0) first to second else second to first
-
-private fun compareVariables(left: QuadraticVariable, right: QuadraticVariable): Int {
-    val leftKind = variableKindOrder(left)
-    val rightKind = variableKindOrder(right)
-    if (leftKind != rightKind) return leftKind.compareTo(rightKind)
-    return variableIndex(left).compareTo(variableIndex(right))
-}
-
-private fun variableKindOrder(variable: QuadraticVariable): Int = when (variable) {
-    is QuadraticVariable.Bool -> 0
-    is QuadraticVariable.Int -> 1
-    is QuadraticVariable.Real -> 2
-}
-
-private fun variableIndex(variable: QuadraticVariable): Int = when (variable) {
-    is QuadraticVariable.Bool -> variable.id.index
-    is QuadraticVariable.Int -> variable.id.index
-    is QuadraticVariable.Real -> variable.id.index
 }

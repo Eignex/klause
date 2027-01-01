@@ -1,5 +1,7 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.InternalKlauseApi
+
 /** A source coordinate appearing in an exact quadratic objective. */
 sealed interface QuadraticVariable {
     /** Boolean coordinates have the numeric values zero and one. */
@@ -29,7 +31,17 @@ data class QuadraticObjectiveTerm(
     val first: QuadraticVariable,
     /** Second source coordinate; repeating [first] expresses a square. */
     val second: QuadraticVariable? = null,
-)
+) {
+    @InternalKlauseApi
+    fun fits(booleans: Int, integers: Int, reals: Int): Boolean {
+        fun valid(variable: QuadraticVariable) = when (variable) {
+            is QuadraticVariable.Bool -> variable.id.index < booleans
+            is QuadraticVariable.Int -> variable.id.index < integers
+            is QuadraticVariable.Real -> variable.id.index < reals
+        }
+        return valid(first) && (second == null || valid(second))
+    }
+}
 
 /** An immutable source quadratic objective; direction belongs to the optimization request. */
 class QuadraticObjectiveSpec(
@@ -41,6 +53,9 @@ class QuadraticObjectiveSpec(
 
     /** Independent term list in source order, including repeated terms. */
     val terms: List<QuadraticObjectiveTerm> get() = captured.toList()
+
+    @InternalKlauseApi
+    fun fits(booleans: Int, integers: Int, reals: Int): Boolean = captured.all { it.fits(booleans, integers, reals) }
 
     /** Renumber source coordinates, rejecting removal of an objective coordinate. */
     fun remap(remap: VarRemap): QuadraticObjectiveSpec = QuadraticObjectiveSpec(
