@@ -442,8 +442,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             return
         }
-        a.forEachVar { v ->
-            val c = a.coefOf(v)
+        a.forEachTerm { v, c ->
             if (c != BIG_ZERO && state.litFalse(Lit.make(v, c > BIG_ZERO)) && bumped.add(v)) bumpBoolVars.add(v)
         }
     }
@@ -625,17 +624,28 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         return ASSERTION_NONE
     }
 
+    private fun fillTerms(level: Int, levels: IntArray, isFalse: BooleanArray, vars: IntArray? = null): Array<BigInt> {
+        val weights = Array(levels.size) { BIG_ZERO }
+        var i = 0
+        acc.forEachTerm { v, c ->
+            vars?.set(i, v)
+            weights[i] = c.abs()
+            levels[i] = termLevel(v, level)
+            isFalse[i] = state.litFalse(Lit.make(v, c > BIG_ZERO))
+            i++
+        }
+        return weights
+    }
+
     private fun isAssertingWide(currentLevel: Int): Boolean {
         val degree = acc.positiveDegree()
         if (degree <= BIG_ZERO) return false
         if (acc.isEmpty()) return true
         val floor = assertionFloor()
-        val vars = IntArrayList(acc.activeCount())
-        acc.forEachVar { vars.add(it) }
-        val n = vars.size
-        val weights = Array(n) { acc.coefOf(vars[it]).abs() }
-        val levels = IntArray(n) { termLevel(vars[it], currentLevel) }
-        val isFalse = BooleanArray(n) { state.litFalse(Lit.make(vars[it], acc.isPositiveCoef(vars[it]))) }
+        val n = acc.activeCount()
+        val levels = IntArray(n)
+        val isFalse = BooleanArray(n)
+        val weights = fillTerms(currentLevel, levels, isFalse)
         var total = BIG_ZERO
         var falseBelow = BIG_ZERO
         var maxAboveFloor = BIG_ZERO
@@ -656,16 +666,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val availBelow = total - falseBelow
         budget.scalar(availBelow, degree)
         val minSlack = availBelow - degree
-        return when {
-            currentLevel <= floor -> firstAssertionWide(
-                weights, levels, levelOrder(levels), total, degree, floor, currentLevel,
-            ) { isFalse[it] } != ASSERTION_NONE
-            minSlack < BIG_ZERO || maxAtCurrent > minSlack -> true
-            maxAboveFloor <= minSlack -> false
-            else -> firstAssertionWide(weights, levels, levelOrder(levels), total, degree, floor, currentLevel) {
-                isFalse[it]
-            } != ASSERTION_NONE
+        if (currentLevel > floor) {
+            if (minSlack < BIG_ZERO || maxAtCurrent > minSlack) return true
+            if (maxAboveFloor <= minSlack) return false
         }
+        return firstAssertionWide(weights, levels, levelOrder(levels), total, degree, floor, currentLevel) {
+            isFalse[it]
+        } != ASSERTION_NONE
     }
 
     // Term indices by level, then by position in the row.
@@ -957,13 +964,12 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     private fun weakenFinalWide(currentLevel: Int) {
-        val vars = IntArrayList(acc.activeCount())
-        acc.forEachVar { vars.add(it) }
-        val n = vars.size
+        val n = acc.activeCount()
         if (n == 0) return
-        val weights = Array(n) { acc.coefOf(vars[it]).abs() }
-        val isFalse = BooleanArray(n) { state.litFalse(Lit.make(vars[it], acc.isPositiveCoef(vars[it]))) }
-        val levels = IntArray(n) { termLevel(vars[it], currentLevel) }
+        val vars = IntArray(n)
+        val levels = IntArray(n)
+        val isFalse = BooleanArray(n)
+        val weights = fillTerms(currentLevel, levels, isFalse, vars)
         val order = levelOrder(levels)
         val suffixMax = Array(n + 1) { BIG_ZERO }
         val suffixFalseMax = Array(n + 1) { BIG_ZERO }

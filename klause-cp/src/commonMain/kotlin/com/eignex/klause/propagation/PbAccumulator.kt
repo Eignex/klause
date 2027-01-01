@@ -88,17 +88,17 @@ class PbAccumulator(initialVars: Int = 0) {
         compactMaxAbs = 0L
     }
 
-    fun forEachVar(action: (Int) -> Unit) {
+    internal inline fun forEachTerm(action: (Int, BigInt) -> Unit) {
         if (!wideMode) {
-            for (i in 0 until compactActive.size) {
+            forEachCompactTerm { variable, coefficient ->
                 budget?.spend()
-                action(compactActive[i])
+                action(variable, bigIntOf(coefficient))
             }
             return
         }
-        for (variable in coefficients.keys) {
+        for ((variable, coefficient) in coefficients) {
             budget?.spend()
-            action(variable)
+            action(variable, coefficient)
         }
     }
 
@@ -268,12 +268,6 @@ class PbAccumulator(initialVars: Int = 0) {
         variable < compactCoef.size && compactCoef[variable] != 0L
     } else {
         coefficients.containsKey(variable)
-    }
-
-    fun isPositiveCoef(variable: Int): Boolean = if (!wideMode) {
-        compactCoef[variable] > 0L
-    } else {
-        (coefficients[variable] ?: BIG_ZERO) > BIG_ZERO
     }
 
     fun loadPb(weights: LongArray, literals: IntArray, geBound: Long): Boolean =
