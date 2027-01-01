@@ -10,6 +10,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -69,17 +70,14 @@ class AmplNlModel internal constructor(
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         return try {
             val lowered = NlLowerer(document, cancellation).lower()
+                ?: return DeferredSourceOutcome.Declined(
+                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                )
             when (val captured = lowered.source) {
-                is NlNumericalPolynomialSource -> {
-                    val quadratic = captured.capture(cancellation)
-                        ?: return DeferredSourceOutcome.Declined(
-                            if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                        )
-                    DeferredSourceOutcome.Ready(
-                        attachment = SourceAttachment(quadratic, settings),
-                        metadata = MipPreparedMetadata(emptyList()),
-                    )
-                }
+                is QuadraticSourceProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    metadata = MipPreparedMetadata(emptyList()),
+                )
 
                 is LinearSourceProblem -> DeferredSourceOutcome.Ready(
                     attachment = SourceAttachment(captured, settings),
