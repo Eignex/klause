@@ -541,10 +541,10 @@ private fun hasUnboundedCoordinateRay(
         if (hjj.isZero && slope.isZero) continue
         val sign = if (slope.signum() > 0) BigFraction.MINUS_ONE else BigFraction.ONE
         val dir = List(n) { if (it == j) sign else BigFraction.ZERO }
-        if (checker.unbounded(model, base, dir) != null) return true
+        if (checker.isImprovingRay(model, base, dir)) return true
         if (hjj.signum() < 0) {
             val opp = List(n) { if (it == j) sign.negated() else BigFraction.ZERO }
-            if (checker.unbounded(model, base, opp) != null) return true
+            if (checker.isImprovingRay(model, base, opp)) return true
         }
     }
     return false

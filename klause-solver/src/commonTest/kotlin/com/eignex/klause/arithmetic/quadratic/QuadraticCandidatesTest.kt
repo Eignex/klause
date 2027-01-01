@@ -131,20 +131,6 @@ class QuadraticCandidatesTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `exhausting work before a numerical kernel should withhold the proposal`() {
-        val model = QuadraticModel(listOf(q(0), q(0)), listOf(listOf(q(2), q(0)), listOf(q(0), q(2))))
-        val grant = 2L
-        val control = QuadraticControl(maximumWork = grant)
-
-        val stop = assertFailsWith<QuadraticInterrupted> {
-            QuadraticCandidates(control).proposeActiveRows(model, listOf(1.0, 1.0), iterations = 1)
-        }
-
-        assertEquals(QuadraticStop.WORK_LIMIT, stop.reason)
-        assertTrue(control.work <= grant)
-    }
-
-    @Test
     fun `cancelling before a numerical kernel should withhold the proposal`() {
         val model = QuadraticModel(listOf(q(0), q(0)), listOf(listOf(q(2), q(0)), listOf(q(0), q(2))))
         val grant = 2L

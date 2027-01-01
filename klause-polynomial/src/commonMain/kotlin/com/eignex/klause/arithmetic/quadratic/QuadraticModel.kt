@@ -65,27 +65,5 @@ class CheckedQuadraticBound internal constructor(
 
 @InternalKlauseApi
 class CheckedQuadraticOptimum internal constructor(val bound: CheckedQuadraticBound) {
-    val point: List<BigFraction> get() = bound.certificate.anchor.toList()
-}
-
-@InternalKlauseApi
-class CheckedQuadraticInfimum internal constructor(
-    val bound: CheckedQuadraticBound,
-    direction: List<BigFraction>,
-    val step: BigFraction,
-) {
-    private val capturedDirection = direction.toList()
-    val direction: List<BigFraction> get() = capturedDirection.toList()
-}
-
-@InternalKlauseApi
-class CheckedQuadraticUnbounded internal constructor(
-    val model: QuadraticModel,
-    base: List<BigFraction>,
-    direction: List<BigFraction>,
-) {
-    private val capturedBase = base.toList()
-    private val capturedDirection = direction.toList()
-    val base: List<BigFraction> get() = capturedBase.toList()
-    val direction: List<BigFraction> get() = capturedDirection.toList()
+    val point: List<BigFraction> get() = bound.certificate.anchor
 }

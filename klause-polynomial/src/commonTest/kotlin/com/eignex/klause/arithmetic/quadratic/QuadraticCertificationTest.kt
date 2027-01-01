@@ -4,8 +4,10 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class QuadraticCertificationTest {
     private val checker = QuadraticCertification()
@@ -85,7 +87,7 @@ class QuadraticCertificationTest {
     }
 
     @Test
-    fun `strict source boundary should separate an unattained infimum from an optimum`() {
+    fun `stationary point on a strict boundary should not certify an optimum`() {
         val model = QuadraticModel(
             listOf(q(0)),
             listOf(listOf(q(2))),
@@ -93,46 +95,7 @@ class QuadraticCertificationTest {
         )
         val bound = assertNotNull(checker.bound(model, QuadraticStationaryCertificate(listOf(q(0)), listOf(q(0)))))
 
-        val infimum = checker.infimum(bound, listOf(q(1)), q(1))
-
-        assertNotNull(infimum)
         assertNull(checker.optimum(bound))
-    }
-
-    @Test
-    fun `strict complementarity should certify a linear unattained infimum`() {
-        val model = QuadraticModel(
-            listOf(q(1)),
-            listOf(listOf(q(0))),
-            rows = listOf(QuadraticRow(listOf(q(-1)), q(0), QuadraticRowRelation.LT)),
-        )
-        val bound = assertNotNull(checker.bound(model, QuadraticStationaryCertificate(listOf(q(0)), listOf(q(1)))))
-
-        assertNotNull(checker.infimum(bound, listOf(q(1)), q(1)))
-    }
-
-    @Test
-    fun `infeasible approach path should not establish an infimum`() {
-        val model = QuadraticModel(
-            listOf(q(0)),
-            listOf(listOf(q(2))),
-            rows = listOf(QuadraticRow(listOf(q(-1)), q(0), QuadraticRowRelation.LT)),
-        )
-        val bound = assertNotNull(checker.bound(model, QuadraticStationaryCertificate(listOf(q(0)), listOf(q(0)))))
-
-        assertNull(checker.infimum(bound, listOf(q(-1)), q(1)))
-    }
-
-    @Test
-    fun `another feasible minimizer should prevent a false nonattainment claim`() {
-        val model = QuadraticModel(
-            listOf(q(0)),
-            listOf(listOf(q(0))),
-            rows = listOf(QuadraticRow(listOf(q(-1)), q(0), QuadraticRowRelation.LT)),
-        )
-        val bound = assertNotNull(checker.bound(model, QuadraticStationaryCertificate(listOf(q(0)), listOf(q(0)))))
-
-        assertNull(checker.infimum(bound, listOf(q(1)), q(1)))
     }
 
     @Test
@@ -143,14 +106,14 @@ class QuadraticCertificationTest {
             rows = listOf(QuadraticRow(listOf(q(-1)), q(0), QuadraticRowRelation.LT)),
         )
 
-        assertNotNull(checker.unbounded(model, listOf(q(1)), listOf(q(1))))
+        assertTrue(checker.isImprovingRay(model, listOf(q(1)), listOf(q(1))))
     }
 
     @Test
     fun `negative curvature recession ray should certify nonconvex unboundedness`() {
         val model = QuadraticModel(listOf(q(0)), listOf(listOf(q(-2))))
 
-        assertNotNull(checker.unbounded(model, listOf(q(0)), listOf(q(1))))
+        assertTrue(checker.isImprovingRay(model, listOf(q(0)), listOf(q(1))))
     }
 
     @Test
@@ -161,14 +124,14 @@ class QuadraticCertificationTest {
             rows = listOf(QuadraticRow(listOf(q(1)), q(2), QuadraticRowRelation.LE)),
         )
 
-        assertNull(checker.unbounded(model, listOf(q(0)), listOf(q(1))))
+        assertFalse(checker.isImprovingRay(model, listOf(q(0)), listOf(q(1))))
     }
 
     @Test
     fun `positive curvature should not certify unlimited improvement`() {
         val model = QuadraticModel(listOf(q(-1)), listOf(listOf(q(2))))
 
-        assertNull(checker.unbounded(model, listOf(q(0)), listOf(q(1))))
+        assertFalse(checker.isImprovingRay(model, listOf(q(0)), listOf(q(1))))
     }
 
     @Test
