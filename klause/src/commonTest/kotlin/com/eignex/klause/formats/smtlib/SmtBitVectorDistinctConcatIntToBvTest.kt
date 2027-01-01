@@ -2,16 +2,11 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.theory.smt.SmtTermCheckResult
-import com.eignex.klause.theory.smt.SmtTermSession
-import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 

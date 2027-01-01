@@ -122,12 +122,6 @@ internal inline fun <reified R : OpenTheoryResult> assertSolves(
     assertIs<R>(result, "termination reason: ${(result as? OpenTheoryResult.Unknown)?.reason}")
 }
 
-// Every term evaluates to true.
-internal val trueModel: SmtSessionModel = object : SmtSessionModel {
-    override fun render(): String = "((define-fun p () Bool true))"
-    override fun evaluate(term: SExpr): String = "true"
-}
-
 internal data class RecordedSession(val replies: List<String>, val snapshots: List<String>)
 
 // Runs `script` in a new session that answers each query with `check`, keeping the replies and the solved snapshots.

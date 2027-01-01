@@ -22,8 +22,6 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.numeric.approximateDouble
 import com.eignex.klause.util.real.RationalInterval
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BIG_ONE

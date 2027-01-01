@@ -4,14 +4,10 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.util.Cancellation
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class SmtLibScopeTest {
     @Test

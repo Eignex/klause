@@ -4,7 +4,7 @@ import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
-class FlatZincSourceStateTest {
+class FlatZincSolutionWriterFrameTest {
     @Test
     fun `solution rendering should reject a foreign coordinate frame`() {
         val program = parseFlatZinc("var 0.0..1.0: x; solve satisfy;")
