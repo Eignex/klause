@@ -334,7 +334,7 @@ abstract class SimplexBasisKernel(
         }
         refactorPolicy.recordFactorization(
             solver.nnz,
-            solver.basisWork?.build?.installedBuildUnits,
+            solver.lastBasisBuild?.installedBuildUnits,
             solver.rcond,
             basisChanged,
         )

@@ -2,12 +2,6 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.InternalKlauseApi
 
-@InternalKlauseApi
-enum class BasisBuildKind {
-    REFACTORIZATION,
-    REPAIR,
-}
-
 // A unit is one reported entry visit, pivot visit, candidate test, Schur update, or copied entry.
 // It is deterministic implementation-relative work, not elapsed time or a backend-comparable total.
 @InternalKlauseApi
@@ -27,25 +21,12 @@ data class BasisPhaseWork(
 
 @InternalKlauseApi
 data class BasisBuildWork(
-    val kind: BasisBuildKind,
-    val successful: Boolean,
-    val builds: Long,
     val orderingAttempts: Long,
     val reusedOrders: Long,
     val fallbacks: Long,
     val units: Long,
     val installedBuildUnits: Long?,
     val denseAttempts: Long = 0,
-)
-
-// Solve and update phases accumulate from the latest numerical build attempt. A build attempt resets the
-// epoch even when it fails.
-@InternalKlauseApi
-data class BasisWork(
-    val build: BasisBuildWork? = null,
-    val ftran: BasisPhaseWork = BasisPhaseWork(),
-    val btran: BasisPhaseWork = BasisPhaseWork(),
-    val update: BasisPhaseWork = BasisPhaseWork(),
 )
 
 // Monotonic owner-lifetime work is not reset by builds, retaining rejected operations and fallbacks.
@@ -140,48 +121,10 @@ private class MutableBasisPhase {
         this.units = saturatedAdd(this.units, units)
     }
 
-    fun reset() {
-        attempts = 0
-        successes = 0
-        declines = 0
-        units = 0
-    }
-
     fun snapshot() = BasisPhaseWork(attempts, successes, units, declines)
 }
 
-internal class BasisWorkMeter {
-    private var build: BasisBuildWork? = null
-    private val ftran = MutableBasisPhase()
-    private val btran = MutableBasisPhase()
-    private val update = MutableBasisPhase()
-
-    fun reset(build: BasisBuildWork?) {
-        this.build = build
-        ftran.reset()
-        btran.reset()
-        update.reset()
-    }
-
-    private fun solve(transpose: Boolean): MutableBasisPhase = if (transpose) btran else ftran
-
-    fun solveAttempt(transpose: Boolean) = solve(transpose).attempt()
-
-    fun solveSuccess(transpose: Boolean, units: Long) = solve(transpose).success(units)
-
-    fun solveDecline(transpose: Boolean, units: Long) = solve(transpose).decline(units)
-
-    fun updateAttempt() = update.attempt()
-
-    fun updateSuccess(units: Long) = update.success(units)
-
-    fun updateDecline(units: Long) = update.decline(units)
-
-    fun snapshot(): BasisWork = BasisWork(build, ftran.snapshot(), btran.snapshot(), update.snapshot())
-}
-
-internal class BasisBuildAccumulator(private val kind: BasisBuildKind) {
-    private var builds = 0L
+internal class BasisBuildAccumulator {
     private var orderingAttempts = 0L
     private var reusedOrders = 0L
     private var fallbacks = 0L
@@ -189,7 +132,6 @@ internal class BasisBuildAccumulator(private val kind: BasisBuildKind) {
     private var units = 0L
 
     fun add(report: LuBuildReport) {
-        builds = saturatedAdd(builds, 1)
         if (report.dense || report.denseRejectedWork != null) denseAttempts = saturatedAdd(denseAttempts, 1)
         if (report.proposedOrder) orderingAttempts = saturatedAdd(orderingAttempts, 1)
         if (report.reusedOrder) reusedOrders = saturatedAdd(reusedOrders, 1)
@@ -197,10 +139,7 @@ internal class BasisBuildAccumulator(private val kind: BasisBuildKind) {
         units = saturatedAdd(units, report.units)
     }
 
-    fun report(successful: Boolean, installed: LuBuildReport? = null): BasisBuildWork = BasisBuildWork(
-        kind,
-        successful,
-        builds,
+    fun report(installed: LuBuildReport? = null): BasisBuildWork = BasisBuildWork(
         orderingAttempts,
         reusedOrders,
         fallbacks,
@@ -217,12 +156,6 @@ internal val LuBuildWork.units: Long
             saturatedAdd(columnMaximumEntries, schurUpdates),
             saturatedAdd(factorEntries.toLong() * 2, denseEntryVisits),
         ),
-    )
-
-internal val BasisSolveWork.units: Long
-    get() = saturatedAdd(
-        saturatedAdd(first.units, second.units),
-        saturatedAdd(transformEntries, outputSupport.toLong()),
     )
 
 internal val TriangularSolveWork.units: Long

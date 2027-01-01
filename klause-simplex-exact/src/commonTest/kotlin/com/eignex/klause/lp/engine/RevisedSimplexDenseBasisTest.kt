@@ -44,7 +44,7 @@ class RevisedSimplexDenseBasisTest {
                     assertNotNull(certified.witness)
                     assertEquals(
                         dimension <= denseLimit,
-                        assertNotNull(factors.basisWork.build).denseAttempts > 0L,
+                        assertNotNull(factors.lastBasisBuild).denseAttempts > 0L,
                     )
                 }
             }
@@ -66,7 +66,7 @@ class RevisedSimplexDenseBasisTest {
             object : BasisSolver by delegate {
                 override fun refactorize(basicIndex: IntArray): Boolean {
                     val result = delegate.refactorize(basicIndex)
-                    denseAttempts = assertNotNull(delegate.basisWork.build).denseAttempts
+                    denseAttempts = assertNotNull(delegate.lastBasisBuild).denseAttempts
                     cancelled = true
                     return result
                 }
