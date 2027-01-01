@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpComponentAdmission
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
@@ -41,6 +42,7 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchSession
@@ -51,6 +53,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -72,7 +75,7 @@ class LpPropagatorTest {
             assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
 
             val failure = assertFailsWith<IllegalArgumentException> {
-                lp.prepare(ExecutionControl.Never, 100_000L)
+                lp.solveFloat(preparationAllowance = { 100_000L })
             }
 
             assertSame(primary, failure)
@@ -114,13 +117,9 @@ class LpPropagatorTest {
             assertTrue(lp.atLevel(1))
             assertTrue(
                 lp.append(
-                    LpScopedRow(
-                        0L,
-                        emptyList(),
-                        ExactLpNumber.of(0L),
-                        exactColumn(0L),
-                    ),
-                    true,
+                    emptyList(),
+                    listOf(LpScopedRow(0L, emptyList(), ExactLpNumber.of(0L), exactColumn(0L))),
+                    scoped = true,
                 ),
             )
             assertTrue(lp.atLevel(0))
@@ -221,7 +220,7 @@ class LpPropagatorTest {
             onPreparation = { charged += it.workOps },
         ).use { lp ->
             assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-            assertTrue(lp.prepare(ExecutionControl.Never, 100_000L))
+            assertNotNull(lp.solveFloat(preparationAllowance = { 100_000L }))
             val priorWork = charged
             val edit = assertNotNull(cuts.prepare(assertNotNull(lp.state), base,
                 listOf(Cut(intArrayOf(base.intColOf[0]), longArrayOf(1L), Relation.GE, 2L, global = true))))
@@ -229,7 +228,7 @@ class LpPropagatorTest {
             assertFalse(lp.editCuts(edit))
 
             assertTrue(charged > priorWork)
-            assertTrue(lp.prepare(ExecutionControl.Never, 100_000L))
+            assertNotNull(lp.solveFloat(preparationAllowance = { 100_000L }))
             assertEquals(assertNotNull(lp.metrics).measuredPreparationWork, charged)
         }
     }
@@ -321,18 +320,20 @@ class LpPropagatorTest {
     }
 
     @Test
-    fun `failed bound invalidation should override a cached feasible consumer check`() {
-        val zero = ExactLpNumber.of(0L)
+    fun `failed root reset should override a cached feasible consumer check`() {
+        var stopped = false
         val source = exactModel(listOf(exactColumn()))
         val policy = object : LpSearchPolicy {
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
         }
-        LpPropagator(policy).use { lp ->
+        LpPropagator(policy, cancellation = ExecutionControl { stopped }).use { lp ->
             assertTrue(lp.install(Any(), source))
             val session = SearchSession(listOf(lp))
             session.initialize()
             assertEquals(ComponentCheck.Feasible, lp.check(session))
-            assertFalse(lp.assertBound(1, true, ExactLpSide(zero)))
+            stopped = true
+            assertFalse(lp.resetRoot())
+            stopped = false
             assertEquals(ComponentCheck.Indeterminate, lp.check(session))
         }
     }
@@ -356,13 +357,17 @@ class LpPropagatorTest {
             assertTrue(lp.install(Any(), source))
             assertNotNull(lp.solve())
             assertTrue(lp.atLevel(1))
-            assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L))))
+            assertIs<LpBoundBatchResult.Applied>(lp.assertBounds(listOf(
+                LpPremisedBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), SearchAtomPremise.Unavailable),
+            )))
             cancelled = true
             lp.retract(0)
             assertEquals(BigFraction.ZERO, lp.state?.model?.column(0)?.bounds?.lower?.number?.value)
             cancelled = false
             assertTrue(lp.atLevel(1))
-            assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L))))
+            assertIs<LpBoundBatchResult.Applied>(lp.assertBounds(listOf(
+                LpPremisedBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), SearchAtomPremise.Unavailable),
+            )))
             reject = true
             lp.retract(0)
             assertNull(lp.state)
@@ -434,7 +439,9 @@ class LpPropagatorTest {
         val source = exactModel(listOf(exactColumn(0L, 5L)), costs = longArrayOf(1L))
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             assertTrue(lp.install(Any(), source))
-            assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L))))
+            assertIs<LpBoundBatchResult.Applied>(lp.assertBounds(listOf(
+                LpPremisedBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), SearchAtomPremise.Unavailable),
+            )))
             assertEquals(BigFraction.ofLong(3), assertNotNull(lp.solve()).witness?.objective)
             lp.releaseSolver()
 
@@ -469,7 +476,9 @@ class LpPropagatorTest {
             ).use { lp ->
                 assertTrue(lp.install(Any(), source))
                 assertNotNull(lp.solve())
-                assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L))))
+                assertIs<LpBoundBatchResult.Applied>(lp.assertBounds(listOf(
+                    LpPremisedBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), SearchAtomPremise.Unavailable),
+                )))
                 fail = true
 
                 assertFalse(lp.resetRoot())

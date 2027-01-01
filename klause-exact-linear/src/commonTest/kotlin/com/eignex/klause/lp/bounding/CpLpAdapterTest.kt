@@ -61,7 +61,7 @@ class CpLpAdapterTest {
                 ExactLpNumber.of(7L),
                 exactColumn(),
             )
-            assertTrue(propagator.append(row, scoped = true))
+            assertTrue(propagator.append(emptyList(), listOf(row), scoped = true))
 
             assertTrue(propagator.atLevel(0))
 
