@@ -177,6 +177,7 @@ internal class PortfolioScheduler(
             probe == null && allProbed
         val revisit = if (canRevisit) continuations.revisit(pool) else null
         val priority = if (dedicatedLane) lane else earlyCore ?: fastStartArm ?: probe
+            ?: coverage.owedLeadingArm(pool)
             ?: coverage.owedArm(pool, improving)
             ?: coverage.owedCompleteArm(pool, feasibilityComplete)
             ?: coverage.owedPreIncumbentObservableArm(pool, feasibilityComplete)

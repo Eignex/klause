@@ -122,8 +122,8 @@ class PortfolioWorker private constructor(
     @InternalKlauseApi
     var auxiliaryProof: Boolean = false
 
-    // Runs a search the source brings itself. It opens the first round unless it ran beforehand, and later gets a turn
-    // only within CONTINUED_SEARCH_SHARE of the run, or while the best solution is its own.
+    // Runs a search the source brings itself. It opens the first round unless it ran beforehand. Later it is owed
+    // CONTINUED_SEARCH_SHARE of the run until there is a solution, and gets more only while the best one is its own.
     @InternalKlauseApi
     var leads: Boolean = false
 
