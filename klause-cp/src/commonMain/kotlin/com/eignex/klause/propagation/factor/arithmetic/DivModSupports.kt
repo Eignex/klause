@@ -28,8 +28,8 @@ internal class DivModSupports(
     private val divisor = relation.divisor
     private val sourceDividend = state.intDomains[relation.dividend]
     private val sourceDivisor = divisor?.let { state.intDomains[it] }
-    private val constant = relation.constantDivisor
-    private val constantWord = constant?.takeIf { it.fitsLong() }?.toLongExact()
+    private val constantWord = relation.constantDivisor?.takeIf { it.fitsLong() }?.toLongExact()
+    private val wideConstant = if (constantWord == null) relation.constantDivisor else null
     private val roles = relation.intVars
     private val firstRole = IntArray(roles.size) { roles.indexOf(roles[it]) }
     private val supports = state.divModSupportScratch?.takeIf { it.size >= roles.size }
@@ -53,7 +53,7 @@ internal class DivModSupports(
 
     private var scanned = false
     private var nextDividend = sourceDividend.min
-    private var nextDivisor = sourceDivisor?.min ?: 0L
+    private var nextDivisor = sourceDivisor?.min ?: constantWord ?: 0L
     private var reasonReady = reason != null
     private var pruneColumn = 0
     private var pruneBoundsDone = false
@@ -102,25 +102,16 @@ internal class DivModSupports(
 
     private fun scanPairs(state: PropagationState) {
         while (true) {
-            if (sourceDivisor == null) {
-                state.checkFiniteWork()
-                addTuple(state, nextDividend, null)
-            } else {
-                scanDivisors(state, sourceDivisor)
-            }
-            if (nextDividend == sourceDividend.max) break
-            nextDividend = sourceDividend.higher(nextDividend)
-        }
-    }
-
-    private fun scanDivisors(state: PropagationState, divisors: IntDomain) {
-        while (true) {
             state.checkFiniteWork()
             addTuple(state, nextDividend, nextDivisor)
-            if (nextDivisor == divisors.max) break
-            nextDivisor = divisors.higher(nextDivisor)
+            if (sourceDivisor != null && nextDivisor != sourceDivisor.max) {
+                nextDivisor = sourceDivisor.higher(nextDivisor)
+            } else {
+                if (nextDividend == sourceDividend.max) break
+                nextDividend = sourceDividend.higher(nextDividend)
+                if (sourceDivisor != null) nextDivisor = sourceDivisor.min
+            }
         }
-        nextDivisor = divisors.min
     }
 
     private fun searchValues(state: PropagationState) {
@@ -197,9 +188,9 @@ internal class DivModSupports(
         }
     }
 
-    private fun append(state: PropagationState, av: Long, bv: Long?, quotient: Long, remainder: Long) {
+    private fun append(state: PropagationState, av: Long, bv: Long, quotient: Long, remainder: Long) {
         roleScratch[0] = av
-        if (bv != null) roleScratch[1] = bv
+        if (divisor != null) roleScratch[1] = bv
         roleScratch[roles.size - 2] = quotient
         roleScratch[roles.size - 1] = remainder
         // Pair scans enumerate both inputs from their domains. A support search can synthesize the dividend.
@@ -218,14 +209,13 @@ internal class DivModSupports(
         }
     }
 
-    private fun addTuple(state: PropagationState, av: Long, bv: Long?) {
-        val wordDivisor = bv ?: constantWord
-        if (wordDivisor != null) {
-            relation.withWordOutputs(av, wordDivisor) { q, r -> append(state, av, bv, q, r) }
+    private fun addTuple(state: PropagationState, av: Long, bv: Long) {
+        if (wideConstant == null) {
+            relation.withWordOutputs(av, bv) { q, r -> append(state, av, bv, q, r) }
         } else {
-            val exact = relation.outputs(bigIntOf(av), checkNotNull(constant)) ?: return
+            val exact = relation.outputs(bigIntOf(av), wideConstant) ?: return
             if (!exact.first.fitsLong() || !exact.second.fitsLong()) return
-            append(state, av, null, exact.first.toLongExact(), exact.second.toLongExact())
+            append(state, av, bv, exact.first.toLongExact(), exact.second.toLongExact())
         }
     }
 
