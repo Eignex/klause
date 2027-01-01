@@ -170,12 +170,14 @@ internal class TranscendentalLpSearch(
         val extraOps = ArrayList<SpatialOpNode>(model.functions.size)
         for (app in model.functions) {
             val col = baseGraph.columns[app.argument]
+            val lower = col.exactLower
+            val upper = col.exactUpper
             val inDomain = when (app.function) {
-                ExactRealFunction.LOG -> col.exactLower != null &&
-                    (col.exactLower.signum() > 0 || (col.exactLower.isZero && col.strictLower))
+                ExactRealFunction.LOG -> lower != null &&
+                    (lower.signum() > 0 || (lower.isZero && col.strictLower))
                 ExactRealFunction.ASIN, ExactRealFunction.ACOS ->
-                    col.exactLower != null && col.exactLower >= BigFraction.MINUS_ONE &&
-                        col.exactUpper != null && col.exactUpper <= BigFraction.ONE
+                    lower != null && lower >= BigFraction.MINUS_ONE &&
+                        upper != null && upper <= BigFraction.ONE
                 else -> true
             }
             if (app.requiresDefinedness || inDomain) {

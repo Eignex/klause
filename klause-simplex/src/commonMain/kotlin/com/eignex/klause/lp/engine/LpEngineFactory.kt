@@ -183,5 +183,14 @@ open class LpFloatSolveContext(
     @InternalKlauseApi
     companion object {
         val Production = LpFloatSolveContext()
+
+        fun numerical(
+            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        ): LpFloatSolveContext = LpFloatSolveContext(
+            numericalDeductions = true,
+            feasibilityTolerance = simplexToleranceFor(feasibilityTolerance),
+            tuning = tuning,
+        )
     }
 }

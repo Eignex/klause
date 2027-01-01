@@ -85,6 +85,7 @@ internal object ComparisonProvenance {
         "klause-cp",
         "klause-localsearch",
         "klause-lp",
+        "klause-numerical",
         "klause-simplex",
         "klause-simplex-exact",
         "klause-cli",
