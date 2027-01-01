@@ -10,6 +10,7 @@ import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.buildComponentPlan
@@ -39,6 +40,15 @@ internal sealed interface OpenSourcePreparation {
         val route: ProblemPipeline get() = plan.theoryPipeline
     }
 }
+
+internal fun OpenTheoryRequest.prepareOpenSource(
+    objective: LinearObjective? = null,
+    cancellation: ExecutionControl = presolveCancellation,
+    presolveStop: ExecutionControl = cancellation,
+): OpenSourcePreparation = model.prepareOpenSource(
+    objective, presolveConfig, solutionSetSensitive, cancellation, presolveBudget,
+    preparedPlan.factorProjections, presolveStop, componentPlan,
+)
 
 // A source rewrite requires fresh ownership because factor indices belong to the selected model; an unchanged
 // model retains the captured plan under its identical projection binding.

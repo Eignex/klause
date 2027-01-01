@@ -39,7 +39,7 @@ class ResumableOpenTheoryTest {
     private fun resumable(problem: Problem): ResumableOpenTheory {
         val request = OpenTheoryRequest(problem, componentPlan = problem.componentPlan())
             .withPresolve(PresolveConfig.NONE)
-        return ResumableOpenTheory(OpenTheoryPipeline.engineFor(request), TheoryParams())
+        return ResumableOpenTheory(OpenTheoryEngine(request), TheoryParams())
     }
 
     // One slice bounded by work alone.

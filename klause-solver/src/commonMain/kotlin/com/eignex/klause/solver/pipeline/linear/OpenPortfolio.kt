@@ -409,7 +409,7 @@ internal class OpenPortfolio(
             )
         }
         private val search = ResumableOpenTheory(
-            OpenTheoryPipeline.engineFor(request, tuning.lp), params,
+            OpenTheoryEngine(request, tuning.lp), params,
             clauseExchange = exchange,
         )
         override val isDone: Boolean get() = search.isDone

@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linear.ExactWitness
 import com.eignex.klause.ir.linear.asFraction
@@ -16,11 +15,9 @@ import com.eignex.klause.lp.optimizeContinuousBranch
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.closeOpenBounds
-import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
@@ -30,6 +27,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.SourceCoordinateWitness
@@ -74,16 +72,12 @@ internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveSta
  * below the incumbent to step to.
  */
 internal class OpenTheoryMinimizer(
-    private val source: Problem,
-    private val objective: LinearObjective,
-    private val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
-    private val solutionSetSensitive: Boolean = false,
-    private val presolveCancellation: ExecutionControl = ExecutionControl.Never,
-    private val presolveBudget: PresolveBudget? = null,
-    private val projections: PreparedFactorProjections? = null,
-    private val gapTolerance: OptimalityTolerance? = source.semantics.effective.optimalityTolerance,
+    private val request: OpenTheoryRequest,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
+    val objective = requireNotNull(request.minimizedObjective)
+    private val source = request.model
+    private val projections = request.preparedPlan.factorProjections
     private val terms = objective.intCoefficientValues.indices
         .filter { objective.intCoefficientValues[it] != 0L }.toIntArray()
     private val coefficients = LongArray(terms.size) { objective.intCoefficientValues[terms[it]] }
@@ -95,7 +89,7 @@ internal class OpenTheoryMinimizer(
 
     // The descent on a cost with real or Boolean terms reaches better solutions on the source as stated: with
     // presolve it ended 50 times worse on neos-3046615-murg, and worse on three more of 17 MIPLIB models.
-    private val preparation = if (integral && !weighsBooleans) presolveConfig else PresolveConfig.NONE
+    private val preparation = if (integral && !weighsBooleans) request.presolveConfig else PresolveConfig.NONE
 
     // The route of the model under an objective row. Read from the untransformed model: it is the contract a
     // caller can check up front, and the route the descent runs is selected again from what preparation produced.
@@ -198,7 +192,7 @@ internal class OpenTheoryMinimizer(
             // Preparation is the descent's first phase, so the caller's stop reaches it and its own summary is
             // what a run refuted here has to report — there is no round behind it to carry one.
             sink.start()
-            val stop = presolveCancellation or params.cancellation or params.timeout or global
+            val stop = request.presolveCancellation or params.cancellation or params.timeout or global
             if (stop()) {
                 sink.stop()
                 verdict = standing(if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled,
@@ -216,9 +210,9 @@ internal class OpenTheoryMinimizer(
                 source,
                 preparation,
                 objective,
-                solutionSetSensitive,
+                request.solutionSetSensitive,
                 stop,
-                presolveBudget,
+                request.presolveBudget,
             )
             fun presolved(): SolveStats {
                 sink.presolve = prepared.stats
@@ -297,7 +291,7 @@ internal class OpenTheoryMinimizer(
             }
             val engine = OpenTheoryEngine(
                 OpenSourcePreparation.Planned(opened.prepared, spec, plan),
-                presolveCancellation,
+                request.presolveCancellation,
                 reuseOpeningBoundAttempt,
                 declaredRoute = opened.boundedPlan.theoryPipeline,
                 lpTuning = lpTuning,
@@ -307,7 +301,7 @@ internal class OpenTheoryMinimizer(
 
         // The row of a round that has to beat `best` by more than the declared gap.
         private fun rowBelow(best: BigFraction): Factor {
-            val floor = gapTolerance?.takeUnless { it.isExact }?.let { OptimalityGap(it).floor(best) } ?: best
+            val floor = request.gapTolerance?.takeUnless { it.isExact }?.let { OptimalityGap(it).floor(best) } ?: best
             val cutoff = if (integral) floor.ceilInteger().asFraction() else floor
             roundLimit = limit?.takeIf { it < cutoff }
             roundGapBound = cutoff.takeIf { roundLimit == null && it < best }

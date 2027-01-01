@@ -1,20 +1,17 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.lp
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
-import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.retainedCoordinates
-import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.PlannedSearch
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.SourceWitnessAssembler
@@ -22,7 +19,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.bindOpenTheoryWork
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.open.withStats
-import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.backendName
 import com.eignex.klause.solver.search.BooleanBranching
@@ -75,47 +71,17 @@ internal class OpenTheoryEngine(
     private var closedBounds: OpenPresolveResult? = null
     private var closedLpStats: LpStats = LpStats()
 
-    /**
-     * Decide [model], preparing its source as the solve's first phase.
-     *
-     * [route] is the route the source model declares; the one the theory runs on is selected again from
-     * what preparation produced, which is the only route that can be indexed by the factors it left.
-     */
-    constructor(model: Problem, route: ProblemPipeline) : this(
-        model,
-        route,
-        PresolveConfig.DEFAULT,
-        false,
-        ExecutionControl.Never,
-        null,
-    )
-
-    internal constructor(
-        model: Problem,
-        route: ProblemPipeline,
-        presolveConfig: PresolveConfig,
-        solutionSetSensitive: Boolean,
-        presolveCancellation: ExecutionControl,
-        presolveBudget: PresolveBudget?,
-        projections: PreparedFactorProjections? = null,
-        capturedPlan: ComponentPlan? = null,
-        lpTuning: LpTuning = LpTuning.DEFAULT,
-    ) : this(
-        route,
+    constructor(request: OpenTheoryRequest, lpTuning: LpTuning = LpTuning.DEFAULT) : this(
+        request.route,
         { cancellation ->
-            model.prepareOpenSource(
-                config = presolveConfig,
-                solutionSetSensitive = solutionSetSensitive,
+            request.prepareOpenSource(
                 cancellation = cancellation,
-                budget = presolveBudget,
-                projections = projections,
-                presolveCancellation = presolveCancellation.withAccounting(cancellation).includingStop( cancellation),
-                capturedPlan = capturedPlan,
+                presolveStop = request.presolveCancellation.withAccounting(cancellation).includingStop(cancellation),
             )
         },
-        presolveCancellation,
+        request.presolveCancellation,
         false,
-        model.semantics,
+        request.model.semantics,
         lpTuning,
     )
 
