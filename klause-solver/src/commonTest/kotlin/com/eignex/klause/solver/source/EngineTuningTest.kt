@@ -180,7 +180,6 @@ class EngineTuningTest {
             "presolve.max-non-shrinking-rounds=0",
             "presolve.fast-pass-cooldown-divisor=0",
             "presolve.domain-carve-span-cap=-1",
-            "presolve.pre-probing-lp-budget-divisor=0",
             "presolve.integer-probe-budget-divisor=0",
             "presolve.sub-sum-max-scale=0",
             "presolve.compact-expansion-table-cap=-1",

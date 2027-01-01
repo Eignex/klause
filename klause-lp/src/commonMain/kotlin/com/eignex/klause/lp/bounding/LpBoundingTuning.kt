@@ -104,8 +104,8 @@ data class LpBoundingTuning(
     // those presolve LP passes and proceed to search.
     val lpHarvestMaxRelaxationCost: Long = 250_000L,
 
-    // Component decomposition and presolve component proofs: models below minComponentCells or outside storage, count,
-    // preparation, or block-dimension caps fall back to the monolithic LP or skip presolve component proofs.
+    // Component decomposition: models below minComponentCells or outside the storage, count or preparation caps fall
+    // back to the monolithic LP.
     val minComponentCells: Long = 4096L,
     val maxComponentBytes: Long = 16L * 1024 * 1024,
     val maxReuseComponents: Int = 1024,
@@ -114,8 +114,6 @@ data class LpBoundingTuning(
     val componentChecksPerOffer: Int = 256,
     val componentRestorationWorkPerCheck: Long = 8_000L,
     val componentRefutationMargin: Long = 2L,
-    val maxProofComponents: Int = 64,
-    val maxProofDimension: Int = 16,
 ) {
     // Node query preparation backoff thresholds derived from `ladderWarmup` (`16` and `4096` at defaults).
     val minQueryPreparationNodes: Int
@@ -154,8 +152,6 @@ data class LpBoundingTuning(
         TuningBounds.positive(componentChecksPerOffer, "componentChecksPerOffer")
         TuningBounds.nonNegative(componentRestorationWorkPerCheck, "componentRestorationWorkPerCheck")
         TuningBounds.nonNegative(componentRefutationMargin, "componentRefutationMargin")
-        TuningBounds.nonNegative(maxProofComponents, "maxProofComponents")
-        TuningBounds.nonNegative(maxProofDimension, "maxProofDimension")
     }
 
     @InternalKlauseApi

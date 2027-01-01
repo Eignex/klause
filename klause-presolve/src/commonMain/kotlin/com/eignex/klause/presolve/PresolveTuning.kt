@@ -92,10 +92,8 @@ data class PresolveTuning(
     // 1/N of its round slice, preventing heavy uncooled passes from repeating after minor model edits.
     val fastPassCooldownDivisor: Int = 2,
     // Outer presolve + LP-harvest loop: exits after maxPresolveHarvestRounds even if harvest still tightens;
-    // preProbingLpBudgetDivisor sizes pre-probing LP component proofs as 1/N of remaining presolve budget;
     // maxFruitlessPreBakeColumns stops pre-bake OBBT after that many fruitless columns.
     val maxPresolveHarvestRounds: Int = 4,
-    val preProbingLpBudgetDivisor: Long = 16L,
     val maxFruitlessPreBakeColumns: Int = 6,
     // Integer-variable-to-factor ratio above which affine elimination caps its wide folds.
     val underdeterminedRatio: Int = 8,
@@ -147,7 +145,6 @@ data class PresolveTuning(
         TuningBounds.positive(maxNonShrinkingRounds, "maxNonShrinkingRounds")
         TuningBounds.positive(fastPassCooldownDivisor, "fastPassCooldownDivisor")
         TuningBounds.nonNegative(maxPresolveHarvestRounds, "maxPresolveHarvestRounds")
-        TuningBounds.positive(preProbingLpBudgetDivisor, "preProbingLpBudgetDivisor")
         TuningBounds.positive(maxFruitlessPreBakeColumns, "maxFruitlessPreBakeColumns")
         TuningBounds.positive(underdeterminedRatio, "underdeterminedRatio")
         TuningBounds.nonNegative(occurrenceEagerRemoveLimit, "occurrenceEagerRemoveLimit")

@@ -219,8 +219,7 @@ data class LpHarvestReport(
 /**
  * Terse presolve outcome. [passes] are the ids of the presolve passes that changed the problem;
  * [constraintsRemoved] is the net drop in factor count; [infeasible] flags presolve-proven UNSAT;
- * [lpHarvest] breaks out the LP harvest's own contribution when it fired; [componentProofRefuted] flags a
- * refutation by an independent LP block before integer probing, which the harvest does not report.
+ * [lpHarvest] breaks out the LP harvest's own contribution when it fired.
  */
 data class PresolveStats(
     val passes: List<String> = emptyList(),
@@ -233,8 +232,6 @@ data class PresolveStats(
     val bakeElapsed: Duration = Duration.ZERO,
     /** Finite preparation settings and observed effort, when supplied by the caller. */
     val effort: PresolveEffortStats? = null,
-    /** An independent LP block refuted the model before integer probing. */
-    val componentProofRefuted: Boolean = false,
     /** Canonical SHA-256 digest of the prepared model, objective and root deductions, when captured. */
     val modelSignature: String? = null,
     /** Factor connectivity on the prepared view, absent if preparation stopped before detection. */

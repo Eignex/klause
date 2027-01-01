@@ -274,7 +274,6 @@ private fun mergeBlockPresolve(left: PresolveStats?, right: PresolveStats?): Pre
                 else -> rightEffort.copy(elapsed = leftEffort.elapsed + rightEffort.elapsed)
             }
         },
-        componentProofRefuted = left.componentProofRefuted || right.componentProofRefuted,
         modelSignature = null,
     )
 }
