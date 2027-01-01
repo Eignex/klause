@@ -158,7 +158,7 @@ class SmtDatatypeExportTest {
         val parsed = export("$LIST $CONS_Y (assert (= (head y) 5))")
         val assignment = parsed.satisfyingAssignment()
 
-        assertFailsWith<SmtSourceWitnessRejected> {
+        assertFailsWith<IllegalArgumentException> {
             parsed.reconstructModel(
                 assignment::boolValue,
                 { id -> assignment.intValue(id).let { if (it == "5") "6" else it } },
@@ -272,12 +272,7 @@ class SmtDatatypeExportTest {
     private fun export(
         script: String,
         control: ExecutionControl = ExecutionControl.Never,
-    ): SmtLibProblem = exportSmtProblem(
-        captureSmtSource(SExprReader(script).readAll(), control),
-        ProblemSettings(),
-        control,
-        smtLibSemantics.resolve(),
-    )
+    ): SmtLibProblem = SmtLib.parse(script).admit(ProblemSettings(), control, control)
 
     // Datatypes of which each but the first holds two values of the one before.
     private fun nestedPairs(fields: String): String = "(declare-datatype D0 ((d0 $fields))) " +

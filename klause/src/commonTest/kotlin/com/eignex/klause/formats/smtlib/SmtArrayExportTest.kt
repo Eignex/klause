@@ -132,12 +132,7 @@ class SmtArrayExportTest {
             }
             var work = 0L
             val control = ExecutionControl(accounting = WorkMeter { work += it })
-            exportSmtProblem(
-                captureSmtSource(SExprReader(script).readAll(), control),
-                ProblemSettings(),
-                control,
-                smtLibSemantics.resolve(),
-            )
+            SmtLib.parse(script).admit(ProblemSettings(), control, control)
             return work
         }
 
@@ -339,7 +334,7 @@ class SmtArrayExportTest {
         val parsed = export("$INTEGERS (assert (= (select a 3) 5))")
         val assignment = parsed.satisfyingAssignment()
 
-        assertFailsWith<SmtSourceWitnessRejected> {
+        assertFailsWith<IllegalArgumentException> {
             parsed.reconstructModel(
                 assignment::boolValue,
                 { id -> assignment.intValue(id).let { if (it == "5") "6" else it } },
@@ -391,12 +386,7 @@ class SmtArrayExportTest {
             }
             var work = 0L
             val control = ExecutionControl(accounting = WorkMeter { work += it })
-            exportSmtProblem(
-                captureSmtSource(SExprReader(script).readAll(), control),
-                ProblemSettings(),
-                control,
-                smtLibSemantics.resolve(),
-            )
+            SmtLib.parse(script).admit(ProblemSettings(), control, control)
             return work
         }
 
@@ -517,12 +507,7 @@ class SmtArrayExportTest {
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
-    private fun export(script: String): SmtLibProblem = exportSmtProblem(
-        captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
-        ProblemSettings(),
-        ExecutionControl.Never,
-        smtLibSemantics.resolve(),
-    )
+    private fun export(script: String): SmtLibProblem = admitSmt(script)
 
     private companion object {
         const val INTEGERS = "(declare-const a (Array Int Int)) (declare-const b (Array Int Int)) " +

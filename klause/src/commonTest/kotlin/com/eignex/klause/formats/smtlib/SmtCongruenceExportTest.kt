@@ -115,7 +115,7 @@ class SmtCongruenceExportTest {
         val parsed = export("(declare-const n Int) (declare-fun f (Int) Int) (assert (= n 3)) (assert (= (f n) 5))")
         val assignment = parsed.satisfyingAssignment()
 
-        assertFailsWith<SmtSourceWitnessRejected> {
+        assertFailsWith<IllegalArgumentException> {
             parsed.reconstructModel(
                 assignment::boolValue,
                 { id -> assignment.intValue(id).let { if (it == "5") "6" else it } },
@@ -223,12 +223,7 @@ class SmtCongruenceExportTest {
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
-    private fun export(script: String): SmtLibProblem = exportSmtProblem(
-        captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
-        ProblemSettings(),
-        ExecutionControl.Never,
-        smtLibSemantics.resolve(),
-    )
+    private fun export(script: String): SmtLibProblem = admitSmt(script)
 
     private companion object {
         // Here y is twice x, which only their squares tell.

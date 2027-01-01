@@ -237,6 +237,50 @@ class SmtIncrementalBitVectorsTest {
         }
     }
 
+    @Test
+    fun `concatenation polls cancellation across deep chains`() {
+        SmtTermSession().use { s ->
+            var polls = 0
+            val bv = SmtIncrementalBitVectors(
+                termSession = s,
+                poll = { if (++polls >= 16) throw CancellationException("cancelled") },
+                bail = { error("unexpected bail") },
+            )
+            val x = s.declareConst("x", SmtTermSort.BitVector(8))
+            assertFailsWith<CancellationException> {
+                bv.concat(List(64) { x })
+            }
+        }
+    }
+
+    @Test
+    fun `repeated incremental int_to_bv conversions reuse the lowered bit vector`() {
+        SmtTermSession().use { s ->
+            val bv = SmtIncrementalBitVectors(termSession = s, poll = {}, bail = { error("unexpected bail") })
+            val x = s.declareConst("x", SmtTermSort.Int)
+            val first = bv.applyIndexedOperator("int_to_bv", listOf("8"), listOf(x))
+            val second = bv.applyIndexedOperator("int_to_bv", listOf("8"), listOf(x))
+            assertEquals(first.id, second.id)
+            s.assertFormula(s.eq(first, bv.parseHexLiteral("#x01")))
+            assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+        }
+    }
+
+    @Test
+    fun `constant int_to_bv polls cancellation before allocating wide storage`() {
+        SmtTermSession().use { s ->
+            var polls = 0
+            val bv = SmtIncrementalBitVectors(
+                termSession = s,
+                poll = { if (++polls >= 16) throw CancellationException("cancelled") },
+                bail = { error("unexpected bail") },
+            )
+            assertFailsWith<CancellationException> {
+                bv.applyIndexedOperator("int_to_bv", listOf(Int.MAX_VALUE.toString()), listOf(s.intConst(0L)))
+            }
+        }
+    }
+
     private fun String.toBigIntFromBits(): String {
         val words = LongArray((length + BV_WORD_MASK) ushr BV_WORD_SHIFT)
         var topWord = -1

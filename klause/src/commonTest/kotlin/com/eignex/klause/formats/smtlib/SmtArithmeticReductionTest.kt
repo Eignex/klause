@@ -263,11 +263,10 @@ class SmtArithmeticReductionTest {
             for (i in 1..n) appendLine("(assert (= x$i x${i - 1}))")
             appendLine("(assert (= (div u 0) 1))")
         }
-        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 200_000L }, WorkMeter { work += it })
 
-        val problem = exportSmtProblem(captured, ProblemSettings(), control, smtLibSemantics.resolve())
+        val problem = SmtLib.parse(script).admit(ProblemSettings(), control, control)
         val sat = assertIs<OpenTheoryResult.Sat>(problem.solveThroughSetup())
 
         assertEquals("0", sat.assignment.intValue(problem.intVarNames.getValue("x$n")))
@@ -285,11 +284,10 @@ class SmtArithmeticReductionTest {
             appendLine("(assert (= (mod x0 2) 1))")
             for (i in 1 until n) appendLine("(assert (>= (div x$i 2) 0))")
         }
-        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 200_000L }, WorkMeter { work += it })
 
-        val problem = exportSmtProblem(captured, ProblemSettings(), control, smtLibSemantics.resolve())
+        val problem = SmtLib.parse(script).admit(ProblemSettings(), control, control)
         val sat = assertIs<OpenTheoryResult.Sat>(problem.solveThroughSetup())
 
         assertEquals("7", sat.assignment.intValue(problem.intVarNames.getValue("x0")))

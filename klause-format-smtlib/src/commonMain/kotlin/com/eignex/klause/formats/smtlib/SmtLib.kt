@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -103,7 +104,8 @@ data class SmtLibProblem(
     internal fun modelPoint(sample: Sample): Sample =
         if (semantics.relaxesFeasibility && sample.exactReals == null) sample.exactly() ?: sample else sample
 
-    internal val model: Problem get() = source.problem
+    @InternalKlauseApi
+    val model: Problem get() = source.problem
 
     internal constructor(
         model: Problem,

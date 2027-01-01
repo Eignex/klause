@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:FlatZincBoolConstraintsTest.kt:FlatZincBoolConstraintsTest$"var bool: a;\nvar bool: b;\nvar bool: c;\n$constraints\nsolve satisfy;"</ID>
+    <ID>StringShouldBeRawString:FlatZincLexerTest.kt:FlatZincLexerTest$"\"hello \\\"world\\\"\\n\""</ID>
+    <ID>StringShouldBeRawString:FlatZincLexerTest.kt:FlatZincLexerTest$"hello \"world\"\n"</ID>
+    <ID>StringShouldBeRawString:OznLexerTest.kt:OznLexerTest$"a\n= 1;\n\nx"</ID>
+    <ID>StringShouldBeRawString:OznParserTest.kt:OznParserTest$"output [\"a\"]; output [\"b\"];"</ID>
+  </CurrentIssues>
+</SmellBaseline>

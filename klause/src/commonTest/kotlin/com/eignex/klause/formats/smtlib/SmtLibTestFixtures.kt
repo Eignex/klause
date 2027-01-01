@@ -144,3 +144,12 @@ internal fun recordSession(script: String, check: (String) -> SmtSessionResult):
 
 internal fun sessionReplies(script: String, check: (String) -> SmtSessionResult): List<String> =
     recordSession(script, check).replies
+
+internal fun nativeReplies(script: String): List<String> {
+    val replies = ArrayList<String>()
+    SmtLibSession.forIncremental(
+        fallbackSolve = { error("snapshot fallback must not run for this script") },
+        respond = replies::add,
+    ).use { it.execute(SExprReader(script)) }
+    return replies
+}
