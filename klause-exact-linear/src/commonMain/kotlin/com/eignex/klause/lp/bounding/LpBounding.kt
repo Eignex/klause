@@ -33,17 +33,14 @@ import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.lp.engine.checkedLpConflict
 import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactBits
-import com.eignex.klause.lp.engine.exactBound
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
-import com.eignex.klause.lp.engine.nodeDeductions
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.numericalRefutationRay
-import com.eignex.klause.lp.engine.observeLpClaim
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
@@ -174,7 +171,7 @@ class LpNodeOutcome(
 
 // What refuted a pruned node, for the counters that split pruned nodes by whether they carry a reason.
 @InternalKlauseApi
-enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, PROPAGATION, FIXING, ROWS, STRICT }
+enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, PROPAGATION, FIXING, ROWS, STRICT }
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
@@ -429,9 +426,6 @@ fun LpEngine.sparseSafePrune(
     }
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
-        if (pruneWithComponentBound(relaxation, simplex, bound, sink, cancellation)) {
-            return LpNodeOutcome(true, null, kind = LpPruneKind.COMPONENT_BOUND)
-        }
         if (lpCounterResults.read(model, solveContext.certificationPolicy)?.witness != null) {
             return LpNodeOutcome(false, null)
         }
@@ -602,15 +596,9 @@ fun LpEngine.sparseSafePrune(
         }
         numerical
     } else if ((learn && canPropagate) || canFix) {
-        val componentObserver = sink.lp.certificationObserver(LpRoute.NODE).charging { noteNodeOverhead(it) }
-        val component = (simplex as? ComponentLpSolverCapability)?.nodeDeductions(
-            boundRes.duals, componentObserver, solveContext.certificationPolicy, cancellation,
-            withAlternatives = canFix, sharedMeter = rowMeter,
-        )?.takeIf { it.primary.belongsTo(boundRel.model) }
-        if (component != null) additionalCertificates.addAll(component.alternatives)
         solveContext.certificationPolicy.acceptNullable(
             LpCertifier.INTEGER,
-            component?.primary ?: nodeDualCertificate(
+            nodeDualCertificate(
                 boundRel.model, boundRes.duals, cancellation, sink.lp.certificationObserver(LpRoute.NODE),
                 eliminateContinuousObjective = !canPrune && objectiveCeiling != null,
                 onAdditionalCertificate = if (canFix && !(isLpTree && problem.numRealVars == 0)) {
@@ -811,30 +799,6 @@ private fun LpEngine.roundNode(
         }?.let { return it }
     }
     return null
-}
-
-private fun LpEngine.pruneWithComponentBound(
-    relaxation: LpRelaxation,
-    solver: LpSolver,
-    cutoff: Double,
-    sink: SolveStatsSink,
-    cancellation: ExecutionControl,
-): Boolean {
-    val component = solver as? ComponentLpSolverCapability ?: return false
-    if (!cutoff.isFinite() || cancellation.pollStop() || numericalDeductions) return false
-    noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.EXACT)
-    if (lpWorkAllowanceSpent() || cancellation.pollStop()) return false
-    val charged = sink.lp.certificationObserver(LpRoute.NODE).charging { noteNodeOverhead(it) }
-    val checked = observeLpClaim(LpClaim.BOUND, charged) {
-        component.exactBound(it, solveContext.certificationPolicy)
-    } ?: return false
-    if (cancellation.pollStop()) return false
-    val full = checked.value + BigFraction.ofLong(relaxation.objectiveConstant)
-    val threshold = sourceObjectiveCutoff(relaxation, cutoff, sourceObjectiveRange(relaxation)) ?: return false
-    if (full < threshold) return false
-    recordPruneBound(full.floorDouble())
-    sink.observeBoundPrune(charged)
-    return true
 }
 
 // Recovery when the relaxation build overflowed on the safe-bound path. Any failure keeps the node.
