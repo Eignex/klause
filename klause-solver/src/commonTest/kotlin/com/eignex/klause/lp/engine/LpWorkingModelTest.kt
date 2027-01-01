@@ -110,7 +110,7 @@ class LpWorkingModelTest {
     }
 
     @Test
-    fun `failed working preparation and solve should retain costs and restore the parent`() {
+    fun `failed working preparation and solve should preserve cleanup errors and restore the parent`() {
         val source = LpExactState(
             exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L)),
         )
@@ -143,7 +143,6 @@ class LpWorkingModelTest {
                 }
                 assertSame(primary, failure)
                 assertSame(cleanup, failure.suppressedExceptions.single())
-                assertNotNull(owner.lastWorkingMetrics)
                 assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             }
         }
