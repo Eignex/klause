@@ -549,7 +549,7 @@ private fun LpModel.rationalRayColumnCombination(column: Int, ray: LongArray): B
 @InternalKlauseApi
 class LpCounterResults {
     private var state: LpExactState? = null
-    private var key: ByteArray? = null
+    private var key: LpStateKey? = null
     private var evidence: CertifiedLpResult? = null
     private var acceptedBy: LpCertificationPolicy? = null
     var storageDeclined: Boolean = false
@@ -569,9 +569,10 @@ class LpCounterResults {
             policy === ProductionLpCertificationPolicy
         )
             return evidence
-        val current = if (exact == null) keyOf(model) else null
-        if (policy !== ProductionLpCertificationPolicy || current == null ||
-            key?.contentEquals(current) != true || acceptedBy !== policy || state !== model.exactState
+        val matches = exact == null && key?.matches(model) == true
+        if (exact == null) storageDeclined = !matches && !model.canCaptureKey()
+        if (policy !== ProductionLpCertificationPolicy || !matches ||
+            acceptedBy !== policy || state !== model.exactState
         ) {
             state = null
             key = null
@@ -585,7 +586,7 @@ class LpCounterResults {
     fun remember(model: LpModel, result: CertifiedLpResult, policy: LpCertificationPolicy) {
         if (policy !== ProductionLpCertificationPolicy || (result.witness == null && result.bound == null)) return
         val exact = model.exactState
-        val current = if (exact == null) keyOf(model) else null
+        val current = if (exact == null) LpStateKey.capture(model, key) else null
         if ((exact == null && current == null) || (exact != null && !admitsPackage(model, result))) {
             declineStorage()
             return
@@ -597,8 +598,6 @@ class LpCounterResults {
         evidence = CertifiedLpResult(null, result.bound, result.witness)
         acceptedBy = policy
     }
-
-    private fun keyOf(model: LpModel): ByteArray? = exactLpStateKey(model).also { storageDeclined = it == null }
 
     private fun admitsPackage(model: LpModel, result: CertifiedLpResult): Boolean {
         // Immutable state identity already covers all source rows, premises, bounds and objective authority.

@@ -245,7 +245,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `nonintegral values in any numeric slot should keep a state key and exact authority`() {
+    fun `nonintegral values in any numeric slot should retain exact authority through projection`() {
         val zero = ExactLpNumber.of(0L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
         val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 80))
@@ -264,7 +264,9 @@ class LpModelTest {
                     ExactLpObjective(listOf(if (slot == 3) value else zero, zero), if (slot == 4) value else zero),
                 )
 
-                assertNotNull(exactLpStateKey(assertNotNull(LpExactState(model).toWorkingModel())), "slot $slot")
+                val state = LpExactState(model)
+                val working = assertNotNull(state.toWorkingModel(), "slot $slot")
+                assertTrue(working.exactState === state, "slot $slot")
                 assertTrue(model.sameAuthority(model.copy()))
             }
         }
