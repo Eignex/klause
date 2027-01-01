@@ -34,9 +34,7 @@ import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.validation.RealCompletionOptimization
 import com.eignex.klause.solver.validation.RealOptimizationResult
-import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.rows.ExactRationalInequality
@@ -69,12 +67,12 @@ internal class RealLeafOptimization(
     private val sample: Sample,
     private val costs: List<BigFraction>,
     private val context: LpSolveContext,
-) : RealCompletionOptimization {
+) : AutoCloseable {
     init {
         require(costs.size == search.realCount) { "objective frame differs from its source" }
     }
 
-    override var work: Long = 0L
+    var work: Long = 0L
         private set
     private val spent: Long get() = work
     private var encoded = false
@@ -106,13 +104,13 @@ internal class RealLeafOptimization(
         override val stopPolling get() = caller.stopPolling
     }
 
-    override fun advance(
+    fun advance(
         cancellation: ExecutionControl,
-        workLimit: Long,
-        shouldPause: () -> Boolean,
-    ): RealOptimizationStep {
+        workLimit: Long = 0L,
+        shouldPause: () -> Boolean = { false },
+    ): WorkStep<RealOptimizationResult> {
         require(workLimit >= 0L)
-        decided?.let { return RealOptimizationStep.Completed(it) }
+        decided?.let { return WorkStep.Completed(it) }
         check(!closed) { "real optimization is closed" }
         caller = cancellation
         invocation = cancellation.counting { units ->
@@ -129,12 +127,10 @@ internal class RealLeafOptimization(
             checkNotNull(decided)
         }.also { pending = it }
         return try {
-            when (val step = cursor.advance(workLimit, shouldPause)) {
-                WorkStep.Paused -> RealOptimizationStep.Paused
-                is WorkStep.Completed -> {
+            cursor.advance(workLimit, shouldPause).also {
+                if (it is WorkStep.Completed) {
                     pending = null
                     cursor.close()
-                    RealOptimizationStep.Completed(step.value)
                 }
             }
         } finally {
