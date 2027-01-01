@@ -251,32 +251,20 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             if (lvl > highest) highest = lvl
         }
         val minimized = minimizer.reduce(subsumed, if (highest > 0) highest else currentLevel)
+        // Minimization protects the highest level. Only a single literal there asserts after the backjump.
+        var atHighest = 0
         val levels = levelScratch.distinctSortedLevels(minimized.size) { i ->
             val v = Lit.variable(minimized[i])
-            if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-        }
-        // A proper 1UIP clause carries exactly one literal at the conflict level; that lone literal becomes the
-        // unit-asserting literal after the backjump. A clause whose literals all sit below the conflict level
-        // was already false lower down, where propagation missed it; it asserts in the same way from its own
-        // highest level. A clause that rests on several literals at its highest level is not unit after any
-        // backjump, so the engine must not try to assert it.
-        var top = 0
-        var atTop = 0
-        var backjump = 0
-        ClauseLevelScratch.summarizeLevels(minimized.size, { i ->
-            val v = Lit.variable(minimized[i])
-            if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-        }) { t, count, bj ->
-            top = t
-            atTop = count
-            backjump = bj
+            val level = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+            if (level == highest) atHighest++
+            level
         }
         return ConflictAnalyzer.AnalysisResult.Learned(
             minimized,
-            backjump,
+            if (levels.size < 2) 0 else levels[levels.size - 2],
             levels.size,
             levels,
-            asserting = top > 0 && atTop == 1,
+            asserting = highest > 0 && atHighest == 1,
         )
     }
 

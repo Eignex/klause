@@ -23,7 +23,7 @@ inline fun scanTrailPivot(
 }
 
 // Reusable scratchpad for clause decision-level operations shared across CDCL conflict analyzers and clause stores:
-// distinct sorted levels, LBD counting, abstract level bitmasks, and asserting/backjump level summaries.
+// distinct sorted levels, LBD counting, and abstract level bitmasks.
 @InternalKlauseApi
 class ClauseLevelScratch {
     var marks = GenerationMarks(0)
@@ -99,31 +99,6 @@ class ClauseLevelScratch {
                 if (lvl > bindingTop) mask = mask or (1L shl (lvl and 63))
             }
             return mask
-        }
-
-        // Summarizes a clause's levels in one pass: highest level, count of literals at that highest level,
-        // and the second-highest (backjump) level.
-        inline fun summarizeLevels(
-            count: Int,
-            levelAt: (Int) -> Int,
-            onSummary: (topLevel: Int, countAtTop: Int, backjumpLevel: Int) -> Unit,
-        ) {
-            var top = 0
-            var atTop = 0
-            var backjump = 0
-            for (i in 0 until count) {
-                val lvl = levelAt(i)
-                if (lvl > top) {
-                    backjump = top
-                    top = lvl
-                    atTop = 1
-                } else if (lvl == top) {
-                    atTop++
-                } else if (lvl > backjump) {
-                    backjump = lvl
-                }
-            }
-            onSummary(top, atTop, backjump)
         }
     }
 }
