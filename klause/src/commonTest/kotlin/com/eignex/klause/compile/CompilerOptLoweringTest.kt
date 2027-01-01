@@ -135,15 +135,16 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `the float pin should accept a non-default real value when disabled`() {
-        val compiled = object : VariableSchema() {
+        val schema = object : VariableSchema() {
             val f by optFloatVar(min = -1.0, max = 1.0)
             init {
                 constraint(Not(f.present.toExpr()))
             }
-        }.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = false))
+        }
+        val compiled = schema.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = false))
         val restricted = compiled.problem.withFactors(
             compiled.problem.factors + Linear(
-                intArrayOf(), doubleArrayOf(), intArrayOf(compiled.realVarIdByName.getValue("f")),
+                intArrayOf(), doubleArrayOf(), intArrayOf(requireNotNull(compiled.sourceRealId(schema.f.value)).index),
                 doubleArrayOf(1.0), LinearOp.EQ, 0.5,
             ),
         )
@@ -152,15 +153,16 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `the float pin should reject a non-default real value when enabled`() {
-        val compiled = object : VariableSchema() {
+        val schema = object : VariableSchema() {
             val f by optFloatVar(min = -1.0, max = 1.0)
             init {
                 constraint(Not(f.present.toExpr()))
             }
-        }.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = true))
+        }
+        val compiled = schema.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = true))
         val restricted = compiled.problem.withFactors(
             compiled.problem.factors + Linear(
-                intArrayOf(), doubleArrayOf(), intArrayOf(compiled.realVarIdByName.getValue("f")),
+                intArrayOf(), doubleArrayOf(), intArrayOf(requireNotNull(compiled.sourceRealId(schema.f.value)).index),
                 doubleArrayOf(1.0), LinearOp.EQ, 0.5,
             ),
         )

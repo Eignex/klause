@@ -429,8 +429,7 @@ class SourceStrategy internal constructor(
         )
     }
 
-    private fun sourceAttachment(): SourceAttachment = compiledSchema?.sourceBinding?.attachment()
-        ?: SourceAttachment(source)
+    private fun sourceAttachment(): SourceAttachment = SourceAttachment(source)
 
     private fun undecidedQuadratic(
         sense: ObjectiveSense,

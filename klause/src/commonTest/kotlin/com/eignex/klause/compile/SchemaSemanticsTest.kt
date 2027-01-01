@@ -14,6 +14,7 @@ import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solution.Assumptions
 import com.eignex.skema.SchemaDef
@@ -71,7 +72,7 @@ class SchemaSemanticsTest {
         )).compile()
 
         val values = BacktrackSolver.withLp(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { it.approximateRealValue(compiled.realVarIdByName.getValue("x")) }.toSet()
+            .map { compiled.decode(FloatHandle("x", 3.5, 3.5), it) }.toSet()
 
         assertEquals(setOf(3.5), values)
     }

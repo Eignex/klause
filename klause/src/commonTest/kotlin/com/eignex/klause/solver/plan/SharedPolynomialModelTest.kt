@@ -197,7 +197,7 @@ class SharedPolynomialModelTest {
         val execution = OpenTheoryPipeline.execute(route.request, engine = FiniteEngine.BACKTRACK)
 
         val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
-        val real = assertNotNull(witness.algebraicRealValue(compiled.realVarIdByName.getValue("x")))
+        val real = assertNotNull(witness.algebraicRealValue(assertNotNull(compiled.sourceRealId(x)).index))
         assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), real))
     }
 

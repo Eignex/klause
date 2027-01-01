@@ -47,7 +47,7 @@ object PortfolioBuilder {
      * [LinearObjective] is minimised by its score and needs a scenario of [Kind.COP]. Its workers share one guard, so
      * they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective]. The curated
      * pool then leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that names one
-     * is rejected with a [com.eignex.klause.config.PipelineConfigException].
+     * is rejected with a `PipelineConfigException`.
      *
      * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
      * call [onEvent] concurrently, so it must be thread-safe and cheap.

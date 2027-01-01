@@ -348,7 +348,7 @@ class SourceStrategyTest {
 
         for (strategy in strategies) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(seededEngines)).assignment
-            val exact = assertNotNull(witness.algebraicRealValue(compiled.realVarIdByName.getValue("x")))
+            val exact = assertNotNull(witness.algebraicRealValue(assertNotNull(compiled.sourceRealId(x)).index))
 
             assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact))
         }

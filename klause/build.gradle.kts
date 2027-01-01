@@ -12,13 +12,12 @@ eignexPublish {
     description.set("Kotlin solver for Boolean and integer constraint problems. Finds and samples satisfying solutions, picks the best under a weighted objective, and exports to CNF for external SAT engines.")
 }
 
-val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
-
 kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":klause-core"))
             api(project(":klause-cp"))
+            api(project(":klause-dsl"))
             api(project(":klause-localsearch"))
             api(project(":klause-simplex"))
             api(project(":klause-simplex-exact"))
@@ -29,16 +28,11 @@ kotlin {
             api(project(":klause-transcendental"))
             api(project(":klause-smt"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
-            api("com.eignex:skema:$skemaPin") {
-                version { strictly(skemaPin) }
-            }
         }
         commonTest.dependencies {
             implementation(project(":klause-test-fixtures"))
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf")
         }
     }
 }
@@ -80,16 +74,6 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
             group = "verification"
             description = "Runs all Linux x64 native tests across parallel shards."
             dependsOn(shardTasks)
-        }
-    }
-}
-
-dependencies {
-    constraints {
-        for (module in listOf("jvm", "linuxx64", "linuxarm64", "macosarm64")) {
-            add("commonMainApi", "com.eignex:skema-$module:$skemaPin") {
-                version { strictly(skemaPin) }
-            }
         }
     }
 }
