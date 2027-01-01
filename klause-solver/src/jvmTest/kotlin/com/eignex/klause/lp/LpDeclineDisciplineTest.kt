@@ -24,7 +24,6 @@ import com.eignex.klause.lp.bounding.rootLpInfeasibleNoBake
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.sparseCertifiedPrune
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ComponentLpSolver
 import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
@@ -149,8 +148,6 @@ private class RecordingComponentSolver(
     calls: MutableList<DeclineCall>,
 ) : RecordingSolver(component, calls),
     RetainedComponentLpSolverCapability {
-    override val componentOwner: ComponentLpSolver? get() = component.componentOwner
-
     override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
         component.adopt(state, token)
 
