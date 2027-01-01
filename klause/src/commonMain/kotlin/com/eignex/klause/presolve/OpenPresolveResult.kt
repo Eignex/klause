@@ -11,6 +11,7 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.OpenIntBounds
+import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactBoundsInfeasible
 import com.eignex.klause.lp.longOrNull

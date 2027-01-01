@@ -4,6 +4,7 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.lp
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource

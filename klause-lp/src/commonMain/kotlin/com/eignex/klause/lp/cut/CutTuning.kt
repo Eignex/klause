@@ -1,0 +1,163 @@
+package com.eignex.klause.lp.cut
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.TuningBounds
+
+// Every tuning constant of cut separation and the cut pool that is not a float margin, in one place so that each can
+// be read against the others. The float margins are in `CutMargins.kt`.
+
+// Work-flush batch of every separator that meters its work.
+@InternalKlauseApi
+const val SEPARATOR_POLL_BATCH: Long = 256L
+
+// Maximum ULP nudges applied to the 2-row aggregation multiplier `λ = |a₁/a₂|` so the directed lower enclosure
+// `(a1Z + (λ * a2Z).nextDown()).nextDown()` on the cancelled continuous column lands >= 0. Computing `|a₁/a₂|`,
+// multiplying, and applying two `.nextDown()` steps introduces at most 3 ULPs of deficit; 4 ULPs covers the
+// worst case with 1 ULP headroom, and exceeding it leaves the column uncancelled without distorting `λ`.
+@InternalKlauseApi
+const val MODEL_CUT_AGG_MULTIPLIER_MAX_ULP_NUDGES: Int = 4
+
+// Splits a total cut-separation work budget evenly across [rounds] rounds, keeping at least 1 op when totalWork > 0.
+@InternalKlauseApi
+fun perRoundCutWorkLimit(totalWork: Long, rounds: Int): Long = when {
+    totalWork <= 0L -> 0L
+    rounds <= 1 -> totalWork
+    else -> (totalWork / rounds).coerceAtLeast(1L)
+}
+
+// Immutable heuristic tuning constants for cut separation and the cut pool. Defaults match historical behavior.
+@InternalKlauseApi
+data class CutTuning(
+    // Cut pool. Exceeding cutPoolMaxCuts declines or evicts lowest-activity cuts; exceeding preparation units skips
+    // layout/source caching and remaps uncached; cuts nearly parallel below orthogonality are skipped during selection;
+    // cuts slack for cutPoolMaxConsecutiveInactive observations are retired (re-separable later).
+    val cutPoolMaxCuts: Int = 2048,
+    val cutPoolMaxPreparationUnits: Long = 262_144L,
+    val cutPoolMinOrthogonality: Double = 0.05,
+    val cutActivityDecay: Double = 0.8,
+    val cutPoolMaxConsecutiveInactive: Int = 100,
+
+    // Aggregation MIR. The row cap bounds the `O(rows²)` pair sweep (extra rows are not aggregated); the cut cap ends
+    // emission for this round (later rounds can separate more).
+    val maxAggregationRows: Int = 48,
+    val maxAggregationCuts: Int = 16,
+
+    // Separators over global constraints: exceeding value/variable caps skips that cut family (CP stays complete);
+    // exceeding maxCircuitCuts ends subtour emission for this round.
+    val maxAssignmentValues: Int = 512,
+    val maxCircuitCuts: Int = 64,
+    val maxGccVars: Int = 4096,
+    val maxGccValues: Int = 512,
+
+    // Variables probed when building the cached implication graph; unprobed variables yield no implied-bound cuts.
+    val maxImpliedBoundCandidates: Int = 512,
+
+    // Largest cover right-hand side (`|C| - 1`) the value-indexed lifting DP runs on; larger covers emit unlifted
+    // minimal cover cuts. Indexing by value keeps lifting O(|lifted| * rhs) regardless of row capacity `b`.
+    val maxCoverLiftCapacity: Long = 4096L,
+
+    // Model cuts: separation and selection. Near-parallel cuts above derived `modelCutMaxCosine` (`1 -
+    // cutPoolMinOrthogonality`) are skipped; rows wider than max row width are skipped; exceeding row, pair, divisor,
+    // column-degree, candidate, cut, or derived work caps stops that loop for the current call and returns cuts found
+    // so far.
+    val modelCutMaxMirRows: Int = 512,
+    val modelCutMaxRowWidth: Int = 128,
+    val modelCutMaxPairRows: Int = 64,
+    val modelCutMaxColPairDegree: Int = 16,
+    val modelCutMaxDivisorsPerRow: Int = 4,
+    // Fewer MIR divisor trials per aggregated pair than single-row separation because pair generation scales with
+    // shared-column incidence; exceeding it moves to the next candidate pair.
+    val modelCutMaxAggDivisors: Int = 2,
+    val modelCutMaxCandidates: Int = 64,
+    val modelCutMaxCuts: Int = 16,
+
+    // Model cuts: rows or intermediates exceeding integer coefficient, RHS, or exact bit-width caps skip that cut
+    // candidate while keeping the base relaxation sound.
+    val modelCutMaxIntCoeff: Long = 1_000_000_000L,
+    val modelCutMaxIntRhs: Long = 1_000_000_000_000L,
+    val modelCutMaxExactBits: Int = 128,
+
+    // Root cut rounds: shared by root cut harvesting and `separateRootCuts`. Per-round cut and derived work caps end
+    // one round; total rounds, total cuts, and total work caps finish root cut harvesting and proceed to search.
+    val defaultRootCutRounds: Int = 6,
+    val maxRootCutsPerRound: Int = 24,
+    val maxRootCuts: Int = 128,
+    val rootCutWorkLimit: Long = 2_000_000L,
+
+    // Tree-node cut rounds: share of `modelCutWorkLimit` spent per node cut call (quarter of a root round keeps
+    // per-node separation cheap) and active cut-row ceiling as a multiple of `maxRootCuts` (skipping tree-node
+    // separation once the basis is already heavily augmented so simplex solve cost stays bounded).
+    val nodeCutWorkDivisor: Long = 4L,
+    val nodeCutActiveRowCeilingMultiplier: Int = 2,
+
+    // Measured cut separation float margins; defaults live in `CutMargins.kt`.
+    val minCutEfficacy: Double = DEFAULT_MIN_CUT_EFFICACY,
+    val cutTailingOffRelative: Double = DEFAULT_CUT_TAILING_OFF_RELATIVE,
+    val modelCutMinFractionalPart: Double = DEFAULT_MODEL_CUT_MIN_FRACTIONAL_PART,
+    val schedulingCompletionMinGap: Double = DEFAULT_SCHEDULING_COMPLETION_MIN_GAP,
+) {
+    // Cosine ceiling equivalent to `cutPoolMinOrthogonality` (`1.0 - 0.05 = 0.95` at defaults).
+    val modelCutMaxCosine: Double get() = 1.0 - cutPoolMinOrthogonality
+
+    // Per-round share of `rootCutWorkLimit` (`333_333` at defaults); also bounds direct `ModelCutSeparator` calls.
+    val rootCutRoundWorkLimit: Long get() = perRoundCutWorkLimit(rootCutWorkLimit, defaultRootCutRounds)
+
+    val modelCutWorkLimit: Long get() = rootCutRoundWorkLimit
+
+    // Per-call work limit for a tree-node local cut round (`modelCutWorkLimit / nodeCutWorkDivisor`).
+    val nodeCutWorkLimit: Long
+        get() = if (modelCutWorkLimit > 0L) (modelCutWorkLimit / nodeCutWorkDivisor).coerceAtLeast(1L) else 0L
+
+    // Active cut-row ceiling above base rows beyond which tree-node local cut separation is skipped.
+    val nodeCutMaxActiveCuts: Int get() = maxRootCuts * nodeCutActiveRowCeilingMultiplier
+
+    // Fallback per-call work limit for clique and scheduling-completion separators when no LP root/node work budget is
+    // supplied (`1_000_000` at defaults).
+    val separatorWorkLimit: Long
+        get() = if (rootCutWorkLimit > 0L) (rootCutWorkLimit / 2L).coerceAtLeast(1L) else 0L
+
+    init {
+        TuningBounds.nonNegative(cutPoolMaxCuts, "cutPoolMaxCuts")
+        TuningBounds.nonNegative(cutPoolMaxPreparationUnits, "cutPoolMaxPreparationUnits")
+        TuningBounds.fraction(cutPoolMinOrthogonality, "cutPoolMinOrthogonality")
+        TuningBounds.positiveFraction(cutActivityDecay, "cutActivityDecay")
+        TuningBounds.positive(cutPoolMaxConsecutiveInactive, "cutPoolMaxConsecutiveInactive")
+        TuningBounds.nonNegative(maxAggregationRows, "maxAggregationRows")
+        TuningBounds.nonNegative(maxAggregationCuts, "maxAggregationCuts")
+        TuningBounds.nonNegative(maxAssignmentValues, "maxAssignmentValues")
+        TuningBounds.nonNegative(maxCircuitCuts, "maxCircuitCuts")
+        TuningBounds.nonNegative(maxGccVars, "maxGccVars")
+        TuningBounds.nonNegative(maxGccValues, "maxGccValues")
+        TuningBounds.nonNegative(maxImpliedBoundCandidates, "maxImpliedBoundCandidates")
+        TuningBounds.nonNegative(maxCoverLiftCapacity, "maxCoverLiftCapacity")
+        TuningBounds.nonNegative(modelCutMaxMirRows, "modelCutMaxMirRows")
+        TuningBounds.nonNegative(modelCutMaxRowWidth, "modelCutMaxRowWidth")
+        TuningBounds.nonNegative(modelCutMaxPairRows, "modelCutMaxPairRows")
+        TuningBounds.nonNegative(modelCutMaxColPairDegree, "modelCutMaxColPairDegree")
+        TuningBounds.nonNegative(modelCutMaxDivisorsPerRow, "modelCutMaxDivisorsPerRow")
+        TuningBounds.nonNegative(modelCutMaxAggDivisors, "modelCutMaxAggDivisors")
+        TuningBounds.nonNegative(modelCutMaxCandidates, "modelCutMaxCandidates")
+        TuningBounds.nonNegative(modelCutMaxCuts, "modelCutMaxCuts")
+        TuningBounds.positive(modelCutMaxIntCoeff, "modelCutMaxIntCoeff")
+        TuningBounds.positive(modelCutMaxIntRhs, "modelCutMaxIntRhs")
+        TuningBounds.positive(modelCutMaxExactBits, "modelCutMaxExactBits")
+        TuningBounds.nonNegative(defaultRootCutRounds, "defaultRootCutRounds")
+        TuningBounds.nonNegative(maxRootCutsPerRound, "maxRootCutsPerRound")
+        TuningBounds.nonNegative(maxRootCuts, "maxRootCuts")
+        TuningBounds.nonNegative(rootCutWorkLimit, "rootCutWorkLimit")
+        TuningBounds.positive(nodeCutWorkDivisor, "nodeCutWorkDivisor")
+        TuningBounds.positive(nodeCutActiveRowCeilingMultiplier, "nodeCutActiveRowCeilingMultiplier")
+        TuningBounds.nonNegative(minCutEfficacy, "minCutEfficacy")
+        TuningBounds.nonNegative(cutTailingOffRelative, "cutTailingOffRelative")
+        require(modelCutMinFractionalPart.isFinite() && modelCutMinFractionalPart > 0.0 &&
+            modelCutMinFractionalPart < 0.5) {
+            "modelCutMinFractionalPart must be in (0, 0.5)"
+        }
+        TuningBounds.nonNegative(schedulingCompletionMinGap, "schedulingCompletionMinGap")
+    }
+
+    @InternalKlauseApi
+    companion object {
+        val DEFAULT: CutTuning = CutTuning()
+    }
+}

@@ -27,6 +27,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":klause-core"))
+            api(project(":klause-simplex"))
             implementation(kotlin("test"))
         }
     }

@@ -4,7 +4,7 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NumericalLinearCut
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
-import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
+import com.eignex.klause.lp.bnb.BnbFloatDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.ReducedCostFixing
 import com.eignex.klause.lp.bnb.interpretFloatNodeLp
@@ -79,14 +79,13 @@ internal class NumericalSpatialBnbAdapter(
             graph.guardedRows.any { it.row.readsSlack } ||
             ((config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0) &&
                 graph.ops.any { it.readsSlack })
-    private val certifier = BnbDualBoundCertifier(
+    private val certifier = BnbFloatDualBoundCertifier(
         solveContext = solveContext,
         numericalMode = true,
         sink = sink,
         objectiveConstant = 0L,
         retainCitations = hasAnyToleranceSlack,
         useContinuousNonIntegralBound = true,
-        roundExactIntegralBound = false,
     )
     override val hasOperatorResidualSlack: Boolean =
         config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0

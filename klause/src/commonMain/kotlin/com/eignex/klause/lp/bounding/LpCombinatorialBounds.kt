@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.bound.BOUND_WORK_PER_CHECK
 import com.eignex.klause.bound.BoundWorkFunding
 import com.eignex.klause.bound.CumulativeEnergeticBound
 import com.eignex.klause.bound.CumulativeFlowBound
@@ -13,6 +12,7 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.SchedulingView
 import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.resources.BOUND_WORK_PER_CHECK
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.numeric.ceilDivLong
 import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE

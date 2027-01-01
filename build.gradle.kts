@@ -31,6 +31,7 @@ val publishedLibraryModules = listOf(
     ":klause-localsearch",
     ":klause-simplex",
     ":klause-simplex-exact",
+    ":klause-lp",
     ":klause",
 )
 

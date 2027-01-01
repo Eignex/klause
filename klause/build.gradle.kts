@@ -22,6 +22,7 @@ kotlin {
             api(project(":klause-localsearch"))
             api(project(":klause-simplex"))
             api(project(":klause-simplex-exact"))
+            api(project(":klause-lp"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {

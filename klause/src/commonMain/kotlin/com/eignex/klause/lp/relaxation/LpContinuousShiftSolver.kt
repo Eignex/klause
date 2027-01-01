@@ -2,6 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpStatsSink
+import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpSolveContext

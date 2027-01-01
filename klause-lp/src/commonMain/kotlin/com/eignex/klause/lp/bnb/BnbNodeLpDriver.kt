@@ -1,0 +1,585 @@
+package com.eignex.klause.lp.bnb
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.bnb.BnbBoundChange
+import com.eignex.klause.bnb.BnbLocalRow
+import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbPath
+import com.eignex.klause.bnb.BnbProbeResult
+import com.eignex.klause.bnb.BnbProbeSide
+import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.lp.LpStatsSink
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FloatLpRecession
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundAssertion
+import com.eignex.klause.lp.engine.LpBoundBatchResult
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpFloatSolveContext
+import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpLayoutRemap
+import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpProbeResult
+import com.eignex.klause.lp.engine.LpScopedRow
+import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.adaptedTo
+import com.eignex.klause.lp.engine.probeColumn
+import com.eignex.klause.lp.primal.LpDiveScope
+import com.eignex.klause.lp.primal.LpDiveStep
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableLongObjectMap
+import com.eignex.util.numbers.saturatedAdd
+
+@InternalKlauseApi
+val BnbLocalRow.scopedRow: LpScopedRow get() = row as LpScopedRow
+
+@InternalKlauseApi
+val BnbNode.lpWarmBasis: Basis? get() = warmBasis as? Basis
+
+@InternalKlauseApi
+val BnbNodeLpResult.Optimal.lpBasis: Basis? get() = basis as? Basis
+
+@InternalKlauseApi
+fun LpProbeResult.toBnbProbeResult(): BnbProbeResult = BnbProbeResult(
+    down = BnbProbeSide(down.objective, down.infeasible, down.iterations),
+    up = BnbProbeSide(up.objective, up.infeasible, up.iterations),
+)
+
+@InternalKlauseApi
+data class NodeLpSolveOutcome(
+    val termination: LpFloatTermination?,
+    val result: FloatLpResult?,
+    val pivots: Int,
+    val paused: Boolean = false,
+    val basisDiscarded: Boolean = false,
+)
+
+@InternalKlauseApi
+interface BnbPrimalLpScope {
+    fun pushScope(stepStop: ExecutionControl): Int
+
+    fun popScope(depth: Int)
+
+    fun assertBoundsAndSolve(
+        bounds: List<BnbBoundChange>,
+        workLimit: Long,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): LpDiveStep
+
+    fun appendRowAndSolve(
+        row: LpScopedRow,
+        bounds: List<BnbBoundChange>,
+        workLimit: Long,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): LpDiveStep
+}
+
+// Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
+// and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
+// LP solves, and LP-iteration-budgeted float strong-branching probes.
+@InternalKlauseApi
+class BnbNodeLpDriver(
+    val solver: LpScopedSolver,
+    tuning: BnbTuning = BnbTuning.DEFAULT,
+) : AutoCloseable {
+    private val compactRetiredRows = tuning.nodeLpCompactRetiredRows
+    private val liveReuseMaxPopDepth = tuning.nodeLpLiveReuseMaxPopDepth
+    private val active = BnbPath()
+    private var witnessSeq = 1L
+    private var nextLocalRowId = 1L
+    private var lastSolvedNode: BnbNode? = null
+    private var liveBasisReusable = false
+    private var lastSolveUsedLive = false
+    private var lastSolveUsedWarm = false
+    private var shallowBacktrackReusable = false
+    private var pendingFloatNode: BnbNode? = null
+    private var pendingFloatUsedLive = false
+    private var pendingFloatUsedWarm = false
+    private val localRowOrigins = MutableLongObjectMap<Any>()
+    private val scopedOriginDepths = IntArrayList()
+    private val scopedOriginIds = LongArrayList()
+
+    fun localRowOrigin(rowId: Long): Any? = localRowOrigins[rowId]
+
+    fun hasPendingFloat(node: BnbNode): Boolean = solver.floatPaused && pendingFloatNode === node
+
+    var lastFloatRecession: FloatLpRecession? = null
+        private set
+
+    var probeLpWork: Long = 0L
+        private set
+
+    // How many nodes of the held path before the last `syncTo` remained standing.
+    val lastSharedNodes: Int get() = active.sharedNodes
+
+    // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
+    // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    fun syncTo(
+        target: BnbNode,
+        extraBounds: List<BnbBoundChange> = emptyList(),
+        extraRows: List<BnbLocalRow> = emptyList(),
+        stop: ExecutionControl = ExecutionControl.Never,
+    ): Boolean? {
+        if (hasPendingFloat(target) && extraBounds.isEmpty() && extraRows.isEmpty()) return true
+        clearPendingFloat()
+        var popLevels = 0
+        var lcaDepth = 0
+        var lcaShared = 0
+        shallowBacktrackReusable = false
+        val synced = active.move(
+            target, keepConflict = true,
+            retract = { shared, depth ->
+                lcaShared = shared
+                lcaDepth = depth
+                popLevels = solver.state.depth - depth
+                if (popLevels <= 0) {
+                    true
+                } else if (!solver.pop(depth, stop)) {
+                    false
+                } else {
+                    popOriginsAbove(depth)
+                    lastSolvedNode = null
+                    true
+                }
+            },
+            afterRetraction = {
+                if (popLevels <= 0) {
+                    true
+                } else {
+                    val retired = solver.state.rows.retiredCount
+                    val needsCompact = retired > 0 &&
+                        (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
+                    if (needsCompact && !compactRows(stop)) {
+                        false
+                    } else {
+                        val enterSteps = if (lcaShared == 0) target.depth + 1 else target.depth - lcaDepth
+                        if (needsCompact || popLevels > liveReuseMaxPopDepth || enterSteps > liveReuseMaxPopDepth) {
+                            liveBasisReusable = false
+                        } else if (liveBasisReusable && solver.hasRetainedFactors) {
+                            shallowBacktrackReusable = true
+                        }
+                        true
+                    }
+                }
+            },
+        ) { step ->
+            if (step.depth > solver.state.depth && !solver.push(stop)) {
+                null
+            } else {
+                applyNodeEdits(step.boundChanges, step.localRows, stop)
+            }
+        }
+        if (synced != true) return synced
+        if (extraBounds.isNotEmpty() || extraRows.isNotEmpty()) {
+            val applied = applyNodeEdits(extraBounds, extraRows, stop)
+            if (applied != true) return applied
+        }
+        return solver.state.conflict == null
+    }
+
+    // Apply additional tightened bounds or local rows at the currently synced node's scope.
+    fun applyNodeEdits(
+        boundChanges: List<BnbBoundChange>,
+        localRows: List<BnbLocalRow>,
+        stop: ExecutionControl,
+    ): Boolean? {
+        if (boundChanges.isNotEmpty() || localRows.isNotEmpty()) clearPendingFloat()
+        if (boundChanges.isNotEmpty()) {
+            when (solver.assertBounds(buildBoundAssertions(boundChanges), stop)) {
+                is LpBoundBatchResult.Declined -> return null
+                is LpBoundBatchResult.Conflict -> return false
+                is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return false
+            }
+        }
+        if (localRows.isNotEmpty()) {
+            val stamped = stampRows(localRows)
+            var permanentIds: HashSet<Long>? = null
+            for (i in localRows.indices) {
+                if (localRows[i].permanent) {
+                    val set = permanentIds ?: HashSet<Long>().also { permanentIds = it }
+                    set.add(stamped[i].id)
+                }
+            }
+            if (!solver.append(
+                    emptyList(),
+                    stamped,
+                    scoped = true,
+                    token = stop,
+                    permanentRows = permanentIds ?: emptySet(),
+                )
+            ) {
+                return null
+            }
+            // Monolithic LpScopedSolver.append extends and factorizes the live retained basis once via
+            // prepareBasis; keep live-reuse tracking so the subsequent solve avoids a redundant refactor.
+            if (!liveBasisReusable || !solver.hasRetainedFactors || solver.componentOwnerIdentity != null) {
+                forgetLiveBasis()
+            }
+            val depth = solver.state.depth
+            for (i in localRows.indices) {
+                val origin = localRows[i].origin ?: continue
+                val id = stamped[i].id
+                localRowOrigins.put(id, origin)
+                if (!localRows[i].permanent) {
+                    scopedOriginDepths.add(depth)
+                    scopedOriginIds.add(id)
+                }
+            }
+        }
+        return solver.state.conflict == null
+    }
+
+    // One batch replaces the numerical owner once however many rows the node carries.
+    private fun stampRows(localRows: List<BnbLocalRow>): List<LpScopedRow> {
+        val firstId = maxOf(solver.state.rows.lastId + 1L, nextLocalRowId)
+        nextLocalRowId = firstId + localRows.size
+        return localRows.mapIndexed { index, local ->
+            val row = local.scopedRow
+            val id = firstId + index
+            if (row.id == id) row else row.withId(id)
+        }
+    }
+
+    // Solve the currently synced node LP, reusing the live LU factorization on a direct plunge from
+    // `node.parent` and warm-starting from `warm` on a tree jump. When `pause` is supplied, uses
+    // resumable simplex continuation so slice preemption preserves factorization and pivot progress.
+    fun solveCurrentFloat(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        allowance: LpFloatAllowance? = null,
+        pause: (() -> Boolean)? = null,
+    ): Pair<LpFloatTermination?, FloatLpResult?> {
+        val resuming = hasPendingFloat(node)
+        if (!resuming) clearPendingFloat()
+        val reuseLive = !resuming && liveBasisReusable && (
+            lastSolvedNode === node ||
+                (node.parent != null && lastSolvedNode === node.parent) ||
+                shallowBacktrackReusable
+            )
+        lastSolveUsedLive = reuseLive
+        lastSolveUsedWarm = reuseLive || (!resuming && warm != null)
+        shallowBacktrackReusable = false
+        val effectiveWarm = if (resuming || reuseLive) {
+            null
+        } else {
+            warm?.adaptedTo(solver.state.model)
+        }
+        val attempt = if (resuming || pause != null) {
+            solver.advanceFloat(
+                quantum = 0L,
+                allowance = allowance,
+                token = stop,
+                warm = effectiveWarm,
+                shouldPause = pause ?: { false },
+            )
+        } else if (effectiveWarm != null && allowance != null) {
+            solver.solveRefinementFloat(effectiveWarm, stop, allowance)
+        } else {
+            solver.solveFloat(warm = effectiveWarm, token = stop, allowance = allowance)
+        }
+        if (solver.floatPaused) {
+            pendingFloatNode = node
+            return null to null
+        }
+        clearPendingFloat()
+        val term = solver.lastFloatTermination
+        val solvedClean = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+            term == LpFloatTermination.INFEASIBLE_CANDIDATE
+        lastSolvedNode = node.takeIf { solvedClean }
+        liveBasisReusable = solvedClean
+        lastFloatRecession = attempt?.first?.floatRecession
+        return term to attempt?.second
+    }
+
+    // Solve the currently synced node LP. When live retained LU factors fail numerically, refactorize a saved `warm`
+    // basis before falling back to a single cold start. Returns the last attempt with the pivots of all attempts, or
+    // `paused = true` when preempted mid-LP with state kept.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+    fun solveNodeFloat(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        stats: LpStatsSink,
+        pause: (() -> Boolean)? = null,
+        allowance: LpFloatAllowance? = null,
+    ): NodeLpSolveOutcome {
+        var pivots = 0
+        var lastUsedLive = false
+        var lastUsedWarm = false
+        fun attempt(basis: Basis?): Pair<LpFloatTermination?, FloatLpResult?> {
+            val resuming = hasPendingFloat(node)
+            val resumedUsedLive = pendingFloatUsedLive
+            val resumedUsedWarm = pendingFloatUsedWarm
+            if (!resuming) stats.observeSolve()
+            val solved = solveCurrentFloat(node, basis, stop, allowance = allowance, pause = pause)
+            val metrics = solver.lastMetrics
+            stats.observeEngineCost(LpRoute.NODE, metrics)
+            pivots += metrics.pivots
+            if (resuming) {
+                lastUsedLive = resumedUsedLive
+                lastUsedWarm = resumedUsedWarm || metrics.warmHits > 0
+            } else {
+                lastUsedLive = lastSolveUsedLive
+                lastUsedWarm = lastSolveUsedWarm || metrics.warmHits > 0 || basis != null
+            }
+            if (hasPendingFloat(node)) {
+                pendingFloatUsedLive = lastUsedLive
+                pendingFloatUsedWarm = lastUsedWarm
+            }
+            return solved
+        }
+
+        fun failed(term: LpFloatTermination?): Boolean = when (term) {
+            LpFloatTermination.OPTIMAL_CANDIDATE,
+            LpFloatTermination.INFEASIBLE_CANDIDATE,
+            LpFloatTermination.UNBOUNDED_CANDIDATE,
+            LpFloatTermination.CANCELLED,
+            LpFloatTermination.PIVOTS,
+            LpFloatTermination.WORK,
+            -> false
+            else -> true
+        }
+
+        fun canRetry(): Boolean = !stop() && (pause == null || !pause())
+
+        var solved = attempt(warm)
+        if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+
+        if (lastUsedLive && warm != null && canRetry() && failed(solved.first)) {
+            forgetLiveBasis()
+            solver.discardRetainedBasis()
+            solved = attempt(warm)
+            if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+        }
+
+        if (lastUsedWarm && canRetry() && failed(solved.first)) {
+            forgetLiveBasis()
+            solver.discardRetainedBasis()
+            solved = attempt(null)
+            if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+        }
+
+        val basisDiscarded = failed(solved.first)
+        if (basisDiscarded) {
+            forgetLiveBasis()
+            solver.discardRetainedBasis()
+        }
+        return NodeLpSolveOutcome(solved.first, solved.second, pivots, basisDiscarded = basisDiscarded)
+    }
+
+    // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
+    // `iterationLimit` iterations per side, reusing the live LU factorization across probe sides and the
+    // following child plunge whenever dual-feasible factors survive. Falls back to `parentBasis` only if
+    // live factors are absent or lost (e.g. an iteration/work stop). Runs no exact certification.
+    fun probeColumnFloat(
+        column: Int,
+        floorValue: Long,
+        parentBasis: Basis?,
+        iterationLimit: Int,
+        stop: ExecutionControl,
+        workLimit: Long = 0L,
+        restartLimit: Int = 0,
+    ): BnbProbeResult? {
+        if (iterationLimit <= 0 || stop()) return null
+        clearPendingFloat()
+        var liveFactors = liveBasisReusable
+        return try {
+            solver.probeColumn(
+                column,
+                floorValue,
+                iterationLimit,
+                stop,
+                nextWitness = { witnessSeq++ },
+                warmBasis = { model ->
+                    val warm = if (liveFactors) null else parentBasis?.adaptedTo(model)
+                    liveFactors = false
+                    warm
+                },
+                workAllowance = { workLimit },
+                restartLimit = restartLimit,
+                onSolved = { metrics -> liveFactors = settleBoundedStep(metrics) },
+            )?.toBnbProbeResult()
+        } finally {
+            // Retain `lastSolvedNode` when live dual-feasible LU factors survived probing so the next
+            // candidate or child plunge avoids a redundant refactorization.
+            if (!liveFactors) {
+                forgetLiveBasis()
+            }
+        }
+    }
+
+    private fun buildBoundAssertions(bounds: List<BnbBoundChange>): List<LpBoundAssertion> {
+        val model = solver.state.model
+        val depth = solver.state.depth
+        val assertions = ArrayList<LpBoundAssertion>(bounds.size)
+        for (change in bounds) {
+            val origin = model.column(change.column).origin.value
+            val shifted = ExactLpNumber.of(if (origin.isZero) change.bound else change.bound - origin)
+            assertions.add(
+                LpBoundAssertion(
+                    column = change.column,
+                    upper = change.upper,
+                    side = ExactLpSide(shifted, change.strict),
+                    witness = witnessSeq++,
+                    depth = depth,
+                ),
+            )
+        }
+        return assertions
+    }
+
+    // Run a scoped primal heuristic (LP diving or RINS) in a pushed scope of `solver`, reusing live LU
+    // factors whenever they survive and restoring `solver` to its prior depth in `finally`.
+    fun <T> withPrimalScope(
+        parentBasis: Basis?,
+        stop: ExecutionControl,
+        block: (BnbPrimalLpScope) -> T?,
+    ): T? {
+        if (solver.floatPaused || stop()) return null
+        val savedDepth = solver.state.depth
+        if (!solver.push(stop)) return null
+        clearPendingFloat()
+        val dive = LpDiveScope(solver, parentBasis, liveBasisReusable)
+        val scope = object : BnbPrimalLpScope {
+            override fun pushScope(stepStop: ExecutionControl): Int {
+                if (stepStop()) return -1
+                val depthBefore = solver.state.depth
+                return if (solver.push(stepStop)) depthBefore else -1
+            }
+
+            override fun popScope(depth: Int) {
+                if (solver.state.depth > depth) {
+                    solver.pop(depth, ExecutionControl.Never)
+                }
+            }
+
+            override fun assertBoundsAndSolve(
+                bounds: List<BnbBoundChange>,
+                workLimit: Long,
+                iterationLimit: Int,
+                stepStop: ExecutionControl,
+            ): LpDiveStep = dive.solve(
+                iterationLimit, stepStop,
+                assertions = { buildBoundAssertions(bounds) },
+                workLimit = { workLimit },
+                settle = { settleBoundedStep(solver.lastMetrics) },
+                optimum = { it },
+            )
+
+            override fun appendRowAndSolve(
+                row: LpScopedRow,
+                bounds: List<BnbBoundChange>,
+                workLimit: Long,
+                iterationLimit: Int,
+                stepStop: ExecutionControl,
+            ): LpDiveStep {
+                val appended = dive.append(iterationLimit, stepStop) { stampRows(listOf(BnbLocalRow(row))) }
+                if (!appended) return LpDiveStep.Stopped
+                return assertBoundsAndSolve(bounds, workLimit, iterationLimit, stepStop)
+            }
+        }
+        return try {
+            block(scope)
+        } finally {
+            solver.pop(savedDepth, ExecutionControl.Never)
+            val retired = solver.state.rows.retiredCount
+            val shouldCompact = retired > 0 &&
+                (dive.appendedRow || retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
+            if (shouldCompact && compactRows(ExecutionControl.Never)) {
+                dive.liveFactors = false
+            }
+            if (!dive.liveFactors) {
+                forgetLiveBasis()
+            }
+        }
+    }
+
+    private fun compactRows(stop: ExecutionControl): Boolean {
+        val remap = LpLayoutRemap(solver.state.model.n, solver.state.rows)
+        if (!solver.compact(remap, stop)) return false
+        return true
+    }
+
+    private fun popOriginsAbove(depth: Int) {
+        while (scopedOriginDepths.size > 0 && scopedOriginDepths[scopedOriginDepths.size - 1] > depth) {
+            val last = scopedOriginDepths.size - 1
+            scopedOriginDepths.removeAtSwap(last)
+            val id = scopedOriginIds[last]
+            scopedOriginIds.removeAtSwap(last)
+            localRowOrigins.remove(id)
+        }
+    }
+
+    fun forgetLiveBasis() {
+        lastSolvedNode = null
+        liveBasisReusable = false
+        shallowBacktrackReusable = false
+    }
+
+    private fun clearPendingFloat() {
+        pendingFloatNode = null
+        pendingFloatUsedLive = false
+        pendingFloatUsedWarm = false
+    }
+
+    // Charges one bounded step to `probeLpWork` and answers whether it left factors the next step can start from.
+    private fun settleBoundedStep(metrics: LpSolveMetrics): Boolean {
+        probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
+        return solver.lastFloatKeptFactors
+    }
+
+    // Reset tracked synced path after root cuts or model compaction change the base LP layout.
+    fun resetSyncTracking() {
+        active.clear()
+        forgetLiveBasis()
+        clearPendingFloat()
+    }
+
+    // Invalidate live-plunge basis reuse without clearing the held path (e.g., after probing another objective).
+    fun clearLastSolved() {
+        forgetLiveBasis()
+        clearPendingFloat()
+    }
+
+    override fun close() {
+        active.clear()
+        lastSolvedNode = null
+        clearPendingFloat()
+        localRowOrigins.clear()
+        scopedOriginDepths.clear()
+        scopedOriginIds.clear()
+        solver.close()
+    }
+
+    @InternalKlauseApi
+    companion object {
+        fun open(
+            exactModel: ExactLpModel,
+            solveContext: LpFloatSolveContext,
+            stop: ExecutionControl,
+            tuning: BnbTuning = BnbTuning.DEFAULT,
+            pricing: LpPricingOptions = LpPricingOptions(),
+        ): BnbNodeLpDriver {
+            val solver = LpScopedSolver(
+                initial = LpExactState(exactModel),
+                cancellation = stop,
+                context = solveContext,
+                pricing = pricing,
+            )
+            return BnbNodeLpDriver(solver, tuning)
+        }
+    }
+}
