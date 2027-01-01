@@ -197,26 +197,18 @@ internal class ElementConstState(
         return cascade(state, idxSeed, resSeed)
     }
 
-    private fun cascade(state: PropagationState, idxRem0: LongArrayList, resRem0: LongArrayList): Boolean {
-        var idxRem = idxRem0
+    private fun cascade(state: PropagationState, idxRem: LongArrayList, resRem0: LongArrayList): Boolean {
         var resRem = resRem0
         while (idxRem.size > 0 || resRem.size > 0) {
             val resultToExclude = unsupportedResults(state, idxRem)
-            val idxToExclude = positionsOfLeftResults(state, resRem)
-
-            var nextIdx = EMPTY
-            var nextRes = EMPTY
-            if (resultToExclude.size > 0) {
-                if (!pruneResult(state, sortedDistinct(resultToExclude))) return false
-                nextRes = resultToExclude
-            }
-            if (idxToExclude.size > 0) {
-                val ex = sortedDistinct(idxToExclude)
+            idxRem.clear()
+            positionsOfLeftResults(state, resRem, idxRem)
+            resRem = resultToExclude
+            if (resRem.size > 0 && !pruneResult(state, sortedDistinct(resRem))) return false
+            if (idxRem.size > 0) {
+                val ex = sortedDistinct(idxRem)
                 if (!state.excludeIntValues(idx, ex, indexReason(state, ex))) return false
-                nextIdx = idxToExclude
             }
-            idxRem = nextIdx
-            resRem = nextRes
         }
         return true
     }
@@ -237,8 +229,7 @@ internal class ElementConstState(
         return resultToExclude
     }
 
-    private fun positionsOfLeftResults(state: PropagationState, resRem: LongArrayList): LongArrayList {
-        val idxToExclude = LongArrayList()
+    private fun positionsOfLeftResults(state: PropagationState, resRem: LongArrayList, idxToExclude: LongArrayList) {
         val idxDom = state.intDomains[idx]
         for (i in 0 until resRem.size) {
             val id = idFor(resRem[i])
@@ -248,7 +239,6 @@ internal class ElementConstState(
                 if (iv in idxDom) idxToExclude.add(iv)
             }
         }
-        return idxToExclude
     }
 
     private fun sortedDistinct(list: LongArrayList): LongArray = list.toSortedLongArray()
@@ -388,7 +378,6 @@ internal class ElementConstState(
     }
 
     private companion object {
-        val EMPTY = LongArrayList()
         const val RESULT = 0
         const val INDEX = 1
         const val BELOW = 2
