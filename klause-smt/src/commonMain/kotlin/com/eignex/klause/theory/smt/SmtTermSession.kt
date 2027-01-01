@@ -1689,8 +1689,7 @@ class SmtTermSession @InternalKlauseApi constructor(
         return checks.SmtTermCheck(assumptions, controls, minimizeCore, probe, cost, pauseBeforeDecision, cut)
     }
 
-    @InternalKlauseApi
-    fun prepareCheck(probingNonlinear: Boolean): Boolean {
+    internal fun prepareCheck(probingNonlinear: Boolean): Boolean {
         lazyBv.beginQuery()
         // The model of a query reads every Boolean of the session, the bits of an unused word included.
         if (checks.stoppedAfter(allocatedBoolCount.toLong())) return false

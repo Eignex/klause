@@ -12,7 +12,6 @@ kotlin {
             api(project(":klause-core"))
             api(project(":klause-exact-linear"))
             implementation(project(":klause-cp"))
-            implementation(project(":klause-lp"))
             implementation(project(":klause-polynomial"))
             implementation(project(":klause-transcendental"))
         }
