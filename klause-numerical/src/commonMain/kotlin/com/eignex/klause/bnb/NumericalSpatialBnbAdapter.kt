@@ -825,12 +825,12 @@ class NumericalSpatialBnbAdapter(
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     override fun separateViolatedTangents(
+        rows: MutableList<BnbLocalRow>,
         nodeDepth: Int,
         primal: DoubleArray,
         exactPrimal: List<BigFraction>?,
         stop: ExecutionControl,
-    ): List<BnbLocalRow> {
-        val rows = ArrayList<BnbLocalRow>()
+    ) {
         val tol = spatialTangentViolationTolerance(config.feasibilityTolerance)
         val monotonicity = operatorMonotonicity
         val maxGlobal = config.tuning.spatialMaxGlobalTangents.toLong()
@@ -844,12 +844,7 @@ class NumericalSpatialBnbAdapter(
             val yVal = primal[op.result]
             val zeroOpSlack = !hasOperatorResidualSlack || !op.readsSlack
             var rootPromotedForOp = false
-            val cutScale = if (op.quotientDivisorArg >= 0) {
-                val divMag = abs(anchor[op.quotientDivisorArg])
-                if (divMag.isFinite() && divMag < 1.0) divMag else 1.0
-            } else {
-                1.0
-            }
+            val cutScale = op.cutScale(anchor)
             for (cut in numericalEstimators(op, anchor, stop)) {
                 if (!cutMatchesNeed(need, cut)) continue
                 val viol = cut.violation(anchor, yVal)
@@ -911,7 +906,12 @@ class NumericalSpatialBnbAdapter(
                 numericalCutToLocalRow(op, cut)?.let(rows::add)
             }
         }
-        return rows
+    }
+
+    private fun SpatialOpNode.cutScale(anchor: DoubleArray): Double {
+        if (quotientDivisorArg < 0) return 1.0
+        val magnitude = abs(anchor[quotientDivisorArg])
+        return if (magnitude < 1.0) magnitude else 1.0
     }
 
     private fun numericalEstimators(op: SpatialOpNode, anchor: DoubleArray?, stop: ExecutionControl) =
@@ -939,12 +939,13 @@ class NumericalSpatialBnbAdapter(
 
     @Suppress("NestedBlockDepth")
     override fun separateLazyMcCormickRows(
+        rows: MutableList<BnbLocalRow>,
         primal: DoubleArray,
         globalCut: Boolean,
         maxCuts: Int,
         stop: ExecutionControl,
-    ): List<BnbLocalRow> {
-        if (maxCuts <= 0 || stop()) return emptyList()
+    ) {
+        if (maxCuts <= 0 || stop()) return
         val tol = spatialTangentViolationTolerance(config.feasibilityTolerance)
         val monotonicity = operatorMonotonicity
         val candidates = ArrayList<LazyMcCormickCandidate>()
@@ -959,12 +960,7 @@ class NumericalSpatialBnbAdapter(
             anchor[1] = primal[op.arguments[1]]
             val yVal = primal[op.result]
             val need = monotonicity[op.id]
-            val cutScale = if (op.quotientDivisorArg >= 0) {
-                val divMag = abs(anchor[op.quotientDivisorArg])
-                if (divMag.isFinite() && divMag < 1.0) divMag else 1.0
-            } else {
-                1.0
-            }
+            val cutScale = op.cutScale(anchor)
             for (cut in numericalEstimators(op, anchor = null, stop)) {
                 if (!cutMatchesNeed(need, cut)) continue
                 val viol = cut.violation(anchor, yVal)
@@ -976,14 +972,13 @@ class NumericalSpatialBnbAdapter(
                 candidates.add(LazyMcCormickCandidate(op, cut, viol / norm))
             }
         }
-        if (candidates.isEmpty()) return emptyList()
+        if (candidates.isEmpty()) return
         candidates.sortByDescending { it.efficacy }
-        val rows = ArrayList<BnbLocalRow>(minOf(maxCuts, candidates.size))
+        val start = rows.size
         for (cand in candidates) {
-            if (rows.size >= maxCuts || stop()) break
+            if (rows.size - start >= maxCuts || stop()) break
             numericalCutToLocalRow(cand.op, cand.cut, globalCut = globalCut)?.let(rows::add)
         }
-        return rows
     }
 
     private fun numericalCutToLocalRow(

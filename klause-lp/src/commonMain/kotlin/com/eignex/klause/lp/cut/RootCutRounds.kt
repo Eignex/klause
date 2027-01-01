@@ -2,10 +2,8 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
-import com.eignex.klause.lp.engine.ModelCut
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 
@@ -32,156 +30,95 @@ class RootCutDeferred<out R>(override val result: R) : RootCutStep<R>
 
 // Cumulative progress carried across cooperative slices of root cut separation.
 @InternalKlauseApi
-class RootCutProgress(
-    var rounds: Int = 0,
-    var work: Long = 0L,
-    var totalCuts: Int = 0,
-    var stalledRounds: Int = 0,
-    var completed: Boolean = false,
-) {
-    fun observeObjective(previous: Double, next: Double, tuning: CutTuning): Boolean {
-        if (next - previous <= tuning.cutTailingOffRelative * maxOf(1.0, abs(previous))) {
-            stalledRounds++
-            if (stalledRounds >= 2) {
-                completed = true
-                return true
-            }
+class RootCutProgress {
+    internal var rounds = 0
+    internal var work = 0L
+    internal var totalCuts = 0
+    private var stalledRounds = 0
+    var completed = false
+        internal set
+
+    internal fun stalled(previous: Double, next: Double, tuning: CutTuning): Boolean {
+        stalledRounds = if (next - previous <= tuning.cutTailingOffRelative * maxOf(1.0, abs(previous))) {
+            stalledRounds + 1
         } else {
-            stalledRounds = 0
+            0
         }
-        return false
+        return stalledRounds >= 2
     }
 }
 
-@InternalKlauseApi
-class RootCutRound(
-    val model: LpModel,
-    private val previousCuts: Int,
-    previousWork: Long,
-    private val workLimit: Long = CutTuning.DEFAULT.rootCutWorkLimit,
-) {
-    val rows = ArrayList<LpScopedRow>()
-    var candidates: Int = 0
-    var work: Long = previousWork
-        private set
-
-    val totalCuts: Int get() = previousCuts + rows.size
-    val workSpent: Boolean get() = work >= workLimit
-
-    fun charge(units: Long) {
-        work += units
-    }
-}
-
-// Bounded root cut rounds over the LP this solver holds. Each round separates the current point, first through the
-// caller's `separateStructure` and then through `ModelCutSeparator`, and hands the rows to `resolve`, which appends
-// them for good and re-solves. The rounds end when their number, work or cuts run out, when nothing separates, when
-// the bound tails off, or when `resolve` returns null for a re-solve that is no better start than the last point.
-// Returns the result of the last point, or that of an infeasible re-solve. `admit` may refuse a model cut, and
-// `onModelCutWork` receives the work of model cut separation for the caller to charge.
+// A deferred solve has already appended its rows. Count them before yielding so the next slice
+// resumes with the remaining allowance, even if the new point is not available yet.
 @Suppress("LongParameterList", "CyclomaticComplexMethod", "ReturnCount")
 @InternalKlauseApi
 fun <R> LpScopedSolver.separateRootCuts(
     initial: RootCutPoint<R>,
-    maxRounds: Int,
     numericalMode: Boolean,
     feasibilityTolerance: Double,
     stop: ExecutionControl,
     nextRowId: () -> Long,
-    separateStructure: (RootCutRound, RootCutPoint<R>) -> Unit = { _, _ -> },
-    admit: (ModelCut) -> Boolean = { true },
-    onModelCutWork: (Long) -> Unit = {},
-    tuning: CutTuning = CutTuning.DEFAULT,
+    onModelCutWork: (Long) -> Unit,
+    tuning: CutTuning,
     workLimit: Long = tuning.rootCutWorkLimit,
-    checkTailingOff: Boolean = true,
     progress: RootCutProgress = RootCutProgress(),
-    stopBeforeRound: (RootCutPoint<R>) -> Boolean = { false },
-    resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
+    resolve: (List<LpScopedRow>, RootCutPoint<R>) -> RootCutStep<R>?,
 ): R {
+    val maxRounds = tuning.defaultRootCutRounds
     val rootWorkLimit = workLimit.coerceAtLeast(0L)
     val roundWorkLimit = perRoundCutWorkLimit(rootWorkLimit, maxRounds)
-    val maxRootCuts = tuning.maxRootCuts
-    val maxPerRound = minOf(tuning.maxRootCutsPerRound, maxRootCuts)
-    if (progress.completed || maxRounds <= 0 || maxPerRound <= 0) {
-        progress.completed = true
-        return initial.result
-    }
     var current = initial
-    while (progress.rounds < maxRounds) {
-        val roundCap = minOf(maxPerRound, maxRootCuts - progress.totalCuts)
-        if (progress.work >= rootWorkLimit || roundCap <= 0) {
-            progress.completed = true
-            return current.result
-        }
+    while (!progress.completed && progress.rounds < maxRounds) {
+        val roundCap = minOf(tuning.maxRootCutsPerRound, tuning.maxRootCuts - progress.totalCuts)
+        if (progress.work >= rootWorkLimit || roundCap <= 0) break
         if (stop()) return current.result
-        if (stopBeforeRound(current)) {
-            progress.completed = true
-            return current.result
-        }
-        val workingModel = state.ownerWorkingModel()
-        if (workingModel == null) {
-            progress.completed = true
-            return current.result
-        }
-        val round = RootCutRound(workingModel, progress.totalCuts, progress.work, rootWorkLimit)
-        separateStructure(round, current)
-        if (round.rows.size > roundCap) round.rows.subList(roundCap, round.rows.size).clear()
-        val remainingRoundCuts = roundCap - round.rows.size
-        if (!stop() && !round.workSpent && remainingRoundCuts > 0) {
+        val workingModel = state.ownerWorkingModel() ?: break
+        val rows = ArrayList<LpScopedRow>()
+        if (!stop()) {
             val cuts = ModelCutSeparator.separate(
                 exactModel = state.model,
-                lpModel = round.model,
+                lpModel = workingModel,
                 basis = current.basis,
                 primal = current.primal,
                 numericalMode = numericalMode,
                 globalBoundsOnly = true,
-                maxCuts = remainingRoundCuts.coerceAtLeast(4),
-                workLimit = (rootWorkLimit - round.work).coerceAtMost(roundWorkLimit),
+                maxCuts = roundCap.coerceAtLeast(4),
+                workLimit = (rootWorkLimit - progress.work).coerceAtMost(roundWorkLimit),
                 stop = stop,
                 onWork = { units ->
-                    round.charge(units)
+                    progress.work += units
                     onModelCutWork(units)
                 },
                 feasibilityTolerance = feasibilityTolerance,
                 tuning = tuning,
                 live = current.basis?.let(::liveTableauRowSource),
             )
-            round.candidates += cuts.size
             for (cut in cuts) {
-                if (round.rows.size >= roundCap) break
-                if (!admit(cut)) continue
-                round.rows.add(cut.toScopedRow(nextRowId()))
+                if (rows.size >= roundCap) break
+                rows.add(cut.toScopedRow(nextRowId()))
             }
         }
-        progress.work = round.work
-        if (round.rows.isEmpty()) {
+        if (rows.isEmpty()) {
             if (!stop() || progress.work >= rootWorkLimit) progress.completed = true
             return current.result
         }
-        when (val step = resolve(round, current)) {
-            null -> {
-                if (!stop() && !floatPaused) progress.completed = true
-                return current.result
-            }
+        val step = resolve(rows, current)
+        if (step == null) {
+            if (!stop() && !floatPaused) progress.completed = true
+            return current.result
+        }
+        progress.rounds++
+        progress.totalCuts += rows.size
+        when (step) {
             is RootCutInfeasible -> {
-                progress.rounds++
-                progress.totalCuts = round.totalCuts
                 progress.completed = true
                 return step.result
             }
-            is RootCutDeferred -> {
-                progress.rounds++
-                progress.totalCuts = round.totalCuts
-                return step.result
-            }
+            is RootCutDeferred -> return step.result
             is RootCutPoint -> {
-                progress.rounds++
-                progress.totalCuts = round.totalCuts
                 val previous = current.objective
                 current = step
-                if (checkTailingOff && progress.observeObjective(previous, step.objective, tuning)) {
-                    return current.result
-                }
+                if (progress.stalled(previous, current.objective, tuning)) break
             }
         }
     }
