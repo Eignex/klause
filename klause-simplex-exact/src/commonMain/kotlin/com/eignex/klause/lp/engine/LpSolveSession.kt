@@ -163,8 +163,9 @@ suspend inline fun WorkCursor<*>.solveFloating(
             var step = numerical.advance(shouldPause = { shouldPause(cumulative(solver.currentWork)) })
             while (step is WorkStep.Paused) {
                 val emitted = solver.lastMetrics.copy(warmHits = 0)
-                observer?.observeSolveProgress(emitted - reported, component, false)
+                val delta = emitted - reported
                 reported = emitted
+                observer?.observeSolveProgress(delta, component, false)
                 if (!resume(cumulative(solver.currentWork))) return null
                 step = numerical.advance(shouldPause = { shouldPause(cumulative(solver.currentWork)) })
             }
