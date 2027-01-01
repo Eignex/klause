@@ -1756,40 +1756,29 @@ class PropagationState private constructor(
      * when that baseline advances. Empty for a non-consumer.
      */
     fun drainIntEventDirtyVars(factorId: Int): IntArray {
-        if (intEvents.dirtyVars.isEmpty()) return emptyIntArray()
-        val list = intEvents.dirtyVars[factorId] ?: return emptyIntArray()
-        if (list.size == 0) return emptyIntArray()
-        val out = list.toIntArray()
-        list.clear()
-        intEvents.dirtyMark[factorId]?.clear()
-        return out
+        consumeIntEventDirtyVars(factorId) { return it.toIntArray() }
+        return emptyIntArray()
     }
 
-    internal fun clearIntEventDirtyVars(factorId: Int) {
+    internal fun clearIntEventDirtyVars(factorId: Int) = consumeIntEventDirtyVars(factorId) {}
+
+    internal inline fun anyIntEventDirtyVar(factorId: Int, predicate: (Int) -> Boolean): Boolean {
+        consumeIntEventDirtyVars(factorId) { list ->
+            for (i in 0 until list.size) if (predicate(list[i])) return true
+        }
+        return false
+    }
+
+    // The list is borrowed until the callback returns. Copy any entries needed across a pause.
+    internal inline fun consumeIntEventDirtyVars(factorId: Int, consume: (IntArrayList) -> Unit) {
         if (intEvents.dirtyVars.isEmpty()) return
         val list = intEvents.dirtyVars[factorId] ?: return
         if (list.size == 0) return
-        list.clear()
-        intEvents.dirtyMark[factorId]?.clear()
-    }
-
-    internal inline fun anyIntEventDirtyVar(factorId: Int, predicate: (Int) -> Boolean): Boolean {
-        if (intEvents.dirtyVars.isEmpty()) return false
-        val list = intEvents.dirtyVars[factorId] ?: return false
-        val size = list.size
-        if (size == 0) return false
-        var matched = false
         try {
-            for (i in 0 until size) {
-                if (predicate(list[i])) {
-                    matched = true
-                    break
-                }
-            }
+            consume(list)
         } finally {
             list.clear()
             intEvents.dirtyMark[factorId]?.clear()
         }
-        return matched
     }
 }
