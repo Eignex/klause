@@ -22,12 +22,13 @@ class PortfolioSchedulerTest {
         count: Int,
         improvedBy: Int? = null,
         retirePeer: Boolean = false,
+        peers: Int = 1,
     ): List<PortfolioClaim> {
         val arm = SchedulingArm(ArmFamily.Backtrack, emptySet(), leads = true, advance = advance)
         val scheduler = testScheduler(
-            listOf(complete, arm),
-            retired = booleanArrayOf(retirePeer, false),
-            pickArm = 1,
+            List(peers) { complete } + arm,
+            retired = BooleanArray(peers + 1) { retirePeer && it < peers },
+            pickArm = peers,
         )
         if (improvedBy != null) {
             scheduler.endFeasibilityCoverage()
@@ -50,6 +51,15 @@ class PortfolioSchedulerTest {
             val exceeded = own.sumOf { it.sliceWork } > share + own.maxOf { it.sliceWork }
             assertEquals(improvedBy == 1, exceeded, "improvedBy=$improvedBy")
         }
+    }
+
+    @Test
+    fun `a leading arm should get its share among more peers than an even split allows`() {
+        val turns = leadingTurns(advance = null, count = 200, peers = 6)
+
+        val own = turns.filter { it.arm == 6 }
+        val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
+        assertTrue(own.sumOf { it.sliceWork } >= share - turns.maxOf { it.sliceWork })
     }
 
     @Test

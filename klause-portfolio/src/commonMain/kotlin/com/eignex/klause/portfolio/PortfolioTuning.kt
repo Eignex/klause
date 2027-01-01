@@ -31,10 +31,12 @@ internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
 internal const val PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE: Double = 0.25
 internal const val PRE_INCUMBENT_ACTIVE_OBSERVABLE_MAX_STALE: Int = 1
 
-// The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
-// included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
-// 20 s and took 3.6 % of the time. So a short run leaves the search after its opening, and a long one comes back to it.
-internal const val CONTINUED_SEARCH_SHARE: Double = 0.02
+// What a search the source brings itself gets of a run while another worker can use the lane, its opening turn
+// included. It is owed this much until there is a solution and never gets more, unless the best solution is its own.
+// Of 1005 SMT scripts over numbers and words, 20 s each, this share settled 20 and 15 on two seeds that a ceiling of
+// 0.02 left open and lost 7 and 9. On the first seed 0.5 settled 22 and lost 13. Integer products lose by it, since
+// another engine settles those and needs the time.
+internal const val CONTINUED_SEARCH_SHARE: Double = 0.3
 
 // Least work of a segment under a node budget.
 internal const val MIN_TURN_WORK: Long = 512L

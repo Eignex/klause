@@ -253,6 +253,10 @@ internal class CoveragePolicy(
         return if (filtered.any(roster::free)) filtered else eligible
     }
 
+    // A search the source brings itself, while it is behind its share and no solution lets it compete by reward.
+    fun owedLeadingArm(eligible: List<Int>): Int? = if (incumbentElapsed != null || aheadOfShare()) null else
+        eligible.firstOrNull { workers[it].leads && roster.free(it) }
+
     private fun aheadOfShare(): Boolean {
         val own = leading.sumOf { elapsedNanos(it) }
         return if (workScheduled) {
