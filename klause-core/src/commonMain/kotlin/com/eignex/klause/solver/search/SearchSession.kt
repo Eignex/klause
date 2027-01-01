@@ -144,7 +144,7 @@ class SearchSession(
     private val cancellationRequested: () -> Boolean = ::cancelled
     private val allocationAdmission: () -> Boolean = ::admitDynamicAllocation
     private val conflictAnalyzer = SearchConflictAnalyzer(
-        charge = { executionControls.cancellation.charge(it) },
+        meter = { executionControls.cancellation.charge(it) },
         cancelled = cancellationRequested,
     )
     private var clauseExchange: SearchClauseExchange? = null

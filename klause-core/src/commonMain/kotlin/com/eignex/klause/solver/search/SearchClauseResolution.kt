@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
@@ -425,7 +426,7 @@ fun interface SearchReasonLookup {
 // "Minimizing Learned Clauses", SAT 2009, https://doi.org/10.1007/978-3-642-02777-2_23).
 @InternalKlauseApi
 class SearchConflictAnalyzer(
-    private val charge: ((Long) -> Unit)? = null,
+    private val meter: WorkMeter? = null,
     private val cancelled: (() -> Boolean)? = null,
     private val step: () -> Unit = NO_STEP,
 ) {
@@ -530,10 +531,9 @@ class SearchConflictAnalyzer(
 
     private fun flushWork() {
         val work = pendingWork
-        if (work > 0L) {
-            pendingWork = 0L
-            charge?.invoke(work)
-        }
+        if (work <= 0L) return
+        pendingWork = 0L
+        meter?.charge(work)
     }
 
     private fun materializeUnasserting(): Outcome {
