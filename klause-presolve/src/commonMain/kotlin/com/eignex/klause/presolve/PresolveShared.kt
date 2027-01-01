@@ -136,7 +136,7 @@ object PresolveShared {
 
     // Whether `transform` is an automorphism of the constraint set. A factor it cannot map (null) fails.
     fun matchesMultiset(factors: List<Factor>, base: Map<StructuralKey, Int>, transform: (Factor) -> Factor?): Boolean {
-        val counts = HashMap<StructuralKey, Int>(base.size)
+        val counts = HashMap<StructuralKey, Int>()
         for (f in factors) {
             val key = (transform(f) ?: return false).structuralKey()
             val next = (counts[key] ?: 0) + 1
