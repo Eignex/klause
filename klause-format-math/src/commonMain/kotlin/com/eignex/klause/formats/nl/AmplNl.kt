@@ -177,7 +177,7 @@ object AmplNl {
 
     private fun parse(input: NlInput, overrides: SemanticOverrides): AmplNlModel {
         val semantics = semantics(overrides, binary = input.header.binary != null)
-        return AmplNlModel(NlReader(input.records, input.header, semantics).read())
+        return AmplNlModel(NlReader(input, semantics).read())
     }
 
     private fun semantics(overrides: SemanticOverrides, binary: Boolean): EffectiveSourceSemantics {

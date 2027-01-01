@@ -28,60 +28,214 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 
-internal class NlReader(
-    private val lines: NlRecords,
-    private val header: NlHeader,
-    private val semantics: EffectiveSourceSemantics,
+// Syntax capture validates the document. Direct checking reads the same sections into its own
+// expressions and numbers, and may decline a section or opcode without lowering it.
+internal abstract class NlSectionReader<E : Any, T, B>(
+    input: NlInput,
+    protected val exact: Boolean,
+    private val validate: Boolean,
 ) {
-    private val exact = !semantics.relaxesFeasibility
-    private val commonLimit = header.variables + header.commonExpressions
-    private val definedCommons = IntHashSet()
-    private val commonRecords = ArrayList<NlCommonRecord>()
-    private val bodyRecords = LinkedHashMap<Int, NlSyntaxExpr>()
-    private val logicalRecords = LinkedHashMap<Int, NlSyntaxExpr>()
-    private val jacobian = HashMap<Int, List<NlSyntaxTerm>>()
-    private var gradient: List<NlSyntaxTerm>? = null
-    private var variableBounds: List<NlSyntaxBounds>? = null
-    private var rowBounds: List<NlSyntaxBounds>? = null
-    private var objectiveSense: ObjectiveSense? = null
-    private var objectiveRecord: NlSyntaxExpr? = null
-    private var hasColumnCounts = false
-    private var primalGuess = false
-    private var dualGuess = false
+    protected val lines = input.records
+    protected val header = input.header
+    val commonLimit = header.variables + header.commonExpressions
+    val bodyRecords = if (validate) LinkedHashMap<Int, E>() else HashMap()
+    val logicalRecords = if (validate) LinkedHashMap<Int, E>() else HashMap()
+    val jacobian = HashMap<Int, List<T>>()
+    var gradient: List<T>? = null
+        private set
+    var variableBounds: List<B>? = null
+        private set
+    var rowBounds: List<B>? = null
+        private set
+    var objectiveRecord: E? = null
+        private set
+    protected var objectiveSense: ObjectiveSense? = null
+        private set
 
-    fun read(): NlSyntaxDocument {
-        var record = lines.next()
-        while (record != null) {
-            when (record.tag) {
+    private val definedCommons = if (validate) IntHashSet() else null
+
+    protected open fun checkpoint() = Unit
+    protected abstract fun expression(): E?
+    protected abstract fun bound(sides: NlSyntaxBounds, binary: Boolean): B
+    protected abstract fun term(column: Int, coefficient: SourceNumber): T
+    protected abstract fun common(index: Int, linear: List<T>, negativeZeros: Set<Int>, body: E)
+
+    protected fun isDefined(id: Int): Boolean = id < header.variables || definedCommons?.contains(id) == true
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    fun readSections(): String? {
+        var hasColumnCounts = false
+        var primalGuess = false
+        var dualGuess = false
+        while (true) {
+            checkpoint()
+            val record = lines.next() ?: return null
+            when (val tag = record.tag) {
                 'b' -> {
-                    if (variableBounds != null) record.error("duplicate variable bounds")
+                    if (validate && variableBounds != null) record.error("duplicate variable bounds")
                     variableBounds = bounds(record, header.variables, variable = true)
                 }
-
                 'r' -> {
-                    if (rowBounds != null) record.error("duplicate row bounds")
+                    if (validate && rowBounds != null) record.error("duplicate row bounds")
                     rowBounds = bounds(record, header.rows, variable = false)
                 }
-
-                'C' -> readRow(record, header.rows, bodyRecords, "constraint body")
-                'O' -> readObjective(record)
-                'J' -> readJacobian(record)
-                'G' -> readGradient(record)
-                'k', 'K' -> readColumnCounts(record)
-                'x', 'd' -> readGuess(record)
+                'C', 'L' -> {
+                    val index = record.sectionIndex(if (tag == 'C') header.rows else header.logicalRows, 1)
+                    val rows = if (tag == 'C') bodyRecords else logicalRecords
+                    if (validate && index in rows) {
+                        record.error(if (tag == 'C') "duplicate constraint body" else "duplicate logical constraint")
+                    }
+                    rows[index] = expression() ?: return "unsupported NL opcode in $tag$index"
+                }
+                'V' -> {
+                    val index = record.sectionIndex(commonLimit, 3)
+                    if (!readCommon(record, index)) return "unsupported NL opcode in V$index"
+                }
+                'O' -> {
+                    record.sectionIndex(header.objectives, 2)
+                    if (validate) objectiveSense = readSense(record)
+                    objectiveRecord = expression() ?: return "unsupported NL opcode in O"
+                }
+                'J' -> {
+                    val index = record.sectionIndex(header.rows, 2)
+                    if (validate && index in jacobian) record.error("duplicate Jacobian row")
+                    jacobian[index] = terms(record.count(1), jacobianOffsets = !hasColumnCounts)
+                }
+                'G' -> {
+                    record.sectionIndex(header.objectives, 2)
+                    if (validate && gradient != null) record.error("duplicate objective gradient")
+                    gradient = terms(record.count(1), jacobianOffsets = false)
+                }
+                'k', 'K' -> {
+                    if (validate && hasColumnCounts) record.error("duplicate Jacobian column counts")
+                    hasColumnCounts = true
+                    lines.skipColumnCounts(record, header)
+                }
+                'x', 'd' -> {
+                    val primal = tag == 'x'
+                    val duplicate = if (primal) primalGuess else dualGuess
+                    if (validate && duplicate) record.error("duplicate initial guess block")
+                    if (primal) primalGuess = true else dualGuess = true
+                    lines.skipGuess(record, header, exact)
+                }
                 'S' -> {
                     if (!record.isAdvisorySuffix()) {
-                        record.error("NL suffix '${record.fields[2]}' is unsupported")
+                        if (validate) record.error("NL suffix '${record.fields[2]}' is unsupported")
+                        return "unsupported NL suffix '${record.fields[2]}'"
                     }
                     lines.skipSuffix(record, header, exact)
                 }
-                'L' -> readRow(record, header.logicalRows, logicalRecords, "logical constraint")
-                'V' -> readCommon(record)
-                'F' -> record.error("unsupported NL '${record.tag}' record")
-                else -> record.error("unknown NL '${record.tag}' record")
+                'F' -> {
+                    if (validate) record.error("unsupported NL '$tag' record")
+                    return "external NL functions are not supported"
+                }
+                else -> {
+                    if (validate) record.error("unknown NL '$tag' record")
+                    return "unsupported NL section '$tag'"
+                }
             }
-            record = lines.next()
         }
+    }
+
+    private fun NlLine.sectionIndex(limit: Int, fields: Int): Int {
+        if (validate) size(fields)
+        return recordIndex(limit)
+    }
+
+    private fun readSense(record: NlLine): ObjectiveSense {
+        if (objectiveSense != null) record.error("duplicate objective")
+        return when (record.count(1)) {
+            0 -> ObjectiveSense.MINIMIZE
+            1 -> ObjectiveSense.MAXIMIZE
+            else -> record.error("invalid objective sense")
+        }
+    }
+
+    private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<B> {
+        if (validate) {
+            segment.size(1)
+            if (segment.fields.first().length != 1) segment.error("invalid bounds record")
+        }
+        val bounds = if (validate) ArrayList<B>() else ArrayList(count)
+        repeat(count) { index ->
+            checkpoint()
+            val line = lines.read(if (validate) "bound record" else "bound", NlRecordKind.BOUND)
+            val code = if (validate) line.boundCode(variable) else line.count(0)
+            if (variable && code == 5) return emptyList()
+            val sides = line.readSyntaxBounds(code, exact) ?: return emptyList()
+            val pair = sides.complementarity
+            if (validate && pair != null && pair.column !in 0 until header.variables) {
+                line.error("invalid complementary variable id")
+            }
+            bounds.add(bound(sides, variable && index in header.binaryColumns))
+        }
+        return bounds
+    }
+
+    private fun NlLine.boundCode(variable: Boolean): Int {
+        val code = fields.first()
+        when (code) {
+            "0" -> size(3)
+            "1", "2", "4" -> size(2)
+            "3" -> size(1)
+            "5" -> {
+                if (variable) error("invalid variable bound code")
+                size(3)
+                if (count(1) > 3) error("invalid complementarity bound flags")
+            }
+            else -> error("unknown bound code '$code'")
+        }
+        return code.toInt()
+    }
+
+    private fun readCommon(record: NlLine, index: Int): Boolean {
+        if (validate && isDefined(index)) record.error("invalid common expression id")
+        val negativeZeros = if (validate) HashSet<Int>() else null
+        val affine = terms(record.count(1), commonAllowed = true, negativeZeros = negativeZeros)
+        record.count(2)
+        val body = expression() ?: return false
+        definedCommons?.add(index)
+        common(index, affine, negativeZeros.orEmpty(), body)
+        return true
+    }
+
+    private fun terms(
+        count: Int,
+        commonAllowed: Boolean = false,
+        jacobianOffsets: Boolean = false,
+        negativeZeros: MutableSet<Int>? = null,
+    ): List<T> {
+        val seen = if (validate) IntHashSet() else null
+        val limit = if (commonAllowed) commonLimit else header.variables
+        val terms = ArrayList<T>()
+        val kind = if (jacobianOffsets) NlRecordKind.TERM_WITH_OFFSET else NlRecordKind.TERM
+        repeat(count) {
+            val line = lines.read("linear term", kind)
+            val field = if (jacobianOffsets && (header.binary != null || line.fields.size == 3)) 2 else 1
+            checkpoint()
+            if (validate) line.size(field + 1)
+            val column = line.index(0, limit)
+            if (seen != null) {
+                if (!isDefined(column)) line.error("undefined NL common expression $column")
+                if (!seen.add(column)) line.error("duplicate column in a linear term list")
+                if (field == 2 && line.longCount(1) >= header.jacobianEntries) {
+                    line.error("Jacobian offset is outside the declared range")
+                }
+            }
+            val coefficient = line.number(field, exact)
+            if (negativeZeros != null && coefficient.isZero && line.negative(field)) negativeZeros += column
+            terms.add(term(column, coefficient))
+        }
+        return terms
+    }
+}
+
+internal class NlReader(input: NlInput, private val semantics: EffectiveSourceSemantics) :
+    NlSectionReader<NlSyntaxExpr, NlSyntaxTerm, NlSyntaxBounds>(input, !semantics.relaxesFeasibility, validate = true) {
+    private val commonRecords = ArrayList<NlCommonRecord>()
+
+    fun read(): NlSyntaxDocument {
+        check(readSections() == null)
         val variables = variableBounds ?: if (header.variables == 0) emptyList() else
             nlFormatError("missing variable bounds")
         val bounds = rowBounds ?: if (header.rows == 0) emptyList() else
@@ -116,7 +270,7 @@ internal class NlReader(
         )
     }
 
-    private fun readSyntaxExpr(): NlSyntaxExpr = lines.readExpression(
+    override fun expression(): NlSyntaxExpr = lines.readExpression(
         arity = { line, opcode ->
             line.size(1)
             if (opcode == null) line.error("expected an NL operation number")
@@ -140,7 +294,7 @@ internal class NlReader(
 
             'v' -> {
                 val id = line.recordIndex(commonLimit)
-                if (id >= header.variables && id !in definedCommons) {
+                if (!isDefined(id)) {
                     line.error("undefined NL common expression $id")
                 }
                 NlSyntaxExpr.Var(line, id)
@@ -150,115 +304,12 @@ internal class NlReader(
         }
     }
 
-    private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlSyntaxBounds> {
-        segment.size(1)
-        if (segment.fields.first().length != 1) segment.error("invalid bounds record")
-        val bounds = ArrayList<NlSyntaxBounds>()
-        repeat(count) {
-            val bound = lines.read("bound record", NlRecordKind.BOUND)
-            val code = bound.fields.first()
-            when (code) {
-                "0" -> bound.size(3)
-                "1", "2", "4" -> bound.size(2)
-                "3" -> bound.size(1)
-                "5" -> {
-                    if (variable) bound.error("invalid variable bound code")
-                    bound.size(3)
-                    if (bound.count(1) > 3) bound.error("invalid complementarity bound flags")
-                }
-                else -> bound.error("unknown bound code '$code'")
-            }
-            val sides = checkNotNull(bound.readSyntaxBounds(code.toInt(), exact))
-            val pair = sides.complementarity
-            if (pair != null && pair.column !in 0 until header.variables) {
-                bound.error("invalid complementary variable id")
-            }
-            bounds.add(sides)
-        }
-        return bounds
-    }
+    override fun bound(sides: NlSyntaxBounds, binary: Boolean): NlSyntaxBounds = sides
 
-    private fun isDefined(coordinate: Int): Boolean = coordinate < header.variables || coordinate in definedCommons
+    override fun term(column: Int, coefficient: SourceNumber): NlSyntaxTerm = NlSyntaxTerm(column, coefficient)
 
-    private fun readRow(record: NlLine, rows: Int, records: MutableMap<Int, NlSyntaxExpr>, role: String) {
-        record.size(1)
-        val index = record.recordIndex(rows)
-        if (index in records) record.error("duplicate $role")
-        records[index] = readSyntaxExpr()
-    }
-
-    private fun readCommon(record: NlLine) {
-        record.size(3)
-        val index = record.recordIndex(commonLimit)
-        if (index < header.variables || index in definedCommons) record.error("invalid common expression id")
-        val negativeCoefficients = HashSet<Int>()
-        val affine = terms(record.count(1), commonAllowed = true, negativeZeros = negativeCoefficients)
-        record.count(2)
-        val body = readSyntaxExpr()
-        definedCommons.add(index)
-        commonRecords.add(NlCommonRecord(index, affine, negativeCoefficients, body))
-    }
-
-    private fun readObjective(record: NlLine) {
-        record.size(2)
-        record.recordIndex(header.objectives)
-        if (objectiveSense != null) record.error("duplicate objective")
-        objectiveSense = when (record.count(1)) {
-            0 -> ObjectiveSense.MINIMIZE
-            1 -> ObjectiveSense.MAXIMIZE
-            else -> record.error("invalid objective sense")
-        }
-        objectiveRecord = readSyntaxExpr()
-    }
-
-    private fun readJacobian(record: NlLine) {
-        record.size(2)
-        val index = record.recordIndex(header.rows)
-        if (index in jacobian) record.error("duplicate Jacobian row")
-        jacobian[index] = terms(record.count(1), jacobianOffsets = !hasColumnCounts)
-    }
-
-    private fun readGradient(record: NlLine) {
-        record.size(2)
-        record.recordIndex(header.objectives)
-        if (gradient != null) record.error("duplicate objective gradient")
-        gradient = terms(record.count(1))
-    }
-
-    private fun terms(
-        count: Int,
-        commonAllowed: Boolean = false,
-        jacobianOffsets: Boolean = false,
-        negativeZeros: MutableSet<Int>? = null,
-    ): List<NlSyntaxTerm> {
-        val seen = IntHashSet()
-        return lines.readTerms(count, header.binary != null, jacobianOffsets) { term, coefficientField ->
-            term.size(coefficientField + 1)
-            val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
-            if (!isDefined(index)) term.error("undefined NL common expression $index")
-            if (!seen.add(index)) term.error("duplicate column in a linear term list")
-            if (coefficientField == 2 && term.longCount(1) >= header.jacobianEntries) {
-                term.error("Jacobian offset is outside the declared range")
-            }
-            val coefficient = term.number(coefficientField, exact)
-            if (negativeZeros != null && coefficient.isZero && term.negative(coefficientField)) {
-                negativeZeros += index
-            }
-            NlSyntaxTerm(index, coefficient)
-        }
-    }
-
-    private fun readColumnCounts(record: NlLine) {
-        if (hasColumnCounts) record.error("duplicate Jacobian column counts")
-        hasColumnCounts = true
-        lines.skipColumnCounts(record, header)
-    }
-
-    private fun readGuess(record: NlLine) {
-        val primal = record.tag == 'x'
-        if (if (primal) primalGuess else dualGuess) record.error("duplicate initial guess block")
-        if (primal) primalGuess = true else dualGuess = true
-        lines.skipGuess(record, header, exact)
+    override fun common(index: Int, linear: List<NlSyntaxTerm>, negativeZeros: Set<Int>, body: NlSyntaxExpr) {
+        commonRecords.add(NlCommonRecord(index, linear, negativeZeros, body))
     }
 }
 
