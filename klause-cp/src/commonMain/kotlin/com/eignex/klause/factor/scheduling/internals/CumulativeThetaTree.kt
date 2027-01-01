@@ -39,7 +39,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     private val treeSize: Int = leafBase * 2
     private val energy = LongArray(treeSize)
-    private val env = LongArray(treeSize) { NO_ENV }
+    private val env = LongArray(treeSize)
 
     // A wide child can lose the maximum or return to range after a later block adds its energy.
     private var wide: Array<Block?>? = null
@@ -64,18 +64,9 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
     /** Deactivates every task. */
     fun clear() {
         wide = null
-        for (k in 0 until treeSize) {
-            energy[k] = 0L
-            env[k] = NO_ENV
-            active[k] = false
-            minEst[k] = 0L
-            maxEst[k] = 0L
-        }
-        for (id in 0 until n) {
-            taskActive[id] = false
-            taskEst[id] = 0L
-            taskEnergyValues[id] = 0L
-        }
+        // Only active nodes contribute. Activation overwrites the task and its leaf before combining.
+        active.fill(false)
+        taskActive.fill(false)
         activeCount = 0
         orderDirty = false
     }
@@ -119,8 +110,6 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         val k = leafOf[id]
         active[k] = false
         wide?.set(k, null)
-        energy[k] = 0L
-        env[k] = NO_ENV
         siftUp(k)
     }
 
@@ -277,11 +266,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
             taskEst[activeIds[a]].compareTo(taskEst[activeIds[b]])
         }
         wide = null
-        for (k in leafBase until treeSize) {
-            active[k] = false
-            energy[k] = 0L
-            env[k] = NO_ENV
-        }
+        active.fill(false, leafBase, treeSize)
         var pos = 0
         while (pos < activeCount) {
             val id = activeIds[sorted[pos]]
