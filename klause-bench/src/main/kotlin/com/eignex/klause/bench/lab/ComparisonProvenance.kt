@@ -82,6 +82,9 @@ internal object ComparisonProvenance {
     private val SOLVER_MODULES = listOf(
         "klause",
         "klause-core",
+        "klause-cp",
+        "klause-localsearch",
+        "klause-lp",
         "klause-simplex",
         "klause-simplex-exact",
         "klause-cli",

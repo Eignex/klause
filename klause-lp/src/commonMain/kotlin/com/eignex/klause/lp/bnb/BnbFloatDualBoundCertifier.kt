@@ -40,12 +40,12 @@ fun FloatLpResult.toNodeLp(
 @InternalKlauseApi
 open class BnbFloatDualBoundCertifier(
     open val solveContext: LpFloatSolveContext,
-    val numericalMode: Boolean,
     protected val sink: SolveStatsSink,
     val objectiveConstant: Long = 0L,
     private val retainCitations: Boolean = false,
     private val useContinuousNonIntegralBound: Boolean = false,
 ) {
+    open val numericalMode: Boolean get() = true
     private var lastNodeCertModel: LpModel? = null
     private var lastNodeCertDuals: DoubleArray? = null
     private var lastNodeCert: FloatDeductionCertificate? = null

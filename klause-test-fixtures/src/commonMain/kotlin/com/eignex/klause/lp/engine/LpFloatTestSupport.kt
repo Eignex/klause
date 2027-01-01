@@ -1,7 +1,11 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.InternalKlauseApi
+
+@InternalKlauseApi
 enum class FloatLpStatus { OPTIMAL, INDETERMINATE }
 
+@InternalKlauseApi
 class LpSolution(
     val status: FloatLpStatus,
     val objectiveValue: Double,
@@ -11,6 +15,7 @@ class LpSolution(
 }
 
 // A null float solve is not an infeasibility proof; only an exact Farkas ray certifies that.
+@InternalKlauseApi
 fun solveLp(model: LpModel): LpSolution {
     val r = RevisedSimplex(model).solve()
         ?: return LpSolution(FloatLpStatus.INDETERMINATE, Double.NaN, DoubleArray(model.n))
@@ -18,6 +23,7 @@ fun solveLp(model: LpModel): LpSolution {
 }
 
 // One row over all the columns that `columns` adds, in their order.
+@InternalKlauseApi
 fun singleRowLp(
     coefficients: LongArray,
     relation: Relation,

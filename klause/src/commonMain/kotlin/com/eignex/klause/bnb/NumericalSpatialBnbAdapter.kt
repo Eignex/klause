@@ -81,7 +81,6 @@ internal class NumericalSpatialBnbAdapter(
                 graph.ops.any { it.readsSlack })
     private val certifier = BnbFloatDualBoundCertifier(
         solveContext = solveContext,
-        numericalMode = true,
         sink = sink,
         objectiveConstant = 0L,
         retainCitations = hasAnyToleranceSlack,

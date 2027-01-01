@@ -2,10 +2,6 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
-import com.eignex.klause.lp.engine.LpPhaseMetrics
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.stats.LpBasisVerificationStats
@@ -25,16 +21,7 @@ internal fun ExactContinuationMetrics.toStats() = LpContinuationStats(
 internal fun LpStatsSink.certificationObserver(route: LpRoute = LpRoute.NODE): LpCertificationObserver {
     val effective = effectiveRoute(route)
     val base: LpSolveObserver = solveObserver(route)
-    return object : LpCertificationObserver {
-        override fun observePhase(metrics: LpPhaseMetrics) = base.observePhase(metrics)
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) =
-            base.observe(certifier, success, cost)
-        override fun observeExactInput(accepted: Boolean) = base.observeExactInput(accepted)
-        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = base.observeSolve(metrics, component)
-        override fun observeDualLeavingPricing(metrics: LpSolveMetrics) = base.observeDualLeavingPricing(metrics)
-        override fun observeSolveProgress(metrics: LpSolveMetrics, component: Boolean, finished: Boolean) =
-            base.observeSolveProgress(metrics, component, finished)
-
+    return object : LpCertificationObserver, LpSolveObserver by base {
         override fun observeContinuation(metrics: ExactContinuationMetrics) {
             recordContinuation(metrics.toStats())
             for ((phase, work) in metrics.workByPhase) {

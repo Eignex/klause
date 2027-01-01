@@ -27,7 +27,7 @@ import com.eignex.util.numbers.BigFraction
 // Neumaier-Shcherbina / Int128 safe bounds to `certifyLpBoundOnly`.
 internal class BnbDualBoundCertifier(
     override val solveContext: LpSolveContext,
-    numericalMode: Boolean,
+    override val numericalMode: Boolean,
     sink: SolveStatsSink,
     objectiveConstant: Long = 0L,
     retainCitations: Boolean = false,
@@ -35,7 +35,6 @@ internal class BnbDualBoundCertifier(
     private val roundExactIntegralBound: Boolean = true,
 ) : BnbFloatDualBoundCertifier(
     solveContext = solveContext,
-    numericalMode = numericalMode,
     sink = sink,
     objectiveConstant = objectiveConstant,
     retainCitations = retainCitations,
