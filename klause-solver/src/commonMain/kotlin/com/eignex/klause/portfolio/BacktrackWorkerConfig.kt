@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -206,7 +205,7 @@ internal data class BacktrackWorkerConfig(
         val solver = BacktrackSolver.withLp(
             site.problem, context, pools?.nativeProjection, backtrackTuning, searchTuning,
             clauseEliminator = PresolveClauseEliminator,
-            realArithmetic = ::TranscendentalArithmetic,
+            realArithmetic = site.realArithmetic,
         )
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         val scored = objective is ObjectiveScorer

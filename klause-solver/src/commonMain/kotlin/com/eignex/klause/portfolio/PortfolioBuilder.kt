@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
@@ -118,6 +120,7 @@ object PortfolioBuilder {
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
         lpTuning: LpTuning = LpTuning.DEFAULT,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::TranscendentalArithmetic,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -166,7 +169,9 @@ object PortfolioBuilder {
             it !is LocalSearchWorkerConfig || it.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
         }
         val weighted = weightedSource?.let { source ->
-            WeightedClauseWorkers(source, problem, scenario, hasCompletePeers, weightedCancellation) { view ->
+            WeightedClauseWorkers(
+                source, problem, scenario, hasCompletePeers, weightedCancellation, realArithmetic,
+            ) { view ->
                 poolsFor(scenario, view.problem, { null }, view.objective, clausePeers, localSearchTuning)
             }
         }
@@ -250,7 +255,7 @@ object PortfolioBuilder {
                     val site = WorkerSite(
                         problem, index, armId, seed,
                         if (usesHints) selectedSweep() else definitionalSweep,
-                        onEvent, pools,
+                        onEvent, pools, realArithmetic,
                     )
                     if (scorer != null) configured.materializeScored(site, scorer)
                     else configured.materialize(site, objective, if (usesHints) selectedObjective() else lsObjective)

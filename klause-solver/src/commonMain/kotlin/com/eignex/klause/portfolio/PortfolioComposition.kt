@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.config.pipelineConfigError
@@ -20,6 +21,7 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.util.ExecutionControl
 
 /** Whether the problem is a constraint optimization or a pure satisfaction problem. */
 enum class Kind {
@@ -196,6 +198,7 @@ internal class WorkerSite(
     val definitionalSweep: DefinitionalSweep? = null,
     val onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     val pools: SharedPools? = null,
+    val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) {
     fun poolsFor(model: ModelIdentity): SharedPools? = pools?.takeIf { it.identity?.matches(model) != false }
 

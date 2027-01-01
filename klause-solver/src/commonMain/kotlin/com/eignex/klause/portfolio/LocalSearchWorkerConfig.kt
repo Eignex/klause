@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -27,6 +27,7 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
 import com.eignex.klause.theory.completion.LeafRealCompletion
+import com.eignex.klause.util.ExecutionControl
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
 // adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
@@ -52,7 +53,7 @@ internal data class LocalSearchWorkerConfig(
         relaxation: WeightedClauseRelaxation?,
         identity: ModelIdentity,
     ): PortfolioWorker {
-        val solver = recipeSolver(site.problem).apply { reuse(projection) }
+        val solver = recipeSolver(site.problem, realArithmetic = site.realArithmetic).apply { reuse(projection) }
         val params = searchParams(site, site.pools)
         val preparedObjective = PreparedWeightedClauseObjective(
             objective,
@@ -110,7 +111,7 @@ internal data class LocalSearchWorkerConfig(
                 toleranceCheck,
                 numericalLp = numericalLp,
                 lpEngineTuning = lpEngineTuning,
-                realArithmetic = ::TranscendentalArithmetic,
+                realArithmetic = site.realArithmetic,
             )
         } else null
         val session = recipeSolver(
@@ -118,6 +119,7 @@ internal data class LocalSearchWorkerConfig(
             sweep,
             // Floating scores guide candidates; the residual LP retains the configured source guarantee.
             completion,
+            realArithmetic = site.realArithmetic,
         ).apply {
             objectiveBound = boundHandle
             engine.sharedRootLpPoint = matchedPools?.rootLpPoint
@@ -141,7 +143,7 @@ internal data class LocalSearchWorkerConfig(
         val problem = site.problem
         val pools = site.pools
         if (recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) rejectScore()
-        val solver = recipeSolver(problem, site.definitionalSweep)
+        val solver = recipeSolver(problem, site.definitionalSweep, realArithmetic = site.realArithmetic)
             .apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
         return localSearchWorker(workerLabel, site.armId, solver.session(), searchParams(site, pools), scorer)
             .bindEvidence(ModelIdentity.of(problem, scorer.objective))
@@ -151,6 +153,7 @@ internal data class LocalSearchWorkerConfig(
         problem: BakedProblem,
         sweep: DefinitionalSweep? = null,
         completion: LeafRealCompletion? = null,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
     ): LocalSearchSolver = LocalSearchSolver(
         problem,
         strategy = recipe.strategy,
@@ -158,7 +161,7 @@ internal data class LocalSearchWorkerConfig(
         definitionalSweep = sweep,
         perMoveInvariants = sweep != null && recipe.perMoveInvariants,
         completion = completion,
-    ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic))
+    ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport(realArithmetic))
 
     // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
     private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(
