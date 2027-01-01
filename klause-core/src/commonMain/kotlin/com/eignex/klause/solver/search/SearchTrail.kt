@@ -102,10 +102,7 @@ class SearchTrail {
 
     fun isFalseLiteral(literal: Int): Boolean {
         val variable = literal ushr 1
-        if (variable < denseBoolLevelAndValue.size) {
-            val lv = denseBoolLevelAndValue[variable]
-            return (((lv xor literal) and 1) or (lv shr 31)) == 0
-        }
+        if (variable < denseBoolLevelAndValue.size) return denseIsFalseLiteral(denseBoolLevelAndValue, literal)
         val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
         return packed >= 0L && ((packed.toInt() xor literal) and 1) == 0
     }
@@ -375,8 +372,8 @@ inline fun denseLiteralTruth(levelAndValue: IntArray, literal: Int): Int {
 internal inline fun denseIsFalseLiteral(levelAndValue: IntArray, literal: Int): Boolean {
     val variable = literal ushr 1
     if (variable >= levelAndValue.size) return false
-    val lv = levelAndValue[variable]
-    return (((lv xor literal) and 1) or (lv shr 31)) == 0
+    // Keep the sign bit so the unassigned sentinel cannot match either polarity.
+    return (levelAndValue[variable] and (Int.MIN_VALUE or 1)) == (literal and 1)
 }
 
 @InternalKlauseApi
