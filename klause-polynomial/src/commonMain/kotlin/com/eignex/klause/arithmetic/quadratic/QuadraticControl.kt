@@ -6,7 +6,7 @@ import com.eignex.klause.util.work.ArithmeticExecution
 import com.eignex.util.numbers.BigFraction
 
 @InternalKlauseApi
-enum class QuadraticStop { CANCELLED, WORK_LIMIT, MATRIX_LIMIT }
+enum class QuadraticStop { CANCELLED, MATRIX_LIMIT }
 
 @InternalKlauseApi
 class QuadraticInterrupted(val reason: QuadraticStop) : RuntimeException()
@@ -14,18 +14,13 @@ class QuadraticInterrupted(val reason: QuadraticStop) : RuntimeException()
 @InternalKlauseApi
 class QuadraticControl(
     cancellation: ExecutionControl = ExecutionControl.Never,
-    private val maximumWork: Long? = null,
     // Uncapped by default; caller work budget bounds quadratic matrices while explicit callers may still set a cap.
     private val maximumMatrixCells: Long? = null,
     val execution: ArithmeticExecution = ArithmeticExecution(cancellation) {
         throw QuadraticInterrupted(QuadraticStop.CANCELLED)
     },
 ) {
-    var work: Long = 0
-        private set
-
     init {
-        require(maximumWork == null || maximumWork >= 0)
         require(maximumMatrixCells == null || maximumMatrixCells >= 0)
     }
 
@@ -33,26 +28,9 @@ class QuadraticControl(
 
     inline fun <T> operation(quantum: Int = 64, body: () -> T): T = execution.operation(quantum, body)
 
-    fun step() {
-        if (execution.unchecked) debit() else meteredStep()
-    }
+    fun step() = execution.step()
 
-    private fun meteredStep() = execution.step { debit() }
-
-    fun steps(units: Int) {
-        require(units >= 0)
-        val admitted = minOf(
-            units.toLong(),
-            maximumWork?.let { (it - work).coerceAtLeast(0L) } ?: Long.MAX_VALUE,
-        ).toInt()
-        execution.advance(admitted) { count -> work += minOf(count.toLong(), Long.MAX_VALUE - work) }
-        if (admitted < units) throw QuadraticInterrupted(QuadraticStop.WORK_LIMIT)
-    }
-
-    private fun debit() {
-        if (maximumWork != null && work >= maximumWork) throw QuadraticInterrupted(QuadraticStop.WORK_LIMIT)
-        if (work != Long.MAX_VALUE) work++
-    }
+    fun steps(units: Int) = execution.advance(units) {}
 
     fun exactStep(
         first: BigFraction,

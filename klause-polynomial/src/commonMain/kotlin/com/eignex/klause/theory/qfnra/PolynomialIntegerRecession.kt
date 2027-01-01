@@ -53,8 +53,8 @@ fun hasPolynomialIntegerRecession(
             arithmetic.step()
             it * BigFraction.ofInteger(scale)
         }
-        val certificate = checker.unbounded(model, base, scaled) ?: return false
-        check(integers.all { certificate.direction[it].isInteger })
+        if (!checker.isImprovingRay(model, base, scaled)) return false
+        check(integers.all { scaled[it].isInteger })
         arithmetic.step()
         return true
     }
