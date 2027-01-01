@@ -116,15 +116,15 @@ subproblems together. Starting over or delegating never buys more. [Chapter
 | Module family | Role |
 |---|---|
 | `klause-core` | The shared vocabulary: models, constraints, semantics, budgets, results and extension interfaces |
-| Engine and theory modules | Separate artifacts for finite search (`klause-cp`), local search (`klause-localsearch`), simplex and LP (`klause-simplex`, `klause-simplex-exact`, `klause-lp`), numerical and exact linear theories (`klause-numerical`, `klause-exact-linear`), nonlinear arithmetic (`klause-polynomial`, `klause-transcendental`) and SMT (`klause-smt`) |
+| Engine and theory modules | Separate artifacts for finite search (`klause-cp`), local search (`klause-localsearch`), simplex and LP (`klause-simplex`, `klause-simplex-exact`, `klause-lp`), numerical continuous search (`klause-numerical`), exact linear theories (`klause-exact-linear`), nonlinear arithmetic (`klause-polynomial`, `klause-transcendental`) and SMT (`klause-smt`) |
 | `klause-solver` | Multi-engine presolve, portfolio scheduling, adaptive neighborhood search and source routing |
 | Frontend modules | Separate artifacts for the Kotlin schema DSL (`klause-dsl`) and file formats (`klause-format-discrete`, `klause-format-math`, `klause-format-flatzinc`, `klause-format-smtlib`) |
 | `klause` | All-in-one umbrella artifact combining the library modules for callers that want everything |
-| `klause-cli` and `klause-cli-*` | The command line and specialized single-domain executables (such as a standalone discrete CP/SAT binary without LP or continuous dependencies). They add no solving behavior of their own |
+| `klause-cli` and `klause-cli-*` | The full command line, shared CLI plumbing and specialized single-domain executables (such as a standalone discrete CP/SAT binary without LP or continuous dependencies). They add no solving behavior of their own |
 | `klause-mzn-lib` | The MiniZinc integration ([README](../klause-mzn-lib/README.md)) |
 | `klause-bench` | Unpublished tooling for experiments ([README](../klause-bench/README.md)) |
 
-Inside the library, module boundaries enforce that dependencies point from policy to mechanism.
+Inside the library, dependencies point from policy to mechanism.
 
 ```mermaid
 flowchart TD
@@ -136,11 +136,12 @@ flowchart TD
 ```
 
 The kernels at the bottom know nothing about constraints, variables or search. The simplex
-solver sees a matrix, and the polynomial module sees polynomials. That keeps each artifact
-testable alone, replaceable, and usable without pulling in heavier engines — finite search
-runs without LP or continuous arithmetic. Frontends sit at the other end: they may not call a
-particular theory, so adding a file format never involves deciding how it will be solved,
-and improving a solver helps every format at once.
+modules see a matrix, and the polynomial package sees polynomials. That keeps each one
+testable alone and replaceable, and lets callers link lighter engines without pulling in
+heavier ones — finite search runs without LP or continuous arithmetic. Frontends sit at the
+other end: parsers lower input into core models rather than choosing a solver, so adding a
+file format never involves deciding how it will be solved, and improving a solver helps
+every format at once.
 
 ---
 
