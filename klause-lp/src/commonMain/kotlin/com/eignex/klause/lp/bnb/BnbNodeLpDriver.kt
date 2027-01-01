@@ -444,6 +444,7 @@ class BnbNodeLpDriver(
         }
     }
 
+    @InternalKlauseApi
     inner class PrimalScope internal constructor(
         private val dive: LpDiveScope,
         private val stepStop: ExecutionControl,
