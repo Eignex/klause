@@ -1,6 +1,5 @@
 package com.eignex.klause.bench.lab
 
-import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.klause.bench.source.CommittedCorpusFeatures
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
@@ -46,13 +45,7 @@ internal object CorpusFeaturesSuite : BenchSuite {
         val plainEntries = index.files.filter { !it.path.endsWith(CorpusFiles.SUFFIX) }.sortedBy { it.path }
         val modelEntries = plainEntries
             .filter { filterPaths == null || it.path in filterPaths }
-            .filter { entry ->
-                val ext = entry.path.substringAfterLast('.', "")
-                val format = CommittedCorpusFeatures.formatForExtension(ext)
-                val declaredSmt = format == Format.SMTLIB &&
-                    InstanceClassifier.classifyDeclared(Format.SMTLIB, collection) != null
-                format != null && !declaredSmt
-            }
+            .filter { CommittedCorpusFeatures.sourceFormat(collection, it.path.substringAfterLast('.', "")) != null }
         require(modelEntries.isNotEmpty()) { "collection '$collection' has no source-dependent models" }
         val modelPaths = modelEntries.map { it.path }.toSet()
         val mznModels = modelEntries.filter { it.path.substringAfterLast('.', "").lowercase() == "mzn" }
@@ -97,13 +90,7 @@ internal object CorpusFeaturesSuite : BenchSuite {
         val prefix = "$collection/"
         LabInputs.verify(case, context, cacheDirectory = null)
         val collectionRoot = context.corpusDirectory?.resolve(collection)?.toFile()
-        val includeDirs = if (collectionRoot != null) {
-            CommittedCorpusFeatures.includeDirPaths(collection)
-                .map { collectionRoot.resolve(it) }
-                .filter { it.isDirectory }
-        } else {
-            emptyList()
-        }
+        val includeDirs = CommittedCorpusFeatures.includeDirs(collection, collectionRoot)
         val entries = case.inputs.filter { it.role == "model" }.map { input ->
             require(input.root == BenchInputRoot.CORPUS && input.path.startsWith(prefix))
             val relPath = input.path.removePrefix(prefix)

@@ -781,30 +781,6 @@ private inline fun observedCertificate(
     return checked
 }
 
-@InternalKlauseApi
-fun certifyLpConflictOnly(
-    model: LpModel,
-    ray: DoubleArray,
-    limits: ReconstructionLimits,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    observer: LpCertificationObserver? = null,
-    policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): ReconstructedCertificate = observedCertificate(LpClaim.CONTRADICTION, observer) { observation ->
-    val timer = LpPhaseTimer(observation, LpSolvePhase.CONFLICT_CERTIFICATE)
-    val checked = reconstructCertificate(
-        model, ray = ray, cancellation = cancellation, limits = limits, tuning = tuning,
-    )
-    val metrics = checked.metrics
-    val conflict = checked.conflict
-    val accepted = policy.acceptNullable(LpCertifier.RATIONAL, conflict)
-    if (conflict != null && accepted == null) (observation as? LpClaimObservation)?.refuse("POLICY_REFUSED")
-    observation?.observe(LpCertifier.RATIONAL, conflict != null, LpCertifierCost.Metered(metrics.work))
-    timer.finish(metrics.decline?.name ?: if (accepted != null) "CONFLICT" else "REFUSED", metrics.work)
-    ReconstructedCertificate(null, null, accepted, checked.conflictSupport.takeIf { accepted != null },
-        false, metrics)
-}
-
 // Dual evidence has its own admission and spending; exact-primal reconstruction is not a prerequisite.
 @InternalKlauseApi
 fun certifyLpBoundOnly(

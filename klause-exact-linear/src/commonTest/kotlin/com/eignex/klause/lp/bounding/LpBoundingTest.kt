@@ -1,0 +1,569 @@
+package com.eignex.klause.lp.bounding
+
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.bound.linearBoundDominates
+import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
+import com.eignex.klause.propagation.CpSearchComponent
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LpBoundingTest {
+    // Optimum 3 at (1,1,1); the separable per-term bound sees only zero minima, so only the LP prunes.
+    private fun triangle(rhs: Int = 2): Problem = intProblem(
+        arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, rhs),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, rhs),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, rhs),
+    )
+
+    private val sumObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
+
+    @Test
+    fun `lp bounding should prune nodes the separable bound cannot`() {
+        val problem = triangle()
+        val session = PropagationSession(problem)
+
+        boundingEngine(problem, sumObjective, SolveStatsSink(backend = "lp-only-prune")).use { engine ->
+            assertFalse(linearBoundDominates(sumObjective, session, 2.0))
+            assertTrue(engine.pruneNode(session, 2.0, -1, true))
+        }
+    }
+
+    @Test
+    fun `branch hints publish the point returned after pooled cuts`() {
+        val problem = triangle(3)
+        val sink = SolveStatsSink(backend = "cut-point-hints")
+        val session = PropagationSession(problem)
+        val hints = RecordedHints()
+
+        boundingEngine(problem, sumObjective, sink).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
+            val cut = Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true)
+            assertTrue(engine.cutPool.add(cut, base))
+
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
+
+            assertFalse(outcome.prune)
+            assertEquals(5.0, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
+            assertEquals(5.0, hints.objectives.single(), 1e-8)
+        }
+    }
+
+    @Test
+    fun `a nonoptimal cut point supplies no optimum sample`() {
+        val problem = triangle(3)
+        val sink = SolveStatsSink(backend = "nonoptimal-cut-hints")
+        val session = PropagationSession(problem)
+        var queries = 0
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    val point = delegate.resolveBounds(allowance) ?: return null
+                    queries++
+                    return if (queries == 2) FloatLpResult(point.basis, point.objective, point.duals,
+                        point.primal, optimal = false, exactState = point.exactState) else point
+                }
+            }
+        }
+        val hints = RecordedHints()
+        boundingEngine(problem, sumObjective, sink, LpSolveContext(factory)).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
+            assertTrue(engine.cutPool.add(
+                Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true), base,
+            ))
+
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
+
+            assertFalse(outcome.prune)
+            assertEquals(2, queries)
+            assertEquals(5.0, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
+            assertTrue(hints.objectives.isEmpty())
+        }
+    }
+
+    @Test
+    fun `an unfinished cut solve retains the preceding hint point`() {
+        val problem = triangle(3)
+        val sink = SolveStatsSink(backend = "unfinished-cut-hints")
+        val session = PropagationSession(problem)
+        var queries = 0
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                    if (++queries == 2) null else delegate.resolveBounds(allowance)
+            }
+        }
+        val hints = RecordedHints()
+        boundingEngine(problem, sumObjective, sink, LpSolveContext(factory)).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
+            assertTrue(engine.cutPool.add(
+                Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true), base,
+            ))
+
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
+
+            assertFalse(outcome.prune)
+            assertEquals(2, queries)
+            assertEquals(4.5, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
+            assertEquals(4.5, hints.objectives.single(), 1e-8)
+        }
+    }
+
+    @Test
+    fun `cancellation during a cut solve withholds hint publication`() {
+        val problem = triangle(3)
+        val sink = SolveStatsSink(backend = "cancelled-cut-hints")
+        val session = PropagationSession(problem)
+        var queries = 0
+        var cutCancelled = false
+        val token = ExecutionControl { cutCancelled }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                    delegate.resolveBounds(allowance).also { if (++queries == 2) cutCancelled = true }
+            }
+        }
+        val hints = RecordedHints()
+        LpEngine(problem, sumObjective, LpParams(lpPlan = LpPlan(bounding = true), cancellation = token), sink,
+            LpSolveContext(factory)).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
+            assertTrue(engine.cutPool.add(
+                Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true), base,
+            ))
+
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints, cancellation = token)
+
+            assertFalse(outcome.prune)
+            assertEquals(2, queries)
+            assertTrue(hints.points.isEmpty())
+            assertTrue(hints.objectives.isEmpty())
+        }
+    }
+
+    @Test
+    fun `checked cut infeasibility supplies no numeric hint sample`() {
+        val problem = intProblem(Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1), IntDomain(0, 1))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val sink = SolveStatsSink(backend = "infeasible-cut-hints")
+        val session = PropagationSession(problem)
+        val hints = RecordedHints()
+        boundingEngine(problem, objective, sink).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
+            assertTrue(engine.cutPool.add(Cut(intArrayOf(), longArrayOf(), Relation.GE, 1L, global = true), base))
+
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
+
+            assertTrue(outcome.prune)
+            assertEquals(1, hints.infeasible)
+            assertTrue(hints.points.isEmpty())
+            assertTrue(hints.objectives.isEmpty())
+        }
+    }
+
+    @Test
+    fun `objective-variable divisor rounding should preserve the optimum`() {
+        // v = 2(a+b+c) and a+b+c >= 2: the LP relaxes v to 3.0, and rounding to the next even value gives 4.
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 12), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
+            Linear(intArrayOf(1, -2, -2, -2), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
+        )
+        val obj = LinearObjective(intCoefficients = longArrayOf(1L, 0L, 0L, 0L))
+        val off = BacktrackSolver(problem.bake()).minimize(obj, BacktrackParams(randomSeed = 1L))
+        val on = BacktrackSolver(problem.bake()).minimize(
+            obj,
+            BacktrackParams(randomSeed = 1L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true))),
+        )
+        assertTrue(off is MinimizeResult.Optimal)
+        assertTrue(on is MinimizeResult.Optimal)
+        assertEquals(4.0, off.objectiveValue)
+        assertEquals(4.0, on.objectiveValue)
+    }
+
+    @Test
+    fun `roundUpToResidue should lift to the next congruent value`() {
+        assertEquals(4L, roundUpToResidue(3L, 2L, 0L)) // 3 -> next even
+        assertEquals(4L, roundUpToResidue(4L, 2L, 0L)) // already even, unchanged
+        assertEquals(5L, roundUpToResidue(3L, 3L, 2L)) // next value congruent to 2 mod 3
+        assertEquals(3L, roundUpToResidue(3L, 3L, 0L)) // 3 is 0 mod 3, unchanged
+        assertEquals(-2L, roundUpToResidue(-3L, 2L, 0L)) // negative lower bound -> next even
+        assertEquals(Long.MIN_VALUE, roundUpToResidue(Long.MIN_VALUE, 3L, 1L))
+    }
+
+    @Test
+    fun `rounding should decline a congruent value beyond the signed range`() {
+        assertNull(roundUpToResidue(Long.MAX_VALUE, 3L, 2L))
+    }
+
+    @Test
+    fun `wide source constants should not prune an improving node or recovery`() {
+        for (constant in listOf(9007199254740995L, -9007199254740993L)) {
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
+            val objective = LinearObjective(intCoefficients = longArrayOf(1L), constant = constant)
+            val sink = SolveStatsSink(backend = "source-bound")
+            val session = PropagationSession(problem)
+            val cutoff = (constant + 1L).toDouble()
+            boundingEngine(problem, objective, sink).use { engine ->
+                val relaxer = assertNotNull(engine.lpRelaxer)
+
+                assertFalse(engine.safePrune(session, cutoff, sink).prune)
+                assertFalse(engine.sparseCertifiedPrune(relaxer, session, cutoff, sink, ExecutionControl.Never).prune)
+                val root = engine.rootLpRelaxationBound(relaxer, emptyList())
+
+                assertTrue(assertNotNull(BigFraction.ofDouble(root)) <= BigFraction.ofLong(constant))
+                assertTrue(root < cutoff)
+            }
+        }
+    }
+
+    @Test
+    fun `source bounds should retain exact cancellation of wide opposite terms`() {
+        val lower = 9007199254740993L
+        val constant = 9007199254740995L
+        val problem = Problem(0, 1, arrayOf(IntDomain(lower, lower + 1L)), emptyArray())
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L), constant = constant)
+        val sink = SolveStatsSink(backend = "source-cancellation")
+        val session = PropagationSession(problem)
+        boundingEngine(problem, objective, sink).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+
+            val root = engine.rootLpRelaxationBound(relaxer, emptyList())
+
+            assertEquals(BigFraction.ONE, BigFraction.ofLong(constant) - BigFraction.ofLong(lower + 1L))
+            assertEquals(1.0, root)
+            assertFalse(engine.safePrune(session, 2.0, sink).prune)
+            assertFalse(engine.sparseCertifiedPrune(relaxer, session, 2.0, sink, ExecutionControl.Never).prune)
+        }
+    }
+
+    @Test
+    fun `source bound composition should remain below both Long endpoint objectives`() {
+        for (constant in listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
+            val coefficient = if (constant < 0L) 1L else -1L
+            val problem = Problem(0, 1, arrayOf(IntDomain(Long.MAX_VALUE - 1L, Long.MAX_VALUE)), emptyArray())
+            val objective = LinearObjective(intCoefficients = longArrayOf(coefficient), constant = constant)
+            val sink = SolveStatsSink(backend = "source-endpoint")
+            boundingEngine(problem, objective, sink).use { engine ->
+                val relaxer = assertNotNull(engine.lpRelaxer)
+
+                val root = assertNotNull(BigFraction.ofDouble(engine.rootLpRelaxationBound(relaxer, emptyList())))
+
+                for (point in listOf(Long.MAX_VALUE - 1L, Long.MAX_VALUE)) {
+                    val exact = BigFraction.ofLong(constant) +
+                        BigFraction.ofLong(coefficient) * BigFraction.ofLong(point)
+                    assertTrue(root <= exact)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `an overflowing source objective should decline incumbent deductions`() {
+        for (constant in listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
+            val coefficient = if (constant < 0L) -1L else 1L
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
+            val objective = LinearObjective(intCoefficients = longArrayOf(coefficient), constant = constant)
+            val sink = SolveStatsSink(backend = "source-overflow")
+            val session = PropagationSession(problem)
+            boundingEngine(problem, objective, sink).use { engine ->
+                val relaxer = assertNotNull(engine.lpRelaxer)
+
+                assertFalse(engine.sparseSafePrune(relaxer, session, 0.0, sink, ExecutionControl.Never, 0, true).prune)
+                assertFalse(engine.sparseCertifiedPrune(relaxer, session, 0.0, sink, ExecutionControl.Never).prune)
+                assertTrue(engine.rootLpRelaxationBound(relaxer, emptyList()).isNaN())
+                assertEquals(0L, session.intDomain(0).min)
+                assertEquals(1L, session.intDomain(0).max)
+            }
+        }
+    }
+
+    @Test
+    fun `an ordinary source cutoff should prune node and recovery`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L), constant = 7L)
+        val sink = SolveStatsSink(backend = "source-ordinary")
+        val session = PropagationSession(problem)
+        boundingEngine(problem, objective, sink).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+
+            assertTrue(engine.safePrune(session, 7.0, sink).prune)
+            assertTrue(engine.sparseCertifiedPrune(relaxer, session, 7.0, sink, ExecutionControl.Never).prune)
+            assertEquals(7.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
+        }
+    }
+
+    @Test
+    fun `affine objective propagation should use source variable units with either reason policy`() {
+        for (learn in listOf(false, true)) {
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+                Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+            )
+            val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 2), constant = 5L)
+            val sink = SolveStatsSink(backend = "source-propagation")
+            val session = PropagationSession(problem)
+            boundingEngine(problem, objective, sink).use { engine ->
+                val relaxer = assertNotNull(engine.lpRelaxer)
+                assertEquals(0L, session.intDomain(3).min)
+
+                val result = engine.sparseSafePrune(
+                    relaxer,
+                    session,
+                    Double.POSITIVE_INFINITY,
+                    sink,
+                    ExecutionControl.Never,
+                    3,
+                    true,
+                    learn = learn,
+                )
+
+                assertFalse(result.prune)
+                assertEquals(2L, session.intDomain(3).min)
+                assertEquals(3L, session.intDomain(3).max)
+            }
+        }
+    }
+
+    @Test
+    fun `starved root LP budget should still find the optimum`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 4) },
+            Linear(intArrayOf(1, 1, 2), intArrayOf(0, 1, 2), LinearOp.LE, 7),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
+        )
+        val obj = LinearObjective(intCoefficients = longArrayOf(-3L, 2L, -5L))
+        val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = Long.MAX_VALUE)
+        val plan = LpAutoConfig.resolve(problem.withSettings(config.problemSettings()), LpConfig.AGGRESSIVE)
+        assertTrue(plan.bounding)
+        val starved = BacktrackParams(
+            relaxation = LpBacktrackConfig(lpPlan = plan.copy(rootMaxWork = 1L)), randomSeed = 7L,
+        )
+
+        val result = BacktrackSolver(problem.bake()).minimize(obj, starved)
+
+        assertEquals(-18.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    private fun infeasibleNodeProblem(): Pair<Problem, LinearObjective> {
+        val n = 8
+        val vars = IntArray(n) { it }
+        val domains = Array(n) { IntDomain(0, 4) }
+        val rows = arrayOf<Factor>(
+            Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 22L),
+            Linear(LongArray(n) { 1L }, vars, LinearOp.LE, 24L),
+            Linear(LongArray(n) { if (it % 2 == 0) 3L else 1L }, vars, LinearOp.LE, 40L),
+            Linear(LongArray(n) { if (it % 2 == 0) 1L else 3L }, vars, LinearOp.LE, 40L),
+        )
+        return Problem(0, n, domains, rows) to LinearObjective(intCoefficients = LongArray(n) { (it % 3 + 1).toLong() })
+    }
+
+    @Test
+    fun `numerical node bounding should refute infeasible nodes without exact farkas certification`() {
+        val (problem, objective) = infeasibleNodeProblem()
+        val context = LpSolveContext.finite(numerical = true)
+        boundingEngine(problem, objective, SolveStatsSink(backend = "numerical-infeasible-node"), context).use {
+            assertTrue(it.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true))
+        }
+
+        val result = BacktrackSolver.withLp(problem.bake(), context)
+            .minimize(objective, BacktrackParams(
+                randomSeed = 7L, relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true)),
+            ))
+
+        assertIs<MinimizeResult.Infeasible>(result)
+        assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)
+    }
+
+    @Test
+    fun `numerical relaxation bound prune should round up a fractional bound on an integer objective`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            Linear(intArrayOf(2, 2, -5), intArrayOf(0, 1, 2), LinearOp.GE, 0),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L))
+        val sink = SolveStatsSink(backend = "numerical-fractional-integral-prune")
+        val context = LpSolveContext(numericalDeductions = true)
+        boundingEngine(problem, objective, sink, context).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val session = PropagationSession(problem)
+
+            assertTrue(engine.safePrune(session, 3.0, sink).prune)
+            assertFalse(engine.safePrune(session, 4.0, sink).prune)
+            assertEquals(3.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
+        }
+    }
+
+    @Test
+    fun `numerical relaxation bound prune should not round a non-integral objective`() {
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0),
+            Linear(
+                intArrayOf(0, 1), doubleArrayOf(-0.5, -0.5), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0,
+            ),
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val sink = SolveStatsSink(backend = "numerical-nonintegral-prune")
+        val context = LpSolveContext(numericalDeductions = true)
+        boundingEngine(problem, objective, sink, context).use { engine ->
+            val session = PropagationSession(problem)
+
+            assertFalse(engine.safePrune(session, 2.0, sink).prune)
+            assertTrue(engine.safePrune(session, 1.4, sink).prune)
+        }
+    }
+
+    // Minimizing x0 + x1 over x0 + x1 ≥ 4·z: the domain sums stay at zero, so only the relaxation bounds the
+    // objective, by 4, once z = 1.
+    private fun coveredSum(zLow: Long = 0L, realTerm: Boolean = false): Problem = Problem(
+        0,
+        3,
+        arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(zLow, 1)),
+        arrayOf<Factor>(Linear(intArrayOf(1, 1, -4), intArrayOf(0, 1, 2), LinearOp.GE, 0)),
+        numRealVars = if (realTerm) 1 else 0,
+        realLower = if (realTerm) doubleArrayOf(0.0) else DoubleArray(0),
+        realUpper = if (realTerm) doubleArrayOf(1.0) else DoubleArray(0),
+    )
+
+    @Suppress("LongParameterList")
+    private fun heldRowBoundPrune(
+        problem: Problem,
+        held: Double,
+        cutoff: Double,
+        objective: LinearObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L)),
+        session: PropagationSession = PropagationSession(problem),
+        decide: Boolean = true,
+        beforePrune: () -> Unit = {},
+    ): LearnedConstraint? = LpEngine(
+        problem,
+        objective,
+        LpParams(lpPlan = LpPlan(bounding = true, learn = true, probe = false, cuts = false, rootCutHarvest = false)),
+        SolveStatsSink(backend = "held-row-bound"),
+        LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
+    ).use { engine ->
+        val shared = engine.initializedSearch(CpSearchComponent(session))
+        if (decide) shared.push(SearchDecision.IntAtLeast(2, 1L))
+        engine.heldObjectiveCutoff = held
+        beforePrune()
+        assertTrue(engine.pruneNode(session, cutoff, -1, true))
+        engine.lastBackjump()
+    }
+
+    @Test
+    fun `a relaxation bound reaching the held cutoff row is analysed into an asserting consequence`() {
+        val problem = coveredSum()
+        val session = PropagationSession(problem)
+
+        val learned = assertIs<Learned>(heldRowBoundPrune(problem, held = 3.0, cutoff = 3.0, session = session))
+
+        assertTrue(learned.asserting)
+        assertEquals(listOf(session.boundGeLit(2, 1L, positive = false)), learned.literals.toList())
+    }
+
+    @Test
+    fun `a relaxation bound short of the held cutoff row learns only without the optimality gap`() {
+        for ((held, learns) in listOf(4.0 to true, 5.0 to false)) {
+            val learned = heldRowBoundPrune(coveredSum(), held = held, cutoff = 3.0)
+
+            assertEquals(learns, learned != null)
+        }
+    }
+
+    @Test
+    fun `a relaxation bound over a real objective term prunes without a consequence`() {
+        val objective =
+            LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L), realCoefficients = doubleArrayOf(1.0))
+
+        val learned = heldRowBoundPrune(coveredSum(realTerm = true), held = Double.NaN, cutoff = 3.0, objective)
+
+        assertNull(learned)
+    }
+
+    @Test
+    fun `a root relaxation bound exhausts the run only when its analysis finishes`() {
+        for (cancelled in listOf(false, true)) {
+            val problem = coveredSum(zLow = 1L)
+            var stopped = false
+            val session = PropagationSession(problem, ExecutionControl { stopped }, pbLearning = true)
+
+            val learned = heldRowBoundPrune(problem, held = 3.0, cutoff = 3.0, session = session, decide = false) {
+                stopped = cancelled
+            }
+
+            assertEquals(!cancelled, learned?.isContradiction == true)
+            assertEquals(cancelled, session.fixpointCancelled)
+        }
+    }
+
+    private class RecordedHints : LpHintSink {
+        val points = ArrayList<DoubleArray>()
+        val objectives = ArrayList<Double>()
+        var componentPoints = 0
+        var infeasible = 0
+
+        override fun clear() = Unit
+
+        override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+            componentPoints++
+        }
+
+        override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+            points.add(primal.copyOf())
+        }
+
+        override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+            objectives.add(objective)
+        }
+
+        override fun recordInfeasible() {
+            infeasible++
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -23,6 +24,7 @@ import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.pipeline.bindOriginalSample
 import com.eignex.klause.solver.pipeline.linear.toSample
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
@@ -37,7 +39,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
-class CompiledSourceBindingTest {
+class CompiledSourceBindingTest : RuntimeInitializedTest() {
     @Test
     fun `local source witnesses should retain optional values after private helper capture`() {
         for (pinAbsent in listOf(true, false)) {

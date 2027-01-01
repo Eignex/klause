@@ -1,0 +1,65 @@
+package com.eignex.klause.backtrack.selector
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DecisionHeap
+import com.eignex.klause.solver.search.VarRef
+import com.eignex.util.collections.IndexedMaxHeap
+
+// Activity-based search (Michel and Van Hentenryck, "Activity-Based Search for Black-Box Constraint
+// Programming Solvers", CPAIOR 2012, https://doi.org/10.1007/978-3-642-29828-8_15): `argmax activity(v) /
+// dom(v)`. Only variables forced into singletons are bumped; partial domain reductions do not contribute.
+@InternalKlauseApi
+class ActivityBasedSearch(
+    private val decay: Double = 0.999,
+    private val resetOnRestart: Boolean = false,
+    private val rescaleThreshold: Double = 1e100,
+) : PerValueHeapSelector() {
+
+    init {
+        require(decay in 0.5..0.9999) { "ABS decay must be in 0.5..0.9999, got $decay" }
+    }
+
+    override fun fresh() = ActivityBasedSearch(decay, resetOnRestart, rescaleThreshold)
+
+    override fun configKey(): Any =
+        listOf("ActivityBasedSearch", decay.toBits(), resetOnRestart, rescaleThreshold.toBits())
+
+    private var increment: Double = 1.0
+
+    override fun tierFor(session: PropagationSession): DecisionHeap {
+        val numBool = session.numBoolVars
+        val numInt = session.problem.numIntVars
+        tier?.let { if (it.holds(numBool, numInt)) return it }
+        val heap = IndexedMaxHeap.fullWithUniformKey(numBool + numInt, 1.0)
+        return DecisionHeap(heap, 0, numBool, numInt, session.branchingState).also { tier = it }
+    }
+
+    override fun onPropagation(implied: PropagationResult.Implied) {
+        val tier = tier ?: return
+        implied.forEachBool { id, _ -> tier.raiseBool(id, increment) }
+        implied.forEachInt { id, _ -> tier.raiseInt(id, increment) }
+    }
+
+    override fun onCommit(varRef: VarRef) {
+        // Implicit decay as in VSIDS: growing the increment divides every prior activity by `decay`.
+        increment /= decay
+        if (increment > rescaleThreshold) rescaleAll()
+    }
+
+    override fun onRestart() {
+        if (resetOnRestart) {
+            val tier = tier ?: return
+            tier.restoreAll()
+            tier.heap.resetAllKeysInIdOrder(1.0)
+            increment = 1.0
+        }
+    }
+
+    private fun rescaleAll() {
+        val tier = tier ?: return
+        tier.heap.scaleKeys(1.0 / rescaleThreshold)
+        increment *= 1.0 / rescaleThreshold
+    }
+}

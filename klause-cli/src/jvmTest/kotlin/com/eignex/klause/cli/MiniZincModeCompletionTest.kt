@@ -1,14 +1,14 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
@@ -46,7 +46,7 @@ class MiniZincModeCompletionTest(private val engine: String, private val exact: 
         val session = MiniZincMode.newSession()
         val solvable = session.load(source.absolutePath, context)
         if (this@MiniZincModeCompletionTest.exact || this@MiniZincModeCompletionTest.engine == "ls") {
-            assertEquals(SourceRendering.FiniteCp, solvable.rendering)
+            assertIs<Solvable.Finite>(solvable)
         }
         val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 

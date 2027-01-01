@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -45,13 +46,13 @@ class SuitesTest {
     private fun assertIndexed(entries: List<SetEntry>, set: String) {
         for ((suiteId, members) in entries.groupBy { it.suite }) {
             val suite = assertNotNull(byId[suiteId], "missing suite '$suiteId' for set '$set'")
-            val layout = assertNotNull(suite.sourceLayout, "suite '$suiteId' has no sourceLayout")
-            val collection = layout.collection.id
+            assertIs<ArchiveSuite>(suite)
+            val collection = suite.collection.id
             val index = assertNotNull(
                 CommittedCorpusIndexes.load(collection), "missing committed index for '$collection'",
             )
             for (member in members) {
-                val path = layout.layout.member(member.problem)
+                val path = suite.layout.member(member.problem)
                 assertNotNull(index.entry(path), "missing '$path' in '$collection' for set '$set'")
             }
         }
@@ -76,13 +77,13 @@ class SuitesTest {
         "meszaros-misc", "meszaros-stochlp", "orlib-pmedcap", "orlib-stein", "smtlib-qfrdl",
     ])
     fun `a committed index classifies every source of a suite`(id: String) {
-        val layout = assertNotNull(byId.getValue(id).sourceLayout)
-        val index = assertNotNull(CommittedCorpusIndexes.load(layout.collection.id))
+        val suite = assertIs<ArchiveSuite>(byId.getValue(id))
+        val index = assertNotNull(CommittedCorpusIndexes.load(suite.collection.id))
 
-        val sources = layout.layout.discover(index.files.map { it.path })
+        val sources = suite.layout.discover(index.files.map { it.path })
 
         assertTrue(sources.isNotEmpty())
-        assertEquals(emptyList(), sources.filter { index.entry(layout.layout.member(it.name))?.kind == null })
+        assertEquals(emptyList(), sources.filter { index.entry(suite.layout.member(it.name))?.kind == null })
     }
 
     @Test
@@ -119,7 +120,7 @@ class SuitesTest {
         for ((logic, collection) in ground) {
             val id = "smtlib-${logic.lowercase().replace("_", "")}"
             val suite = assertNotNull(byId[id], "missing suite '$id'")
-            assertNotNull(suite.sourceLayout, "suite '$id' has no sourceLayout")
+            assertIs<ArchiveSuite>(suite)
             assertEquals(1, suite.defaultPerFamily)
             assertTrue(
                 File("corpus-index/${collection.id}.tsv.gz").isFile,

@@ -179,7 +179,7 @@ class ComponentLpSolver(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> {
+    override fun openSolve(allowance: LpFloatAllowance?, warm: Basis?): WorkCursor<FloatLpResult?> {
         check(!isClosed && activeSolve == null) { "LP solve is closed or suspended" }
         val effective = allowance ?: queryAllowance
         return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
@@ -190,7 +190,7 @@ class ComponentLpSolver(
                 var started = false
                 try {
                     if (child is ResumableLpSolver) {
-                        child.openSolve(remainingAllowance(effective), retainFundingStop).use { cursor ->
+                        child.openSolve(remainingAllowance(effective)).use { cursor ->
                             activeChild = child
                             started = true
                             var step = cursor.advance(shouldPause = { shouldPause(currentWork) })
@@ -317,7 +317,6 @@ class ComponentLpSolver(
         token: ExecutionControl,
         workLimit: Long,
         admission: LpComponentAdmission? = null,
-        fork: ((LpSolver, LpModel, LpModel, Basis, ExecutionControl, LpComponentStaging) -> LpScalarFork?)? = null,
         adoptScalars: ((LpSolver, LpModel, LpModel, ExecutionControl, LpComponentStaging) -> LpScalarAdoption?)? = null,
         engine: (LpModel, ExecutionControl, Long) -> PersistentLpSolver,
     ): Boolean {
@@ -402,15 +401,9 @@ class ComponentLpSolver(
                 activeStaging = staging
                 try {
                     val nextModel = nextPart.model
-                    val copied = if (scalarAncestor != null && warm != null) {
-                        fork?.invoke(solvers[scalarAncestor], parts[scalarAncestor].model,
-                            nextModel, warm, token, staging)
-                    } else null
-                    val remaining = if (copied == null) {
-                        staging.reserveConstruction(LpScalingView.constructionWorkBound(nextModel),
-                            simplexWorkspaceWork(nextModel.m, nextModel.numVars))
-                        staging.beginConstruction() ?: return false
-                    } else 0L
+                    staging.reserveConstruction(LpScalingView.constructionWorkBound(nextModel),
+                        simplexWorkspaceWork(nextModel.m, nextModel.numVars))
+                    val remaining = staging.beginConstruction() ?: return false
                     metrics += when {
                         ancestors.size > 1 -> LpSolveMetrics(componentJoinStages = 1L)
                         scalarAncestor != null -> LpSolveMetrics(componentScalarStages = 1L)
@@ -419,13 +412,9 @@ class ComponentLpSolver(
                     var child: PersistentLpSolver? = null
                     val basis = runFinally({
                         activeChild = null
-                        val reported = child?.lastMetrics?.let {
-                            if (copied != null) it.copy(preparationOps = 0L) else it
-                        }
-                        staging.recordConstruction(reported)
+                        staging.recordConstruction(child?.lastMetrics)
                     }) {
-                        val created = if (copied != null) copied.create() else engine(nextModel, token, remaining)
-                        created.also { candidate ->
+                        engine(nextModel, token, remaining).also { candidate ->
                             child = candidate
                             replacements += candidate
                             nextSolvers += candidate
@@ -437,9 +426,6 @@ class ComponentLpSolver(
                     if (basis == null || !basis.validFor(checkNotNull(plan.parts[index].model.exactState).model) ||
                         stop()
                     ) return false
-                    if (copied != null && (child as? RevisedSimplex)?.hasImportedFactors == true) {
-                        metrics += LpSolveMetrics(componentScalarCopies = 1L)
-                    }
                 } catch (_: LpProjectionStop) {
                     return declineProjection(token)
                 } finally {

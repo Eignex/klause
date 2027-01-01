@@ -109,20 +109,6 @@ internal class TrailedFrontier(private val session: SearchSession) {
         while (depth > 0 && frames[depth - 1].level >= target) discardLast()
     }
 
-    fun retainBooleanRoot(literal: Int, root: Int): Boolean {
-        if (empty) return false
-        val frame = frames.first()
-        if (frame.level != root || session.decisionLevel <= frame.level || frame.decisions.size != 2) return false
-        val selected = frame.decisions.getOrNull(frame.next - 1) as? SearchDecision.Bool ?: return false
-        val opposite = frame.decisions.getOrNull(2 - frame.next) as? SearchDecision.Bool ?: return false
-        if (selected.literal != literal || opposite.literal != (literal xor 1) ||
-            session.boolValue(literal ushr 1) != (literal and 1 == 0)) return false
-        // The peer owns the complementary region; descendant frames and their charged work stay here.
-        frames.removeAt(0)
-        depth--
-        return true
-    }
-
     fun clear() {
         while (depth > 0) discardLast()
     }

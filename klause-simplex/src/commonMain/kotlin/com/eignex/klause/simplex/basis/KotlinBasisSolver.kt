@@ -17,8 +17,8 @@ internal data class BasisSolveWork(
 // Mandatory operations/reports reject close; n and the last refactorization's singular flag remain readable.
 // Repair stays within this fixed source identity; partial repair factors remain private.
 @InternalKlauseApi
-class KotlinBasisSolver private constructor(
-    private val ownedSource: BasisSource,
+class KotlinBasisSolver(
+    matrix: SparseMatrix,
     private val policy: LuPivotPolicy = LuPivotPolicy(),
     private val updateLimit: Int = 50,
     private val fillFactor: Double = 5.0,
@@ -26,25 +26,13 @@ class KotlinBasisSolver private constructor(
     private val reusePivotOrder: Boolean = true,
     private val denseDimensionLimit: Int = 6,
     private val denseMinimumDensity: Double = 0.5,
-    retainedBuilder: BasisFactors? = null,
 ) : BasisSolver {
-    constructor(
-        matrix: SparseMatrix,
-        policy: LuPivotPolicy = LuPivotPolicy(),
-        updateLimit: Int = 50,
-        fillFactor: Double = 5.0,
-        densityThreshold: Double = 0.2,
-        reusePivotOrder: Boolean = true,
-        denseDimensionLimit: Int = 6,
-        denseMinimumDensity: Double = 0.5,
-    ) : this(BasisSource(matrix), policy, updateLimit, fillFactor, densityThreshold, reusePivotOrder,
-        denseDimensionLimit, denseMinimumDensity)
-
+    private val ownedSource = BasisSource(matrix)
     private val sourcePointers = ownedSource.pointers
     private val sourceRows = ownedSource.rows
     private val sourceValues = ownedSource.values
     private val source = ownedSource.matrix
-    private val builder = retainedBuilder ?: BasisFactors(source)
+    private val builder = BasisFactors(source)
     private var denseBuilder: DenseBasisFactors? = null
     override val n = source.rows
     private val solveWorkspace = BasisWorkspace(n)
@@ -571,9 +559,9 @@ class KotlinBasisSolver private constructor(
                 return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
             }
             val diff = abs(prod - target)
+            if (diff <= relative) continue // The scale is at least one, so neither maximum can grow.
             residual = max(residual, diff)
-            val scale = max(1.0, max(mag, abs(target)))
-            relative = max(relative, diff / scale)
+            relative = max(relative, diff / max(1.0, max(mag, abs(target))))
         }
         return BasisSolveQuality(residual, relative)
     }
@@ -614,55 +602,6 @@ class KotlinBasisSolver private constructor(
             }
         }
         return true
-    }
-
-    override val factorCopy: BasisFactorCopy?
-        get() = cache?.takeIf { !closed && !singular && !repairActive }?.let { FactorCopy(it, generation) }
-
-    private inner class FactorCopy(private val observed: BasisSolveCache, private val version: Long) : BasisFactorCopy {
-        override val dimension: Int = n
-        override val entries: Long = observed.factors.lower.nnz.toLong() +
-            observed.ft.upperEntries + observed.ft.transformEntries
-        override val additionalWork: Long = 64L * n +
-            2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
-            4L * observed.ft.updateCount + 64L
-
-        override fun create(
-            columns: IntArray,
-            unitRows: IntArray,
-            policy: LuPivotPolicy,
-            work: Long,
-        ): BasisSolver? {
-            fun valid(): Boolean = !policy.cancelled() && !closed && !singular && !repairActive &&
-                generation == version && cache === observed
-            if (work < additionalWork || policy.maxEntries < entries || !valid()) return null
-            if (!columns.contentEquals(this@KotlinBasisSolver.columns) ||
-                !unitRows.contentEquals(this@KotlinBasisSolver.unitRows)
-            ) return null
-            val copied = KotlinBasisSolver(ownedSource,
-                this@KotlinBasisSolver.policy.copy(
-                    maxEntries = minOf(this@KotlinBasisSolver.policy.maxEntries, policy.maxEntries),
-                    maxWork = minOf(this@KotlinBasisSolver.policy.maxWork, policy.maxWork),
-                    cancelled = policy.cancelled),
-                updateLimit, fillFactor, densityThreshold, reusePivotOrder, denseDimensionLimit, denseMinimumDensity,
-                retainedBuilder = builder.fork())
-            var published = false
-            try {
-                val factors = observed.factors
-                val ft = observed.ft.fork { !valid() } ?: return null
-                copied.cache = BasisSolveCache(factors, densityThreshold, ft, copied.reachWorkspace)
-                copied.columns = this@KotlinBasisSolver.columns.copyOf()
-                copied.unitRows = this@KotlinBasisSolver.unitRows.copyOf()
-                copied.retainedOrder = factors.symbolic
-                copied.retainedOrderColumns = this@KotlinBasisSolver.retainedOrderColumns.copyOf()
-                copied.singular = false
-                if (!valid()) return null
-                published = true
-                return copied
-            } finally {
-                if (!published) copied.close()
-            }
-        }
     }
 
     override fun ordering(): BasisOrdering? {

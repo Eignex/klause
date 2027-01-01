@@ -6,6 +6,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.powerBySquaring
@@ -200,4 +201,30 @@ fun constantRationalPower(
     return powerBySquaring(base, BigFraction.ONE, exponent, { cancellation.polynomialSourceCheckpoint(1L) }) { a, b ->
         a * b
     }
+}
+
+@InternalKlauseApi
+fun algebraicFixing(
+    variable: PolynomialExpression,
+    value: AlgebraicReal,
+    checkpoint: () -> Unit = {},
+): PolynomialRealFormula {
+    checkpoint()
+    fun constant(number: BigFraction): PolynomialExpression = PolynomialExpression.Constant.of(number)
+    fun atom(relation: PolynomialRelation, number: BigFraction): PolynomialRealFormula =
+        PolynomialRealFormula.Atom(variable, relation, constant(number))
+    value.rational?.let { return atom(PolynomialRelation.EQ, it) }
+    val polynomial = PolynomialExpression.Sum(buildList {
+        value.definingPolynomial.forEachCoefficient { index, coefficient ->
+            checkpoint()
+            if (!coefficient.isZero) {
+                add(PolynomialExpression.Product(listOf(constant(coefficient),
+                    PolynomialExpression.Power(variable, index))))
+            }
+        }
+    })
+    return PolynomialRealFormula.And(listOf(
+        PolynomialRealFormula.Atom(polynomial, PolynomialRelation.EQ, constant(BigFraction.ZERO)),
+        atom(PolynomialRelation.GT, value.lowerBound), atom(PolynomialRelation.LT, value.upperBound),
+    ))
 }

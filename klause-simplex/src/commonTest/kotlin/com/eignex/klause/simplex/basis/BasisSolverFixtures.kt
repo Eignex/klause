@@ -1,7 +1,6 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.util.linalg.SparseMatrix
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 internal fun BasisSolver.solveIn(vector: IndexedVector, transpose: Boolean) =
@@ -25,6 +24,3 @@ internal fun BasisSolver.exchange(source: SparseMatrix, slot: Int, entering: Int
     ftran(spike)
     return update(slot, entering, spike)
 }
-
-internal fun BasisFactorCopy.open(headings: IntArray): BasisSolver =
-    assertNotNull(create(headings, IntArray(headings.size) { -1 }, LuPivotPolicy(), additionalWork))

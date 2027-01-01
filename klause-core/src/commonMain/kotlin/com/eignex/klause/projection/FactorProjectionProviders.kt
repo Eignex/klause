@@ -68,7 +68,7 @@ class FactorProjectionProviders private constructor(
     fun capabilities(factor: Factor): FactorExecutionCapabilities {
         val builder = FactorCapabilityBuilder()
         for (binding in roles.values) {
-            binding.contribute(binding.selectValue(factor), builder)
+            binding.contribute(binding.selectValue(factor, this), builder)
         }
         return builder.build()
     }

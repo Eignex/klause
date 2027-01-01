@@ -1,0 +1,333 @@
+// Klib ABI Dump
+// Targets: [linuxX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.eignex:klause-format-discrete>
+sealed interface com.eignex.klause.formats.opb/OpbStatement { // com.eignex.klause.formats.opb/OpbStatement|null[0]
+    final class Constraint : com.eignex.klause.formats.opb/OpbStatement { // com.eignex.klause.formats.opb/OpbStatement.Constraint|null[0]
+        constructor <init>(kotlin/Long?, com.eignex.klause.formats.opb/OpbRelation) // com.eignex.klause.formats.opb/OpbStatement.Constraint.<init>|<init>(kotlin.Long?;com.eignex.klause.formats.opb.OpbRelation){}[0]
+
+        final val relation // com.eignex.klause.formats.opb/OpbStatement.Constraint.relation|{}relation[0]
+            final fun <get-relation>(): com.eignex.klause.formats.opb/OpbRelation // com.eignex.klause.formats.opb/OpbStatement.Constraint.relation.<get-relation>|<get-relation>(){}[0]
+        final val softCost // com.eignex.klause.formats.opb/OpbStatement.Constraint.softCost|{}softCost[0]
+            final fun <get-softCost>(): kotlin/Long? // com.eignex.klause.formats.opb/OpbStatement.Constraint.softCost.<get-softCost>|<get-softCost>(){}[0]
+
+        final fun component1(): kotlin/Long? // com.eignex.klause.formats.opb/OpbStatement.Constraint.component1|component1(){}[0]
+        final fun component2(): com.eignex.klause.formats.opb/OpbRelation // com.eignex.klause.formats.opb/OpbStatement.Constraint.component2|component2(){}[0]
+        final fun copy(kotlin/Long? = ..., com.eignex.klause.formats.opb/OpbRelation = ...): com.eignex.klause.formats.opb/OpbStatement.Constraint // com.eignex.klause.formats.opb/OpbStatement.Constraint.copy|copy(kotlin.Long?;com.eignex.klause.formats.opb.OpbRelation){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbStatement.Constraint.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbStatement.Constraint.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbStatement.Constraint.toString|toString(){}[0]
+    }
+
+    final class Objective : com.eignex.klause.formats.opb/OpbStatement { // com.eignex.klause.formats.opb/OpbStatement.Objective|null[0]
+        constructor <init>(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm>) // com.eignex.klause.formats.opb/OpbStatement.Objective.<init>|<init>(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>){}[0]
+
+        final val terms // com.eignex.klause.formats.opb/OpbStatement.Objective.terms|{}terms[0]
+            final fun <get-terms>(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> // com.eignex.klause.formats.opb/OpbStatement.Objective.terms.<get-terms>|<get-terms>(){}[0]
+
+        final fun component1(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> // com.eignex.klause.formats.opb/OpbStatement.Objective.component1|component1(){}[0]
+        final fun copy(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> = ...): com.eignex.klause.formats.opb/OpbStatement.Objective // com.eignex.klause.formats.opb/OpbStatement.Objective.copy|copy(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbStatement.Objective.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbStatement.Objective.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbStatement.Objective.toString|toString(){}[0]
+    }
+
+    final class SoftHeader : com.eignex.klause.formats.opb/OpbStatement { // com.eignex.klause.formats.opb/OpbStatement.SoftHeader|null[0]
+        constructor <init>(kotlin/Long?) // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.<init>|<init>(kotlin.Long?){}[0]
+
+        final val top // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.top|{}top[0]
+            final fun <get-top>(): kotlin/Long? // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.top.<get-top>|<get-top>(){}[0]
+
+        final fun component1(): kotlin/Long? // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.component1|component1(){}[0]
+        final fun copy(kotlin/Long? = ...): com.eignex.klause.formats.opb/OpbStatement.SoftHeader // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.copy|copy(kotlin.Long?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbStatement.SoftHeader.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.formats.xcsp3/FExpr|null[0]
+    final class Call : com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.formats.xcsp3/FExpr.Call|null[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.xcsp3/FExpr>) // com.eignex.klause.formats.xcsp3/FExpr.Call.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.xcsp3.FExpr>){}[0]
+
+        final val args // com.eignex.klause.formats.xcsp3/FExpr.Call.args|{}args[0]
+            final fun <get-args>(): kotlin.collections/List<com.eignex.klause.formats.xcsp3/FExpr> // com.eignex.klause.formats.xcsp3/FExpr.Call.args.<get-args>|<get-args>(){}[0]
+        final val fn // com.eignex.klause.formats.xcsp3/FExpr.Call.fn|{}fn[0]
+            final fun <get-fn>(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Call.fn.<get-fn>|<get-fn>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Call.component1|component1(){}[0]
+        final fun component2(): kotlin.collections/List<com.eignex.klause.formats.xcsp3/FExpr> // com.eignex.klause.formats.xcsp3/FExpr.Call.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.formats.xcsp3/FExpr> = ...): com.eignex.klause.formats.xcsp3/FExpr.Call // com.eignex.klause.formats.xcsp3/FExpr.Call.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.xcsp3.FExpr>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.xcsp3/FExpr.Call.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.xcsp3/FExpr.Call.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Call.toString|toString(){}[0]
+    }
+
+    final class Num : com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.formats.xcsp3/FExpr.Num|null[0]
+        constructor <init>(kotlin/Int) // com.eignex.klause.formats.xcsp3/FExpr.Num.<init>|<init>(kotlin.Int){}[0]
+
+        final val value // com.eignex.klause.formats.xcsp3/FExpr.Num.value|{}value[0]
+            final fun <get-value>(): kotlin/Int // com.eignex.klause.formats.xcsp3/FExpr.Num.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): kotlin/Int // com.eignex.klause.formats.xcsp3/FExpr.Num.component1|component1(){}[0]
+        final fun copy(kotlin/Int = ...): com.eignex.klause.formats.xcsp3/FExpr.Num // com.eignex.klause.formats.xcsp3/FExpr.Num.copy|copy(kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.xcsp3/FExpr.Num.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.xcsp3/FExpr.Num.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Num.toString|toString(){}[0]
+    }
+
+    final class Ref : com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.formats.xcsp3/FExpr.Ref|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.formats.xcsp3/FExpr.Ref.<init>|<init>(kotlin.String){}[0]
+
+        final val name // com.eignex.klause.formats.xcsp3/FExpr.Ref.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Ref.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Ref.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.formats.xcsp3/FExpr.Ref // com.eignex.klause.formats.xcsp3/FExpr.Ref.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.xcsp3/FExpr.Ref.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.xcsp3/FExpr.Ref.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.Ref.toString|toString(){}[0]
+    }
+
+    final class SetLit : com.eignex.klause.formats.xcsp3/FExpr { // com.eignex.klause.formats.xcsp3/FExpr.SetLit|null[0]
+        constructor <init>(kotlin.collections/List<kotlin/Int>) // com.eignex.klause.formats.xcsp3/FExpr.SetLit.<init>|<init>(kotlin.collections.List<kotlin.Int>){}[0]
+
+        final val intervals // com.eignex.klause.formats.xcsp3/FExpr.SetLit.intervals|{}intervals[0]
+            final fun <get-intervals>(): kotlin.collections/List<kotlin.ranges/IntRange> // com.eignex.klause.formats.xcsp3/FExpr.SetLit.intervals.<get-intervals>|<get-intervals>(){}[0]
+        final val values // com.eignex.klause.formats.xcsp3/FExpr.SetLit.values|{}values[0]
+            final fun <get-values>(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.formats.xcsp3/FExpr.SetLit.values.<get-values>|<get-values>(){}[0]
+
+        final fun component1(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.formats.xcsp3/FExpr.SetLit.component1|component1(){}[0]
+        final fun copy(kotlin.collections/List<kotlin/Int> = ...): com.eignex.klause.formats.xcsp3/FExpr.SetLit // com.eignex.klause.formats.xcsp3/FExpr.SetLit.copy|copy(kotlin.collections.List<kotlin.Int>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.xcsp3/FExpr.SetLit.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.xcsp3/FExpr.SetLit.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.xcsp3/FExpr.SetLit.toString|toString(){}[0]
+    }
+
+    final object Companion { // com.eignex.klause.formats.xcsp3/FExpr.Companion|null[0]
+        final fun isScalarTemplate(kotlin/String): kotlin/Boolean // com.eignex.klause.formats.xcsp3/FExpr.Companion.isScalarTemplate|isScalarTemplate(kotlin.String){}[0]
+        final fun parse(kotlin/String): com.eignex.klause.formats.xcsp3/FExpr // com.eignex.klause.formats.xcsp3/FExpr.Companion.parse|parse(kotlin.String){}[0]
+        final fun substitute(com.eignex.klause.formats.xcsp3/FExpr, kotlin.collections/List<kotlin/String>): com.eignex.klause.formats.xcsp3/FExpr // com.eignex.klause.formats.xcsp3/FExpr.Companion.substitute|substitute(com.eignex.klause.formats.xcsp3.FExpr;kotlin.collections.List<kotlin.String>){}[0]
+    }
+}
+
+final class com.eignex.klause.formats.dimacs/CnfDocument : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.dimacs/CnfDocument|null[0]
+    constructor <init>(kotlin/Int, kotlin.collections/List<kotlin/IntArray>, kotlin/Boolean, com.eignex.klause.ir/EffectiveSourceSemantics = ...) // com.eignex.klause.formats.dimacs/CnfDocument.<init>|<init>(kotlin.Int;kotlin.collections.List<kotlin.IntArray>;kotlin.Boolean;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+
+    final val clauses // com.eignex.klause.formats.dimacs/CnfDocument.clauses|{}clauses[0]
+        final fun <get-clauses>(): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.formats.dimacs/CnfDocument.clauses.<get-clauses>|<get-clauses>(){}[0]
+    final val numBoolVars // com.eignex.klause.formats.dimacs/CnfDocument.numBoolVars|{}numBoolVars[0]
+        final fun <get-numBoolVars>(): kotlin/Int // com.eignex.klause.formats.dimacs/CnfDocument.numBoolVars.<get-numBoolVars>|<get-numBoolVars>(){}[0]
+    final val semantics // com.eignex.klause.formats.dimacs/CnfDocument.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.dimacs/CnfDocument.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val triviallyUnsat // com.eignex.klause.formats.dimacs/CnfDocument.triviallyUnsat|{}triviallyUnsat[0]
+        final fun <get-triviallyUnsat>(): kotlin/Boolean // com.eignex.klause.formats.dimacs/CnfDocument.triviallyUnsat.<get-triviallyUnsat>|<get-triviallyUnsat>(){}[0]
+
+    final fun component1(): kotlin/Int // com.eignex.klause.formats.dimacs/CnfDocument.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.formats.dimacs/CnfDocument.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // com.eignex.klause.formats.dimacs/CnfDocument.component3|component3(){}[0]
+    final fun component4(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.dimacs/CnfDocument.component4|component4(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin.collections/List<kotlin/IntArray> = ..., kotlin/Boolean = ..., com.eignex.klause.ir/EffectiveSourceSemantics = ...): com.eignex.klause.formats.dimacs/CnfDocument // com.eignex.klause.formats.dimacs/CnfDocument.copy|copy(kotlin.Int;kotlin.collections.List<kotlin.IntArray>;kotlin.Boolean;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.dimacs/CnfDocument.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.dimacs/CnfDocument.hashCode|hashCode(){}[0]
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.dimacs/CnfDocument.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.dimacs/CnfDocument.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.dimacs/DimacsFormatException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.dimacs/DimacsFormatException|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.formats.dimacs/DimacsFormatException.<init>|<init>(kotlin.String){}[0]
+}
+
+final class com.eignex.klause.formats.dimacs/WcnfDocument : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.dimacs/WcnfDocument|null[0]
+    constructor <init>(kotlin/Int, kotlin.collections/List<kotlin/IntArray>, kotlin.collections/List<com.eignex.klause.formats.dimacs/WeightedCnfClause>, kotlin/Boolean, kotlin/Long, com.eignex.klause.ir/EffectiveSourceSemantics = ...) // com.eignex.klause.formats.dimacs/WcnfDocument.<init>|<init>(kotlin.Int;kotlin.collections.List<kotlin.IntArray>;kotlin.collections.List<com.eignex.klause.formats.dimacs.WeightedCnfClause>;kotlin.Boolean;kotlin.Long;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+
+    final val embeddedObjectiveSense // com.eignex.klause.formats.dimacs/WcnfDocument.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
+        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.formats.dimacs/WcnfDocument.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
+    final val fixedCost // com.eignex.klause.formats.dimacs/WcnfDocument.fixedCost|{}fixedCost[0]
+        final fun <get-fixedCost>(): kotlin/Long // com.eignex.klause.formats.dimacs/WcnfDocument.fixedCost.<get-fixedCost>|<get-fixedCost>(){}[0]
+    final val hardClauses // com.eignex.klause.formats.dimacs/WcnfDocument.hardClauses|{}hardClauses[0]
+        final fun <get-hardClauses>(): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.formats.dimacs/WcnfDocument.hardClauses.<get-hardClauses>|<get-hardClauses>(){}[0]
+    final val numOriginalBoolVars // com.eignex.klause.formats.dimacs/WcnfDocument.numOriginalBoolVars|{}numOriginalBoolVars[0]
+        final fun <get-numOriginalBoolVars>(): kotlin/Int // com.eignex.klause.formats.dimacs/WcnfDocument.numOriginalBoolVars.<get-numOriginalBoolVars>|<get-numOriginalBoolVars>(){}[0]
+    final val semantics // com.eignex.klause.formats.dimacs/WcnfDocument.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.dimacs/WcnfDocument.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val softClauses // com.eignex.klause.formats.dimacs/WcnfDocument.softClauses|{}softClauses[0]
+        final fun <get-softClauses>(): kotlin.collections/List<com.eignex.klause.formats.dimacs/WeightedCnfClause> // com.eignex.klause.formats.dimacs/WcnfDocument.softClauses.<get-softClauses>|<get-softClauses>(){}[0]
+    final val triviallyUnsat // com.eignex.klause.formats.dimacs/WcnfDocument.triviallyUnsat|{}triviallyUnsat[0]
+        final fun <get-triviallyUnsat>(): kotlin/Boolean // com.eignex.klause.formats.dimacs/WcnfDocument.triviallyUnsat.<get-triviallyUnsat>|<get-triviallyUnsat>(){}[0]
+
+    final fun component1(): kotlin/Int // com.eignex.klause.formats.dimacs/WcnfDocument.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.formats.dimacs/WcnfDocument.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/List<com.eignex.klause.formats.dimacs/WeightedCnfClause> // com.eignex.klause.formats.dimacs/WcnfDocument.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // com.eignex.klause.formats.dimacs/WcnfDocument.component4|component4(){}[0]
+    final fun component5(): kotlin/Long // com.eignex.klause.formats.dimacs/WcnfDocument.component5|component5(){}[0]
+    final fun component6(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.dimacs/WcnfDocument.component6|component6(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin.collections/List<kotlin/IntArray> = ..., kotlin.collections/List<com.eignex.klause.formats.dimacs/WeightedCnfClause> = ..., kotlin/Boolean = ..., kotlin/Long = ..., com.eignex.klause.ir/EffectiveSourceSemantics = ...): com.eignex.klause.formats.dimacs/WcnfDocument // com.eignex.klause.formats.dimacs/WcnfDocument.copy|copy(kotlin.Int;kotlin.collections.List<kotlin.IntArray>;kotlin.collections.List<com.eignex.klause.formats.dimacs.WeightedCnfClause>;kotlin.Boolean;kotlin.Long;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.dimacs/WcnfDocument.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.dimacs/WcnfDocument.hashCode|hashCode(){}[0]
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.dimacs/WcnfDocument.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.dimacs/WcnfDocument.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.dimacs/WeightedCnfClause { // com.eignex.klause.formats.dimacs/WeightedCnfClause|null[0]
+    constructor <init>(kotlin/Long, kotlin/IntArray) // com.eignex.klause.formats.dimacs/WeightedCnfClause.<init>|<init>(kotlin.Long;kotlin.IntArray){}[0]
+
+    final val literals // com.eignex.klause.formats.dimacs/WeightedCnfClause.literals|{}literals[0]
+        final fun <get-literals>(): kotlin/IntArray // com.eignex.klause.formats.dimacs/WeightedCnfClause.literals.<get-literals>|<get-literals>(){}[0]
+    final val weight // com.eignex.klause.formats.dimacs/WeightedCnfClause.weight|{}weight[0]
+        final fun <get-weight>(): kotlin/Long // com.eignex.klause.formats.dimacs/WeightedCnfClause.weight.<get-weight>|<get-weight>(){}[0]
+
+    final fun component1(): kotlin/Long // com.eignex.klause.formats.dimacs/WeightedCnfClause.component1|component1(){}[0]
+    final fun component2(): kotlin/IntArray // com.eignex.klause.formats.dimacs/WeightedCnfClause.component2|component2(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/IntArray = ...): com.eignex.klause.formats.dimacs/WeightedCnfClause // com.eignex.klause.formats.dimacs/WeightedCnfClause.copy|copy(kotlin.Long;kotlin.IntArray){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.dimacs/WeightedCnfClause.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.dimacs/WeightedCnfClause.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.dimacs/WeightedCnfClause.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.opb/OpbDocument : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.opb/OpbDocument|null[0]
+    constructor <init>(kotlin/Int, kotlin.collections/List<com.eignex.klause.formats.opb/OpbStatement>, com.eignex.klause.ir/EffectiveSourceSemantics = ...) // com.eignex.klause.formats.opb/OpbDocument.<init>|<init>(kotlin.Int;kotlin.collections.List<com.eignex.klause.formats.opb.OpbStatement>;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+
+    final val embeddedObjectiveSense // com.eignex.klause.formats.opb/OpbDocument.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
+        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.opb/OpbDocument.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
+    final val hasObjective // com.eignex.klause.formats.opb/OpbDocument.hasObjective|{}hasObjective[0]
+        final fun <get-hasObjective>(): kotlin/Boolean // com.eignex.klause.formats.opb/OpbDocument.hasObjective.<get-hasObjective>|<get-hasObjective>(){}[0]
+    final val numDeclaredVars // com.eignex.klause.formats.opb/OpbDocument.numDeclaredVars|{}numDeclaredVars[0]
+        final fun <get-numDeclaredVars>(): kotlin/Int // com.eignex.klause.formats.opb/OpbDocument.numDeclaredVars.<get-numDeclaredVars>|<get-numDeclaredVars>(){}[0]
+    final val semantics // com.eignex.klause.formats.opb/OpbDocument.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.opb/OpbDocument.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val statements // com.eignex.klause.formats.opb/OpbDocument.statements|{}statements[0]
+        final fun <get-statements>(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbStatement> // com.eignex.klause.formats.opb/OpbDocument.statements.<get-statements>|<get-statements>(){}[0]
+
+    final fun component1(): kotlin/Int // com.eignex.klause.formats.opb/OpbDocument.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbStatement> // com.eignex.klause.formats.opb/OpbDocument.component2|component2(){}[0]
+    final fun component3(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.opb/OpbDocument.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin.collections/List<com.eignex.klause.formats.opb/OpbStatement> = ..., com.eignex.klause.ir/EffectiveSourceSemantics = ...): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/OpbDocument.copy|copy(kotlin.Int;kotlin.collections.List<com.eignex.klause.formats.opb.OpbStatement>;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbDocument.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbDocument.hashCode|hashCode(){}[0]
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.opb/OpbDocument.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbDocument.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.opb/OpbFormatException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.opb/OpbFormatException|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.formats.opb/OpbFormatException.<init>|<init>(kotlin.String){}[0]
+}
+
+final class com.eignex.klause.formats.opb/OpbRelation { // com.eignex.klause.formats.opb/OpbRelation|null[0]
+    constructor <init>(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm>, com.eignex.klause.model/PbOp, com.eignex.util.numbers/BigInt) // com.eignex.klause.formats.opb/OpbRelation.<init>|<init>(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
+
+    final val bound // com.eignex.klause.formats.opb/OpbRelation.bound|{}bound[0]
+        final fun <get-bound>(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbRelation.bound.<get-bound>|<get-bound>(){}[0]
+    final val op // com.eignex.klause.formats.opb/OpbRelation.op|{}op[0]
+        final fun <get-op>(): com.eignex.klause.model/PbOp // com.eignex.klause.formats.opb/OpbRelation.op.<get-op>|<get-op>(){}[0]
+    final val terms // com.eignex.klause.formats.opb/OpbRelation.terms|{}terms[0]
+        final fun <get-terms>(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> // com.eignex.klause.formats.opb/OpbRelation.terms.<get-terms>|<get-terms>(){}[0]
+
+    final fun component1(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> // com.eignex.klause.formats.opb/OpbRelation.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.model/PbOp // com.eignex.klause.formats.opb/OpbRelation.component2|component2(){}[0]
+    final fun component3(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbRelation.component3|component3(){}[0]
+    final fun copy(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> = ..., com.eignex.klause.model/PbOp = ..., com.eignex.util.numbers/BigInt = ...): com.eignex.klause.formats.opb/OpbRelation // com.eignex.klause.formats.opb/OpbRelation.copy|copy(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbRelation.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbRelation.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbRelation.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.opb/OpbTerm { // com.eignex.klause.formats.opb/OpbTerm|null[0]
+    constructor <init>(com.eignex.util.numbers/BigInt, kotlin/IntArray) // com.eignex.klause.formats.opb/OpbTerm.<init>|<init>(com.eignex.util.numbers.BigInt;kotlin.IntArray){}[0]
+
+    final val coefficient // com.eignex.klause.formats.opb/OpbTerm.coefficient|{}coefficient[0]
+        final fun <get-coefficient>(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbTerm.coefficient.<get-coefficient>|<get-coefficient>(){}[0]
+    final val literals // com.eignex.klause.formats.opb/OpbTerm.literals|{}literals[0]
+        final fun <get-literals>(): kotlin/IntArray // com.eignex.klause.formats.opb/OpbTerm.literals.<get-literals>|<get-literals>(){}[0]
+
+    final fun component1(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbTerm.component1|component1(){}[0]
+    final fun component2(): kotlin/IntArray // com.eignex.klause.formats.opb/OpbTerm.component2|component2(){}[0]
+    final fun copy(com.eignex.util.numbers/BigInt = ..., kotlin/IntArray = ...): com.eignex.klause.formats.opb/OpbTerm // com.eignex.klause.formats.opb/OpbTerm.copy|copy(com.eignex.util.numbers.BigInt;kotlin.IntArray){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbTerm.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbTerm.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbTerm.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.xcsp3/UnsupportedXcsp3Exception : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.xcsp3/UnsupportedXcsp3Exception|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.formats.xcsp3/UnsupportedXcsp3Exception.<init>|<init>(kotlin.String){}[0]
+}
+
+final class com.eignex.klause.formats.xcsp3/Xcsp3Problem : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.formats.xcsp3/Xcsp3Problem|null[0]
+    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.ir/LinearObjectiveSpec?, kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., com.eignex.klause.ir/ObjectiveSense = ..., kotlin/IntArray = ..., kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ...) // com.eignex.klause.formats.xcsp3/Xcsp3Problem.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.ir.LinearObjectiveSpec?;kotlin.collections.Map<kotlin.String,kotlin.Int>;com.eignex.klause.ir.ObjectiveSense;kotlin.IntArray;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>){}[0]
+
+    final val definedVars // com.eignex.klause.formats.xcsp3/Xcsp3Problem.definedVars|{}definedVars[0]
+        final fun <get-definedVars>(): kotlin/IntArray // com.eignex.klause.formats.xcsp3/Xcsp3Problem.definedVars.<get-definedVars>|<get-definedVars>(){}[0]
+    final val definitionHints // com.eignex.klause.formats.xcsp3/Xcsp3Problem.definitionHints|{}definitionHints[0]
+        final fun <get-definitionHints>(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.formats.xcsp3/Xcsp3Problem.definitionHints.<get-definitionHints>|<get-definitionHints>(){}[0]
+    final val intVarNames // com.eignex.klause.formats.xcsp3/Xcsp3Problem.intVarNames|{}intVarNames[0]
+        final fun <get-intVarNames>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.xcsp3/Xcsp3Problem.intVarNames.<get-intVarNames>|<get-intVarNames>(){}[0]
+    final val objective // com.eignex.klause.formats.xcsp3/Xcsp3Problem.objective|{}objective[0]
+        final fun <get-objective>(): com.eignex.klause.ir/LinearObjectiveSpec? // com.eignex.klause.formats.xcsp3/Xcsp3Problem.objective.<get-objective>|<get-objective>(){}[0]
+    final val problem // com.eignex.klause.formats.xcsp3/Xcsp3Problem.problem|{}problem[0]
+        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.xcsp3/Xcsp3Problem.problem.<get-problem>|<get-problem>(){}[0]
+    final val semantics // com.eignex.klause.formats.xcsp3/Xcsp3Problem.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.xcsp3/Xcsp3Problem.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val sense // com.eignex.klause.formats.xcsp3/Xcsp3Problem.sense|{}sense[0]
+        final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.formats.xcsp3/Xcsp3Problem.sense.<get-sense>|<get-sense>(){}[0]
+
+    final fun component1(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.xcsp3/Xcsp3Problem.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.ir/LinearObjectiveSpec? // com.eignex.klause.formats.xcsp3/Xcsp3Problem.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.xcsp3/Xcsp3Problem.component3|component3(){}[0]
+    final fun component4(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.formats.xcsp3/Xcsp3Problem.component4|component4(){}[0]
+    final fun component5(): kotlin/IntArray // com.eignex.klause.formats.xcsp3/Xcsp3Problem.component5|component5(){}[0]
+    final fun component6(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.formats.xcsp3/Xcsp3Problem.component6|component6(){}[0]
+    final fun copy(com.eignex.klause.ir/Problem = ..., com.eignex.klause.ir/LinearObjectiveSpec? = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., com.eignex.klause.ir/ObjectiveSense = ..., kotlin/IntArray = ..., kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ...): com.eignex.klause.formats.xcsp3/Xcsp3Problem // com.eignex.klause.formats.xcsp3/Xcsp3Problem.copy|copy(com.eignex.klause.ir.Problem;com.eignex.klause.ir.LinearObjectiveSpec?;kotlin.collections.Map<kotlin.String,kotlin.Int>;com.eignex.klause.ir.ObjectiveSense;kotlin.IntArray;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.xcsp3/Xcsp3Problem.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.xcsp3/Xcsp3Problem.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.xcsp3/Xcsp3Problem.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.xcsp3/XmlElement { // com.eignex.klause.formats.xcsp3/XmlElement|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/String>, kotlin.collections/List<com.eignex.klause.formats.xcsp3/XmlElement>, kotlin/String) // com.eignex.klause.formats.xcsp3/XmlElement.<init>|<init>(kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.collections.List<com.eignex.klause.formats.xcsp3.XmlElement>;kotlin.String){}[0]
+
+    final val attributes // com.eignex.klause.formats.xcsp3/XmlElement.attributes|{}attributes[0]
+        final fun <get-attributes>(): kotlin.collections/Map<kotlin/String, kotlin/String> // com.eignex.klause.formats.xcsp3/XmlElement.attributes.<get-attributes>|<get-attributes>(){}[0]
+    final val children // com.eignex.klause.formats.xcsp3/XmlElement.children|{}children[0]
+        final fun <get-children>(): kotlin.collections/List<com.eignex.klause.formats.xcsp3/XmlElement> // com.eignex.klause.formats.xcsp3/XmlElement.children.<get-children>|<get-children>(){}[0]
+    final val tag // com.eignex.klause.formats.xcsp3/XmlElement.tag|{}tag[0]
+        final fun <get-tag>(): kotlin/String // com.eignex.klause.formats.xcsp3/XmlElement.tag.<get-tag>|<get-tag>(){}[0]
+    final val textContent // com.eignex.klause.formats.xcsp3/XmlElement.textContent|{}textContent[0]
+        final fun <get-textContent>(): kotlin/String // com.eignex.klause.formats.xcsp3/XmlElement.textContent.<get-textContent>|<get-textContent>(){}[0]
+
+    final fun attr(kotlin/String): kotlin/String // com.eignex.klause.formats.xcsp3/XmlElement.attr|attr(kotlin.String){}[0]
+    final fun child(kotlin/String): com.eignex.klause.formats.xcsp3/XmlElement? // com.eignex.klause.formats.xcsp3/XmlElement.child|child(kotlin.String){}[0]
+    final fun explicitParamIndices(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.formats.xcsp3/XmlElement.explicitParamIndices|explicitParamIndices(){}[0]
+    final fun substituteParams(kotlin.collections/List<kotlin/String>, kotlin.collections/Set<kotlin/Int> = ...): com.eignex.klause.formats.xcsp3/XmlElement // com.eignex.klause.formats.xcsp3/XmlElement.substituteParams|substituteParams(kotlin.collections.List<kotlin.String>;kotlin.collections.Set<kotlin.Int>){}[0]
+}
+
+final object com.eignex.klause.formats.dimacs/Dimacs { // com.eignex.klause.formats.dimacs/Dimacs|null[0]
+    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.dimacs/CnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.dimacs/CnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parseWcnf(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.dimacs/WcnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parseWcnf|parseWcnf(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parseWcnf(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.dimacs/WcnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parseWcnf|parseWcnf(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
+}
+
+final object com.eignex.klause.formats.opb/Opb { // com.eignex.klause.formats.opb/Opb|null[0]
+    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/Opb.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/Opb.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
+}
+
+final object com.eignex.klause.formats.xcsp3/Xcsp3 { // com.eignex.klause.formats.xcsp3/Xcsp3|null[0]
+    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.xcsp3/Xcsp3Problem // com.eignex.klause.formats.xcsp3/Xcsp3.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/String, com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.xcsp3/Xcsp3Problem // com.eignex.klause.formats.xcsp3/Xcsp3.parse|parse(kotlin.String;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+}
+
+final val com.eignex.klause.formats.dimacs/dimacsSemantics // com.eignex.klause.formats.dimacs/dimacsSemantics|{}dimacsSemantics[0]
+    final fun <get-dimacsSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.dimacs/dimacsSemantics.<get-dimacsSemantics>|<get-dimacsSemantics>(){}[0]
+final val com.eignex.klause.formats.dimacs/wcnfSemantics // com.eignex.klause.formats.dimacs/wcnfSemantics|{}wcnfSemantics[0]
+    final fun <get-wcnfSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.dimacs/wcnfSemantics.<get-wcnfSemantics>|<get-wcnfSemantics>(){}[0]
+final val com.eignex.klause.formats.opb/opbSemantics // com.eignex.klause.formats.opb/opbSemantics|{}opbSemantics[0]
+    final fun <get-opbSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.opb/opbSemantics.<get-opbSemantics>|<get-opbSemantics>(){}[0]
+final val com.eignex.klause.formats.xcsp3/xcsp3Semantics // com.eignex.klause.formats.xcsp3/xcsp3Semantics|{}xcsp3Semantics[0]
+    final fun <get-xcsp3Semantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.xcsp3/xcsp3Semantics.<get-xcsp3Semantics>|<get-xcsp3Semantics>(){}[0]
+
+final fun com.eignex.klause.formats.xcsp3/parseXml(kotlin/String): com.eignex.klause.formats.xcsp3/XmlElement // com.eignex.klause.formats.xcsp3/parseXml|parseXml(kotlin.String){}[0]

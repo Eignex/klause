@@ -241,11 +241,11 @@ theory lemmas and base-level learned clauses stay alive for later checks.
 
 ## Open problems in numerical mode
 
-An MPS or FlatZinc model can also have unbounded integers and reals. Under a positive
-tolerance they are solved by branch-and-bound over floating-point LPs, with the same split
-into `n <= 3` and `n >= 4`. Branching variables are chosen by how much earlier branches on
-them moved the bound, with trial solves for variables that have little history. Cuts are
-added at the root.
+A model solved in numerical mode can also have unbounded integers and reals. They are
+solved by branch-and-bound over floating-point LPs, with the same split into `n <= 3` and
+`n >= 4`. Branching variables are chosen by how much earlier branches on them moved the
+bound, with trial solves for variables that have little history. Cuts are added at the
+root.
 
 Node bounds and infeasibility follow the engine's tolerances, and a solution must pass the
 check against the source model. Optimality requires that every branch is accounted for, so

@@ -85,16 +85,13 @@ internal class LuFactors(
     val upperTranspose: SparseMatrix,
 )
 
-internal class BasisFactors private constructor(private val ownedSource: BasisSource) {
-    constructor(matrix: SparseMatrix) : this(BasisSource(matrix))
-
+internal class BasisFactors(matrix: SparseMatrix) {
+    private val ownedSource = BasisSource(matrix)
     private val source = ownedSource.matrix
     val dimension: Int = source.rows
     private var retainedBuffers: LuBuffers? = null
     private var retainedIncidence: PackedLuIncidence? = null
     private var scratchInUse = false
-
-    fun fork(): BasisFactors = BasisFactors(ownedSource)
 
     fun build(basisColumns: IntArray, policy: LuPivotPolicy = LuPivotPolicy()): LuBuildResult =
         build(basisColumns, IntArray(dimension) { -1 }, policy)

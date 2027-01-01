@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.catalog.ExternalCollections
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.metric.InstanceClassifier
 import kotlinx.serialization.json.Json
@@ -51,14 +52,17 @@ internal object CommittedCorpusFeatures {
         "nl" to Format.AMPL_NL,
     )
 
-    // Collections that keep shared MiniZinc includes under a subdirectory.
-    private val COLLECTION_INCLUDE_DIRS = mapOf(
-        "hakank" to listOf("minizinc/lib"),
-    )
-
     fun formatForExtension(ext: String): Format? = FORMAT_BY_EXTENSION[ext.lowercase()]
 
-    fun includeDirPaths(id: String): List<String> = COLLECTION_INCLUDE_DIRS[id].orEmpty()
+    fun sourceFormat(id: String, extension: String): Format? = formatForExtension(extension)?.takeUnless {
+        it == Format.SMTLIB && InstanceClassifier.classifyDeclared(it, id) != null
+    }
+
+    fun includeDirPaths(id: String): List<String> =
+        if (id == ExternalCollections.hakank.id) ExternalCollections.hakank.includeDirs else emptyList()
+
+    fun includeDirs(id: String, root: File?): List<File> =
+        if (root == null) emptyList() else includeDirPaths(id).map(root::resolve).filter(File::isDirectory)
 
     fun load(
         id: String,
@@ -81,14 +85,10 @@ internal object CommittedCorpusFeatures {
     }
 
     fun fromCollection(id: String, collection: File): CorpusFeatureTable {
-        val includeDirs = COLLECTION_INCLUDE_DIRS[id].orEmpty().map { File(collection, it) }.filter { it.isDirectory }
+        val includeDirs = includeDirs(id, collection)
         val entries = plainSources(collection, skipped = setOf(".plain", ".git"))
             .mapNotNull { (plainPath, file) ->
-                val ext = CorpusFiles.formatExtension(file).lowercase()
-                val format = FORMAT_BY_EXTENSION[ext] ?: return@mapNotNull null
-                if (format == Format.SMTLIB && InstanceClassifier.classifyDeclared(Format.SMTLIB, id) != null) {
-                    return@mapNotNull null
-                }
+                val format = sourceFormat(id, CorpusFiles.formatExtension(file)) ?: return@mapNotNull null
                 val features = InstanceClassifier.classifyFile(format, file, includeDirs)
                 CorpusFeatureEntry(plainPath, features.structure, features.logic, features.themes)
             }

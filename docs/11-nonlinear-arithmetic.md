@@ -86,10 +86,10 @@ across backtracks. At the root, discrete models also separate mixed-integer cuts
 optimization-based bound tightening narrows bounded nonlinear variables before branching;
 when a relaxation is unbounded, indicator guards are branched first and open nonlinear
 variables are tightened before splitting. Continuous splits record and consult pseudocosts
-alongside discrete variables. Because floating-point rounding can make a box look empty when
-it is not, the LP's infeasibility claim is checked against the envelopes in floating point
-before the box is closed. If the check fails, the box stays open, keeps its inherited dual
-bound, tests its midpoint and is split.
+alongside discrete variables. A box closes when the LP reports its envelopes infeasible,
+under the same [tolerance](14-results.md#what-tolerance-does-to-a-claim) as any other
+numerical claim. A box whose LP reaches no conclusion stays open, keeps its inherited dual
+bound and is split.
 
 When two rows share a sum, combining them can tighten several products at once. For
 example, `a + b ≤ x` and `a + b = 2y` imply `2yz ≤ xz` for any nonnegative `z`. The LP

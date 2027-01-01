@@ -81,8 +81,7 @@ internal object CommittedCorpusIndexes {
     private val tables = CommittedTables<CorpusIndex>(DIRECTORY)
 
     fun fromSources(id: String, collection: File): CorpusIndex {
-        val includeDirs = CommittedCorpusFeatures.includeDirPaths(id).map { File(collection, it) }
-            .filter { it.isDirectory }
+        val includeDirs = CommittedCorpusFeatures.includeDirs(id, collection)
         val files = plainSources(collection, skipped = setOf(".plain"))
             .map { (plainPath, file) ->
                 require(!Files.isSymbolicLink(file.toPath())) { "corpus collection '$id' holds a link: $file" }

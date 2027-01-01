@@ -16,14 +16,14 @@ options=(
   "$cache_option"
 )
 tasks=("$@")
-repeat_tasks=(:klause:linuxX64Test)
+repeat_tasks=(:klause-solver:linuxX64Test)
 for task in "${tasks[@]}"; do
-  if [[ "$task" == ":klause:linuxX64TestParallel" || "$task" == "linuxX64TestAll" ]]; then
+  if [[ "$task" == ":klause-solver:linuxX64TestParallel" || "$task" == "linuxX64TestAll" ]]; then
     repeat_tasks=(
-      :klause:linuxX64TestShard1
-      :klause:linuxX64TestShard2
-      :klause:linuxX64TestShard3
-      :klause:linuxX64TestShard4
+      :klause-solver:linuxX64TestShard1
+      :klause-solver:linuxX64TestShard2
+      :klause-solver:linuxX64TestShard3
+      :klause-solver:linuxX64TestShard4
     )
     break
   fi

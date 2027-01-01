@@ -1,0 +1,383 @@
+package com.eignex.klause.backtrack
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.backtrack.selector.IndomainMax
+import com.eignex.klause.backtrack.selector.IndomainMiddle
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.IndomainRandom
+import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.RandomVariable
+import com.eignex.klause.backtrack.selector.SmallestDomain
+import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.backtrack.selector.ValueSelector
+import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.SolverParams
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.ClauseExchange
+import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.IncumbentSource
+import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.stats.SharingChannel
+import com.eignex.klause.util.ExecutionControl
+
+/**
+ * Per-call params for [BacktrackSolver].
+ *
+ *  - [randomSeed] — seeds the engine RNG used by [variableSelector] and [valueSelector]; `null` picks a fresh
+ *    seed per call.
+ *  - [assumptions] — variables pinned for the duration of the call.
+ *  - [variableSelector] — picks the next variable to branch on. Defaults to [Vsids]; alternatives include
+ *    [SmallestDomain] (first-fail), [InputOrder], and [RandomVariable].
+ *  - [valueSelector] — orders the values of the chosen variable. Defaults to [IndomainRandom]; alternatives
+ *    include [IndomainMin] / [IndomainMax] / [IndomainMiddle].
+ *  - [minHammingDistance] / [recentWindow] — opt-in diversity filter for [BacktrackSolver.enumerate] that skips
+ *    models within `minHammingDistance` of a recently yielded model. Ignored by `solve` / `samples`.
+ */
+data class BacktrackParams(
+    /**
+     * Additional theory or lemma components for this search.
+     *
+     * The factory runs once per shared search run, outside the decision hot path. Components observe the
+     * shared trail through `SearchSession` and must not read CP domains.
+     */
+    val componentFactory: (() -> List<SearchComponent>)? = null,
+    /**
+     * Decisions one slice of the search may push before it gives up (Unknown). A restart, a resuming
+     * portfolio arm or an ALNS repair re-enters the engine with the allowance renewed, so this bounds a
+     * slice and not a solve; [nodeBudget] bounds the whole solve.
+     */
+    val maxDecisions: Long = Long.MAX_VALUE,
+    /**
+     * Wall-clock-independent operation budget. For [BacktrackSolver] one instruction is one decision attempt,
+     * the unit [maxDecisions] counts; when both are set, the smaller wins. `null` means no cap.
+     */
+    val maxInstructions: Long? = null,
+    /**
+     * Solve-spanning cap on decision nodes; see [NodeBudget]. Enforced through [cancellation], the same
+     * cooperative path a deadline uses. `null` (default) leaves no solve-wide cap.
+     */
+    val nodeBudget: NodeBudget? = null,
+    val randomSeed: Long? = null,
+    override val assumptions: Assumptions = Assumptions.None,
+    val variableSelector: VariableSelector = Vsids(),
+    val valueSelector: ValueSelector = IndomainRandom,
+    val minHammingDistance: Int = 0,
+    val recentWindow: Int = 0,
+    /**
+     * Luby restart base: when non-null, the search restarts from level 0 after
+     * `luby(restartIdx) * lubyRestartBase` decisions. Saved phases and the branch-and-bound bound survive
+     * the restart. Must be positive; `null` (default) disables Luby restarts
+     * (M. Luby, A. Sinclair, D. Zuckerman, "Optimal speedup of Las Vegas algorithms", Inf. Process. Lett. 47(4), 1993,
+     * https://doi.org/10.1016/0020-0190(93)90029-9).
+     */
+    val lubyRestartBase: Long? = null,
+    /**
+     * LBD-adaptive restarts: a short window of recent LBD running hotter than the long-run average forces a
+     * restart, and trail-size blocking suppresses it while the search drives deep toward a model. See
+     * [GlucoseRestart]. When on, [lubyRestartBase] is ignored. Disabled by default.
+     */
+    val adaptiveRestart: Boolean = false,
+    /**
+     * The exponential-moving-average variant of [adaptiveRestart]: a fast LBD average against a slow one, with
+     * the same trail-size blocking. Takes precedence over [adaptiveRestart] and
+     * [lubyRestartBase]. Disabled by default.
+     */
+    val emaRestart: Boolean = false,
+    /**
+     * Phase saving: a fresh descent tries each variable's last committed value first
+     * (K. Pipatsrisawat, A. Darwiche, "A lightweight component caching scheme for
+     * satisfiability solvers", SAT 2007, https://doi.org/10.1007/978-3-540-72788-0_28). Disabled by default.
+     */
+    val phaseSaving: Boolean = false,
+    /**
+     * Target phasing and rephasing on top of [phaseSaving]: fresh Boolean decisions lean toward the deepest
+     * conflict-free Boolean assignment seen so far, and every [rephaseInterval] conflicts the polarity source
+     * rotates (target, saved, all-true, all-false, random) to escape basins the saved phase keeps reproducing.
+     * Integer value selection is untouched. Disabled by default.
+     */
+    val targetPhasing: Boolean = false,
+    /** Conflicts between rephasing rotations when [targetPhasing] is on. Must be positive. */
+    val rephaseInterval: Long = 1000L,
+    /**
+     * Solution-based phasing: each new incumbent seeds the phase source with its Boolean polarities and integer
+     * values, so the `SOLUTION` rephase mode dives toward it. Disabled by default.
+     */
+    val solutionPhasing: Boolean = false,
+    /**
+     * Cap on the learned-clause database size. Once exceeded, a forgetting pass keeps permanent clauses and glue
+     * clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard, L. Simon, "Predicting
+     * learnt clauses quality in modern SAT solvers", IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf).
+     * Passes run at restarts and on a conflict schedule that retires a share of the clauses idle since the previous
+     * pass, so the store grows well below the cap. Native SAT passes count every active clause and run at decision
+     * level 0; the general store counts only clauses that may retire and passes at any node boundary.
+     * `null` (default) disables forgetting.
+     */
+    val maxLearnedClauses: Int? = null,
+    /** Work allowance of one learned-clause cleanup attempt. */
+    val learnedMemoryWork: Long = 65_536L,
+    /** Maximum modeled scratch bytes of one learned-clause cleanup attempt. */
+    val learnedMemoryScratchBytes: Long = 1_048_576L,
+    /** Glue threshold for [maxLearnedClauses]: clauses with LBD ≤ this are always retained. */
+    val lbdGlueThreshold: Int = 2,
+    /**
+     * Three-tier learned-clause database, when [maxLearnedClauses] is set: a permanent core
+     * (LBD ≤ [lbdGlueThreshold]), a mid tier (LBD ≤ [midLbdThreshold]) demoted when idle across a reduction, and
+     * a local tier deleted aggressively. Clauses used in a later conflict are promoted on the next reduction.
+     * Disabled by default.
+     */
+    val tieredLearnedDb: Boolean = false,
+    /**
+     * Mid-tier LBD threshold for [tieredLearnedDb]: a learned clause with
+     * `lbdGlueThreshold < LBD ≤ midLbdThreshold` starts in the mid tier, higher LBD in the local tier.
+     */
+    val midLbdThreshold: Int = 6,
+    /**
+     * Clause vivification at restart boundaries: walks a bounded slice of the learned-clause database and
+     * shortens each clause by asserting the negations of its literals under propagation
+     * (C. Piette, Y. Hamadi, L. Saïs, "Vivifying propositional clausal formulae",
+     * ECAI 2008, https://doi.org/10.3233/978-1-58603-891-5-525). Atom-literal clauses are skipped. Disabled by
+     * default; only honoured when [assumptions] is empty.
+     */
+    val vivification: Boolean = false,
+    /**
+     * Learned clauses vivified per restart when [vivification] is on. A round-robin cursor covers the whole
+     * database over successive restarts. Must be positive.
+     */
+    val vivifyBatch: Int = 256,
+    /**
+     * Subsumption and self-subsuming resolution over a bounded slice of the learned-clause database at restart
+     * boundaries. Atom-literal clauses are skipped. Disabled by default; only honoured when [assumptions] is
+     * empty.
+     */
+    val subsumption: Boolean = false,
+    /** Learned clauses checked per scheduled run when [subsumption] is on. Must be positive. */
+    val subsumeBatch: Int = 1024,
+    /**
+     * Run the scheduled inprocessing loop every Nth restart, so restart-heavy configurations pay a fraction of
+     * the per-restart cost. Must be positive.
+     */
+    val inprocessingCadence: Int = 1,
+    /** Simplify Boolean clauses against unconditional facts at safe complete roots. */
+    val rootSimplification: Boolean = false,
+    /** Maximum source and learned clauses examined by one root simplification slice. */
+    val rootSimplifyBatch: Int = 256,
+    /** Maximum failed-literal probes per scheduled root slice; zero disables probing. */
+    val rootProbeBatch: Int = 0,
+    /** Propagation work ceiling per root probe, in addition to the containing invocation token. */
+    val rootProbeWork: Long = 8192L,
+    /** Work ceiling for a complete scheduled inprocessing slice; zero withholds every pass. */
+    val inprocessingWork: Long = Long.MAX_VALUE,
+    /** Cheap root scan allowance within [inprocessingWork]. */
+    val inprocessingRootWork: Long = Long.MAX_VALUE,
+    /** Failed-literal probing allowance within [inprocessingWork]. */
+    val inprocessingProbeWork: Long = Long.MAX_VALUE,
+    /** Subsumption preparation, matching and mutation allowance within [inprocessingWork]. */
+    val inprocessingSubsumeWork: Long = Long.MAX_VALUE,
+    /** Vivification scanning, propagation and mutation allowance within [inprocessingWork]. */
+    val inprocessingVivifyWork: Long = Long.MAX_VALUE,
+    /** Non-inprocessing propagation work between safe-root opportunities; zero disables this trigger. */
+    val inprocessingInterval: Long = 0L,
+    /** Learned-clause growth triggering work at a safe root; zero disables this trigger. */
+    val inprocessingGrowth: Int = 0,
+    /** Non-inprocessing propagation work required after any scheduled attempt. */
+    val inprocessingCooldown: Long = 0L,
+    /**
+     * Shared objective upper bound for branch-and-bound minimization: the search prunes a subtree whose proved
+     * objective lower bound is `≥ supplier()`, alongside its own incumbent. An objective known only by its score
+     * needs `BoundedObjective` to prune; its improvements must beat the bound
+     * either way. `null` (default) disables external bound sharing.
+     */
+    val objectiveBoundSupplier: (() -> Double)? = null,
+    /**
+     * Verified incumbents of the pool [objectiveBoundSupplier] reads, in this search's coordinates. A
+     * minimization that holds an objective cutoff row bounds the row, at its search root, by the best of them as
+     * well as its own incumbent, evaluated exactly from the assignment. A search given these reports exhaustion as
+     * a search exhausted under a shared bound, never as optimality. `null` (default) disables it.
+     */
+    val sharedIncumbents: IncumbentSource<Sample, *>? = null,
+    /**
+     * Sink for objective lower bounds this worker proves, such as the root LP relaxation bound. Every published
+     * value is a sound lower bound on the optimum. `null` (default) disables lower-bound sharing.
+     */
+    val objectiveLowerBoundSink: ((Double) -> Unit)? = null,
+    /**
+     * Shared objective lower bound. Before each search slice the engine converts `supplier()` through the single
+     * integer objective's coefficient and constant and tightens that variable's minimizing side, which removes no
+     * solution. `null` (default) disables it; a no-op without a single integer objective variable.
+     */
+    val objectiveLowerBoundSupplier: (() -> Double)? = null,
+    /** Sink for each improving incumbent this worker finds, with its objective. `null` (default) disables it. */
+    val improvedSolutionSink: ((Sample, Double) -> Unit)? = null,
+    /**
+     * Verified incumbents published by other workers. On each restart the engine adopts an unseen incumbent as
+     * solution-phasing hints (see [solutionPhasing]); value hints reorder trials (out-of-domain integers are
+     * clamped) without pruning authority. Non-restarting retained optimization with [objectiveBoundSupplier]
+     * adopts the current assignment at its first root, once it satisfies this run's pins, as a starting proof
+     * bound, without priming guidance or earning progress. After its first incumbent, [SolutionGuided] value
+     * selection adopts better pooled incumbents when optimization resumes. LP-bounding search may prefer those
+     * values before its first local witness. `null` (default) disables it.
+     */
+    val pooledIncumbents: IncumbentSource<Sample, Double>? = null,
+    /**
+     * Sink for level-0 integer bound tightenings `(varId, lo, hi)` that hold at every solution. Incumbent-relative
+     * reduced-cost fixings are not published. `null` (default) disables it.
+     */
+    val globalVarBoundSink: ((varId: Int, lo: Long, hi: Long) -> Unit)? = null,
+    /**
+     * Shared globally valid lower bound per integer variable, imported at level 0. `Int.MIN_VALUE` /
+     * `Int.MAX_VALUE` mean nothing is shared. `null` (default) disables import.
+     */
+    val globalVarLowerSupplier: ((varId: Int) -> Long)? = null,
+    /** Companion of [globalVarLowerSupplier] for the shared upper bounds. */
+    val globalVarUpperSupplier: ((varId: Int) -> Long)? = null,
+    /**
+     * Told each time an imported shared bound tightened a domain here, `lower` naming the side, so a portfolio
+     * can credit the arm that proved it. `null` (default) reports nothing.
+     */
+    val globalVarImportSink: ((varId: Int, lower: Boolean) -> Unit)? = null,
+    /**
+     * Told the nanoseconds each exchange of the objective floor or shared variable bounds took, by channel.
+     * `null` (default) measures nothing.
+     */
+    val sharingTimer: ((channel: SharingChannel, nanos: Long) -> Unit)? = null,
+    /**
+     * Optional relaxation and cut-exchange configuration (for example, LP bounding configured via `withLp`).
+     * `null` (default) runs backtracking without a relaxation module.
+     */
+    val relaxation: BacktrackRelaxationConfig? = null,
+    /**
+     * Tolerance semantics for continuous leaves: a float LP optimum is accepted without exact certification if
+     * this check accepts the completed sample, and an incumbent without exact reals is admitted when it passes
+     * the same check. A captured source policy can still require exact optimum certification. Exact repair may
+     * publish a source-accepted improving primal while leaving the leaf unresolved; that grants no completion
+     * certificate or exact coordinates. `null` keeps exact semantics.
+     */
+    val toleranceCheck: ((Sample) -> Boolean)? = null,
+    /**
+     * Gap within which minimization ends: nodes are pruned against its cutoff of the incumbent, and an exhausted
+     * search reports the incumbent optimal with the bound it proved
+     * ([MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
+     * repairing search ignores it, and a problem whose source declares an exact tolerance rejects it.
+     */
+    val optimalityGap: OptimalityGap? = null,
+    /** Cooperative cancellation predicate; see [ExecutionControl]. */
+    override val cancellation: ExecutionControl = ExecutionControl.Never,
+    /**
+     * Per-call fire floor before propagation polls [cancellation]; see [PROPAGATION_CANCEL_FLOOR]. Overridable so a
+     * test can force the runaway-fixpoint deadline path deterministically.
+     */
+    val propagationCancelFloor: Int = PROPAGATION_CANCEL_FLOOR,
+    /**
+     * Total wall-clock solve budget in milliseconds, when the caller knows it. Advisory: [cancellation] is the
+     * hard stop; this sizes the LP subsystem's wall-clock sub-budgets. `null` (default) leaves those caps off.
+     */
+    val solveBudgetMillis: Long? = null,
+    /**
+     * Live-event listener; see [SearchEvent]. Called inline on the search thread at coarse points only
+     * (restarts, learned-DB sweeps, incumbents). `null` (default) disables observation.
+     */
+    val onEvent: ((SearchEvent) -> Unit)? = null,
+    /**
+     * Learned-clause exchange invoked at each restart boundary to import other workers' nogoods and export this
+     * search's glue clauses; see [ClauseExchange]. All participants must be built from the same problem. `null`
+     * (default) means no sharing.
+     */
+    val clauseExchange: ClauseExchange? = null,
+    /**
+     * Whether to route an eligible pure-Boolean problem through the native-SAT lane
+     * (two-watched-literal propagation). `null` (default) selects it exactly when the propagation projection is
+     * eligible; `true` requests it (a no-op on an ineligible problem); `false` forces the general path.
+     */
+    val nativeSat: Boolean? = null,
+    /**
+     * Whether to learn pseudo-Boolean cutting-planes constraints from conflicts over pseudo-Boolean / cardinality
+     * constraints, by division-based resolution with a clause fallback. `null` (default) enables it on
+     * pure-Boolean problems, where cutting planes refute counting structure that resolution cannot (A. Haken,
+     * "The intractability of resolution", Theor. Comput. Sci. 39, 1985,
+     * https://doi.org/10.1016/0304-3975(85)90144-6). Explicit enablement also admits Boolean-only conflicts in
+     * mixed models; an integer atom in any reached reason keeps the clause fallback.
+     */
+    val pbLearning: Boolean? = null,
+    /**
+     * Whether to learn exact mandatory integer rows from finite conflicts, by combination and rounding with a
+     * clause fallback. `null` (default) enables it on problems with integer variables, leaving pure-Boolean
+     * problems on [pbLearning].
+     */
+    val integerRowLearning: Boolean? = null,
+    /**
+     * Objective-guided value selection on the minimization path: try each variable's objective-improving value
+     * first (the cost-minimizing polarity or domain end), replacing [valueSelector]. Disabled by default because
+     * a uniform default would collapse value-order diversity across portfolio arms.
+     */
+    val objectiveGuidedValues: Boolean = false,
+    /** Prefer lower measured family work within a bounded, starvation-protected queue prefix. */
+    val costAwarePropagation: Boolean = false,
+    /**
+     * Inline diagnostic observer for attempted shared decisions and accepted decision commits.
+     * Attempts precede propagation; commits follow a consistent push and successful decision accounting.
+     * The caller owns its scope, bounds and retention; callbacks must not mutate the search context.
+     */
+    val branchObserver: SearchBranchAttemptObserver? = null,
+    /** Non-inprocessing work after the first eligible complete root before optional slices; zero disables warmup. */
+    val inprocessingWarmupWork: Long = 0L,
+    /** Capture conditional binaries from completed consistent root probes; failed-literal units remain enabled. */
+    val rootProbeImplications: Boolean = true,
+    /** Non-inprocessing work between optional probing slices; zero follows the shared root trigger. */
+    val inprocessingProbeInterval: Long = 0L,
+    /** Limit Native root probes to learned binaries until a root fact or known binary permits propagation. */
+    val rootProbeBinaryGate: Boolean = false,
+    /** Explore one global batch, then prefer learned neighborhoods in Boolean General states without root signals. */
+    val rootProbeGeneralGate: Boolean = false,
+    /** Per-conflict work allowance for optional cutting-planes learning, inside propagation work. */
+    val arithmeticLearningWork: Long = 262_144,
+    /** Per-conflict cumulative modeled allocation allowance for optional cutting-planes learning. */
+    val arithmeticLearningAllocationBytes: Long = 8L * 1024 * 1024,
+) : SolverParams {
+    init {
+        require(arithmeticLearningWork >= 0L && arithmeticLearningAllocationBytes >= 0L)
+        require(learnedMemoryWork >= 0L && learnedMemoryScratchBytes >= 0L)
+        require(rootSimplifyBatch > 0) { "root simplification batch must be positive" }
+        require(rootProbeBatch >= 0) { "root probe batch must be nonnegative" }
+        require(rootProbeWork > 0L) { "root probe work must be positive" }
+        require(listOf(inprocessingWork, inprocessingRootWork, inprocessingProbeWork,
+            inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval,
+            inprocessingCooldown, inprocessingWarmupWork, inprocessingProbeInterval).all { it >= 0L }) {
+            "inprocessing work limits must be nonnegative"
+        }
+        require(inprocessingGrowth >= 0) { "inprocessing growth must be nonnegative" }
+        require(lubyRestartBase == null || lubyRestartBase > 0L) {
+            "lubyRestartBase must be positive or null (off)"
+        }
+    }
+
+    // The decisions a run may take when it charges one instruction per decision.
+    @InternalKlauseApi
+    val decisionLimit: Long get() = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
+
+    override fun withAssumptions(assumptions: Assumptions): BacktrackParams =
+        if (assumptions.isEmpty && assumptions.deductions.isEmpty) this
+        else copy(assumptions = this.assumptions.mergedWith(assumptions))
+
+    override fun withCancellation(cancellation: ExecutionControl): BacktrackParams =
+        copy(cancellation = this.cancellation.forInvocation(cancellation))
+
+    override fun withLifetimeCancellation(cancellation: ExecutionControl): BacktrackParams =
+        copy(cancellation = this.cancellation.withLifetime(cancellation))
+}
+
+internal fun BacktrackParams.requireClosableGap(problem: BakedProblem) {
+    val source = problem.semantics.effective
+    val envelopeGap = problem.semantics.usesFeasibilityEnvelope && source.optimalityTolerance?.isExact == false
+    require(optimalityGap == null || (source.optimalityTolerance?.isExact != true &&
+        (source.feasibilityTolerance?.isExact != true || envelopeGap))) {
+        "an exact source closes its objective bound exactly"
+    }
+}

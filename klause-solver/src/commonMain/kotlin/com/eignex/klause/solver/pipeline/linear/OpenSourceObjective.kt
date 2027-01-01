@@ -1,0 +1,66 @@
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.bnb.linear.linearValue
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+
+internal data class OpenIncumbentValue(val source: BigFraction, val execution: BigFraction)
+
+internal class OpenSourceObjective(
+    private val execution: LinearObjective,
+    val original: LinearObjective = execution,
+    val maximize: Boolean = false,
+    val context: SourceProofContext? = null,
+    private val cancellation: ExecutionControl = ExecutionControl.Never,
+) {
+    fun value(sample: Sample): OpenIncumbentValue? {
+        val captured = context
+        val exact = if (captured == null) {
+            if (sample.exactReals == null && original.realCoefficientValues.any { it != 0.0 }) return null
+            original.evaluateExact(sample)
+        } else {
+            captured.linearValue(sample, cancellation) ?: return null
+        }
+        return OpenIncumbentValue(exact, execution.evaluateExact(sample))
+    }
+
+    fun improves(candidate: BigFraction, standing: BigFraction): Boolean =
+        if (maximize) candidate > standing else candidate < standing
+
+    fun incumbents(): PortfolioIncumbents<OpenIncumbentValue> = PortfolioIncumbents(
+        valueOf = { value(it.sample) },
+        improves = { candidate, standing -> improves(candidate.source, standing.source) },
+        approximateValue = { it.execution.toDouble() },
+        gain = { standing, candidate ->
+            (if (maximize) candidate.source - standing.source else standing.source - candidate.source).toDouble()
+        },
+    )
+
+    fun minimizedSource(value: BigFraction): BigFraction = if (maximize) value.negated() else value
+
+    fun incomplete(result: MinimizeResult, incumbents: PortfolioIncumbents<OpenIncumbentValue>): OpenTheoryOptimum {
+        val pooled = incumbents.exchange.current()
+        val reason = result.incompleteReason ?: TerminationReason.BudgetExhausted
+        return OpenTheoryOptimum.Bounded(pooled?.assignment?.let { OpenTheoryAssignment.Sampled(it) },
+            pooled?.objective?.source?.let(::minimizedSource), reason, result.stats)
+    }
+
+    fun publish(sample: Sample, observer: SourcePublicationObserver) {
+        val candidate = value(sample) ?: return
+        val standing = (observer.latest?.value as? SourceValue.Rational)?.value
+        if (standing == null || improves(candidate.source, standing)) {
+            observer.accepted(sample, SourceValue.Rational(candidate.source))
+        }
+    }
+}

@@ -229,9 +229,6 @@ private fun LpScopedSolver.exactContext(): LpSolveContext = when (val ctx = cont
 }
 
 @InternalKlauseApi
-val LpScopedSolver.proofPolicy: LpCertificationPolicy get() = exactContext().certificationPolicy
-
-@InternalKlauseApi
 val LpScopedSolver.continuationLimits: ExactContinuationLimits get() = exactContext().continuationLimits
 
 @InternalKlauseApi
@@ -239,10 +236,6 @@ val LpScopedSolver.refinementCache: LpRefinementCache get() = exactState().refin
 
 @InternalKlauseApi
 val LpScopedSolver.pointRecoveryCache: LpRefinementCache get() = exactState().pointRecoveryCache
-
-@InternalKlauseApi
-val LpScopedSolver.checkedResultStorageDeclined: Boolean
-    get() = (exactAttachment as? LpScopedExactState)?.checkedResults?.storageDeclined ?: closed
 
 @InternalKlauseApi
 val LpScopedSolver.lastResult: CertifiedLpResult?

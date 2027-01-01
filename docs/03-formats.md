@@ -224,9 +224,12 @@ written zero is kept, since the two-argument arctangent depends on it.
 
 SMT-LIB comes from program verification, where a formula is a claim about code and
 rounding would defeat the purpose. Numerals are exact rationals, integers are unbounded,
-and there is no tolerance to configure. Klause supports quantifier-free formulas over Booleans, integers, reals, fixed-width
-bitvectors, arrays, algebraic datatypes and uninterpreted functions, with common
-extensions for one objective and for `exp`, `log`, `sin` and `cos`.
+and nothing is forgiven by default. A user can ask for the tolerance of the numerical
+formats instead. It then applies to each constraint that the formula is broken into, as it
+does to a compiled MiniZinc model, so a value that passes through several of them can be
+off by the sum of their slacks. Klause supports quantifier-free formulas over Booleans,
+integers, reals, fixed-width bitvectors, arrays, algebraic datatypes and uninterpreted
+functions, with common extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean

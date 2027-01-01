@@ -75,11 +75,11 @@ private fun ProblemBuilder.newIntDigits(lower: BigInt, upper: BigInt, width: Int
     var hi = upper
     val digits = IntArrayList()
     while (lo < -radix || hi >= radix) {
-        digits.add(newInt(IntDomain(0L, digitMax)))
+        digits.add(newInt(0L, digitMax))
         lo = floorDiv(lo, radix)
         hi = floorDiv(hi, radix)
     }
-    digits.add(newInt(IntDomain(lo.toLongExact(), hi.toLongExact())))
+    digits.add(newInt(lo.toLongExact(), hi.toLongExact()))
     return WideIntColumns(digits.toIntArray(), width)
 }
 

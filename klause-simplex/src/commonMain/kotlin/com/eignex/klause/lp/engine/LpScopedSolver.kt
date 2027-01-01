@@ -24,8 +24,8 @@ class LpScopedSolver(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val context: LpFloatSolveContext = LpFloatSolveContext.Production,
     val refactorUpdateLimit: Int = context.tuning.defaultRefactorUpdateLimit,
-    var iterationLimit: Int = 0,
-    var workLimit: Long = 0L,
+    val iterationLimit: Int = 0,
+    val workLimit: Long = 0L,
     val trackDegeneracy: Boolean = false,
     val maxRetainedRows: Int = Int.MAX_VALUE,
     val pricing: LpPricingOptions = LpPricingOptions(),
@@ -41,7 +41,7 @@ class LpScopedSolver(
     private var trail = LpBoundTrail(initial)
     private var solver: RetainedLpSolver? = null
     private var declinedComponentMatrix: ExactLpModel? = null
-    private class PendingFloat(val cursor: WorkCursor<FloatLpResult?>, var allowance: LpFloatAllowance?) {
+    private class PendingFloat(val cursor: WorkCursor<FloatLpResult?>) {
         var reported = LpSolveMetrics()
     }
     private var pendingFloat: PendingFloat? = null
@@ -59,8 +59,6 @@ class LpScopedSolver(
         get() = pendingFloat?.let { pending ->
             ((solver as? ResumableLpSolver)?.currentWork ?: 0L) - pending.reported.workOps
         }?.coerceAtLeast(0L) ?: 0L
-    val floatFundingStopped: Boolean get() = floatPaused &&
-        (lastFloatTermination == LpFloatTermination.WORK || lastFloatTermination == LpFloatTermination.PIVOTS)
 
     // Whether the last float solve left factors the next one can start from.
     val lastFloatKeptFactors: Boolean get() = when (lastFloatTermination) {
@@ -89,7 +87,6 @@ class LpScopedSolver(
     private var reservedConstructionWork = 0L
     private var constructionWork = 0L
     private var componentScalarStages = 0L
-    private var componentScalarCopies = 0L
     private var componentScalarAdoptions = 0L
     private var componentRowStages = 0L
     private var componentJoinStages = 0L
@@ -107,7 +104,7 @@ class LpScopedSolver(
         preparationWork, preparationRefactorizations, createdOwners, closedOwners, peakOwners,
         state.rows.size, state.rows.activeCount,
         appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
-        componentScalarStages, componentRowStages, componentJoinStages, componentScalarCopies,
+        componentScalarStages, componentRowStages, componentJoinStages,
         preparationAllocation, componentScalarAdoptions,
     )
 
@@ -298,16 +295,6 @@ class LpScopedSolver(
         )?.takeIf { currentPoint() }
     }
 
-    // Whether the ray of the last infeasible float solve refutes the current rows and bounds beyond the rounding its
-    // terms carry (and any per-row feasibility slack). The simplex stops under scaled tolerances, which widely ranged
-    // coefficients can defeat.
-    fun floatRayRefutes(token: ExecutionControl = cancellation, rowSlack: DoubleArray? = null): Boolean {
-        requireAvailable()
-        val ray = solver?.infeasibleRay ?: return false
-        val model = state.ownerWorkingModel() ?: return false
-        return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
-    }
-
     fun discardRetainedBasis() {
         if (!closed && pendingFloat == null) solver?.discardRetainedBasis()
     }
@@ -374,12 +361,11 @@ class LpScopedSolver(
         quantum: Long,
         allowance: LpFloatAllowance?,
         token: ExecutionControl = cancellation,
-        retainFundingStop: Boolean = false,
         warm: Basis? = null,
         shouldPause: () -> Boolean = { false },
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
-        require(quantum >= 0L && (allowance == null || !retainFundingStop || allowance.work > 0L))
+        require(quantum >= 0L)
         floatInvocation = token
         exactAttachment?.onClearResult()
         lastMetrics = LpSolveMetrics()
@@ -387,10 +373,6 @@ class LpScopedSolver(
         if (closed || token() || cancellation()) {
             discardFloatProgress()
             return null
-        }
-        if (retainFundingStop && allowance != null) {
-            if (workLimit > 0L) workLimit = maxOf(workLimit, allowance.work)
-            if (iterationLimit > 0) iterationLimit = maxOf(iterationLimit, allowance.iterations)
         }
         if (!prepare(token)) {
             discardFloatProgress()
@@ -407,13 +389,6 @@ class LpScopedSolver(
             return solveFloatQuery(warm = warm, token = active, allowance = limit)
         }
         var pending = pendingFloat
-        if (retainFundingStop && allowance != null && pending != null && pending.allowance != allowance) {
-            if (!current.promoteSolve(allowance)) {
-                discardFloatProgress()
-                return advanceFloat(quantum, allowance, token, retainFundingStop, warm, shouldPause)
-            }
-            pending.allowance = allowance
-        }
         if (pending == null) {
             if (!adoptPrepared(current, state, floatInvocationToken)) {
                 if (solver === current) {
@@ -423,7 +398,7 @@ class LpScopedSolver(
                 return null
             }
             observeFloatQuery(current, allowance, token)
-            pending = PendingFloat(current.openSolve(allowance, retainFundingStop, warm), allowance)
+            pending = PendingFloat(current.openSolve(allowance, warm))
             pendingFloat = pending
         }
         cleanupOnFailure({ discardFloatProgress() }) {
@@ -715,13 +690,9 @@ class LpScopedSolver(
     ): Boolean = try {
         val factory = context.tunedEngineFactory
         val adoptScalars = (factory as? LpScalarAdoptionFactory)?.let { it::prepareScalarAdoption }
-        val fork = (factory as? LpScalarForkFactory)?.takeIf { adoptScalars == null }
-        components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { copying ->
-            { source, previous, model, warm, childToken, staging ->
-                copying.newScalarFork(source, previous, model, warm, childToken, staging,
-                    componentPricing(model, next.model.n, components.rowOnlyRows))
-            }
-        }, adoptScalars = adoptScalars) { part, childToken, childWork ->
+        components.appendLocalRows(
+            next, token, workBudget, componentAdmission, adoptScalars = adoptScalars,
+        ) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, factory,
                 componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance,
@@ -737,7 +708,6 @@ class LpScopedSolver(
         constructionWork = saturatedAdd(constructionWork, components.lastMetrics.preparationOps)
         preparationRefactorizations += components.lastRefactorizations
         componentScalarStages += components.lastMetrics.componentScalarStages
-        componentScalarCopies += components.lastMetrics.componentScalarCopies
         componentScalarAdoptions += components.lastMetrics.componentScalarAdoptions
         componentRowStages += components.lastMetrics.componentRowStages
         componentJoinStages += components.lastMetrics.componentJoinStages

@@ -83,31 +83,12 @@ straight direction: without a certificate for that shape, the claim is withheld.
 applies where an arithmetic theory or the quadratic engine solves the model. A finite
 search with real variables reports only its best solution.
 
-## Evidence that can be checked again
+## What a claim rests on
 
-Trust in a claim normally rests on the engine that made it. For linear arithmetic Klause
-can do better and keep a *derivation*: a record of the steps that lead from the source
-constraints to the claim.
-
-The plant's LP bound shows the idea. Take the source constraints with well-chosen
-multipliers, add them up, and out comes an inequality saying that the cost is at least
-19.8. Whoever has the constraints and the multipliers can repeat that addition without
-running a simplex solver. The step from a relaxation to the integer problem is recorded as
-a case split. One branch assumes `b = 0`, the other `b = 1`, and each has its own
-derivation. If the two cover all possibilities, so does the combined claim. Rounding
-steps, such as concluding `n <= 3` from `n <= 3.7` for an integer `n`, are recorded and
-checked the same way.
-
-A checker takes the original constraints from the source model, never from the derivation.
-This closes the obvious loophole where a proof is correct but concerns the wrong problem.
-The derivation also names its assumptions. A bound proved for one branch can be reused in
-a narrower one, and it is rejected anywhere the assumptions do not hold.
-
-Derivations are optional and live in memory. They cover certain claims in linear and
-quadratic arithmetic. A complete solve also relies on propagation and clause learning that
-is not recorded, so there is no exportable proof of a whole solve. When a step has no
-derivation, the claim falls back to resting on its engine, and the two kinds of support
-are kept apart in the result.
+A solution can be checked by anyone who has the source model. A claim about every solution
+cannot, so optimality, infeasibility and bounds rest on the engine that proved them. A
+complete solve combines propagation, clause learning and arithmetic without recording the
+steps, so there is no exportable proof of a whole solve.
 
 ---
 

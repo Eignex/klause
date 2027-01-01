@@ -1,0 +1,339 @@
+public final class com/eignex/klause/lp/BuiltInRelaxationProjectionProvider : com/eignex/klause/lp/RelaxationProjectionProvider {
+	public static final field INSTANCE Lcom/eignex/klause/lp/BuiltInRelaxationProjectionProvider;
+	public fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/lp/RelaxationProjection;
+}
+
+public final class com/eignex/klause/lp/Contribution : java/lang/Enum {
+	public static final field CORE Lcom/eignex/klause/lp/Contribution;
+	public static final field HULL Lcom/eignex/klause/lp/Contribution;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/lp/Contribution;
+	public static fun values ()[Lcom/eignex/klause/lp/Contribution;
+}
+
+public final class com/eignex/klause/lp/HullFamily : java/lang/Enum {
+	public static final field ARRAY_MIN_MAX Lcom/eignex/klause/lp/HullFamily;
+	public static final field ELEMENT Lcom/eignex/klause/lp/HullFamily;
+	public static final field GCC_COUNT Lcom/eignex/klause/lp/HullFamily;
+	public static final field MDD Lcom/eignex/klause/lp/HullFamily;
+	public static final field NVALUE Lcom/eignex/klause/lp/HullFamily;
+	public static final field PRODUCT Lcom/eignex/klause/lp/HullFamily;
+	public static final field TABLE Lcom/eignex/klause/lp/HullFamily;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/lp/HullFamily;
+	public static fun values ()[Lcom/eignex/klause/lp/HullFamily;
+}
+
+public final class com/eignex/klause/lp/HullFlags {
+	public fun <init> (ZZZZZZZ)V
+	public final fun enabled (Lcom/eignex/klause/lp/HullFamily;)Z
+	public final fun getArrayMinMax ()Z
+	public final fun getElement ()Z
+	public final fun getGccCount ()Z
+	public final fun getMdd ()Z
+	public final fun getNValue ()Z
+	public final fun getProduct ()Z
+	public final fun getTable ()Z
+}
+
+public final class com/eignex/klause/lp/LpAuxiliaryColumn {
+	public fun <init> (Ljava/util/List;JZ)V
+	public final fun getIntegralExtension ()Z
+	public final fun getPresentUpper ()J
+	public final fun getRole ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/lp/LpSizeEstimate {
+	public fun <init> (JJ)V
+	public final fun getCols ()J
+	public final fun getRows ()J
+}
+
+public abstract interface class com/eignex/klause/lp/RelaxationBuilder {
+	public abstract fun auxColumn (JJ[JLcom/eignex/klause/lp/LpAuxiliaryColumn;)I
+	public static synthetic fun auxColumn$default (Lcom/eignex/klause/lp/RelaxationBuilder;JJ[JLcom/eignex/klause/lp/LpAuxiliaryColumn;ILjava/lang/Object;)I
+	public abstract fun bigMRow ([I[JLcom/eignex/klause/ir/LinearOp;JZZ)V
+	public abstract fun boolColumn (I)I
+	public abstract fun boolRow ([I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;)V
+	public static synthetic fun boolRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
+	public fun conditionedRow ([I[JLcom/eignex/klause/ir/LinearOp;JI)V
+	public abstract fun hullEnabled ()Z
+	public abstract fun intColumn (I)I
+	public abstract fun linearRow (Lcom/eignex/klause/ir/LinearOp;[I[JJLcom/eignex/klause/lp/Contribution;)V
+	public static synthetic fun linearRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;Lcom/eignex/klause/ir/LinearOp;[I[JJLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
+	public fun liveBool (I)Ljava/lang/Boolean;
+	public abstract fun liveDomain (I)Lcom/eignex/klause/ir/IntDomain;
+	public fun realColumn (I)I
+	public fun realLower (I)D
+	public fun realRow ([I[DLcom/eignex/klause/ir/LinearOp;DZ[I)V
+	public static synthetic fun realRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[DLcom/eignex/klause/ir/LinearOp;DZ[IILjava/lang/Object;)V
+	public fun realRowForIntValue (IJ[I[DLcom/eignex/klause/ir/LinearOp;D)V
+	public fun realUpper (I)D
+	public abstract fun rootDomain (I)Lcom/eignex/klause/ir/IntDomain;
+	public abstract fun row ([I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;)V
+	public static synthetic fun row$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
+	public fun statesBothBounds (I)Z
+	public fun statesBothBounds ([I)Z
+	public abstract fun statesLowerBound (I)Z
+	public abstract fun statesUpperBound (I)Z
+}
+
+public final class com/eignex/klause/lp/RelaxationBuilder$DefaultImpls {
+	public static synthetic fun auxColumn$default (Lcom/eignex/klause/lp/RelaxationBuilder;JJ[JLcom/eignex/klause/lp/LpAuxiliaryColumn;ILjava/lang/Object;)I
+	public static synthetic fun boolRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
+	public static fun conditionedRow (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JI)V
+	public static synthetic fun linearRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;Lcom/eignex/klause/ir/LinearOp;[I[JJLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
+	public static fun liveBool (Lcom/eignex/klause/lp/RelaxationBuilder;I)Ljava/lang/Boolean;
+	public static fun realColumn (Lcom/eignex/klause/lp/RelaxationBuilder;I)I
+	public static fun realLower (Lcom/eignex/klause/lp/RelaxationBuilder;I)D
+	public static fun realRow (Lcom/eignex/klause/lp/RelaxationBuilder;[I[DLcom/eignex/klause/ir/LinearOp;DZ[I)V
+	public static synthetic fun realRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[DLcom/eignex/klause/ir/LinearOp;DZ[IILjava/lang/Object;)V
+	public static fun realRowForIntValue (Lcom/eignex/klause/lp/RelaxationBuilder;IJ[I[DLcom/eignex/klause/ir/LinearOp;D)V
+	public static fun realUpper (Lcom/eignex/klause/lp/RelaxationBuilder;I)D
+	public static synthetic fun row$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
+	public static fun statesBothBounds (Lcom/eignex/klause/lp/RelaxationBuilder;I)Z
+	public static fun statesBothBounds (Lcom/eignex/klause/lp/RelaxationBuilder;[I)Z
+}
+
+public final class com/eignex/klause/lp/RelaxationProjection {
+	public fun <init> (Lcom/eignex/klause/ir/RelaxationCapability;Lkotlin/jvm/functions/Function2;)V
+	public final fun getCapability ()Lcom/eignex/klause/ir/RelaxationCapability;
+}
+
+public abstract interface class com/eignex/klause/lp/RelaxationProjectionProvider {
+	public abstract fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/lp/RelaxationProjection;
+}
+
+public final class com/eignex/klause/lp/RelaxationProjectionRoleKt {
+	public static final fun getRelaxation (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/lp/RelaxationProjectionProvider;
+	public static final fun withRelaxation (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/lp/RelaxationProjectionProvider;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+}
+
+public final class com/eignex/klause/lp/bounding/LpAutoConfig {
+	public static final field ENERGETIC_OPS_PER_CHECK J
+	public static final field INSTANCE Lcom/eignex/klause/lp/bounding/LpAutoConfig;
+	public static final field SMALL_HULL_DIM J
+	public final fun recommend (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpPlan;)Lcom/eignex/klause/lp/bounding/LpPlan;
+	public static synthetic fun recommend$default (Lcom/eignex/klause/lp/bounding/LpAutoConfig;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpPlan;ILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpPlan;
+	public final fun resolve (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;)Lcom/eignex/klause/lp/bounding/LpPlan;
+	public static synthetic fun resolve$default (Lcom/eignex/klause/lp/bounding/LpAutoConfig;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;ILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpPlan;
+}
+
+public final class com/eignex/klause/lp/bounding/LpConfig {
+	public static final field Companion Lcom/eignex/klause/lp/bounding/LpConfig$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/lp/bounding/LpEmphasis;Ljava/util/Map;Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;)V
+	public synthetic fun <init> (Lcom/eignex/klause/lp/bounding/LpEmphasis;Ljava/util/Map;Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun cappedUnder (Lcom/eignex/klause/lp/bounding/LpConfig;)Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getEmphasis ()Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public final fun getOverrides ()Ljava/util/Map;
+	public final fun getSourcePreparation ()Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public final fun resolved (Lcom/eignex/klause/lp/bounding/LpTechnique;)Z
+}
+
+public final class com/eignex/klause/lp/bounding/LpConfig$Companion {
+	public final fun getAGGRESSIVE ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getAUTO ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getOFF ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun parse (Ljava/lang/String;)Lcom/eignex/klause/lp/bounding/LpConfig;
+}
+
+public final class com/eignex/klause/lp/bounding/LpEmphasis : java/lang/Enum {
+	public static final field AGGRESSIVE Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public static final field CONSERVATIVE Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public static final field Companion Lcom/eignex/klause/lp/bounding/LpEmphasis$Companion;
+	public static final field DEFAULT Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public static final field OFF Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getTimings ()Ljava/util/Set;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public static fun values ()[Lcom/eignex/klause/lp/bounding/LpEmphasis;
+}
+
+public final class com/eignex/klause/lp/bounding/LpEmphasis$Companion {
+	public final fun fromId (Ljava/lang/String;)Lcom/eignex/klause/lp/bounding/LpEmphasis;
+	public final fun ids ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/lp/bounding/LpParams {
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/util/ExecutionControl;Ljava/lang/Long;Ljava/lang/Long;)V
+	public synthetic fun <init> (Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/util/ExecutionControl;Ljava/lang/Long;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy (Lcom/eignex/klause/lp/bounding/LpPlan;)Lcom/eignex/klause/lp/bounding/LpParams;
+	public static synthetic fun copy$default (Lcom/eignex/klause/lp/bounding/LpParams;Lcom/eignex/klause/lp/bounding/LpPlan;ILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpParams;
+	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun getLpConfig ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getLpPlan ()Lcom/eignex/klause/lp/bounding/LpPlan;
+	public final fun getRandomSeed ()Ljava/lang/Long;
+	public final fun getSolveBudgetMillis ()Ljava/lang/Long;
+}
+
+public final class com/eignex/klause/lp/bounding/LpPlan {
+	public fun <init> ()V
+	public fun <init> (ZIIJJZZZZIZZZZZZZZZDDZZZZIZIZIZZZZZZZZZLcom/eignex/klause/lp/relaxation/LpSourcePreparation;Z)V
+	public synthetic fun <init> (ZIIJJZZZZIZZZZZZZZZDDZZZZIZIZIZZZZZZZZZLcom/eignex/klause/lp/relaxation/LpSourcePreparation;ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component10 ()I
+	public final fun component11 ()Z
+	public final fun component12 ()Z
+	public final fun component13 ()Z
+	public final fun component14 ()Z
+	public final fun component15 ()Z
+	public final fun component16 ()Z
+	public final fun component17 ()Z
+	public final fun component18 ()Z
+	public final fun component19 ()Z
+	public final fun component2 ()I
+	public final fun component20 ()D
+	public final fun component21 ()D
+	public final fun component22 ()Z
+	public final fun component23 ()Z
+	public final fun component24 ()Z
+	public final fun component25 ()Z
+	public final fun component26 ()I
+	public final fun component27 ()Z
+	public final fun component28 ()I
+	public final fun component29 ()Z
+	public final fun component3 ()I
+	public final fun component30 ()I
+	public final fun component31 ()Z
+	public final fun component32 ()Z
+	public final fun component33 ()Z
+	public final fun component34 ()Z
+	public final fun component35 ()Z
+	public final fun component36 ()Z
+	public final fun component37 ()Z
+	public final fun component38 ()Z
+	public final fun component39 ()Z
+	public final fun component4 ()J
+	public final fun component40 ()Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public final fun component41 ()Z
+	public final fun component5 ()J
+	public final fun component6 ()Z
+	public final fun component7 ()Z
+	public final fun component8 ()Z
+	public final fun component9 ()Z
+	public final fun copy (ZIIJJZZZZIZZZZZZZZZDDZZZZIZIZIZZZZZZZZZLcom/eignex/klause/lp/relaxation/LpSourcePreparation;Z)Lcom/eignex/klause/lp/bounding/LpPlan;
+	public static synthetic fun copy$default (Lcom/eignex/klause/lp/bounding/LpPlan;ZIIJJZZZZIZZZZZZZZZDDZZZZIZIZIZZZZZZZZZLcom/eignex/klause/lp/relaxation/LpSourcePreparation;ZIILjava/lang/Object;)Lcom/eignex/klause/lp/bounding/LpPlan;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBooleanRlt ()Z
+	public final fun getBoundEvery ()I
+	public final fun getBoundMaxDepth ()I
+	public final fun getBoundMaxOpsPerNode ()J
+	public final fun getBounding ()Z
+	public final fun getBranching ()Z
+	public final fun getCircuit ()Z
+	public final fun getCumulative ()Z
+	public final fun getCumulativeFlow ()Z
+	public final fun getCumulativeFlowEvery ()I
+	public final fun getCumulativeTimeIndexed ()Z
+	public final fun getCutSearchMaxDepth ()I
+	public final fun getCuts ()Z
+	public final fun getDiffn ()Z
+	public final fun getElement ()Z
+	public final fun getEnergeticEvery ()I
+	public final fun getEnergeticReasoning ()Z
+	public final fun getFlowCoverCuts ()Z
+	public final fun getGccCount ()Z
+	public final fun getGomory ()Z
+	public final fun getGomoryEnabled ()Z
+	public final fun getImpliedBoundCuts ()Z
+	public final fun getLagrangian ()Z
+	public final fun getLagrangianIterations ()I
+	public final fun getLearn ()Z
+	public final fun getLinMaxTightFace ()Z
+	public final fun getLpWorkBudgetFraction ()D
+	public final fun getMdd ()Z
+	public final fun getMir ()Z
+	public final fun getMirEnabled ()Z
+	public final fun getNValue ()Z
+	public final fun getObjectiveShaving ()Z
+	public final fun getProbe ()Z
+	public final fun getProductMcCormick ()Z
+	public final fun getRealResidual ()Z
+	public final fun getRootCutHarvest ()Z
+	public final fun getRootMaxWork ()J
+	public final fun getRootWorkFraction ()D
+	public final fun getSchedulingCompletionCuts ()Z
+	public final fun getSourcePreparation ()Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public final fun getTable ()Z
+	public final fun getVariableShaving ()Z
+	public final fun getWarmStart ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/lp/bounding/LpTechnique : java/lang/Enum {
+	public static final field BOOLEAN_RLT Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field BOUNDING Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field CIRCUIT Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field CUMULATIVE_FLOW Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field CUMULATIVE_TIME_INDEXED Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field CUTS Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field Companion Lcom/eignex/klause/lp/bounding/LpTechnique$Companion;
+	public static final field DIFFN Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field ELEMENT Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field ENERGETIC Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field FLOW_COVER Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field GCC_COUNT Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field IMPLIED_BOUND Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field LAGRANGIAN Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field LINMAX_TIGHT Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field MDD Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field NVALUE Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field PRODUCT_MCCORMICK Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field SCHEDULING_COMPLETION Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static final field TABLE Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getTiming ()Lcom/eignex/klause/lp/bounding/LpTiming;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public static fun values ()[Lcom/eignex/klause/lp/bounding/LpTechnique;
+}
+
+public final class com/eignex/klause/lp/bounding/LpTechnique$Companion {
+	public final fun fromId (Ljava/lang/String;)Lcom/eignex/klause/lp/bounding/LpTechnique;
+	public final fun ids ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/lp/bounding/LpTiming : java/lang/Enum {
+	public static final field EXHAUSTIVE Lcom/eignex/klause/lp/bounding/LpTiming;
+	public static final field FAST Lcom/eignex/klause/lp/bounding/LpTiming;
+	public static final field MEDIUM Lcom/eignex/klause/lp/bounding/LpTiming;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/lp/bounding/LpTiming;
+	public static fun values ()[Lcom/eignex/klause/lp/bounding/LpTiming;
+}
+
+public abstract interface class com/eignex/klause/lp/cut/CutExchange {
+	public abstract fun exchange (Lcom/eignex/klause/lp/cut/CutSharing;)V
+}
+
+public abstract interface class com/eignex/klause/lp/cut/CutSharing {
+	public fun drainImportUses (Lkotlin/jvm/functions/Function2;)V
+	public abstract fun exportGlobalCuts ()Ljava/util/List;
+	public fun exportNewGlobalCuts ()Ljava/util/List;
+	public abstract fun importCuts (Ljava/util/List;[I)V
+	public static synthetic fun importCuts$default (Lcom/eignex/klause/lp/cut/CutSharing;Ljava/util/List;[IILjava/lang/Object;)V
+}
+
+public final class com/eignex/klause/lp/cut/CutSharing$DefaultImpls {
+	public static fun drainImportUses (Lcom/eignex/klause/lp/cut/CutSharing;Lkotlin/jvm/functions/Function2;)V
+	public static fun exportNewGlobalCuts (Lcom/eignex/klause/lp/cut/CutSharing;)Ljava/util/List;
+	public static synthetic fun importCuts$default (Lcom/eignex/klause/lp/cut/CutSharing;Ljava/util/List;[IILjava/lang/Object;)V
+}
+
+public final class com/eignex/klause/lp/cut/SharedCut {
+}
+
+public final class com/eignex/klause/lp/relaxation/LpSourcePreparation : java/lang/Enum {
+	public static final field ADMITTED Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public static final field DISABLED Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public static final field INDEX Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public static final field OBJECT Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+	public static fun values ()[Lcom/eignex/klause/lp/relaxation/LpSourcePreparation;
+}
+

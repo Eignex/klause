@@ -21,8 +21,7 @@ class SearchTrail {
     private var denseBoolPublishers = EMPTY_BYTE_ARRAY
     private var sparseBoolPublishers: MutableIntObjectMap<SearchComponent>? = null
     private val intFacts = MutableIntObjectMap<IntFact>()
-    private val priorIntFactsAtLevel = ArrayList<MutableIntObjectMap<IntFact?>?>().apply { add(null) }
-    private var intFactEntries = 0
+    private val intTrail = IntArrayList()
     val pendingAssertions = SearchAssertionQueue()
     val boolTrail = IntArrayList()
     private val trailStartAtLevel = IntArrayList().apply { add(0) }
@@ -63,7 +62,7 @@ class SearchTrail {
 
     // One entry per Boolean assignment and per integer variable whose facts changed at a level, the trail a
     // restart policy compares against its recent average.
-    val size: Int get() = boolTrail.size + intFactEntries
+    val size: Int get() = boolTrail.size + intTrail.size
 
     fun rawBoolValue(variable: Int): Int {
         if (variable in denseBoolLevelAndValue.indices) {
@@ -183,7 +182,6 @@ class SearchTrail {
         decisions.add(decision)
         trailStartAtLevel.add(boolTrail.size)
         premiseLevelStamps.add(++premiseSerial)
-        priorIntFactsAtLevel.add(null)
     }
 
     fun assignBool(variable: Int, value: Int, source: SearchComponent?, atoms: SearchAtomRegistry?) {
@@ -207,13 +205,12 @@ class SearchTrail {
             clearPublisher(variable)
             listener?.onUnassign(variable, (literal and 1) == 0)
         }
-        for (current in decisionLevel downTo level + 1) {
-            priorIntFactsAtLevel.removeAt(current)?.let { changed ->
-                intFactEntries -= changed.size
-                changed.forEach { variable, fact ->
-                    if (fact == null) intFacts.remove(variable) else intFacts.put(variable, fact)
-                }
-            }
+        while (intTrail.size > 0) {
+            val variable = intTrail.last()
+            val fact = checkNotNull(intFacts[variable])
+            if (fact.level <= level) break
+            if (fact.previous == null) intFacts.remove(variable) else intFacts.put(variable, fact.previous)
+            intTrail.truncateTo(intTrail.size - 1)
         }
         decisions.subList(level, decisionLevel).clear()
         boolTrail.truncateTo(targetTrailSize)
@@ -262,7 +259,11 @@ class SearchTrail {
         val changedLower = lower != prior?.lower
         val changedUpper = upper != prior?.upper
         if (!changedLower && !changedUpper) return ComponentResult.Consistent
+        // Repeated tightenings at this level share the fact restored on backtrack.
+        val firstAtLevel = prior?.level != decisionLevel
         val candidate = IntFact(
+            decisionLevel,
+            if (firstAtLevel) prior else prior?.previous,
             lower,
             upper,
             if (changedLower) lowerPremise else prior?.lowerPremise ?: SearchAtomPremise.Unavailable,
@@ -273,12 +274,7 @@ class SearchTrail {
                 context.explainAtoms(SearchAtomPremise.All(listOf(candidate.lowerPremise, candidate.upperPremise))),
             )
         }
-        val changedAtLevel = priorIntFactsAtLevel[decisionLevel]
-            ?: MutableIntObjectMap<IntFact?>().also { priorIntFactsAtLevel[decisionLevel] = it }
-        if (!changedAtLevel.containsKey(variable)) {
-            changedAtLevel.put(variable, prior)
-            intFactEntries++
-        }
+        if (firstAtLevel) intTrail.add(variable)
         intFacts.put(variable, candidate)
         onChange()
         return ComponentResult.Consistent
@@ -346,6 +342,8 @@ class SearchTrail {
     }
 
     private class IntFact(
+        val level: Int,
+        val previous: IntFact?,
         val lower: Long?,
         val upper: Long?,
         val lowerPremise: SearchAtomPremise,

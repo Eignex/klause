@@ -89,79 +89,6 @@ class ForrestTomlinFactorsTest {
     }
 
     @Test
-    fun `a fork should solve with a private column after repeated interior removals`() {
-        val n = 8
-        val last = n - 1
-        val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
-        val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
-        val ft = ForrestTomlinFactors(initial)
-        val spike = BasisWorkspace(n)
-        for (i in 0 until n) spike.set(i, i + 1.0)
-        assertTrue(ft.updateWithPrecomputedColumn(last, spike, 0.0))
-        spike.clear()
-        spike.set(4, 1.0)
-        assertTrue(ft.updateWithPrecomputedColumn(4, spike, 0.0))
-        val fork = assertNotNull(ft.fork { false })
-        spike.clear()
-        assertFalse(fork.updateWithPrecomputedColumn(last, spike, 0.0))
-        for (pivot in listOf(2, 6, 1, 5)) {
-            spike.clear()
-            spike.set(pivot, 1.0)
-            assertTrue(fork.updateWithPrecomputedColumn(pivot, spike, 0.0))
-        }
-
-        for (owner in listOf(ft, fork)) {
-            val rhs = BasisWorkspace(n)
-            rhs.set(last, n.toDouble())
-            HyperSparseSolve(owner.upper, lower = false, unitDiagonal = false, densityThreshold = 1.0).solve(rhs, 0.0)
-            assertEquals(1.0, rhs.values[last])
-            for (i in 0 until last) {
-                val retained = if (owner === ft) i != 4 else i == 0 || i == 3
-                val coefficient = if (retained) i + 1.0 else 0.0
-                assertEquals(coefficient, owner.transpose.entry(i, last))
-                assertEquals(if (retained) -coefficient else 0.0, rhs.values[i])
-            }
-        }
-    }
-
-    @Test
-    fun `a fork should change one interior coefficient without recopying its growing row`() {
-        val n = 8
-        val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
-        val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
-        val ft = ForrestTomlinFactors(initial)
-        val spike = BasisWorkspace(n)
-        for (j in listOf(1, 3, 5, 7, 2, 6, 4)) {
-            spike.clear()
-            spike.set(0, j.toDouble())
-            spike.set(j, 1.0)
-            assertTrue(ft.updateWithPrecomputedColumn(j, spike, 0.0))
-        }
-        val fork = assertNotNull(ft.fork { false })
-        spike.clear()
-        spike.set(0, -2.0)
-        assertFalse(fork.updateWithPrecomputedColumn(3, spike, 0.0))
-        assertEquals(3.0, fork.transpose.entry(0, 3))
-        spike.set(3, 1.0)
-
-        assertTrue(fork.updateWithPrecomputedColumn(3, spike, 0.0))
-        val changed = assertNotNull(fork.lastUpdateWork)
-        assertTrue(fork.updateWithPrecomputedColumn(3, spike, 0.0))
-        assertTrue(changed.copiedEntries <= 2 * assertNotNull(fork.lastUpdateWork).copiedEntries)
-        for (owner in listOf(ft, fork)) {
-            val solver = HyperSparseSolve(owner.transpose, lower = true, unitDiagonal = false, densityThreshold = 1.0)
-            val rhs = BasisWorkspace(n)
-            rhs.set(0, 1.0)
-            solver.solve(rhs, 0.0)
-            for (j in 1 until n) {
-                val expected = if (owner === fork && j == 3) -2.0 else j.toDouble()
-                assertEquals(expected, owner.upper.entry(j, 0))
-                assertEquals(-expected, rhs.values[j])
-            }
-        }
-    }
-
-    @Test
     fun `sparse pivot should clear fewer slices than a rejected dense spike`() {
         val n = 32
         val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
@@ -261,35 +188,6 @@ class ForrestTomlinFactorsTest {
         assertEquals(0, ft.updateCount)
         assertEquals(0, ft.transformEntries)
         assertTrue(assertNotNull(ft.lastUpdateWork).units > 0)
-    }
-
-    @Test
-    fun `fork keeps diagonal and order positions isolated across subsequent updates`() {
-        val source = ftSource("spiked", n = 12)
-        val initial = assertIs<LuBuildResult.Built>(
-            BasisFactors(source).build(IntArray(12) { it }),
-        ).factors
-        val original = ForrestTomlinFactors(initial)
-        val forked = assertNotNull(original.fork { false })
-
-        val spike = BasisWorkspace(12)
-        spike.set(0, 1.0)
-        spike.set(5, 0.5)
-        spike.set(11, -0.25)
-        assertTrue(original.update(0, spike, 1e-10))
-
-        assertEquals(1, original.updateCount)
-        assertEquals(0, forked.updateCount)
-        assertContentEquals(IntArray(12) { it }, forked.upper.orderArray())
-        assertEquals(initial.upper[0, 0], forked.diagonal[0])
-
-        spike.clear()
-        spike.set(3, 1.0)
-        spike.set(7, 0.25)
-        assertTrue(forked.update(3, spike, 1e-10))
-        assertEquals(1, forked.updateCount)
-        assertEquals(3, forked.upper.orderArray().last())
-        assertEquals(0, original.upper.orderArray().last())
     }
 
     @Test

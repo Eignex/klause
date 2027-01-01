@@ -9,16 +9,13 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.BigFraction
 
 @InternalKlauseApi
-data class QuadraticBoxBound(val lower: BigFraction, val upper: BigFraction)
-
-@InternalKlauseApi
 fun quadraticBoxBound(
     source: Problem,
     objective: QuadraticObjectiveSpec,
     assumptions: Assumptions,
     sense: ObjectiveSense,
     step: () -> Unit,
-): Pair<BigFraction, QuadraticBoxBound>? {
+): BigFraction? {
     fun range(variable: QuadraticVariable): Pair<BigFraction, BigFraction>? = when (variable) {
         is QuadraticVariable.Bool -> assumptions.boolValueOrNull(variable.id.index)?.let {
             val value = if (it) BigFraction.ONE else BigFraction.ZERO
@@ -38,6 +35,5 @@ fun quadraticBoxBound(
         }
     }
     val bounds = objective.intervalBounds(::range, step) ?: return null
-    val value = if (sense == ObjectiveSense.MINIMIZE) bounds.first else bounds.second
-    return value to QuadraticBoxBound(bounds.first, bounds.second)
+    return if (sense == ObjectiveSense.MINIMIZE) bounds.first else bounds.second
 }

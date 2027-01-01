@@ -1,0 +1,76 @@
+package com.eignex.klause.solver.open
+
+import com.eignex.klause.evidence.LinearSourceSemanticsChecker
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceSemanticsChecker
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.evidence.checkIntegerDomains
+import com.eignex.klause.solver.evidence.sourceProofContext
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
+import kotlin.uuid.Uuid
+
+internal fun OpenTheoryRequest.linearAuthorityContext(cancellation: ExecutionControl): SourceProofContext? {
+    val objective = objective ?: return null
+    val original = preparedPlan.sourceModel ?: return null
+    return original.linearAuthorityContext(
+        objective,
+        if (maximize) {
+            ObjectiveSense.MAXIMIZE
+        } else {
+            ObjectiveSense.MINIMIZE
+        },
+        cancellation,
+        numericalIndicators = true,
+    )
+}
+
+internal fun Problem.linearAuthorityContext(
+    objective: LinearObjective,
+    sense: ObjectiveSense,
+    cancellation: ExecutionControl,
+    numericalIndicators: Boolean = false,
+): SourceProofContext? {
+    for (factor in factors) {
+        if (cancellation()) return null
+        val implied = if (numericalIndicators && factor is Linear && factor.isImplied) factor.guardedForm else null
+        val form = implied ?: (factor.linearForm as? LinearForm.Conjunction) ?: return null
+        for (row in form.rows) {
+            if (cancellation.stoppedAfter()) return null
+            if (row.relation == LinearOp.NE ||
+                (row.relation == LinearOp.EQ && row.activator != LinearRow.ALWAYS)
+            ) {
+                return null
+            }
+        }
+    }
+    val identity = Uuid.random().toString()
+    val scope = SourceScope(
+        SourceRevision(identity, "klause-ir-exact-v1"),
+        objective = SourceObjective("$identity/objective", sense),
+    )
+    val captured = sourceProofContext(scope, objective, cancellation)?.view(checker = null) ?: return null
+    return captured.view(checker = BoundLinearSourceChecker(this, captured))
+}
+
+private class BoundLinearSourceChecker(
+    private val source: Problem,
+    captured: SourceProofContext,
+) : SourceSemanticsChecker {
+    private val affine = LinearSourceSemanticsChecker(captured.coordinates, captured.premises.values.toList())
+
+    override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
+        val checked = affine.witness(sample, scope, cancellation)
+        return if (checked == SourceEvidenceCheck.Checked) source.checkIntegerDomains(sample, cancellation) else checked
+    }
+}

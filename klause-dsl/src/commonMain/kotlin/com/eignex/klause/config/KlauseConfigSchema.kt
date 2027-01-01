@@ -1,0 +1,86 @@
+package com.eignex.klause.config
+
+import com.eignex.skema.Schema
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * The wire description of one [KlauseConfig] knob: its value type and built-in default. The
+ * [Schema] entry name (the property the knob is declared on) carries the knob's name, so a
+ * downstream consumer can decode a [com.eignex.skema.SchemaDef] of these and learn every knob,
+ * its type and its default without sharing klause's Kotlin code.
+ */
+@Serializable
+sealed interface ConfigSpec {
+    /** The knob's built-in default, as it serialises into the schema definition. */
+    val default: String
+}
+
+/** An Int knob with its [value] default. */
+@Serializable
+@SerialName("int")
+data class IntConfigSpec(
+    /** The knob's built-in default. */
+    val value: Int,
+) : ConfigSpec {
+    override val default: String get() = value.toString()
+}
+
+/** A Long knob with its [value] default. */
+@Serializable
+@SerialName("long")
+data class LongConfigSpec(
+    /** The knob's built-in default. */
+    val value: Long,
+) : ConfigSpec {
+    override val default: String get() = value.toString()
+}
+
+/**
+ * A typed handle for one [KlauseConfig] knob: its [name] (captured from the property it is
+ * declared on, never spelled as a literal) and how to apply a raw string value onto a config.
+ */
+class ConfigKey internal constructor(
+    /** The knob name, e.g. `bitsetThreshold` — the [Schema] entry name and the JSON/YAML key. */
+    val name: String,
+    private val apply: (KlauseConfig, String) -> KlauseConfig,
+) {
+    /** This knob's [klausePropertyKey], e.g. `klause.bitset.threshold`. */
+    val propertyKey: String get() = klausePropertyKey(name)
+
+    /** Parse [raw] and fold it onto [config]; an unparseable value leaves [config] untouched. */
+    fun applyRaw(config: KlauseConfig, raw: String): KlauseConfig = apply(config, raw)
+}
+
+/**
+ * The schema of env/property/file-overridable [KlauseConfig] knobs. Each knob registers a serialisable
+ * [ConfigSpec] under its property name, from which the env var, dotted property and JSON/YAML key all
+ * derive, and a typed [ConfigKey] in [keys]; defaults come from [KlauseConfig.DEFAULT]. Declaring a
+ * knob here is what makes it env-configurable.
+ */
+object KlauseConfigSchema : Schema<ConfigSpec>() {
+    private val mutableKeys = mutableListOf<ConfigKey>()
+
+    /** Every declared knob, in declaration order. */
+    val keys: List<ConfigKey> get() = mutableKeys
+
+    private fun int(default: Int, set: (KlauseConfig, Int) -> KlauseConfig) = register(IntConfigSpec(default)) { name ->
+        ConfigKey(name) { c, raw -> raw.trim().toIntOrNull()?.let { set(c, it) } ?: c }.also { mutableKeys += it }
+    }
+
+    private fun long(default: Long, set: (KlauseConfig, Long) -> KlauseConfig) =
+        register(LongConfigSpec(default)) { name ->
+            ConfigKey(name) { c, raw -> raw.trim().toLongOrNull()?.let { set(c, it) } ?: c }.also { mutableKeys += it }
+        }
+
+    /** Override for [KlauseConfig.largeSpanThreshold]. */
+    val largeSpanThreshold by long(KlauseConfig.DEFAULT.largeSpanThreshold) { c, v ->
+        c.copy(largeSpanThreshold = v)
+    }
+
+    /** Override for [KlauseConfig.lpMaxTableauCells]. */
+    val lpMaxTableauCells by long(KlauseConfig.DEFAULT.lpMaxTableauCells) { c, v -> c.copy(lpMaxTableauCells = v) }
+
+    /** Override for [KlauseConfig.bitsetThreshold]. */
+    val bitsetThreshold by int(KlauseConfig.DEFAULT.bitsetThreshold) { c, v -> c.copy(bitsetThreshold = v) }
+}

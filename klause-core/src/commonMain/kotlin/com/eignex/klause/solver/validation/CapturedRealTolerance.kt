@@ -8,12 +8,16 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
@@ -32,6 +36,18 @@ import com.eignex.util.numbers.times
 
 @InternalKlauseApi
 fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
+
+// Whether sample satisfies a clause, cardinality or parity factor. Null for every other kind.
+@InternalKlauseApi
+fun Factor.booleanTruth(sample: Sample): Boolean? {
+    fun holds(literal: Int) = Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))
+    return when (this) {
+        is Clause -> literals.any(::holds)
+        is Cardinality -> literals.count(::holds) in min..max
+        is Xor -> literals.count(::holds) and 1 == targetParity
+        else -> null
+    }
+}
 
 // A positive tolerance uses MiniZinc's float_lt_EPS margin independently of its feasibility slack.
 @InternalKlauseApi

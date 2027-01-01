@@ -8,11 +8,9 @@ import kotlin.test.assertIs
 class SearchCandidateHintsTest {
 
     @Test
-    fun `caller preferences should precede component fallback and keep the complement`() {
+    fun `a hinted split should keep its complement`() {
         for (preferred in listOf(false, true)) {
-            val caller = prefer(preferred)
-            val component = prefer(!preferred, true)
-            val hints = caller.followedBy(component)
+            val hints = prefer(preferred)
             val commits = CommitRecorder()
             val session = SearchSession(emptyList())
             val run = session.openRun(1, observer = commits, candidateHints = hints)
@@ -22,7 +20,6 @@ class SearchCandidateHintsTest {
             assertIs<SearchRunEvent.Exhausted>(run.next())
 
             assertEquals(listOf(literal(0, preferred), literal(0, !preferred)), commits.literals)
-            assertEquals(true, hints.preferredBool(1))
         }
     }
 

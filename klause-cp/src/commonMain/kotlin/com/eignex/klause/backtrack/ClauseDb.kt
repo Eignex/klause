@@ -1,0 +1,197 @@
+package com.eignex.klause.backtrack
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.LearnedReferenceScope
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.compactLearnedClauses
+import com.eignex.klause.propagation.learnedCompactionDue
+import com.eignex.klause.propagation.maintainCapWindow
+import com.eignex.klause.propagation.pbRowsOverCap
+import com.eignex.klause.propagation.reducePbRows
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.ClauseTier
+import com.eignex.klause.stats.SearchStatsSink
+import com.eignex.util.collections.IntArrayList
+
+// Never discards permanent or glue clauses.
+@InternalKlauseApi
+fun forgetIfOverCap(
+    session: PropagationSession,
+    params: BacktrackParams,
+    protectedPublication: Boolean = false,
+    capInterval: (Int) -> Long = { 0L },
+) {
+    if (protectedPublication) return
+    val cap = params.maxLearnedClauses ?: return
+    val startWork = session.work
+    val cancelled = { params.cancellation() }
+    if (session.nativeCapWindowPending || (session.reducibleLearnedClauseCount > cap &&
+            session.learnedAdmissionsSincePass >= capInterval(cap))) {
+        forgetWindow(session, params, cap, startWork, cancelled)
+    }
+    if (session.pbRowsOverCap(cap)) {
+        session.reducePbRows(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
+    }
+    if (session.learnedClauseCount > session.activeLearnedClauseCount) {
+        // A due compaction is funded whole: its preflight scales with the slots it frees, and a window-sized grant
+        // never covers a store that has outgrown one window, so retired slots would otherwise accumulate for good.
+        val due = session.learnedCompactionDue
+        session.compactLearnedClauses(
+            if (due) Long.MAX_VALUE else (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
+            if (due) Long.MAX_VALUE else params.learnedMemoryScratchBytes, cancelled,
+            polling = params.cancellation.stopPolling) { _, _ -> true }
+    }
+}
+
+internal fun forgetWindow(
+    session: PropagationSession,
+    params: BacktrackParams,
+    cap: Int,
+    startWork: Long,
+    cancelled: () -> Boolean,
+    admittedBefore: Long = Long.MAX_VALUE,
+    references: LearnedReferenceScope? = null,
+    retiredPerMille: Int = 0,
+) {
+    val ranked = session.maintainCapWindow(cap,
+        (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
+        params.learnedMemoryScratchBytes, cancelled, { index ->
+            !session.learnedClausePermanent(index) && session.learnedClauseLbd(index) > params.lbdGlueThreshold &&
+                (admittedBefore == Long.MAX_VALUE || session.learnedClauseAdmission(index) < admittedBefore) &&
+                (!params.tieredLearnedDb || (session.learnedClauseTier(index) == ClauseTier.LOCAL &&
+                    !session.learnedClauseUsedSinceReduction(index)))
+        }, polling = params.cancellation.stopPolling, references = references,
+        retiredPerMille = retiredPerMille) { index ->
+        val lbd = session.learnedClauseLbd(index)
+        if (!params.tieredLearnedDb) {
+            lbd <= params.lbdGlueThreshold
+        } else {
+            val used = session.learnedClauseUsedSinceReduction(index)
+            val tier = session.learnedClauseTier(index).resolved(lbd, params.lbdGlueThreshold, params.midLbdThreshold)
+            session.setLearnedClauseTier(index, tier.afterReduction(used))
+            session.clearLearnedClauseUsed(index)
+            tier != ClauseTier.LOCAL || used
+        }
+    }
+    val retired = ranked + session.reducePbRows(
+        cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold, retiredPerMille)
+    if (retired > 0) {
+        params.onEvent?.invoke(SearchEvent.LearnedDbSweep(kept = session.activeLearnedClauseCount, dropped = retired))
+    }
+}
+
+// Retaining the batch prevents repeated attachments when retirement must wait for another slice.
+internal class VivificationPass(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : InprocessingPass {
+    override val preservesVariables: Boolean get() = true
+    override val spending = InprocessingSpending(InprocessingKind.Vivification)
+    private var cursor = 0
+    private var revision = -1L
+    private var batch = DerivedClauseBatch()
+    private var preparing = true
+
+    override fun reset() {
+        cursor = 0
+        clear()
+    }
+
+    private fun clear() {
+        batch = DerivedClauseBatch()
+        preparing = true
+        revision = -1L
+    }
+
+    override fun run(
+        session: PropagationSession,
+        params: BacktrackParams,
+        stats: SearchStatsSink?,
+        containingWork: Long,
+    ) {
+        if (!session.canSimplifyRoot) return
+        if (revision != session.learnedClauseRevision) clear()
+        revision = session.learnedClauseRevision
+        spending.run(session, params, stats, containingWork = containingWork) { advance(session, params, it) }
+    }
+
+    private fun advance(session: PropagationSession, params: BacktrackParams, budget: InprocessingBudget) {
+        val count = session.learnedClauseCount
+        if (count == 0) return
+        if (cursor !in 0 until count) cursor = 0
+        if (preparing) {
+            var examined = 0
+            var literalsVisited = 0
+            val literalLimit = tuning.rootLiteralLimit
+            while (examined++ < minOf(params.vivifyBatch.coerceAtLeast(1), count)) {
+                if (literalsVisited >= literalLimit || !budget.visit()) break
+                val index = cursor
+                cursor = (cursor + 1) % count
+                budget.note("Candidates")
+                val literals = session.rootClauseLiterals(session.problem.numFactors + index,
+                    literalLimit - literalsVisited) ?: continue
+                budget.charge(literals.size)
+                literalsVisited += literals.size
+                if (literals.size < 3) continue
+                budget.note("Eligible")
+                val strengthened = vivifyClause(session, literals, params, budget) ?: continue
+                if (strengthened.size !in 2 until literals.size) continue
+                batch.replace(session, index, strengthened)
+            }
+            preparing = false
+        }
+        if (budget.stopped()) return
+        if (!batch.install(session, budget)) return
+        if (!batch.dropped.isEmpty()) cursor = 0
+        clear()
+    }
+}
+
+private fun vivifyClause(
+    session: PropagationSession,
+    literals: IntArray,
+    params: BacktrackParams,
+    budget: InprocessingBudget,
+): IntArray? {
+    val kept = IntArrayList(literals.size)
+    var pushes = 0
+    var result: IntArray? = null
+    val priorCancelled = session.probeCancelled
+    try {
+        for (literal in literals) {
+            if (budget.pollStopped()) return null
+            when (budget.truth(literal)) {
+                true -> {
+                    kept.add(literal)
+                    result = kept.toIntArray()
+                    break
+                }
+
+                false -> Unit
+
+                null -> {
+                    kept.add(literal)
+                    budget.probe()
+                    when (session.probeBool(Lit.variable(literal), !Lit.isPositive(literal))) {
+                        null -> return null
+                        is PropagationResult.Unsat -> {
+                            result = kept.toIntArray()
+                            break
+                        }
+                        else -> pushes++
+                    }
+                }
+            }
+        }
+        if (budget.stopped()) return null
+        return result ?: kept.toIntArray().takeIf { it.size < literals.size }
+    } finally {
+        repeat(pushes) { session.popLast() }
+        if (!params.cancellation()) session.probeCancelled = priorCancelled
+    }
+}
+
+internal fun BacktrackSolver.farEnough(candidate: Sample, window: ArrayDeque<Sample>, minDistance: Int): Boolean =
+    minDistance <= 0 || window.all { candidate.hammingDistanceTo(it) >= minDistance }

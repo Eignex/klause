@@ -1,5 +1,6 @@
 package com.eignex.klause.config
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.ProblemSettings
 
@@ -78,6 +79,13 @@ data class KlauseConfig(
          */
         var current: KlauseConfig = DEFAULT
 
+        @InternalKlauseApi
+        val propertyKeys: List<String> = listOf(
+            LARGE_SPAN_THRESHOLD_KEY,
+            LP_MAX_TABLEAU_CELLS_KEY,
+            BITSET_THRESHOLD_KEY,
+        )
+
         /**
          * Layer property/env/file overrides onto [base], reading each knob of `KlauseConfigSchema` through
          * [lookup], which maps a property key such as `klause.bitset.threshold` to its raw value or
@@ -89,17 +97,21 @@ data class KlauseConfig(
                 require(lookup(key) == null) { "$key is source semantics; pass SemanticOverrides at the source entry" }
             }
             var config = base
-            lookup("klause.large.span.threshold")?.trim()?.toLongOrNull()?.let {
+            lookup(LARGE_SPAN_THRESHOLD_KEY)?.trim()?.toLongOrNull()?.let {
                 config = config.copy(largeSpanThreshold = it)
             }
-            lookup("klause.lp.max.tableau.cells")?.trim()?.toLongOrNull()?.let {
+            lookup(LP_MAX_TABLEAU_CELLS_KEY)?.trim()?.toLongOrNull()?.let {
                 config = config.copy(lpMaxTableauCells = it)
             }
-            lookup("klause.bitset.threshold")?.trim()?.toIntOrNull()?.let {
+            lookup(BITSET_THRESHOLD_KEY)?.trim()?.toIntOrNull()?.let {
                 config = config.copy(bitsetThreshold = it)
             }
             return config
         }
+
+        private const val LARGE_SPAN_THRESHOLD_KEY = "klause.large.span.threshold"
+        private const val LP_MAX_TABLEAU_CELLS_KEY = "klause.lp.max.tableau.cells"
+        private const val BITSET_THRESHOLD_KEY = "klause.bitset.threshold"
 
         private val retiredSourceKeys = listOf(
             "klause.pin.absent.opt.vars",

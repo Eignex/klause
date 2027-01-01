@@ -96,14 +96,6 @@ class SourceCondition(
         for ((coordinate, value) in upperEntries) visit(coordinate, value, true)
     }
 
-    @InternalKlauseApi
-    fun booleanValue(id: Int): Boolean? = capturedBools[id]
-
-    @InternalKlauseApi
-    fun usesDeclaredCoordinates(contains: (SourceCoordinate) -> Boolean): Boolean =
-        capturedBools.keys.all { contains(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) } &&
-            capturedLower.keys.all(contains) && capturedUpper.keys.all(contains)
-
     init {
         require(capturedBools.keys.all { it >= 0 })
         require(capturedLower.keys.none { it.kind == SourceCoordinate.Kind.Boolean } &&
@@ -118,9 +110,6 @@ class SourceCondition(
                 other.capturedLower.all { (id, value) -> capturedLower[id]?.let { it >= value } == true }) &&
             (capturedUpper === other.capturedUpper ||
                 other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true })
-
-    @InternalKlauseApi
-    fun sameBooleanPins(other: SourceCondition): Boolean = capturedBools == other.capturedBools
 
     @InternalKlauseApi
     fun pin(id: Int, value: Boolean): SourceCondition {

@@ -1,0 +1,124 @@
+package com.eignex.klause.formats.smtlib
+
+import com.eignex.klause.ir.BoundOverride
+import com.eignex.klause.ir.BoundsOverride
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.UndeclaredIntegerBounds
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.transcendental.execute
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.util.io.StringCharSource
+import com.eignex.util.numbers.bigIntOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class SmtLibSemanticsTest {
+    @Test
+    fun `finite Long extrema should remain distinct from open integer bounds`() {
+        val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(
+            BoundOverride.Value(Long.MIN_VALUE), BoundOverride.Value(Long.MAX_VALUE),
+        ))
+
+        val source = admitSmt("(declare-const x Int)", semanticOverrides = overrides)
+
+        assertFalse(source.model.intBounds.isOpenLower(0))
+        assertFalse(source.model.intBounds.isOpenUpper(0))
+        assertEquals(Long.MIN_VALUE, source.model.intBounds.lower(0))
+        assertEquals(Long.MAX_VALUE, source.model.intBounds.upper(0))
+    }
+
+    @Test
+    fun `legacy integer ranges should constrain source declarations after bound inference`() {
+        val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
+
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
+        assertEquals(UndeclaredIntegerBounds(0, 2), source.semantics.effective.undeclaredIntegers)
+    }
+
+    @Test
+    fun `explicit open replacements should override legacy finite endpoints`() {
+        val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open))
+
+        val source = admitSmt("(declare-const x Int)", 0, 2, semanticOverrides = overrides)
+
+        assertTrue(source.model.intBounds.isOpenLower(0))
+        assertTrue(source.model.intBounds.isOpenUpper(0))
+        assertEquals(smtLibSemantics, source.semantics.effective)
+    }
+
+    @Test
+    fun `rational real declaration endpoints should preserve exact source feasibility`() {
+        val third = SemanticRational.of(bigIntOf(1), bigIntOf(3))
+        val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(
+            BoundOverride.Value(third), BoundOverride.Value(third),
+        ))
+        val source = admitSmt("(declare-const x Real) (assert (< x (/ 1 3)))", semanticOverrides = overrides)
+
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
+        assertEquals(third, source.semantics.effective.undeclaredReals?.lower)
+    }
+
+    @Test
+    fun `polynomial fallback should enforce caller bounds beside original nonlinear constraints`() {
+        val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(
+            upper = BoundOverride.Value(SemanticRational.ZERO),
+        ))
+        val input = admitSmt(
+            "(declare-const x Real) (assert (= (* x x) 1)) (assert (> x 0))",
+            semanticOverrides = overrides,
+        )
+        assertIs<OpenTheoryResult.Unsat>(input.solveSource())
+        assertEquals(SemanticRational.ZERO, input.semantics.effective.undeclaredReals?.upper)
+    }
+
+    @Test
+    fun `nonlinear integer helpers should enforce caller declaration bounds`() {
+        val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(upper = BoundOverride.Value(0L)))
+        val input = admitSmt(
+            "(declare-const x Int) (define-fun square ((y Int)) Int (* y y)) " +
+                "(assert (= (square x) 1)) (assert (> x 0))",
+            semanticOverrides = overrides,
+        )
+        assertIs<OpenTheoryResult.Unsat>(input.solveSource())
+        assertEquals(0L, input.semantics.effective.undeclaredIntegers?.upper)
+    }
+
+    @Test
+    fun `function fallback should enforce exact rational bounds on original declarations`() {
+        val third = SemanticRational.of(bigIntOf(1), bigIntOf(3))
+        val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(upper = BoundOverride.Value(third)))
+        val input = admitSmt(
+            "(declare-const x Real) (assert (= (exp 0) 1)) (assert (> x (/ 1 3)))",
+            semanticOverrides = overrides,
+        )
+        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+        assertEquals(third, source.semantics.effective.undeclaredReals?.upper)
+    }
+
+    @Test
+    fun `SMT entries should reject an inapplicable semantic replacement before reading input`() {
+        val replacement = SemanticOverrides(pinAbsentOptionalValues = false)
+
+        assertFailsWith<IllegalArgumentException> { admitSmt("", semanticOverrides = replacement) }
+        var opened = false
+        assertFailsWith<IllegalArgumentException> {
+            admitSmt({
+                opened = true
+                StringCharSource("")
+            }, semanticOverrides = replacement)
+        }
+        assertFalse(opened)
+    }
+}

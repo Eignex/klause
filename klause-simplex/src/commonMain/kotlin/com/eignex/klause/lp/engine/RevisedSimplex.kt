@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisFactorCopy
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolver
@@ -49,16 +48,11 @@ class RevisedSimplex(
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
     private val singletonStart: Boolean = true,
-    initialScaling: LpScalingView? = null,
-    initialMatrix: SimplexMatrixView? = null,
-    allowUnscaledFallback: Boolean = true,
-    initialFactorCopy: SimplexFactorCopy? = null,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
 ) : SimplexBasisKernel(
     model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, basisSolverFactory, pricing,
-    scalingOptions, feasibilityTolerance, syntheticWorkEnabled, initialScaling, initialMatrix,
-    allowUnscaledFallback, initialFactorCopy, tuning, numericalMode,
+    scalingOptions, feasibilityTolerance, syntheticWorkEnabled, tuning, numericalMode,
 ), TableauCutSolver, PersistentLpSolver, ResumableLpSolver, LpDirectionalCostSolver, LpDirectionalBoundSolver {
     private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var solveStarted = false
@@ -126,7 +120,7 @@ class RevisedSimplex(
         private set
 
     internal override suspend fun checkpoint(progress: SolveProgress) {
-        if (activeSolve != null) pauseNumerical(progress.iterations)
+        if (activeSolve != null) pauseNumerical()
     }
 
     private val primalPhases = PrimalSimplexPhases(
@@ -271,7 +265,6 @@ class RevisedSimplex(
     }
 
     override fun close() {
-        initialFactorCopy = null
         val pending = activeSolve
         activeSolve = null
         runFinally({
@@ -302,19 +295,11 @@ class RevisedSimplex(
         }
     }
 
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> =
-        openSolve(allowance, retainFundingStop, warm = null)
-
-    override fun openSolve(
-        allowance: LpFloatAllowance?,
-        retainFundingStop: Boolean,
-        warm: Basis?,
-    ): WorkCursor<FloatLpResult?> {
+    override fun openSolve(allowance: LpFloatAllowance?, warm: Basis?): WorkCursor<FloatLpResult?> {
         check(activeSolve == null) { "LP solve is suspended" }
         return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val previous = solveControl.floatAllowance
             solveControl.floatAllowance = allowance
-            solveControl.retainFundingStop = retainFundingStop
             val reuse = warm == null && solveStarted
             val progress = SolveProgress()
             try {
@@ -323,38 +308,14 @@ class RevisedSimplex(
                 }
             } finally {
                 solveControl.floatAllowance = previous
-                solveControl.retainFundingStop = false
             }
         }.also { activeSolve = it }
     }
 
-    override fun promoteSolve(allowance: LpFloatAllowance): Boolean {
-        val previous = solveControl.floatAllowance ?: return false
-        val restartsShrink = allowance.restarts > 0 &&
-            (previous.restarts == 0 || allowance.restarts < previous.restarts)
-        if (activeSolve == null || allowance.work < previous.work ||
-            allowance.iterations < previous.iterations || restartsShrink
-        ) {
-            return false
-        }
-        solveControl.floatAllowance = allowance
-        return true
-    }
-
-    private suspend fun pauseNumerical(iterations: Long? = null) {
+    private suspend fun pauseNumerical() {
         val cursor = activeSolve ?: return
         solveControl.chargeWork()
         profiledCheckpoint { cursor.checkpoint(work.ops) }
-        while (solveControl.retainFundingStop && !cancellation()) {
-            val stop = when {
-                solveControl.workExhausted() -> LpFloatTermination.WORK
-                iterations != null && iterations >= solveControl.maxIterations -> LpFloatTermination.PIVOTS
-                else -> break
-            }
-            observations.termination = stop
-            profiledCheckpoint { cursor.pauseAt(work.ops) }
-            observations.termination = null
-        }
     }
 
     // An unenforced row's slack is pivoted into the basis and never leaves or re-enters, so the row only defines it.
@@ -419,65 +380,6 @@ class RevisedSimplex(
         return refreshed
     }
 
-    fun scalarFork(
-        previous: LpModel,
-        next: LpModel,
-        warm: Basis,
-        token: ExecutionControl,
-        staging: LpComponentStaging,
-        limits: LpPricingOptions,
-    ): LpScalarFork? {
-        val source = model.exactState ?: return null
-        val target = next.exactState ?: return null
-        if (model !== previous || activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
-            basisSolverFactory != null || next.n != n || next.m != m || token()
-        ) return null
-        val view = numerical
-        val scan = 4L * (numVars.toLong() + n + m) + colVal.size + 64L
-        staging.reserve(scan)
-        if (!source.sameMatrix(target) || !warm.validFor(target.model) ||
-            !warm.basicVars.contentEquals(basicVar) ||
-            (0 until numVars).any { source.model.column(it).origin != target.model.column(it).origin }
-        ) return null
-        if (token() || model !== previous || model.exactState !== source || numerical !== view ||
-            activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
-            !warm.basicVars.contentEquals(basicVar)
-        ) return null
-        val factors = probeFactorCopy() ?: return null
-        val forkPricing = pricing.copy(
-            basisEntryLimit = minOf(pricing.basisEntryLimit, limits.basisEntryLimit),
-            basisWorkLimit = minOf(pricing.basisWorkLimit, limits.basisWorkLimit),
-        )
-        if (factors.entries > forkPricing.basisEntryLimit || factors.additionalWork > forkPricing.basisWorkLimit) {
-            return null
-        }
-        val nextView = stagedRefresh(view, next, staging) ?: return null
-        val workspaceWork = simplexWorkspaceWork(m, numVars)
-        val copyHeaders = 6L * m + 64L
-        if (factors.additionalWork > Long.MAX_VALUE - copyHeaders ||
-            factors.additionalWork + copyHeaders > Long.MAX_VALUE - workspaceWork
-        ) throw LpProjectionStop()
-        staging.reserveConstruction(0L, workspaceWork + factors.additionalWork + copyHeaders)
-        if (token() || model !== previous || model.exactState !== source || numerical !== view ||
-            activeSolve != null || !basisLifecycle.kept || !basisLifecycle.factorized ||
-            !warm.basicVars.contentEquals(basicVar)
-        ) throw LpProjectionStop()
-        val remaining = staging.startConstruction()
-        val matrix = matrixView()
-        val copy = SimplexFactorCopy(matrix.columns, factors, warm.basicVars,
-            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights(),
-            refactorPolicy.exportResidualBackoff())
-        return LpScalarFork {
-            RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
-                trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder,
-                scalingOptions.copy(numericalMode = numericalMode),
-                feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
-                phaseOneIncrementalValues, singletonStart, initialScaling = nextView, initialMatrix = matrix,
-                allowUnscaledFallback = false, initialFactorCopy = copy, tuning = tuning,
-                numericalMode = numericalMode)
-        }
-    }
-
     override val hasRetainedFactors: Boolean
         get() = activeSolve == null && basisLifecycle.kept && basisLifecycle.factorized
 
@@ -509,7 +411,7 @@ class RevisedSimplex(
             val imported = warm != null && tryWarmStart(warm)
             if (!imported) coldStart()
             var prepared = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
-            if (prepared == SimplexBasisRefactor.FAILED && imported && !factorCopyFailed &&
+            if (prepared == SimplexBasisRefactor.FAILED && imported &&
                 repairStop == null && !token() &&
                 (workLimit == 0L || work.ops < workLimit)
             ) {
@@ -563,7 +465,7 @@ class RevisedSimplex(
         installUnscaledFallback(next)
     }
 
-    private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = allowUnscaledFallback): Boolean =
+    private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = true): Boolean =
         allowFallback && numerical.equilibrated && !solveControl.restartsExhausted(progress)
 
     private fun invalidateUncertainBasisState() {
@@ -672,7 +574,7 @@ class RevisedSimplex(
         observations.numericalMetrics = SimplexNumericalMetrics()
         numericalFailure = false
         return try {
-            var result = numericalSolve(progress, block, allowUnscaledFallback = allowUnscaledFallback)
+            var result = numericalSolve(progress, block, allowUnscaledFallback = true)
             if (result?.optimal != true &&
                 (progress.iterations >= solveControl.maxIterations || solveControl.workExhausted() ||
                     solveControl.restartsExhausted(progress))
@@ -799,7 +701,6 @@ class RevisedSimplex(
 
     private fun resetSolveState(warmAttempted: Boolean) {
         refactorPolicy.startSolve(m, n)
-        factorCopyFailed = false
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true
         artificialBounds.clear()
@@ -911,7 +812,7 @@ class RevisedSimplex(
                 if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
             )
             val factorization = if (initial == SimplexBasisRefactor.FAILED) {
-                if (repairStop != null || factorCopyFailed) return CoreStepOutcome.Done(null)
+                if (repairStop != null) return CoreStepOutcome.Done(null)
                 // The warm basis factorized singular, so the solve runs from the slack start after all.
                 coldDualFeasible = coldStart()
                 observations.warmStarted = false
@@ -1007,7 +908,7 @@ class RevisedSimplex(
                 if (perturbed) costPerturbation.clear()
                 when {
                     feasibilityOnly -> {
-                        pauseNumerical(progress.iterations)
+                        pauseNumerical()
                         CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
                     }
                     perturbed || progress.dualCarriedPricingUsed || dualPhase.dualFeasibilityUncertain ->
@@ -1157,7 +1058,7 @@ class RevisedSimplex(
             null -> Unit
             SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> {
                 progress.dualIterations--
-                pauseNumerical(progress.iterations)
+                pauseNumerical()
                 return CoreStepOutcome.Restart(null)
             }
             SimplexBasisRefactor.FAILED -> return CoreStepOutcome.Done(null)
@@ -1170,7 +1071,7 @@ class RevisedSimplex(
             val feasible = checkDualFeasibility(products, start, end, terminalPricing = true)
             terminalPricingStop()?.let { return stoppedBound(it, y) }
             if (!feasible) {
-                pauseNumerical(progress.iterations)
+                pauseNumerical()
                 return CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
             }
             start = end
@@ -1228,7 +1129,7 @@ class RevisedSimplex(
         progress.optimalResidualRecoveryTried = true
         basicValueCache.invalidate()
         clearNumericalPublication()
-        pauseNumerical(progress.iterations)
+        pauseNumerical()
         return when (refactorize(LpRefactorReason.NUMERICAL_RECOVERY)) {
             SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> CoreStepOutcome.Restart(enforced)
             SimplexBasisRefactor.FAILED -> CoreStepOutcome.Done(null)
@@ -1784,10 +1685,6 @@ class RevisedSimplex(
 
     private var optimalPrimal: DoubleArray? = null
 
-    private fun probeFactorCopy(): BasisFactorCopy? = if (basisSolverFactory == null && basisLifecycle.factorized) {
-        basisLifecycle.current?.factorCopy?.takeIf { it.dimension == m }
-    } else null
-
     override fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
@@ -2232,7 +2129,7 @@ class RevisedSimplex(
     // Zeros a tiny zero-cost FTRAN component only when every row touching that column stays within its own
     // row-local residual tolerance afterward, so genuine small rates alongside huge rates are preserved.
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    private suspend fun cleanNegligibleRecessionRates(ray: DoubleArray) {
+    private fun cleanNegligibleRecessionRates(ray: DoubleArray) {
         var rayMaxAbs = 0.0
         for (v in ray) {
             val a = abs(v)
@@ -2253,7 +2150,6 @@ class RevisedSimplex(
                     safe = false
                     break
                 }
-                if (solveControl.workExhausted()) pauseNumerical()
                 if (cancellation() || solveControl.workExhausted()) {
                     ray[col] = saved
                     return

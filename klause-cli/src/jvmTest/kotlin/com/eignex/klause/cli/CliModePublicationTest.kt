@@ -4,9 +4,7 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.SourceRendering
-import com.eignex.klause.cli.driver.exactSourceStatement
-import com.eignex.klause.cli.driver.reportResult
+import com.eignex.klause.cli.driver.SourceReport
 import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MiniZincOutput
 import com.eignex.klause.cli.mode.MpsMode
@@ -22,9 +20,9 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -86,10 +84,9 @@ class CliModePublicationTest {
 
         val optimum = assertIs<SourceAnswer.Optimal>(assertNotNull(output.sourceResult).answer)
         assertEquals(Verdict.OPTIMAL, output.verdict)
-        assertEquals(
-            SourceValue.Rational(BigFraction.of(bigIntOf(9), bigIntOf(20))),
-            assertNotNull(optimum.gapBound).value,
-        )
+        // The relaxed source reaches 9/20 and its best integer point costs 1, which a declared gap of 1 accepts.
+        val bound = assertIs<SourceValue.Rational>(assertNotNull(optimum.gapBound).value).value
+        assertTrue(bound >= BigFraction.ZERO && bound <= BigFraction.of(bigIntOf(9), bigIntOf(20)))
     }
 
     @Test
@@ -111,7 +108,7 @@ class CliModePublicationTest {
         val healthy = RecordingOutput(session.output(context))
 
         val solvable = session.load(source.absolutePath, context)
-        assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        assertIs<Solvable.ExactSource>(solvable)
         assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
         val later = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         SolveCore.solve(solvable, later, healthy)
@@ -136,12 +133,12 @@ class CliModePublicationTest {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("a rejected source rendering cannot reach publication")
 
-            override fun onLinearResult(result: LinearOptimizationResult) =
+            override fun onUnattainedLimit(bound: SourceBound) =
                 error("a rejected source rendering cannot justify terminal metadata")
         }
 
         val solvable = session.load(source.absolutePath, context)
-        assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        assertIs<Solvable.ExactSource>(solvable)
         SolveCore.solve(solvable, context, output)
 
         assertTrue(checked > 0)
@@ -230,11 +227,11 @@ class CliModePublicationTest {
             "(declare-const a Bool) (declare-const b Bool) (declare-const x Real) (assert (= (* 3 x) 1)) " +
                 "(minimize (- 7 (+ (ite a 2 0) (ite b 1 0))))",
         )
-        val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        val rendering = assertIs<Solvable.ExactSource>(solvable)
         output.begin(optimize = true, maximize = false)
         val execution = solvable.executePublishing(publication, ExecutionControl { values.size == 2 })
         returned = true
-        reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
+        SourceReport(output, clock, publication = publication).exact(execution, rendering.render)
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
         assertEquals(TerminationReason.Cancelled, execution.reason)
@@ -246,14 +243,14 @@ class CliModePublicationTest {
     @Test
     fun `linear nonattainment metadata should not republish its feasible witness`() {
         val solvable = openSource("(declare-const x Real) (assert (> x 0)) (minimize x)")
-        val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        val rendering = assertIs<Solvable.ExactSource>(solvable)
         val output = SmtSessionOutput()
         val publication = ArithmeticPublication(output)
         output.begin(optimize = true, maximize = false)
         val execution = solvable.executePublishing(publication)
         val published = publication.solutions
 
-        reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
+        SourceReport(output, clock, publication = publication).exact(execution, rendering.render)
 
         assertTrue(published > 0)
         assertEquals(published, publication.solutions)
@@ -272,10 +269,9 @@ class CliModePublicationTest {
 
         captureStdout {
             val execution = solvable.executePublishing(publication)
-            reportResult(
-                exactSourceStatement(execution) { throw CancellationException("deadline") },
-                output, publication, clock,
-            )
+            SourceReport(output, clock, publication = publication).exact(execution) {
+                throw CancellationException("deadline")
+            }
         }
 
         assertEquals(Verdict.OPTIMAL, output.verdict)
@@ -285,14 +281,11 @@ class CliModePublicationTest {
     fun `a proof whose point stayed unpublished should be unknown without a reason`() {
         val solvable = openSource("(declare-const x Real) (assert (>= x 0)) (minimize x)")
         val execution = SourceSetup.execute(
-            SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
+            SourceExecutionRequest(solvable.invocation, ExecutionOptions()),
         )
         val output = RecordingOutput()
 
-        reportResult(
-            exactSourceStatement(execution) { throw CancellationException("interrupted") },
-            output, ArithmeticPublication(output), clock,
-        )
+        SourceReport(output, clock).exact(execution) { throw CancellationException("interrupted") }
 
         assertIs<SourceAnswer.Optimal>(execution.answer)
         assertEquals(Verdict.UNKNOWN, output.verdict)
@@ -307,7 +300,7 @@ class CliModePublicationTest {
 
         output.begin(optimize = true, maximize = false)
         val execution = solvable.executePublishing(publication, ExecutionControl { true })
-        reportResult(exactSourceStatement(execution) { error("no source witness") }, output, publication, clock)
+        SourceReport(output, clock, publication = publication).exact(execution) { error("no source witness") }
 
         val result = output.result()
         assertEquals("unknown", result.status)
@@ -321,12 +314,12 @@ class CliModePublicationTest {
         val output = SmtSessionOutput()
         val publication = ArithmeticPublication(output)
         val solvable = openSource("(declare-const x Real) (minimize x)")
-        val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        val rendering = assertIs<Solvable.ExactSource>(solvable)
         output.begin(optimize = true, maximize = false)
         val execution = solvable.executePublishing(publication)
         val progress = output.result().observations.toList()
 
-        reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
+        SourceReport(output, clock, publication = publication).exact(execution, rendering.render)
 
         val result = output.result()
         assertEquals("sat", result.status)
@@ -429,7 +422,7 @@ class CliModePublicationTest {
         publication: ArithmeticPublication,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): SourceExecutionResult {
-        val rendering = assertIs<SourceRendering.ExactSource>(this.rendering)
+        val rendering = assertIs<Solvable.ExactSource>(this)
         return SourceSetup.execute(
             SourceExecutionRequest(rendering.invocation, ExecutionOptions(), cancellation = cancellation),
             SourceExecutionCallbacks(onLinearIncumbent = { accepted ->

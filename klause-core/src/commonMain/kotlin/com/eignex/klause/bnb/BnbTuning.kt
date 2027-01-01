@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.TuningBounds
 
 // Fixed non-heuristic branch-and-bound constants: scale-invariant initial pseudocost, growing polish buffer
 // capacities, and polish work-unit accounting.
@@ -50,11 +51,6 @@ data class BnbTuning(
     // cap and reload the saved ancestor warm-start basis instead.
     val nodeLpCompactRetiredRows: Int = 32,
     val nodeLpLiveReuseMaxPopDepth: Int = 2,
-    // Maximum consecutive unwidened-refuted (slack-open) infeasible node LP solves kept on live factors before
-    // escalating to a cold retry and discarding retained factors: follows `roundingHeuristicCadence` (8) so
-    // short slack-open runs stay 100% warm-started (`QPLIB_3814`, `elf`), while sustained trapped plunges
-    // (`QPLIB_3385`) discard the basis and retry cold to recover optimal or slack-refuted outcomes.
-    val nodeLpUnwidenedInfeasibleStreakLimit: Int = 8,
     // Adaptive strong-branching probing caps: per-side simplex iteration limit matches average node solve cost
     // (probeSideNodeIterationFactor = 1 * avgNodeLpIterations, clamped to [probeMinIterationsPerSide,
     // BnbConfig.maxProbeIterationsPerSide]) so each probe side stays bounded by one typical node solve; probing
@@ -214,95 +210,68 @@ data class BnbTuning(
     val spatialExactBoundMaxBits: Int get() = 2 * spatialExactRoundingBits
 
     init {
-        require(bnbLpWorkPerNode > 0L) { "bnbLpWorkPerNode must be > 0" }
-        require(nodeCutMaxDepth >= 0) { "nodeCutMaxDepth must be >= 0" }
-        require(nodeCutFullDepth >= 0) { "nodeCutFullDepth must be >= 0" }
-        require(nodeCutCadence > 0L) { "nodeCutCadence must be > 0" }
-        require(nodeCutMaxCuts >= 0) { "nodeCutMaxCuts must be >= 0" }
-        require(parallelWaitYieldAttempts >= 0) { "parallelWaitYieldAttempts must be >= 0" }
-        require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
-        require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
-        require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
-        require(nodeLpLiveReuseMaxPopDepth >= 0) { "nodeLpLiveReuseMaxPopDepth must be >= 0" }
-        require(nodeLpUnwidenedInfeasibleStreakLimit >= 0) {
-            "nodeLpUnwidenedInfeasibleStreakLimit must be >= 0"
-        }
-        require(probeSideNodeIterationFactor >= 1) { "probeSideNodeIterationFactor must be >= 1" }
-        require(probeMinIterationsPerSide >= 1) { "probeMinIterationsPerSide must be >= 1" }
-        require(probeNodeBudgetDivisor >= 1) { "probeNodeBudgetDivisor must be >= 1" }
-        require(spatialNodeLpPivotFactor >= 0) { "spatialNodeLpPivotFactor must be >= 0" }
-        require(spatialNodeLpPivotBase >= 0) { "spatialNodeLpPivotBase must be >= 0" }
-        require(spatialNodeLpMaxRestarts >= 0) { "spatialNodeLpMaxRestarts must be >= 0" }
-        require(spatialMaxLpBits > 0) { "spatialMaxLpBits must be > 0" }
+        TuningBounds.positive(bnbLpWorkPerNode, "bnbLpWorkPerNode")
+        TuningBounds.nonNegative(nodeCutMaxDepth, "nodeCutMaxDepth")
+        TuningBounds.nonNegative(nodeCutFullDepth, "nodeCutFullDepth")
+        TuningBounds.positive(nodeCutCadence, "nodeCutCadence")
+        TuningBounds.nonNegative(nodeCutMaxCuts, "nodeCutMaxCuts")
+        TuningBounds.nonNegative(parallelWaitYieldAttempts, "parallelWaitYieldAttempts")
+        TuningBounds.nonNegative(roundingHeuristicFullDepth, "roundingHeuristicFullDepth")
+        TuningBounds.positive(roundingHeuristicCadence, "roundingHeuristicCadence")
+        TuningBounds.positive(nodeLpCompactRetiredRows, "nodeLpCompactRetiredRows")
+        TuningBounds.nonNegative(nodeLpLiveReuseMaxPopDepth, "nodeLpLiveReuseMaxPopDepth")
+        TuningBounds.positive(probeSideNodeIterationFactor, "probeSideNodeIterationFactor")
+        TuningBounds.positive(probeMinIterationsPerSide, "probeMinIterationsPerSide")
+        TuningBounds.positive(probeNodeBudgetDivisor, "probeNodeBudgetDivisor")
+        TuningBounds.nonNegative(spatialNodeLpPivotFactor, "spatialNodeLpPivotFactor")
+        TuningBounds.nonNegative(spatialNodeLpPivotBase, "spatialNodeLpPivotBase")
+        TuningBounds.nonNegative(spatialNodeLpMaxRestarts, "spatialNodeLpMaxRestarts")
+        TuningBounds.positive(spatialMaxLpBits, "spatialMaxLpBits")
         require(spatialExactRoundingBits in 1..62) { "spatialExactRoundingBits must be in 1..62" }
-        require(spatialMaxPropagationSteps > 0) { "spatialMaxPropagationSteps must be > 0" }
-        require(spatialMaxExactPropagationSteps > 0) { "spatialMaxExactPropagationSteps must be > 0" }
-        require(spatialMinImprovement.isFinite() && spatialMinImprovement >= 0.0) {
-            "spatialMinImprovement must be >= 0"
-        }
-        require(polishMaxRounds >= 0) { "polishMaxRounds must be >= 0" }
-        require(polishMaxIterations >= 0) { "polishMaxIterations must be >= 0" }
-        require(polishRequiredDecrease.isFinite() && polishRequiredDecrease > 0.0 && polishRequiredDecrease <= 1.0) {
-            "polishRequiredDecrease must be in (0, 1]"
-        }
-        require(polishLineSearchBacktracks >= 0) { "polishLineSearchBacktracks must be >= 0" }
-        require(polishObjectiveSteps >= 0) { "polishObjectiveSteps must be >= 0" }
-        require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
-        require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
-        require(spatialPreIncumbentPlungeLimit >= 0) { "spatialPreIncumbentPlungeLimit must be >= 0" }
-        require(spatialWarmStartDivisor > 0) { "spatialWarmStartDivisor must be > 0" }
-        require(spatialPrimalCompletionCadence > 0L) { "spatialPrimalCompletionCadence must be > 0" }
-        require(spatialPrimalCompletionIncumbentCadence > 0L) {
-            "spatialPrimalCompletionIncumbentCadence must be > 0"
-        }
-        require(spatialPrimalDiveMaxSteps >= 0) { "spatialPrimalDiveMaxSteps must be >= 0" }
-        require(spatialPrimalDiveStepIterations >= 0) { "spatialPrimalDiveStepIterations must be >= 0" }
-        require(spatialPrimalDiveCadence > 0L) { "spatialPrimalDiveCadence must be > 0" }
-        require(spatialPrimalDiveIncumbentCadence > 0L) { "spatialPrimalDiveIncumbentCadence must be > 0" }
-        require(spatialMultistartPolishCadence > 0L) { "spatialMultistartPolishCadence must be > 0" }
-        require(
-            spatialEstimatorRefreshMinShrink.isFinite() &&
-                spatialEstimatorRefreshMinShrink >= 0.0 &&
-                spatialEstimatorRefreshMinShrink <= 1.0,
-        ) {
-            "spatialEstimatorRefreshMinShrink must be in [0, 1]"
-        }
-        require(spatialMaxGlobalTangents >= 0) { "spatialMaxGlobalTangents must be >= 0" }
-        require(spatialMaxGlobalTangentsPerOp >= 0) { "spatialMaxGlobalTangentsPerOp must be >= 0" }
-        require(spatialBoundedObbtMaxColumns >= 0) { "spatialBoundedObbtMaxColumns must be >= 0" }
-        require(spatialBoundedObbtMaxTotalPivots >= 0) { "spatialBoundedObbtMaxTotalPivots must be >= 0" }
-        require(spatialBoundedObbtMaxStallColumns >= 0) { "spatialBoundedObbtMaxStallColumns must be >= 0" }
-        require(spatialCutoffFbbtMaxSteps >= 0) { "spatialCutoffFbbtMaxSteps must be >= 0" }
+        TuningBounds.positive(spatialMaxPropagationSteps, "spatialMaxPropagationSteps")
+        TuningBounds.positive(spatialMaxExactPropagationSteps, "spatialMaxExactPropagationSteps")
+        TuningBounds.nonNegative(spatialMinImprovement, "spatialMinImprovement")
+        TuningBounds.nonNegative(polishMaxRounds, "polishMaxRounds")
+        TuningBounds.nonNegative(polishMaxIterations, "polishMaxIterations")
+        TuningBounds.positiveFraction(polishRequiredDecrease, "polishRequiredDecrease")
+        TuningBounds.nonNegative(polishLineSearchBacktracks, "polishLineSearchBacktracks")
+        TuningBounds.nonNegative(polishObjectiveSteps, "polishObjectiveSteps")
+        TuningBounds.nonNegative(polishObjectiveBacktracks, "polishObjectiveBacktracks")
+        TuningBounds.nonNegative(polishObjectiveReprojRounds, "polishObjectiveReprojRounds")
+        TuningBounds.nonNegative(spatialPreIncumbentPlungeLimit, "spatialPreIncumbentPlungeLimit")
+        TuningBounds.positive(spatialWarmStartDivisor, "spatialWarmStartDivisor")
+        TuningBounds.positive(spatialPrimalCompletionCadence, "spatialPrimalCompletionCadence")
+        TuningBounds.positive(spatialPrimalCompletionIncumbentCadence, "spatialPrimalCompletionIncumbentCadence")
+        TuningBounds.nonNegative(spatialPrimalDiveMaxSteps, "spatialPrimalDiveMaxSteps")
+        TuningBounds.nonNegative(spatialPrimalDiveStepIterations, "spatialPrimalDiveStepIterations")
+        TuningBounds.positive(spatialPrimalDiveCadence, "spatialPrimalDiveCadence")
+        TuningBounds.positive(spatialPrimalDiveIncumbentCadence, "spatialPrimalDiveIncumbentCadence")
+        TuningBounds.positive(spatialMultistartPolishCadence, "spatialMultistartPolishCadence")
+        TuningBounds.fraction(spatialEstimatorRefreshMinShrink, "spatialEstimatorRefreshMinShrink")
+        TuningBounds.nonNegative(spatialMaxGlobalTangents, "spatialMaxGlobalTangents")
+        TuningBounds.nonNegative(spatialMaxGlobalTangentsPerOp, "spatialMaxGlobalTangentsPerOp")
+        TuningBounds.nonNegative(spatialBoundedObbtMaxColumns, "spatialBoundedObbtMaxColumns")
+        TuningBounds.nonNegative(spatialBoundedObbtMaxTotalPivots, "spatialBoundedObbtMaxTotalPivots")
+        TuningBounds.nonNegative(spatialBoundedObbtMaxStallColumns, "spatialBoundedObbtMaxStallColumns")
+        TuningBounds.nonNegative(spatialCutoffFbbtMaxSteps, "spatialCutoffFbbtMaxSteps")
         require(spatialPresolveMaxSubstitutionRowArity >= 2) {
             "spatialPresolveMaxSubstitutionRowArity must be >= 2"
         }
-        require(spatialPresolveMaxSubstitutionRowUses >= 1) {
-            "spatialPresolveMaxSubstitutionRowUses must be >= 1"
-        }
-        require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
-        require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }
-        require(spatialNodeBqpRltMaxCuts >= 0) { "spatialNodeBqpRltMaxCuts must be >= 0" }
-        require(spatialLazyMcCormickThreshold >= 0) { "spatialLazyMcCormickThreshold must be >= 0" }
-        require(spatialLazyMcCormickMaxCutsPerRound > 0) { "spatialLazyMcCormickMaxCutsPerRound must be > 0" }
-        require(spatialQuadraticReformulationMaxEigenDim >= 0) {
-            "spatialQuadraticReformulationMaxEigenDim must be >= 0"
-        }
-        require(frontierRefutationMaxEntries > 0) { "frontierRefutationMaxEntries must be > 0" }
-        require(frontierRefutationWorkDivisor >= 1L) { "frontierRefutationWorkDivisor must be >= 1" }
-        require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }
-        require(compactRefutationMaxVisited > 0) { "compactRefutationMaxVisited must be > 0" }
-        require(spatialPortfolioProbeSliceMillis > 0L) { "spatialPortfolioProbeSliceMillis must be > 0" }
-        require(spatialAlnsSubproblemNodes > 0L) { "spatialAlnsSubproblemNodes must be > 0" }
-        require(
-            spatialAlnsInitialBoxFraction.isFinite() &&
-                spatialAlnsInitialBoxFraction > 0.0 &&
-                spatialAlnsInitialBoxFraction <= 1.0,
-        ) {
-            "spatialAlnsInitialBoxFraction must be in (0, 1]"
-        }
-        require(spatialAlnsUnboundedBoxFloor.isFinite() && spatialAlnsUnboundedBoxFloor > 0.0) {
-            "spatialAlnsUnboundedBoxFloor must be finite and > 0"
-        }
+        TuningBounds.positive(spatialPresolveMaxSubstitutionRowUses, "spatialPresolveMaxSubstitutionRowUses")
+        TuningBounds.positive(maxGuardCoefficient, "maxGuardCoefficient")
+        TuningBounds.nonNegative(spatialNodeBqpRltMaxDepth, "spatialNodeBqpRltMaxDepth")
+        TuningBounds.nonNegative(spatialNodeBqpRltMaxCuts, "spatialNodeBqpRltMaxCuts")
+        TuningBounds.nonNegative(spatialLazyMcCormickThreshold, "spatialLazyMcCormickThreshold")
+        TuningBounds.positive(spatialLazyMcCormickMaxCutsPerRound, "spatialLazyMcCormickMaxCutsPerRound")
+        TuningBounds.nonNegative(spatialQuadraticReformulationMaxEigenDim, "spatialQuadraticReformulationMaxEigenDim")
+        TuningBounds.positive(frontierRefutationMaxEntries, "frontierRefutationMaxEntries")
+        TuningBounds.positive(frontierRefutationWorkDivisor, "frontierRefutationWorkDivisor")
+        TuningBounds.positive(compactRefutationMaxDepth, "compactRefutationMaxDepth")
+        TuningBounds.positive(compactRefutationMaxVisited, "compactRefutationMaxVisited")
+        TuningBounds.positive(spatialPortfolioProbeSliceMillis, "spatialPortfolioProbeSliceMillis")
+        TuningBounds.positive(spatialAlnsSubproblemNodes, "spatialAlnsSubproblemNodes")
+        TuningBounds.positiveFraction(spatialAlnsInitialBoxFraction, "spatialAlnsInitialBoxFraction")
+        TuningBounds.positive(spatialAlnsUnboundedBoxFloor, "spatialAlnsUnboundedBoxFloor")
         require(spatialAlnsMaxRadius.isFinite() && spatialAlnsMaxRadius >= 1.0) {
             "spatialAlnsMaxRadius must be finite and >= 1"
         }

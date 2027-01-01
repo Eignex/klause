@@ -129,7 +129,6 @@ data class LpSolveMetrics(
     val componentScalarStages: Long = 0L,
     val componentRowStages: Long = 0L,
     val componentJoinStages: Long = 0L,
-    val componentScalarCopies: Long = 0L,
     val componentScalarAdoptions: Long = 0L,
     val dualLeavingRowsInspected: Long = 0L,
     val dualLeavingIndexedSelections: Long = 0L,
@@ -180,7 +179,6 @@ data class LpSolveMetrics(
         longs(componentScalarStages, other.componentScalarStages),
         longs(componentRowStages, other.componentRowStages),
         longs(componentJoinStages, other.componentJoinStages),
-        longs(componentScalarCopies, other.componentScalarCopies),
         longs(componentScalarAdoptions, other.componentScalarAdoptions),
         longs(dualLeavingRowsInspected, other.dualLeavingRowsInspected),
         longs(dualLeavingIndexedSelections, other.dualLeavingIndexedSelections),
@@ -325,16 +323,7 @@ interface RetainedLpSolver : LpSolver {
 @InternalKlauseApi
 interface ResumableLpSolver : RetainedLpSolver {
     val currentWork: Long
-    fun openSolve(
-        allowance: LpFloatAllowance? = null,
-        retainFundingStop: Boolean = false,
-    ): WorkCursor<FloatLpResult?>
-    fun openSolve(
-        allowance: LpFloatAllowance? = null,
-        retainFundingStop: Boolean = false,
-        warm: Basis? = null,
-    ): WorkCursor<FloatLpResult?> = openSolve(allowance, retainFundingStop)
-    fun promoteSolve(allowance: LpFloatAllowance): Boolean = false
+    fun openSolve(allowance: LpFloatAllowance? = null, warm: Basis? = null): WorkCursor<FloatLpResult?>
 }
 
 @InternalKlauseApi

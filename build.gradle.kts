@@ -27,8 +27,22 @@ plugins {
 // Published com.eignex:klause-* library modules, in dependency order.
 val publishedLibraryModules = listOf(
     ":klause-core",
+    ":klause-cp",
+    ":klause-dsl",
+    ":klause-format-discrete",
+    ":klause-format-math",
+    ":klause-localsearch",
     ":klause-simplex",
     ":klause-simplex-exact",
+    ":klause-lp",
+    ":klause-numerical",
+    ":klause-exact-linear",
+    ":klause-polynomial",
+    ":klause-format-flatzinc",
+    ":klause-transcendental",
+    ":klause-smt",
+    ":klause-format-smtlib",
+    ":klause-solver",
     ":klause",
 )
 
@@ -193,7 +207,7 @@ tasks.register("linuxX64TestAll") {
     description = "Runs Linux x64 native tests for all published library modules."
     dependsOn(
         publishedLibraryModules.map { path ->
-            if (path == ":klause") ":klause:linuxX64TestParallel" else "$path:linuxX64Test"
+            if (path == ":klause-solver") ":klause-solver:linuxX64TestParallel" else "$path:linuxX64Test"
         },
     )
 }

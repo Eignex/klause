@@ -1,0 +1,239 @@
+package com.eignex.klause.formats.flatzinc
+
+import com.eignex.klause.factor.*
+import com.eignex.klause.factor.arithmetic.*
+import com.eignex.klause.factor.table.*
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.FloatCoordinate
+import com.eignex.klause.util.numeric.MeasuredReal
+import com.eignex.klause.util.toDoubleExactOrNull
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.isZero
+import kotlin.math.*
+
+internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint) {
+    val target = reificationTarget(c, 3)
+    val variables = evalFloatVarArray(c.args[1])
+    val coefficients = evalFloatConstArray(c.args[0])
+    if (coefficients.size != variables.size) {
+        failHere("float linear coefficient and variable arrays have different lengths")
+    }
+    val (op, shift) = comparisonOf(c)
+    postExactFloatLinear(
+        coefficients,
+        IntArray(variables.size) { variables[it].varId },
+        op,
+        evalFloatConst(c.args[2]),
+        strict = shift != 0,
+        reifier = target?.let(::resolveBoolLit),
+    )
+}
+
+internal fun FlatZincCompiler.emitInt2Float(c: FznConstraint) {
+    expectArity(c, 2)
+    val xInt = resolveIntVar(c.args[0])
+    val yBk = resolveFloatElement(c.args[1])
+
+    // y (real) = x (int): the mixed row 1·x − 1·y = 0.
+    factors.add(
+        Linear(intArrayOf(xInt), doubleArrayOf(1.0), intArrayOf(yBk.varId), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+    )
+}
+
+internal fun FlatZincCompiler.resolveFloatVarOrConst(e: FznExpr): FloatRef = when (e) {
+    is FznExpr.FloatLit -> FloatRef.Const(e.value)
+
+    is FznExpr.IntLit -> FloatRef.Const(exactFloatInteger(e.value))
+
+    is FznExpr.Ident -> floatVars[e.name]?.let { FloatRef.Var(it) }
+        ?: (params[e.name] as? FlatZincCompiler.ParamValue.Float)?.let { FloatRef.Const(it.value) }
+        ?: (params[e.name] as? FlatZincCompiler.ParamValue.Int)?.let { FloatRef.Const(exactFloatInteger(it.value)) }
+        ?: failHere("`${e.name}` is not a float var or float param")
+
+    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
+        is FlatZincArray.Vars -> {
+            val coordinates = arr.floatCoordinates ?: failHere("`${e.name}` is not a float var array")
+            FloatRef.Var(coordinates[arrayOffset(coordinates.size, e.index, e.name)])
+        }
+
+        is FlatZincArray.FloatParam -> FloatRef.Const(arr.values[arrayOffset(arr.length, e.index, e.name)])
+
+        is FlatZincArray.IntParam ->
+            FloatRef.Const(exactFloatInteger(arr.values[arrayOffset(arr.length, e.index, e.name)]))
+
+        else -> failHere("`${e.name}` is not a float array")
+    }
+
+    else -> failHere("expected float var or float constant, got ${e::class.simpleName}")
+}
+
+internal sealed interface FloatRef {
+    data class Var(val bk: FloatCoordinate) : FloatRef
+    data class Const(val value: Double) : FloatRef
+}
+
+internal fun FlatZincCompiler.resolveFloatElement(e: FznExpr): FloatCoordinate =
+    coordinate(resolveFloatVarOrConst(e))
+
+internal fun FlatZincCompiler.coordinate(ref: FloatRef): FloatCoordinate = when (ref) {
+    is FloatRef.Var -> ref.bk
+    is FloatRef.Const -> constFloat(ref.value)
+}
+
+internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint) {
+    val target = reificationTarget(c, 2)
+    val a = resolveFloatVarOrConst(c.args[0])
+    val b = resolveFloatVarOrConst(c.args[1])
+    val (op, shift) = comparisonOf(c)
+    val strict = shift != 0
+    val r = target?.let(::resolveBoolLit)
+    // Move constants to the bound and normalize signed zero as in a sum starting at zero.
+    when {
+        a is FloatRef.Var && b is FloatRef.Var -> postExactFloatLinear(
+            doubleArrayOf(1.0, -1.0), intArrayOf(a.bk.varId, b.bk.varId), op, 0.0, strict, r,
+        )
+        a is FloatRef.Var && b is FloatRef.Const ->
+            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(a.bk.varId), op, b.value + 0.0, strict, r)
+        a is FloatRef.Const && b is FloatRef.Var ->
+            postExactFloatLinear(doubleArrayOf(-1.0), intArrayOf(b.bk.varId), op, 0.0 - a.value, strict, r)
+        a is FloatRef.Const && b is FloatRef.Const ->
+            postKnownResult(op.holds((a.value + 0.0).compareTo(b.value + 0.0), strict), r)
+    }
+}
+
+// c = a / b posted as b * c = a, scaling product slack by min(1, |b|) under positive tolerance so tiny
+// divisors do not magnify quotient error.
+internal fun FlatZincCompiler.emitFloatDiv(c: FznConstraint) {
+    expectArity(c, 3)
+    val numerator = resolveFloatVarOrConst(c.args[0])
+    val denominator = resolveFloatVarOrConst(c.args[1])
+    val quotient = resolveFloatVarOrConst(c.args[2])
+    if ((denominator as? FloatRef.Const)?.value == 0.0) {
+        postFalseFactor()
+        return
+    }
+    if (denominator is FloatRef.Var) postFloatBound(denominator.bk.varId, LinearOp.NE, 0.0)
+    if (semantics.relaxesFeasibility &&
+        (denominator is FloatRef.Var || abs((denominator as FloatRef.Const).value) < 1.0)
+    ) {
+        factors.add(
+            Product.realQuotient(
+                divisor = coordinate(denominator).varId,
+                quotient = coordinate(quotient).varId,
+                numerator = coordinate(numerator).varId,
+            ),
+        )
+        return
+    }
+    postFloatTimes(denominator, quotient, numerator)
+}
+
+internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
+    expectArity(c, 3)
+    postFloatTimes(
+        resolveFloatVarOrConst(c.args[0]),
+        resolveFloatVarOrConst(c.args[1]),
+        resolveFloatVarOrConst(c.args[2]),
+    )
+}
+
+private fun FlatZincCompiler.postFloatTimes(a: FloatRef, b: FloatRef, c: FloatRef) = when {
+    a is FloatRef.Const && b is FloatRef.Const -> emitConstFloatTimes(a.value, b.value, c)
+    a is FloatRef.Const && b is FloatRef.Var -> postScaledFloat(a.value, b, c)
+    a is FloatRef.Var && b is FloatRef.Const -> postScaledFloat(b.value, a, c)
+    else -> postRealProduct(a, b, c)
+}
+
+private fun FlatZincCompiler.postScaledFloat(scale: Double, x: FloatRef.Var, result: FloatRef) = when (result) {
+    is FloatRef.Const -> postExactFloatLinear(
+        doubleArrayOf(scale), intArrayOf(x.bk.varId), LinearOp.EQ, result.value,
+    )
+
+    is FloatRef.Var -> postExactFloatLinear(
+        doubleArrayOf(scale, -1.0), intArrayOf(x.bk.varId, result.bk.varId), LinearOp.EQ, 0.0,
+    )
+}
+
+private fun FlatZincCompiler.postRealProduct(a: FloatRef, b: FloatRef, c: FloatRef) {
+    factors.add(Product.real(coordinate(a).varId, coordinate(b).varId, coordinate(c).varId))
+}
+
+// Constant-folds `a * b = c` into a linear row (or contradiction/tautology) instead of a nonlinear Product.real.
+private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: FloatRef) {
+    if (!semantics.relaxesFeasibility) {
+        val exactProduct = checkNotNull(BigFraction.ofDouble(a)) * checkNotNull(BigFraction.ofDouble(b))
+        when (cRef) {
+            is FloatRef.Const -> if (exactProduct != checkNotNull(BigFraction.ofDouble(cRef.value))) postFalseFactor()
+            is FloatRef.Var -> {
+                val projected = exactProduct.toDoubleExactOrNull()
+                if (projected != null) {
+                    postFloatBound(cRef.bk.varId, LinearOp.EQ, projected)
+                } else {
+                    factors.add(
+                        Linear.exact(
+                            intArrayOf(Term.ofRealVar(cRef.bk.varId)),
+                            listOf(BigFraction.ONE),
+                            LinearOp.EQ,
+                            exactProduct,
+                        ),
+                    )
+                }
+            }
+        }
+        return
+    }
+    val hasRelativeTolerance =
+        semantics.effective.feasibilityTolerance?.relative?.numerator?.isZero() == false
+    val measured = MeasuredReal.exact(a) * MeasuredReal.exact(b)
+    // Fold in numerical mode only when the binary64 product is exact and no relative feasibility tolerance
+    // depends on Product's separate term-magnitude scale; otherwise keep Product.real without any exact fallback.
+    if (hasRelativeTolerance || !measured.isDecided || !measured.hi.isFinite() ||
+        measured.lo != 0.0 || measured.error != 0.0
+    ) {
+        postRealProduct(FloatRef.Const(a), FloatRef.Const(b), cRef)
+        return
+    }
+    val product = measured.hi
+    if (cRef is FloatRef.Var || (cRef as FloatRef.Const).value != product) {
+        postFloatBound(coordinate(cRef).varId, LinearOp.EQ, product)
+    }
+}
+
+internal fun FlatZincCompiler.emitFloatAbs(c: FznConstraint) {
+    expectArity(c, 2)
+    val xRef = resolveFloatVarOrConst(c.args[0])
+    val yRef = resolveFloatVarOrConst(c.args[1])
+    val y = coordinate(yRef).varId
+    when (xRef) {
+        is FloatRef.Const -> postFloatBound(y, LinearOp.EQ, abs(xRef.value))
+        is FloatRef.Var -> factors.add(Abs.real(xRef.bk.varId, y))
+    }
+}
+
+internal fun FlatZincCompiler.emitFloatUnaryFunction(c: FznConstraint, kind: RealFunction.Kind) {
+    expectArity(c, 2)
+    val x = resolveFloatElement(c.args[0])
+    val y = resolveFloatElement(c.args[1])
+    factors.add(RealFunction(kind, x.varId, y.varId))
+}
+
+internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinate> = when (e) {
+    is FznExpr.ArrayLit -> {
+        e.elements.map { resolveFloatElement(it) }
+    }
+
+    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
+        is FlatZincArray.Vars ->
+            arr.floatCoordinates
+                ?: failHere("`${e.name}` is not a float var array")
+
+        is FlatZincArray.FloatParam -> arr.values.map(::constFloat)
+
+        is FlatZincArray.IntParam -> arr.values.map { constFloat(exactFloatInteger(it)) }
+
+        else -> failHere("`${e.name}` is not a float var array")
+    }
+
+    else -> failHere("expected float var array, got ${e::class.simpleName}")
+}
