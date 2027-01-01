@@ -133,7 +133,7 @@ private class NumericalSourcePoint(
     private fun MeasuredReal.isReportable(): Boolean = error <= MAX_OBJECTIVE_ERROR * maxOf(1.0, magnitude().hi)
 
     override fun covered(miss: MeasuredReal, slack: MeasuredReal): MeasuredReal? = when (miss.coveredBy(slack)) {
-        true -> larger(miss, MeasuredReal.ZERO)
+        true -> if (miss.measuredSign() < 0) MeasuredReal.ZERO else miss
         false -> null
         null -> decline()
     }
