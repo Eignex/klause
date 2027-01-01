@@ -12,6 +12,11 @@ import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
+// Exact spatial propagation keeps a bound only when it moves by more than this share of its size
+// (fixed-node MINLP/QFNRA A/B over 1e-6..1e-2, 2 seeds, tied verdicts and objectives); smaller moves are
+// ignored without re-enqueuing, except when leaving zero or collapsing to a point or empty box.
+private const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4
+
 internal fun SpatialColumnSpec.exactBox(): ExactBox = ExactBox(exactLower, exactUpper)
 
 // Certified rational worklist FBBT over SpatialExpressionGraph linear rows and ExactNonlinearTable.

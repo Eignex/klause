@@ -337,8 +337,7 @@ private fun sharedSumRows(
  * Maps every column to one representative of the columns that zero-slack rows `a*x - a*y = 0` make equal to it,
  * a discrete one when there is one.
  */
-@InternalKlauseApi
-fun mirrorRepresentatives(graph: SpatialExpressionGraph): IntArray {
+internal fun mirrorRepresentatives(graph: SpatialExpressionGraph): IntArray {
     val mirrors = IntDisjointSet(graph.numColumns)
     for (row in graph.linearRows) {
         if (row.readsSlack || row.strictLower || row.strictUpper || row.columns.size != 2) continue
@@ -355,8 +354,7 @@ fun mirrorRepresentatives(graph: SpatialExpressionGraph): IntArray {
     return representatives
 }
 
-@InternalKlauseApi
-fun rltCutOriginSlack(cut: RltCut, boxes: Array<RealBox>): Any? {
+internal fun rltCutOriginSlack(cut: RltCut, boxes: Array<RealBox>): Any? {
     if (!cut.readsSlack) return null
     val source = cut.rowSource as? SpatialLinearRow ?: return Double.POSITIVE_INFINITY
     val baseSlack = source.rowSlackInBox(boxes)

@@ -6,6 +6,10 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+// Maximum exact rational active-set KKT refinement steps per starting active set during exact convex QP
+// certification; exceeding stops refining that seed and falls back to remaining seeds or exact CAD.
+private const val QP_EXACT_ACTIVE_SET_MAX_STEPS: Int = 64
+
 internal class QuadraticCandidates(private val control: QuadraticControl = QuadraticControl()) {
     fun stationary(model: QuadraticModel, activeRows: List<Int>): QuadraticStationaryCertificate? = control.operation {
         control.step()

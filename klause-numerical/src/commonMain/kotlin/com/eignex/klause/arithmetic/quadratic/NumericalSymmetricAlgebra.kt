@@ -262,8 +262,7 @@ sealed interface PsdBlockResult {
 }
 
 /** Sum of two error bounds rounded up, exact while either is zero. */
-@InternalKlauseApi
-fun outwardSum(a: Double, b: Double): Double = when {
+internal fun outwardSum(a: Double, b: Double): Double = when {
     a == 0.0 -> b
     b == 0.0 -> a
     else -> (a + b).nextUp()
@@ -292,8 +291,7 @@ private fun infinityNorm(matrix: Array<DoubleArray>): Double {
  * soundly certified PSD even on unbounded variables.
  */
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-@InternalKlauseApi
-fun pivotedLdltPsd(
+internal fun pivotedLdltPsd(
     matrix: Array<DoubleArray>,
     stop: ExecutionControl = ExecutionControl.Never,
     allowGershgorinShift: Boolean = true,
@@ -537,8 +535,7 @@ private fun isExactBinary64Sum(
     return sum == target
 }
 
-@InternalKlauseApi
-class SymmetricEigenResult(
+internal class SymmetricEigenResult(
     val eigenvalues: DoubleArray,
     val eigenvectors: Array<DoubleArray>,
     val rowResidualSums: DoubleArray,
@@ -551,8 +548,7 @@ class SymmetricEigenResult(
  * in pure binary64, returning explicit outward row-sum residual bounds `rowResidualSums[i] >= sum_j |E[i][j]|`.
  */
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-@InternalKlauseApi
-fun symmetricEigen(
+internal fun symmetricEigen(
     matrix: Array<DoubleArray>,
     stop: ExecutionControl = ExecutionControl.Never,
     maxSweeps: Int = QP_EIGEN_MAX_SWEEPS,
@@ -655,8 +651,7 @@ fun symmetricEigen(
  * analysis, optional greedy minimum-degree ordering, dynamic sign-aware pivot regularization, and
  * iterative refinement. Reused across all IPM iterations with zero per-iteration allocations.
  */
-@InternalKlauseApi
-class SparseSqdLdlt private constructor(
+internal class SparseSqdLdlt private constructor(
     val dimension: Int,
     private val perm: IntArray,
     private val invPerm: IntArray,
@@ -842,7 +837,6 @@ class SparseSqdLdlt private constructor(
         return out.all { it.isFinite() }
     }
 
-    @InternalKlauseApi
     companion object {
         @Suppress("LongMethod", "NestedBlockDepth", "ReturnCount")
         fun analyze(

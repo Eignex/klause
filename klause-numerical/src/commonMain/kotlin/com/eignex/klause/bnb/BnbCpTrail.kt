@@ -101,8 +101,7 @@ private inline fun <T> BnbBoundChange.restrictInt(domain: IntDomain, empty: T, f
 }
 
 // An interrupted pin leaves an unfinished domain mutation. Stop before taking another decision.
-@InternalKlauseApi
-fun PropagationSession.pinColumnBound(
+internal fun PropagationSession.pinColumnBound(
     variable: Int,
     boolean: Boolean,
     change: BnbBoundChange,
