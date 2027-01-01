@@ -13,15 +13,15 @@ import com.eignex.util.collections.storage.PackedBits
 // instances share an immutable `bitset` across bound tightenings by narrowing `[min..max]` without copying.
 @InternalKlauseApi
 class BitsetDomain private constructor(
-    override val min: Long,
-    override val max: Long,
+    min: Long,
+    max: Long,
     private val word0: Long,
     private val bitset: LongArray?,
     @PublishedApi
     internal val bitsetLo: Long,
     override val size: Int,
     storage: DomainStorageSettings,
-) : AbstractIntDomain(storage),
+) : AbstractIntDomain(min, max, storage),
     IntSpan {
 
     constructor(
@@ -57,7 +57,6 @@ class BitsetDomain private constructor(
     }
 
     init {
-        require(min <= max) { "Empty domain: $min..$max" }
         // The endpoints must be members; a violation means a caller built the bit array wrong (e.g. a span
         // overflow), and catching it at construction names the culprit.
         check(bitSet((min - bitsetLo).toInt())) { "min $min is not a member (lo=$bitsetLo)" }
