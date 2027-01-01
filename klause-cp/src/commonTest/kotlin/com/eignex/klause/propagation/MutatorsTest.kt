@@ -129,8 +129,7 @@ class MutatorsTest {
         check(state.excludeInteriorIntValues(0, LongArray(4097) { it.toLong() + 1 }) { null })
         check(state.setIntMinAsDecision(1, 1))
         state.currentFactor = 0
-        val reason = linearLazyReason(state, 0, excludeIdx = 0, useLo = false, slack = 0,
-            extraLit = Lit.NONE, includeExtraLit = false)
+        val reason = linearLazyReason(state, 0, excludeIdx = 0, useLo = false, slack = 0)
         check(state.tightenIntMin(0, 1, reason))
         val beforeExplanation = state.work
 

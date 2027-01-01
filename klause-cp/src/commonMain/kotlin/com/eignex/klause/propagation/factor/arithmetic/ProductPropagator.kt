@@ -20,7 +20,7 @@ internal class ProductPropagator(
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+        collectLinearTightenAntecedents(state, intVars)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (a == b) return propagateSquare(state)

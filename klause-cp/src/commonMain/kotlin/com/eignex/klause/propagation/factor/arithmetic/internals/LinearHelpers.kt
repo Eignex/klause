@@ -42,28 +42,16 @@ private const val HOLE_REASON_CITATION_FLOOR = 32
 // For propagators that prune interior values. Cites bounds tighter than the root and `[v == value]` for every
 // excluded root value, so the reason describes the filtered domains exactly rather than only their bounds. When
 // any variable sits above the root, only those are cited. Null when nothing is tighter than the root.
-internal fun collectHoleAndBoundAntecedents(
-    state: PropagationState,
-    vars: IntArray,
-    extraLit: Int = 0,
-    includeExtraLit: Boolean = false,
-): IntArray? {
+internal fun collectHoleAndBoundAntecedents(state: PropagationState, vars: IntArray): IntArray? {
     // Atom creation may build another explanation before this one is complete.
     val retained = state.holeReasonScratch
     state.holeReasonScratch = null
-    val guard = if (includeExtraLit) extraLit else Lit.NONE
     val slot = retained?.holeCheckpoint(state)
-    val paused = slot?.take(state.currentFactor)?.takeIf { it.matches(state, vars, guard) }
+    val paused = slot?.take(state.currentFactor)?.takeIf { it.matches(state, vars) }
     val scratch = paused?.scratch ?: retained?.takeIf { slot == null } ?: ReasonScratch()
     val out = scratch.literals
     val seen = paused?.seen ?: scratch.resetSeen(maxOf(HOLE_REASON_CITATION_FLOOR, vars.size, out.size))
-    if (paused == null) {
-        out.clear()
-        if (includeExtraLit) {
-            out.add(extraLit)
-            seen.add(extraLit)
-        }
-    }
+    if (paused == null) out.clear()
     val aboveRoot = paused?.aboveRoot ?: anyAboveRoot(state, vars.size) { state.intLevel[vars[it]] > 0 }
     for (i in (paused?.column ?: 0) until vars.size) {
         val v = vars[i]
@@ -92,7 +80,7 @@ internal fun collectHoleAndBoundAntecedents(
             }
         } catch (stop: FinitePropagationInterrupted) {
             val checkpoint = slot ?: state.holeCheckpoint()
-            val prefix = paused ?: HoleReasonPrefix(state, vars.copyOf(), guard, scratch, seen, aboveRoot)
+            val prefix = paused ?: HoleReasonPrefix(state, vars.copyOf(), scratch, seen, aboveRoot)
             prefix.column = i
             prefix.next = next
             checkpoint.park(state.currentFactor, prefix)
@@ -137,7 +125,6 @@ private inline fun visitHoleCandidates(
 private class HoleReasonPrefix(
     state: PropagationState,
     private val vars: IntArray,
-    private val guard: Int,
     val scratch: ReasonScratch,
     val seen: IntHashSet,
     val aboveRoot: Boolean,
@@ -147,8 +134,8 @@ private class HoleReasonPrefix(
     var column = 0
     var next = 0L
 
-    fun matches(state: PropagationState, request: IntArray, extra: Int): Boolean =
-        extra == guard && request.contentEquals(vars) && vars.indices.all {
+    fun matches(state: PropagationState, request: IntArray): Boolean =
+        request.contentEquals(vars) && vars.indices.all {
             domains[it] === state.intDomains[vars[it]] && levels[it] == (state.intLevel[vars[it]] > 0)
         }
 }
@@ -213,29 +200,16 @@ internal fun collectLinearDirAntecedents(
     coeffs: LongArray,
     vars: IntArray,
     useLo: Boolean,
-): IntArray? = collectBoundAntecedents(
-    state, vars, excludeIdx = -1, extraLit = 0, includeExtraLit = false,
-) { j, lower ->
+): IntArray? = LinearBoundReason(state).collect(state, vars, { state.work++ }, { j, lower ->
     coeffs[j] != 0L && lower == ((coeffs[j] > 0L) == useLo)
-}
+}) { it }
 
 internal fun collectLinearTightenAntecedents(
     state: PropagationState,
     vars: IntArray,
-    excludeIdx: Int,
-    extraLit: Int,
-    includeExtraLit: Boolean = false,
-): IntArray? = collectBoundAntecedents(state, vars, excludeIdx, extraLit, includeExtraLit) { _, _ -> true }
-
-private inline fun collectBoundAntecedents(
-    state: PropagationState,
-    vars: IntArray,
-    excludeIdx: Int,
-    extraLit: Int,
-    includeExtraLit: Boolean,
-    cites: (j: Int, lower: Boolean) -> Boolean,
-): IntArray? = LinearBoundReason(state, excludeIdx, 0L, extraLit, includeExtraLit)
-    .collect(state, vars, { state.work++ }, cites) { it }
+    excludeIdx: Int = -1,
+    guard: Int = Lit.NONE,
+): IntArray? = LinearBoundReason(state, excludeIdx, guard = guard).collect(state, vars, { state.work++ }) { it }
 
 // `collectLinearDirAntecedents` with each bound weakened as far as the deduction allows. `slack` is how far the
 // driving side may loosen before the deduction stops following; it is spent latest level first, so one conflict
@@ -249,8 +223,7 @@ internal fun collectLinearLiftedAntecedents(
     useLo: Boolean,
     slack: Long,
     excludeIdx: Int = -1,
-    extraLit: Int = 0,
-    includeExtraLit: Boolean = false,
+    guard: Int = Lit.NONE,
 ): IntArray? = state.withLinearBoundReasonScratch(vars.size) { scratch ->
     val n = vars.size
     val bound = scratch.bound
@@ -267,17 +240,7 @@ internal fun collectLinearLiftedAntecedents(
         aboveRoot[j] = state.intLevel[v] > state.bindingTop
         lift[j] = liftable(state, v, citeMin, level[j])
     }
-    liftedAntecedents(
-        state,
-        coeffs,
-        vars,
-        useLo,
-        slack,
-        excludeIdx,
-        extraLit,
-        includeExtraLit,
-        scratch,
-    )
+    liftedAntecedents(state, coeffs, vars, useLo, slack, excludeIdx, guard, scratch)
 }
 
 // The `collectLinearLiftedAntecedents` reason for a deduction recorded by `linearLazyReason`, rebuilt from the
@@ -328,39 +291,26 @@ internal fun explainLinearBound(
             state.boundEstablishment(v, b, citeMin)?.reason == null
         lift[j] = l > 0 && (l < atLevel || decided)
     }
-    liftedAntecedents(
-        state,
-        coeffs,
-        vars,
-        useLo,
-        slack = longAt(payload, 2),
-        excludeIdx = excludeIdx,
-        extraLit = payload[4],
-        includeExtraLit = payload[5] != 0,
-        scratch = scratch,
-    )
+    liftedAntecedents(state, coeffs, vars, useLo, longAt(payload, 2), excludeIdx, payload[4], scratch)
 }
 
-@Suppress("LongParameterList")
 internal fun linearLazyReason(
     state: PropagationState,
     factorId: Int,
     excludeIdx: Int,
     useLo: Boolean,
     slack: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int = Lit.NONE,
 ): IntArray {
     val out = state.lazyReasonSlots(LINEAR_PAYLOAD_SIZE, factorId)
     out[LAZY_PAYLOAD] = excludeIdx
     out[LAZY_PAYLOAD + 1] = if (useLo) 1 else 0
     putLong(out, LAZY_PAYLOAD + 2, slack)
-    out[LAZY_PAYLOAD + 4] = extraLit
-    out[LAZY_PAYLOAD + 5] = if (includeExtraLit) 1 else 0
+    out[LAZY_PAYLOAD + 4] = guard
     return out
 }
 
-private const val LINEAR_PAYLOAD_SIZE = 6
+internal const val LINEAR_PAYLOAD_SIZE = 5
 
 // Per term: its cited `bound`, the `level` that established it, whether it may be cited weaker (`lift`), and
 // whether the variable sits above the root (`aboveRoot`).
@@ -372,8 +322,7 @@ private fun liftedAntecedents(
     useLo: Boolean,
     slack: Long,
     excludeIdx: Int,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     scratch: LinearBoundReasonScratch,
 ): IntArray? {
     val bound = scratch.bound
@@ -387,9 +336,9 @@ private fun liftedAntecedents(
     val seen = scratch.reason.resetSeen(cited.size)
     val out = scratch.reason.literals
     out.clear()
-    if (includeExtraLit) {
-        out.add(extraLit)
-        seen.add(extraLit)
+    if (guard != Lit.NONE) {
+        out.add(guard)
+        seen.add(guard)
     }
     var remaining = slack.coerceAtLeast(0L).toULong()
     for (k in 0 until cited.size) {
@@ -615,7 +564,7 @@ private class CompactScan(
     override fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
         if (state.currentLevel == 0 && !state.undoLogging) return null
         if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
-        val pending = reason ?: LinearBoundReason(state, -1, 0L, 0, false).also { reason = it }
+        val pending = reason ?: LinearBoundReason(state).also { reason = it }
         return pending.collect(state, vars) { it }.also { reason = null }
     }
 }
@@ -703,8 +652,7 @@ internal fun propagateLinearBounds(
     vars: IntArray,
     op: LinearOp,
     bound: Long,
-    extraLit: Int = 0,
-    includeExtraLit: Boolean = false,
+    guard: Int = Lit.NONE,
     factorId: Int = -1,
     termIndex: IntArray? = null,
 ): Boolean = propagateLinearInterval(
@@ -712,7 +660,7 @@ internal fun propagateLinearBounds(
     hasLower = op != LinearOp.LE,
     hasUpper = op != LinearOp.GE,
     excludesPoint = op == LinearOp.NE,
-    extraLit, includeExtraLit, factorId, termIndex,
+    guard, factorId, termIndex,
 )
 
 private fun canStartCompactFast(state: PropagationState, size: Int): Boolean =
@@ -779,8 +727,7 @@ internal fun propagateLinearInterval(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean = false,
-    extraLit: Int = 0,
-    includeExtraLit: Boolean = false,
+    guard: Int = Lit.NONE,
     factorId: Int = -1,
     termIndex: IntArray? = null,
 ): Boolean {
@@ -788,12 +735,12 @@ internal fun propagateLinearInterval(
     if (state.pausedCompactScans == 0 && canStartCompactFast(state, vars.size)) {
         return propagateLinearIntervalFast(
             state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-            extraLit, includeExtraLit, factorId, termIndex,
+            guard, factorId, termIndex,
         )
     }
     return propagateLinearIntervalResumable(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-        extraLit, includeExtraLit, factorId, termIndex,
+        guard, factorId, termIndex,
     )
 }
 
@@ -807,21 +754,20 @@ private fun propagateLinearIntervalFast(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray?,
 ): Boolean = sumCompactFast(state, coeffs, vars) { scanned, sumLo, sumHi, widest, loOv, hiOv, prodOv ->
     if (prodOv || loOv || hiOv) {
         return@sumCompactFast finishEnforceFromScan(
             state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-            extraLit, includeExtraLit, factorId, termIndex, resumable = true, isIndicated = false,
+            guard, factorId, termIndex, resumable = true, isIndicated = false,
             scanned, sumLo, sumHi, widest, loOv, hiOv, prodOv,
         )
     }
     enforceCompactFast(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-        extraLit, includeExtraLit, factorId, termIndex, resumable = true, isIndicated = false,
+        guard, factorId, termIndex, resumable = true, isIndicated = false,
         sumLo, sumHi, widest,
     )
 }
@@ -836,8 +782,7 @@ private fun propagateLinearIntervalResumable(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray?,
 ): Boolean {
@@ -849,14 +794,14 @@ private fun propagateLinearIntervalResumable(
     if (paused == null && canStartCompactFast(state, vars.size)) {
         return propagateLinearIntervalFast(
             state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-            extraLit, includeExtraLit, factorId, termIndex,
+            guard, factorId, termIndex,
         )
     }
     val direct = factorId < 0 && state.currentFactor < 0
     val scan = paused ?: newCompactScan(state, interruptible = standalone || direct)
     return runIntervalCompactScan(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-        extraLit, includeExtraLit, factorId, termIndex, standalone, progress, scan,
+        guard, factorId, termIndex, standalone, progress, scan,
     )
 }
 
@@ -870,8 +815,7 @@ private fun runIntervalCompactScan(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray?,
     ownsSlot: Boolean,
@@ -881,7 +825,7 @@ private fun runIntervalCompactScan(
     scan.sum(state, coeffs, vars)
     val ok = scan.enforce(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-        extraLit, includeExtraLit, factorId, termIndex,
+        guard, factorId, termIndex,
     )
     progress?.restore()
     ok
@@ -953,7 +897,7 @@ private fun propagateIndicatedCompactFast(
         hasLower = effectiveOp != LinearOp.LE,
         hasUpper = effectiveOp != LinearOp.GE,
         excludesPoint = effectiveOp == LinearOp.NE,
-        extraLit = cause, includeExtraLit = true, factorId = factorId, termIndex = null,
+        guard = cause, factorId = factorId, termIndex = null,
         resumable = resumable, isIndicated = true,
         sumLo = sumLo, sumHi = sumHi, widest = widest,
     )
@@ -1063,7 +1007,7 @@ private fun runIndicatedCompactScan(
             hasLower = op != LinearOp.LE,
             hasUpper = op != LinearOp.GE,
             excludesPoint = op == LinearOp.NE,
-            extraLit = cause, includeExtraLit = true, factorId = factorId, termIndex = null,
+            guard = cause, factorId = factorId, termIndex = null,
         )
     }
     progress?.restore()
@@ -1086,8 +1030,7 @@ private fun enforceCompactFast(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray?,
     resumable: Boolean,
@@ -1109,7 +1052,7 @@ private fun enforceCompactFast(
         }
         return finishEnforceFromScan(
             state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint = true,
-            extraLit, includeExtraLit, factorId, termIndex, resumable, isIndicated,
+            guard, factorId, termIndex, resumable, isIndicated,
             scanned = n, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
         )
     }
@@ -1124,7 +1067,7 @@ private fun enforceCompactFast(
             }
             return finishEnforceFromScan(
                 state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint = false,
-                extraLit, includeExtraLit, factorId, termIndex, resumable, isIndicated,
+                guard, factorId, termIndex, resumable, isIndicated,
                 scanned = n, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
             )
         }
@@ -1132,12 +1075,12 @@ private fun enforceCompactFast(
     if (state.workLimit == Long.MAX_VALUE && n <= HALF_PREPARATION_BATCH) {
         return tightenLinearTerms(
             state, coeffs, vars, lower, upper, hasLower, hasUpper, sumLo, sumHi,
-            extraLit, includeExtraLit, factorId, termIndex, scan = null,
+            guard, factorId, termIndex, scan = null,
         )
     }
     return finishEnforceFromScan(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint = false,
-        extraLit, includeExtraLit, factorId, termIndex, resumable, isIndicated,
+        guard, factorId, termIndex, resumable, isIndicated,
         scanned = n, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
     )
 }
@@ -1152,8 +1095,7 @@ private fun finishEnforceFromScan(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray?,
     resumable: Boolean,
@@ -1189,7 +1131,7 @@ private fun finishEnforceFromScan(
     )
     return runIntervalCompactScan(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
-        extraLit, includeExtraLit, factorId, termIndex, ownsSlot, progress, scan,
+        guard, factorId, termIndex, ownsSlot, progress, scan,
     )
 }
 
@@ -1226,14 +1168,13 @@ private fun CompactScan.enforce(
     hasLower: Boolean,
     hasUpper: Boolean,
     excludesPoint: Boolean,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray?,
 ): Boolean {
     if (productOverflow || loOverflow || hiOverflow) {
         // A product overflow loses both sides. A sum overflow can leave one side usable.
-        if (excludesPoint) return excludeWideValue(state, coeffs, vars, upper, extraLit, includeExtraLit)
+        if (excludesPoint) return excludeWideValue(state, coeffs, vars, upper, guard)
         val feasible = linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper)
         if (!feasible || productOverflow) return feasible
     }
@@ -1246,7 +1187,7 @@ private fun CompactScan.enforce(
         ) {
             return skipPass(state, vars.size)
         }
-        return excludeNotEqualValues(state, coeffs, vars, upper, extraLit, includeExtraLit)
+        return excludeNotEqualValues(state, coeffs, vars, upper, guard)
     }
     val useUpper = hasUpper && !loOverflow
     val useLower = hasLower && !hiOverflow
@@ -1261,20 +1202,7 @@ private fun CompactScan.enforce(
         }
     }
     return tightenLinearTerms(
-        state,
-        coeffs,
-        vars,
-        lower,
-        upper,
-        useLower,
-        useUpper,
-        sumLo,
-        sumHi,
-        extraLit,
-        includeExtraLit,
-        factorId,
-        termIndex,
-        scan = this,
+        state, coeffs, vars, lower, upper, useLower, useUpper, sumLo, sumHi, guard, factorId, termIndex, scan = this,
     )
 }
 
@@ -1283,8 +1211,7 @@ internal fun propagateWordSafeLinearUpperBound(
     coeffs: LongArray,
     vars: IntArray,
     bound: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
 ): Boolean {
     var minimum = 0L
     var widestTerm = 0L
@@ -1303,26 +1230,24 @@ internal fun propagateWordSafeLinearUpperBound(
         state.work += vars.size
         return true
     }
-    return propagateWordSafeLinearUpperBoundFrom(state, coeffs, vars, bound, minimum, extraLit, includeExtraLit)
+    return propagateWordSafeLinearUpperBoundFrom(state, coeffs, vars, bound, minimum, guard)
 }
 
 // [propagateWordSafeLinearUpperBound] from a maintained least activity, which must equal the sum of the current bounds
 // that minimize each term.
-@Suppress("LongParameterList")
 internal fun propagateWordSafeLinearUpperBoundFrom(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
     bound: Long,
     minimum: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
 ): Boolean {
     if (minimum > bound) return false
     return tightenLinearTerms(
         state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
         sumLo = minimum, sumHi = 0L,
-        extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
+        guard = guard, factorId = -1,
     )
 }
 
@@ -1333,10 +1258,9 @@ private fun CompactScan.excludeNotEqualValues(
     coeffs: LongArray,
     vars: IntArray,
     bound: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
 ): Boolean {
-    if (exclusion != null) return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
+    if (exclusion != null) return excludeWideValue(state, coeffs, vars, bound, guard)
     val pending = reason
     if (pending != null && !pending.exclude(state, vars)) return false
     reason = null
@@ -1352,17 +1276,17 @@ private fun CompactScan.excludeNotEqualValues(
         val loTerm = if (a <= b) a else b
         val hiTerm = if (a <= b) b else a
         if (subOverflows(sumLo, loTerm) || subOverflows(sumHi, hiTerm)) {
-            return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
+            return excludeWideValue(state, coeffs, vars, bound, guard)
         }
         val otherLo = sumLo - loTerm
         val otherHi = sumHi - hiTerm
         if (otherLo != otherHi) continue
         if (subOverflows(bound, otherLo)) {
-            return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
+            return excludeWideValue(state, coeffs, vars, bound, guard)
         }
         val rhs = bound - otherLo
         val forbidden = integralQuotientOrNull(rhs, c) ?: continue
-        if (!excludeLinearValue(state, vars, i, forbidden, extraLit, includeExtraLit)) return false
+        if (!excludeLinearValue(state, vars, i, forbidden, guard)) return false
     }
     return true
 }
@@ -1374,8 +1298,7 @@ private fun CompactScan.excludeWideValue(
     coeffs: LongArray,
     vars: IntArray,
     bound: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
 ): Boolean {
     reason?.let { return it.exclude(state, vars) }
     val wide = exclusion ?: WideExclusion(bound).also { exclusion = it }
@@ -1401,7 +1324,7 @@ private fun CompactScan.excludeWideValue(
     } else {
         integralQuotientOrNull(residual.toBigInt(), bigIntOf(c))
     } ?: return true
-    return excludeLinearValue(state, vars, free, forbidden, extraLit, includeExtraLit)
+    return excludeLinearValue(state, vars, free, forbidden, guard)
 }
 
 private class WideExclusion(bound: Long) {
@@ -1415,18 +1338,17 @@ private fun CompactScan.excludeLinearValue(
     vars: IntArray,
     index: Int,
     forbidden: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
 ): Boolean {
     val v = vars[index]
     if (forbidden !in state.intDomains[v]) return true
     // Conflict analysis never reads a root reason.
     if (state.currentLevel == 0) return state.excludeIntValue(v, forbidden, null)
     if (!interruptible) {
-        val premises = collectLinearTightenAntecedents(state, vars, index, extraLit, includeExtraLit)
+        val premises = collectLinearTightenAntecedents(state, vars, index, guard)
         return state.excludeIntValue(v, forbidden, premises)
     }
-    val pending = LinearBoundReason(state, index, forbidden, extraLit, includeExtraLit)
+    val pending = LinearBoundReason(state, index, forbidden, guard)
     reason = pending
     return pending.exclude(state, vars).also { reason = null }
 }
@@ -1434,10 +1356,9 @@ private fun CompactScan.excludeLinearValue(
 // A paused scan owns its buffers until both passes and the deduction finish. Atom creation can nest another scan.
 private class LinearBoundReason(
     state: PropagationState,
-    private val index: Int,
-    private val forbidden: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    private val index: Int = -1,
+    private val forbidden: Long = 0L,
+    guard: Int = Lit.NONE,
 ) {
     private val scratch = state.linearCitationScratch ?: ReasonScratch()
     private val out = scratch.literals
@@ -1449,9 +1370,9 @@ private class LinearBoundReason(
     init {
         state.linearCitationScratch = null
         out.clear()
-        if (includeExtraLit) {
-            seen.add(extraLit)
-            out.add(extraLit)
+        if (guard != Lit.NONE) {
+            seen.add(guard)
+            out.add(guard)
         }
     }
 
@@ -1496,8 +1417,7 @@ private fun tightenLinearTerms(
     hasUpper: Boolean,
     sumLo: Long,
     sumHi: Long,
-    extraLit: Int,
-    includeExtraLit: Boolean,
+    guard: Int,
     factorId: Int,
     termIndex: IntArray? = null,
     scan: CompactScan? = null,
@@ -1511,18 +1431,9 @@ private fun tightenLinearTerms(
     fun reason(i: Int, useLo: Boolean, budget: Long): IntArray? = when {
         rootFact -> null
 
-        lazy -> linearLazyReason(state, factorId, termIndex?.get(i) ?: i, useLo, budget, extraLit, includeExtraLit)
+        lazy -> linearLazyReason(state, factorId, termIndex?.get(i) ?: i, useLo, budget, guard)
 
-        else -> collectLinearLiftedAntecedents(
-            state,
-            coeffs,
-            vars,
-            useLo = useLo,
-            slack = budget,
-            excludeIdx = i,
-            extraLit = extraLit,
-            includeExtraLit = includeExtraLit,
-        )
+        else -> collectLinearLiftedAntecedents(state, coeffs, vars, useLo, budget, i, guard)
     }
     fun loReason(i: Int, budget: Long) = reason(i, useLo = true, budget)
     fun hiReason(i: Int, budget: Long) = reason(i, useLo = false, budget)
@@ -1594,7 +1505,7 @@ internal fun unreachableEqualityReason(
     state: PropagationState,
     variable: Int,
     target: Long?,
-    extraLit: Int? = null,
+    guard: Int = Lit.NONE,
 ): IntArray? {
     val premise = target?.takeIf { it in state.rootDomains[variable] }?.let { value ->
         val domain = state.intDomains[variable]
@@ -1605,8 +1516,8 @@ internal fun unreachableEqualityReason(
         }
     }
     return when {
-        premise == null -> extraLit?.let { intArrayOf(it) }
-        extraLit == null -> intArrayOf(premise)
-        else -> intArrayOf(premise, extraLit)
+        premise == null -> if (guard == Lit.NONE) null else intArrayOf(guard)
+        guard == Lit.NONE -> intArrayOf(premise)
+        else -> intArrayOf(premise, guard)
     }
 }

@@ -32,7 +32,7 @@ internal class LexLessPropagator(
             xs.copyInto(it, 0)
             ys.copyInto(it, xs.size)
         }
-        return collectLinearTightenAntecedents(state, combined, excludeIdx = -1, extraLit = 0)
+        return collectLinearTightenAntecedents(state, combined)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {

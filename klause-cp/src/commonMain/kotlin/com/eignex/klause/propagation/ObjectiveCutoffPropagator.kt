@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearDirAntecedents
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearLiftedAntecedents
@@ -323,13 +324,9 @@ internal class ObjectiveCutoffPropagator(
                 val lift = if (absC == 1L) 0L else absC - 1L - slack % absC
                 val reason = when {
                     rootFact -> null
-                    lazy -> linearLazyReason(
-                        state, factorId, view.intTermOf(j), useLo = true, slack = lift, extraLit = 0,
-                        includeExtraLit = false,
-                    )
+                    lazy -> linearLazyReason(state, factorId, view.intTermOf(j), useLo = true, slack = lift)
                     else -> collectLinearLiftedAntecedents(
-                        state, coeffs, vars, useLo = true, slack = lift, excludeIdx = j, extraLit = 0,
-                        includeExtraLit = false,
+                        state, coeffs, vars, useLo = true, slack = lift, excludeIdx = j,
                     )
                 }
                 if (c > 0L) {
@@ -405,7 +402,7 @@ internal class ObjectiveCutoffPropagator(
         val overshoot = if (unbounded) -1L else range[0] - upper - 1
         val slack = overshoot - boolPremises(state, view, -1, if (overshoot < 0) 0L else overshoot, out)
         val integers = when {
-            unbounded -> collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+            unbounded -> collectLinearTightenAntecedents(state, intVars)
             slack < 0 -> collectLinearDirAntecedents(state, coefficients, intVars, useLo = true)
             else -> collectLinearLiftedAntecedents(state, coefficients, intVars, useLo = true, slack = slack)
         }
@@ -489,8 +486,8 @@ internal class ObjectiveCutoffPropagator(
     ): IntArray {
         val out = IntArrayList()
         boolPremises(state, view, excludedBool, excess, out)
-        wideSideReason(state, view.intVars, view.wideCoefficients, useLo = true, excludeIdx = excludedInt,
-            auxLit = null)?.let { for (literal in it) out.add(literal) }
+        wideSideReason(state, view.intVars, view.wideCoefficients, useLo = true, excludeIdx = excludedInt)
+            ?.let { for (literal in it) out.add(literal) }
         return out.toIntArray()
     }
 
@@ -499,7 +496,7 @@ internal class ObjectiveCutoffPropagator(
         const val BOOL_TARGET_PAYLOAD = 3
 
         // Every integer term's least-activity bound, as it stood, with no term excluded and no lifting.
-        val MIN_SIDE_PAYLOAD = intArrayOf(-1, 1, 0, 0, 0, 0)
+        val MIN_SIDE_PAYLOAD = intArrayOf(-1, 1, 0, 0, Lit.NONE)
     }
 }
 

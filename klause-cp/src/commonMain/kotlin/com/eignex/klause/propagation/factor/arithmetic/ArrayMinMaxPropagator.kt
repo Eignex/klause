@@ -21,7 +21,7 @@ internal class ArrayMinMaxPropagator(
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.failureReason ?: collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+        state.failureReason ?: collectLinearTightenAntecedents(state, intVars)
 
     // Each step cites only the side it reads: the result's bound against every term's bound on the same side,
     // and one term's opposite bound for the result's other bound. A step that fails also cites the bound it

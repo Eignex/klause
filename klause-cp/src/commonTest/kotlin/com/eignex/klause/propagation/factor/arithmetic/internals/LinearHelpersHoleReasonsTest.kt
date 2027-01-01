@@ -37,8 +37,7 @@ class LinearHelpersHoleReasonsTest {
     fun `short grants finish both scans with every premise in order`() {
         for (stride in listOf(2L, 3L)) {
             val root = intDomainFromSurvivors(LongArray(257) { it * stride })
-            val state = recordingState(intProblem(arrayOf(root, root), numBoolVars = 1))
-            val guard = Lit.make(0, true)
+            val state = recordingState(intProblem(arrayOf(root, root)))
             val vars = intArrayOf(0, 1)
             for (v in vars) {
                 assertTrue(state.tightenIntMin(v, 8 * stride))
@@ -47,14 +46,14 @@ class LinearHelpersHoleReasonsTest {
             }
             state.workLimit = state.work + 32
             assertFailsWith<FinitePropagationInterrupted> {
-                collectHoleAndBoundAntecedents(state, vars, guard, includeExtraLit = true)
+                collectHoleAndBoundAntecedents(state, vars)
             }
 
             var reason: IntArray? = null
             for (attempt in 1..24) {
                 state.workLimit = state.work + 32
                 try {
-                    reason = collectHoleAndBoundAntecedents(state, vars.copyOf(), guard, includeExtraLit = true)
+                    reason = collectHoleAndBoundAntecedents(state, vars.copyOf())
                     break
                 } catch (_: FinitePropagationInterrupted) {
                     continue
@@ -62,7 +61,6 @@ class LinearHelpersHoleReasonsTest {
             }
 
             val expected = intArrayOf(
-                guard,
                 Lit.make(state.atomVarGe(0, 8 * stride), false),
                 Lit.make(state.atomVarEq(0, 12 * stride), true),
                 Lit.make(state.atomVarEq(0, 240 * stride), true),

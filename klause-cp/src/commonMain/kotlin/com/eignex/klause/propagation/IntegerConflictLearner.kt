@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.factor.arithmetic.internals.LINEAR_PAYLOAD_SIZE
 import com.eignex.klause.propagation.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.propagation.factor.bool.ClausePropagator
 import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
@@ -317,7 +318,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (recorded == null) return endpointDecline(IntegerEndpointDecline.History)
         if (isLazyReason(recorded)) {
             if (recorded[1] != factorId) return endpointDecline(IntegerEndpointDecline.History)
-            if (recorded.size == LAZY_PAYLOAD + 6) return recorded[2]
+            if (recorded.size == LAZY_PAYLOAD + LINEAR_PAYLOAD_SIZE) return recorded[2]
             if (state.factorAt(factorId) is ElementPropagator && recorded.size >= 3) return recorded[2]
             return endpointDecline(IntegerEndpointDecline.History)
         }
@@ -342,7 +343,10 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val lower = row.coefficients[index] > BIG_ZERO
         val recorded = if (lower) state.intMinAntecedents[variable] else state.intMaxAntecedents[variable]
         if (recorded == null) return endpointDecline(IntegerEndpointDecline.History)
-        if (isLazyReason(recorded) && recorded.size == LAZY_PAYLOAD + 6) return recorded
+        // A selected Element cell also records five words. Rebuild its row from the selection at the trail.
+        if (isLazyReason(recorded) && recorded.size == LAZY_PAYLOAD + LINEAR_PAYLOAD_SIZE &&
+            state.factorAt(recorded[1]) !is ElementPropagator
+        ) return recorded
         val key = packMarkerKey(variable, lower)
         val cached = eagerMarkers?.get(key)
         if (cached != null) {
@@ -372,9 +376,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val positive = normalizedSource(source, source.hasUpper)?.coefficient(variable)
             ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
         val useLo = source.hasUpper && (positive > BIG_ZERO) != lower
-        val singleGuard = source.guards.size == 1
-        return linearLazyReason(state, factorId, position, useLo, 0,
-            if (singleGuard) source.guards[0] xor 1 else 0, singleGuard).also {
+        return linearLazyReason(state, factorId, position, useLo, 0, guardPremise(source.guard)).also {
             it[2] = trail
         }
     }
@@ -388,13 +390,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val key = packUsedKey(variable, lower, marker[2])
         val source = sourceFactor(factorId, marker[2], forBoundReason = true)
             ?: return endpointDecline(sourceDecline(factorId))
-        val extra = marker[LAZY_PAYLOAD + 5] != 0
-        if (source.guards.size <= 1) {
-            if (extra != (source.guards.size == 1) ||
-                (extra && marker[LAZY_PAYLOAD + 4] != (source.guards[0] xor 1))) {
-                return endpointDecline(IntegerEndpointDecline.Source)
-            }
-        } else if (extra) {
+        if (marker[LAZY_PAYLOAD + 4] != guardPremise(source.guard)) {
             return endpointDecline(IntegerEndpointDecline.Source)
         }
         if (!guardsCompatible(row.guards, source.guards)) return endpointDecline(IntegerEndpointDecline.Source)

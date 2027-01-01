@@ -384,6 +384,8 @@ internal class GuardedIntegerSource(
     }
 }
 
+internal fun guardPremise(guard: Int): Int = if (guard == Lit.NONE) Lit.NONE else Lit.negate(guard)
+
 internal fun singleGuardArray(guard: Int): IntArray =
     if (guard == Lit.NONE) emptyIntArray() else intArrayOf(guard)
 

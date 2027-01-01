@@ -274,7 +274,7 @@ internal class DiffnPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         state.failureReason?.let { return it }
         if (!varSize) pairConflictReason(state)?.let { return it }
-        return collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+        return collectLinearTightenAntecedents(state, intVars)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {

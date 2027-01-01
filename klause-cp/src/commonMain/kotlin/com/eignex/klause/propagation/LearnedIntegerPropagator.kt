@@ -114,20 +114,18 @@ class LearnedIntegerPropagator(
         }
         if (boolTermCount == 0 && row.guards.size <= 1) {
             compact?.let {
-                val hasGuard = row.guards.size == 1
-                val extraLit = if (hasGuard) row.guards[0] xor 1 else 0
+                val guard = guardPremise(row.guard)
                 activity?.let { summed ->
                     if (!summed.synced) summed.sync()
                     if (summed.slackCovers(it.bound)) return true
-                    return propagateWordSafeLinearUpperBoundFrom(state, it.coeffs, intVars, it.bound, summed.minimum,
-                        extraLit = extraLit, includeExtraLit = hasGuard)
+                    return propagateWordSafeLinearUpperBoundFrom(
+                        state, it.coeffs, intVars, it.bound, summed.minimum, guard,
+                    )
                 }
                 if (wordSafe) {
-                    return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound,
-                        extraLit = extraLit, includeExtraLit = hasGuard)
+                    return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound, guard)
                 }
-                return propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound,
-                    extraLit = extraLit, includeExtraLit = hasGuard, factorId = -1)
+                return propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound, guard, factorId = -1)
             }
         } else {
             val coeffs = compactCoeffs

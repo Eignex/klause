@@ -177,38 +177,41 @@ class GuardedIntegerSourceElementTest {
 
     @Test
     fun `a selected variable element bound reason should derive a guarded row and refute selection`() {
-        val native = PropagationSession(Problem(0, 5,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
-            arrayOf(
-                Element(0, 3, longArrayOf(1, 2), true, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(4, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.LE, 5),
-            )), pbLearning = false).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.pinInt(0, 0))
+        for ((driven, other) in listOf(1 to 3, 3 to 1)) {
+            val native = PropagationSession(Problem(0, 6,
+                Array(6) { if (it == 0) IntDomain(0, 1) else IntDomain(0, 5) },
+                arrayOf(
+                    Element(0, 3, longArrayOf(1, 2), true, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(4, driven), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, -1), intArrayOf(4, 5), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, 1), intArrayOf(other, 5), LinearOp.LE, 5),
+                )), pbLearning = false).apply { enableIntegerRowLearning() }
+            assertIs<PropagationResult.Implied>(native.pinInt(0, 0))
 
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(4, 2))
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        val state = native.explanationState
-        val atom = state.atomIdOf(Lit.variable(learned.row.guard))
-        assertEquals(AtomKind.EQ, state.atoms.kind[atom])
-        assertEquals(0, state.atoms.intVar[atom])
-        assertEquals(0L, state.atoms.threshold[atom])
-        assertEquals(1L, learned.row.coefficient(4).toLongExact())
-        assertEquals(1L, learned.row.bound.toLongExact())
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(4, 2))
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+            val state = native.explanationState
+            val atom = state.atomIdOf(Lit.variable(learned.row.guard))
+            assertEquals(AtomKind.EQ, state.atoms.kind[atom])
+            assertEquals(0, state.atoms.intVar[atom])
+            assertEquals(0L, state.atoms.threshold[atom])
+            assertEquals(1L, learned.row.coefficient(4).toLongExact())
+            assertEquals(1L, learned.row.bound.toLongExact())
 
-        native.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
-        assertEquals(1L, native.intDomain(4).max)
+            native.popToLevel(learned.backjumpLevel)
+            assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+            assertEquals(1L, native.intDomain(4).max)
 
-        native.popToLevel(0)
-        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
-        assertFalse(0L in native.intDomain(0))
-        assertEquals(1L, native.intDomain(0).min)
+            native.popToLevel(0)
+            assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
+            assertFalse(0L in native.intDomain(0))
+            assertEquals(1L, native.intDomain(0).min)
 
-        native.popToLevel(0)
-        assertIs<PropagationResult.Implied>(native.pinInt(0, 1))
-        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
-        assertEquals(2L, native.intDomain(4).max)
+            native.popToLevel(0)
+            assertIs<PropagationResult.Implied>(native.pinInt(0, 1))
+            assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
+            assertEquals(2L, native.intDomain(4).max)
+        }
     }
 
     @Test

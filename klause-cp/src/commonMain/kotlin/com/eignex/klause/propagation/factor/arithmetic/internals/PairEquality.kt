@@ -406,18 +406,15 @@ internal class PairEquality(
         )
     }
 
-    // Minimal clause proving `D(x)` and `D(y)` share no compatible pair: `extraLit` (when present), the two bounds
+    // Minimal clause proving `D(x)` and `D(y)` share no compatible pair: the guard (when present), the two bounds
     // framing the overlap `[loX, hiX]`, and one hole atom per root-compatible value inside `[loX, hiX]`.
-    fun disjointReason(state: PropagationState, extraLit: Int?): IntArray? =
-        disjointReasonAt(state, atTrail = -1, extraLit = extraLit)
-
-    fun disjointReasonAt(state: PropagationState, atTrail: Int, extraLit: Int? = null): IntArray? {
+    fun disjointReason(state: PropagationState, guard: Int = Lit.NONE, atTrail: Int = -1): IntArray? {
         val historical = atTrail >= 0 && state.undoLogging
         val dx = if (historical) state.domainAt(x, atTrail) else state.intDomains[x]
         val dy = if (historical) state.domainAt(y, atTrail) else state.intDomains[y]
         val rootY = state.rootDomains[y]
         val cited = ReasonLiterals()
-        if (extraLit != null) cited.add(extraLit)
+        cited.add(guard)
         fun citeX(upper: Boolean) = cited.add(state.currentBoundLiteral(x, upper, dx))
         fun citeY(upper: Boolean) = cited.add(state.currentBoundLiteral(y, upper, dy))
 

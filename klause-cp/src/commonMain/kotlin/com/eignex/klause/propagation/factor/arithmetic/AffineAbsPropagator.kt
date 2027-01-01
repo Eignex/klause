@@ -73,7 +73,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
     }
 
     private fun operandSideReason(state: PropagationState, useLo: Boolean): IntArray? =
-        wideSideReason(state, operandVars, operandCoeffs, useLo, excludeIdx = -1, auxLit = null)
+        wideSideReason(state, operandVars, operandCoeffs, useLo)
 
     private fun operandBoundsPremises(state: PropagationState, magnitude: BigInt): IntArray? {
         val (rootLo, rootHi) = operandRange(state, state.rootDomains)
@@ -84,19 +84,19 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
 
     private fun refutationReason(row: RowTerms, state: PropagationState): IntArray? {
         val (sumLo, _) = wideSumRange(state, row.vars, row.coeffs)
-        return wideSideReason(state, row.vars, row.coeffs, useLo = sumLo > row.bound, excludeIdx = -1, auxLit = null)
+        return wideSideReason(state, row.vars, row.coeffs, useLo = sumLo > row.bound)
     }
 
     private fun rowConflictReason(state: PropagationState, row: RowTerms, premises: IntArray?): IntArray {
         val (sumLo, _) = wideSumRange(state, row.vars, row.coeffs)
         val hasUpper = row.op == LinearOp.LE || row.op == LinearOp.EQ
         val useLo = hasUpper && sumLo > row.bound
-        return wideSideReason(state, row.vars, row.coeffs, useLo, excludeIdx = -1, auxLit = null, premises)
+        return wideSideReason(state, row.vars, row.coeffs, useLo, premises = premises)
             ?: emptyIntArray()
     }
 
     private fun enforce(row: RowTerms, state: PropagationState, premises: IntArray?): Boolean {
-        val ok = wideEnforceRow(state, row.vars, row.coeffs, row.op, row.bound, auxLit = null, premises)
+        val ok = wideEnforceRow(state, row.vars, row.coeffs, row.op, row.bound, premises)
         if (!ok) state.failureReason = rowConflictReason(state, row, premises)
         return ok
     }

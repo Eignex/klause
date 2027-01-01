@@ -29,7 +29,7 @@ internal class SortPropagator(
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         (state.refPayload[factorId] as? SortWork)?.failure
-            ?: collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+            ?: collectLinearTightenAntecedents(state, intVars)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val work = (state.refPayload[factorId] as? SortWork)
@@ -124,7 +124,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     private fun reason(witness: ReasonLiterals.() -> Boolean): IntArray? {
         if (state.currentLevel == 0) return null
         val lits = ReasonLiterals()
-        return if (lits.witness()) lits.literals() else collectLinearTightenAntecedents(state, intVars, -1, 0)
+        return if (lits.witness()) lits.literals() else collectLinearTightenAntecedents(state, intVars)
     }
 
     private fun tighten(v: Int, bound: Long, isMin: Boolean, witness: ReasonLiterals.() -> Boolean): Boolean {

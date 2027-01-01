@@ -55,20 +55,20 @@ internal class LinearPropagator private constructor(
         return if (compact != null) {
             propagateLinearBounds(state, compact, vars, op, compactBound, factorId = factorId, termIndex = termIndex)
         } else {
-            wideEnforceRow(state, vars, checkNotNull(wideCoeffsOrNull), op, checkNotNull(wideBound), auxLit = null)
+            wideEnforceRow(state, vars, checkNotNull(wideCoeffsOrNull), op, checkNotNull(wideBound))
         }
     }
 
     // Exactly one sum extreme breaches `bound`, so citing only that side's bounds, weakened by the excess,
     // gives a sharper nogood. NE needs both bounds of every variable.
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        if (op == LinearOp.NE) return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
+        if (op == LinearOp.NE) return collectLinearTightenAntecedents(state, vars)
         val compact = compactCoeffs
         if (compact != null) {
             val range = linearSumRange(state, compact, vars) // [sumLo, sumHi]
             if (range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE) {
                 // Overflow hides the breaching side, so cite both sides of every variable.
-                return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
+                return collectLinearTightenAntecedents(state, vars)
             }
             val useLo = when (op) {
                 LinearOp.LE -> true
@@ -90,7 +90,7 @@ internal class LinearPropagator private constructor(
             LinearOp.GE -> false
             else -> sumLo > exact
         }
-        if (!useLo && op == LinearOp.EQ && sumHi >= exact) return collectLinearTightenAntecedents(state, vars, -1, 0)
-        return wideSideReason(state, vars, wide, useLo, -1, null)
+        if (!useLo && op == LinearOp.EQ && sumHi >= exact) return collectLinearTightenAntecedents(state, vars)
+        return wideSideReason(state, vars, wide, useLo)
     }
 }

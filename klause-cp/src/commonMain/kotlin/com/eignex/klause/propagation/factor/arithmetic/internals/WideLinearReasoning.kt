@@ -32,19 +32,18 @@ import com.eignex.util.numbers.toLongExact
 private val LONG_MAX = bigIntOf(Long.MAX_VALUE)
 private val LONG_MIN = bigIntOf(Long.MIN_VALUE)
 
-// The bounds behind one side of the activity range, excluding term `excludeIdx`, after `auxLit` and `premises`. Root
-// bounds drop out.
+// Cite the guard and premises before the non-root bounds behind one side of the activity range.
 internal fun wideSideReason(
     state: PropagationState,
     vars: IntArray,
     coeffs: Array<BigInt>,
     useLo: Boolean,
-    excludeIdx: Int,
-    auxLit: Int?,
+    excludeIdx: Int = -1,
+    guard: Int = Lit.NONE,
     premises: IntArray? = null,
 ): IntArray? {
     val out = IntArrayList()
-    if (auxLit != null) out.add(auxLit)
+    if (guard != Lit.NONE) out.add(guard)
     premises?.forEach { out.add(it) }
     for (j in vars.indices) {
         if (j == excludeIdx || coeffs[j] == BIG_ZERO) continue
@@ -72,22 +71,19 @@ internal fun wideSumRange(
         finish = { minimum, maximum -> minimum to maximum },
     )
 
-// `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal. `premises` join the bound
-// antecedents only, so an NE row takes none.
+// Extra premises justify bounds only. A disequality uses both bounds of each pinned term.
 internal fun wideEnforceRow(
     state: PropagationState,
     vars: IntArray,
     coeffs: Array<BigInt>,
     op: LinearOp,
     bound: BigInt,
-    auxLit: Int?,
     premises: IntArray? = null,
 ): Boolean = wideEnforceInterval(
     state, vars, coeffs,
     lower = if (op == LinearOp.GE || op == LinearOp.EQ) bound else null,
     upper = if (op == LinearOp.LE || op == LinearOp.EQ) bound else null,
     excluded = bound.takeIf { op == LinearOp.NE },
-    auxLit,
     premises,
 )
 
@@ -98,7 +94,6 @@ internal fun wideEnforceInterval(
     lower: BigInt?,
     upper: BigInt?,
     excluded: BigInt? = null,
-    auxLit: Int? = null,
     premises: IntArray? = null,
 ): Boolean {
     if (lower != null && upper != null && lower > upper) return false
@@ -107,7 +102,7 @@ internal fun wideEnforceInterval(
     // A composite factor can run several rows or own a pair witness in the same slot.
     val standalone = owner is LinearPropagator || owner is LinearIntervalPropagator
     val progress = if (standalone) state.refPayload[fid] as? WideProgress else null
-    val scan = progress?.resume(state) ?: WideScan(vars, coeffs, lower, upper, excluded, auxLit, premises,
+    val scan = progress?.resume(state) ?: WideScan(vars, coeffs, lower, upper, excluded, premises,
         interruptible = standalone || owner == null)
     return try {
         val ok = scan.enforce(state)
@@ -140,7 +135,7 @@ internal fun widePropagateIndicated(
     val progress = if (ownsSlot) state.refPayload[factorId] as? WideProgress else null
     val direct = factorId < 0 && state.currentFactor < 0
     val scan = progress?.resume(state) ?: WideScan(
-        vars, coeffs, lower = null, upper = null, excluded = null, auxLit = null, premises = null,
+        vars, coeffs, lower = null, upper = null, excluded = null, premises = null,
         interruptible = ownsSlot || direct,
     )
     return try {
@@ -183,7 +178,7 @@ private fun settleOrStartIndicatedWide(
                 lower = if (effectiveOp == LinearOp.GE || effectiveOp == LinearOp.EQ) effectiveBound else null,
                 upper = if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) effectiveBound else null,
                 excluded = effectiveBound.takeIf { effectiveOp == LinearOp.NE },
-                auxLit = cause,
+                guard = cause,
             )
             scan.enforcing = true
             null
@@ -199,10 +194,10 @@ private class WideScan(
     private var lower: BigInt?,
     private var upper: BigInt?,
     private var excluded: BigInt?,
-    private var auxLit: Int?,
     private val premises: IntArray?,
     private val interruptible: Boolean,
 ) {
+    private var guard = Lit.NONE
     private val termLo = ArrayList<BigInt>()
     private val termHi = ArrayList<BigInt>()
     var sumLo = BIG_ZERO
@@ -213,11 +208,11 @@ private class WideScan(
     private var pendingReason: ReasonLiterals? = null
     private var cited = 0
 
-    fun configure(lower: BigInt?, upper: BigInt?, excluded: BigInt?, auxLit: Int?) {
+    fun configure(lower: BigInt?, upper: BigInt?, excluded: BigInt?, guard: Int) {
         this.lower = lower
         this.upper = upper
         this.excluded = excluded
-        this.auxLit = auxLit
+        this.guard = guard
     }
 
     private fun visit(state: PropagationState) {
@@ -296,10 +291,10 @@ private class WideScan(
 
     // A disequality needs both bounds of each pinned term. A side needs only the endpoint used in its sum.
     private fun reason(state: PropagationState, i: Int, useLo: Boolean?): IntArray? {
-        val aux = auxLit
-        if (state.currentLevel == 0 && aux == null && premises == null && (i >= 0 || !state.undoLogging)) return null
+        if (state.currentLevel == 0 && guard == Lit.NONE && premises == null &&
+            (i >= 0 || !state.undoLogging)) return null
         val out = pendingReason ?: ReasonLiterals().also {
-            if (aux != null) it.add(aux)
+            it.add(guard)
             if (useLo != null) it.addAll(premises)
             pendingReason = it
         }

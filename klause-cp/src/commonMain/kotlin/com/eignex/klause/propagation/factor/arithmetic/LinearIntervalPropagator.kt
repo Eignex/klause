@@ -67,12 +67,12 @@ internal class LinearIntervalPropagator private constructor(
             val coefficients = checkNotNull(wide)
             val (lo, hi) = wideSumRange(state, vars, coefficients)
             if (interval.upper?.let { lo > it } == true) {
-                return wideSideReason(state, vars, coefficients, true, -1, null)
+                return wideSideReason(state, vars, coefficients, true)
             }
             if (interval.lower?.let { hi < it } == true) {
-                return wideSideReason(state, vars, coefficients, false, -1, null)
+                return wideSideReason(state, vars, coefficients, false)
             }
         }
-        return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
+        return collectLinearTightenAntecedents(state, vars)
     }
 }

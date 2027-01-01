@@ -41,7 +41,7 @@ internal abstract class TaskPropagator(
         state.failureReason ?: OptionalPresence.withPresencePremises(
             presents,
             state,
-            collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0),
+            collectLinearTightenAntecedents(state, intVars),
         )
 
     override fun explain(

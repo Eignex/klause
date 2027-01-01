@@ -66,13 +66,13 @@ internal class WideDivModPropagator(private val relation: DivMod) : Propagator {
         target: AffineTerm,
         nonNegative: Boolean,
     ): Boolean {
-        val reason = wideSideReason(state, premise.vars, premise.coeffs, useLo = nonNegative, -1, null)
+        val reason = wideSideReason(state, premise.vars, premise.coeffs, useLo = nonNegative)
         val op = if (nonNegative) LinearOp.GE else LinearOp.LE
-        return wideEnforceRow(state, target.vars, target.coeffs, op, target.constant.negate(), auxLit = null, reason)
+        return wideEnforceRow(state, target.vars, target.coeffs, op, target.constant.negate(), reason)
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        collectLinearTightenAntecedents(state, relation.intVars, excludeIdx = -1, extraLit = 0)
+        collectLinearTightenAntecedents(state, relation.intVars)
 
     private fun WideAffineInt.toTerm(): AffineTerm =
         AffineTerm(coefficients.keys.toIntArray(), coefficients.values.toTypedArray(), constant)
