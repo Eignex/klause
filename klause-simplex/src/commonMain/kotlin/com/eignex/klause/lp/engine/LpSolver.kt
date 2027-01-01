@@ -366,34 +366,31 @@ fun newLpSolver(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LpSolver {
-    val tunedFactory = if (tuning == LpEngineTuning.DEFAULT && !numericalDeductions) {
-        factory
-    } else {
-        factory.withTuning(tuning, numericalDeductions)
-    }
-    val effectivePricing = pricing.forDeductions(numericalDeductions)
-    val sharedAllowance = if (workLimit > 0L) LpFloatAllowance(workLimit, 0) else null
+    val tuned = factory.withTuning(tuning, numericalDeductions)
+    val request = SolverRequest(model, cancellation, workLimit, pricing.forDeductions(numericalDeductions),
+        feasibilityTolerance)
     if (componentSplit) {
-        componentLpSolverOrNull(
-            model,
-            cancellation,
-            null,
-            { part, token, rowOnlyRows ->
-                tunedFactory.newGeneralSolver(
-                    part, token, workLimit, effectivePricing.componentShare(part.n, model.n, rowOnlyRows),
-                    feasibilityTolerance,
-                )
-            },
-            { parent, parts, solvers, isolated ->
-                tunedFactory.newComponentSolver(
-                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, sharedAllowance,
-                )
-            },
-            maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
-        )?.let { return it }
+        request.split(tuned, numericalDeductions, tuning) { tuned.newGeneralSolver(it) }?.let { return it }
     }
-    return tunedFactory.newGeneralSolver(model, cancellation, workLimit, effectivePricing, feasibilityTolerance)
+    return tuned.newGeneralSolver(request)
 }
+
+private inline fun SolverRequest.split(
+    factory: LpEngineFactory,
+    numericalDeductions: Boolean,
+    tuning: LpEngineTuning,
+    crossinline open: (SolverRequest) -> LpSolver,
+): RetainedComponentLpSolverCapability? = componentLpSolverOrNull(
+    model, cancellation, null,
+    { part, token, rowOnlyRows ->
+        open(SolverRequest(part, token, workLimit, pricing.componentShare(part.n, model.n, rowOnlyRows),
+            feasibilityTolerance, refactorUpdateLimit = refactorUpdateLimit))
+    },
+    { _, parts, solvers, isolated ->
+        factory.newComponentSolver(this, parts, solvers, isolated, numericalDeductions)
+    },
+    maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
+)
 
 // Never decomposes. `iterationLimit` and `workLimit` bound the dual solve, 0 leaving it to the engine; a truncated
 // dual iterate supplies only a candidate to certify.
@@ -409,9 +406,8 @@ fun newTableauCutSolver(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     numericalDeductions: Boolean = pricing.numericalMode,
 ): TableauCutSolver = factory.newTableauSolver(
-    model, cancellation, iterationLimit, workLimit, trackDegeneracy,
-    pricing.forDeductions(numericalDeductions),
-    feasibilityTolerance,
+    SolverRequest(model, cancellation, workLimit, pricing.forDeductions(numericalDeductions),
+        feasibilityTolerance, iterationLimit, trackDegeneracy),
 )
 
 private fun LpPricingOptions.forDeductions(numerical: Boolean): LpPricingOptions =
@@ -445,14 +441,8 @@ fun newPersistentLpSolver(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     numericalDeductions: Boolean = pricing.numericalMode,
 ): PersistentLpSolver = factory.newPersistentSolver(
-    model,
-    cancellation,
-    refactorUpdateLimit,
-    iterationLimit,
-    workLimit,
-    trackDegeneracy,
-    pricing.forDeductions(numericalDeductions),
-    feasibilityTolerance,
+    SolverRequest(model, cancellation, workLimit, pricing.forDeductions(numericalDeductions),
+        feasibilityTolerance, iterationLimit, trackDegeneracy, refactorUpdateLimit),
 )
 
 @InternalKlauseApi
@@ -468,36 +458,10 @@ fun newRetainedLpSolver(
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): RetainedLpSolver {
     require(model.exactState != null)
-    val sharedAllowance = if (workLimit > 0L) LpFloatAllowance(workLimit, 0) else null
+    val request = SolverRequest(model, cancellation, workLimit, pricing.forDeductions(numericalDeductions),
+        feasibilityTolerance, refactorUpdateLimit = tuning.defaultRefactorUpdateLimit)
     if (componentSplit) {
-        componentLpSolverOrNull(
-            model,
-            cancellation,
-            null,
-            { part, token, rowOnlyRows ->
-                newPersistentLpSolver(
-                    part,
-                    token,
-                    refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
-                    factory = factory,
-                    pricing = pricing.componentShare(part.n, model.n, rowOnlyRows),
-                    workLimit = workLimit,
-                    feasibilityTolerance = feasibilityTolerance,
-                    numericalDeductions = numericalDeductions,
-                )
-            },
-            { parent, parts, solvers, isolated ->
-                factory.newComponentSolver(
-                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, sharedAllowance,
-                )
-            },
-            maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
-        )?.let { return it }
+        request.split(factory, numericalDeductions, tuning) { factory.newPersistentSolver(it) }?.let { return it }
     }
-    return newPersistentLpSolver(
-        model, cancellation, refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
-        factory = factory, pricing = pricing, workLimit = workLimit,
-        feasibilityTolerance = feasibilityTolerance,
-        numericalDeductions = numericalDeductions,
-    )
+    return factory.newPersistentSolver(request)
 }

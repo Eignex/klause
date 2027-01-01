@@ -88,12 +88,7 @@ class LpSolveSession(
 
     private fun observeQuery(model: LpModel, workLimit: Long) {
         val observer = context.onQuery ?: return
-        val query = LpQueryObservation(model, workLimit, pricing, componentSplit)
-        try {
-            observer(query)
-        } finally {
-            query.release()
-        }
+        LpQueryObservation(model, workLimit, pricing, componentSplit).publishTo(observer)
     }
 
     private fun cancelledResult(): CertifiedLpResult {

@@ -17,16 +17,16 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -135,13 +135,8 @@ class ResumableMinimizeGuidanceTest {
             }
         }
         val factory = object : LpEngineFactory by stepless {
-            override fun newTableauSolver(
-                model: LpModel, cancellation: ExecutionControl, iterationLimit: Int, workLimit: Long,
-                trackDegeneracy: Boolean, pricing: LpPricingOptions, feasibilityTolerance: Double,
-            ): TableauCutSolver {
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-                )
+            override fun newTableauSolver(request: SolverRequest): TableauCutSolver {
+                val delegate = ProductionLpEngineFactory.newTableauSolver(request)
                 val optimalDuals = assertNotNull(delegate.solve()).duals.copyOf()
                 return object : TableauCutSolver by delegate, ResumableLpSolver {
                     private var pausedWork = 0L
@@ -158,7 +153,7 @@ class ResumableMinimizeGuidanceTest {
 
                     override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray? = when {
                         cancellation() -> null
-                        pauses <= 1 -> DoubleArray(model.m)
+                        pauses <= 1 -> DoubleArray(request.model.m)
                         else -> optimalDuals.copyOf()
                     }
 
@@ -217,23 +212,14 @@ class ResumableMinimizeGuidanceTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         var rootSolveRan = false
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): TableauCutSolver {
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-                )
+            override fun newTableauSolver(request: SolverRequest): TableauCutSolver {
+                val delegate = ProductionLpEngineFactory.newTableauSolver(request)
                 return object : TableauCutSolver by delegate, ResumableLpSolver {
                     private var pausedWork = 0L
                     override val currentWork: Long get() = pausedWork
                     override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = pausedWork, pivots = 1)
-                    override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray = DoubleArray(model.m)
+                    override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray =
+                        DoubleArray(request.model.m)
                     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
                     override fun solvePrimal(warm: Basis?): FloatLpResult? {
                         error("feasibility pump primal solve should not run after unproductive root rounding")
