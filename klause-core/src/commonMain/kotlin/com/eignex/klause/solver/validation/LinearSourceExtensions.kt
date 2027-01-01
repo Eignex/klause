@@ -25,8 +25,7 @@ private class RayCheck(
 
 // The best one-member window leaves the second-largest magnitude outside. A two-member window leaves the
 // third-largest outside if it can contain the two largest together, and otherwise leaves at least the second.
-@InternalKlauseApi
-fun <T> LinearSourceExtension.OrderedSet.requiredZeroSlack(
+internal fun <T> LinearSourceExtension.OrderedSet.requiredZeroSlack(
     zero: T,
     order: Comparator<T>,
     magnitudeAt: (Int) -> T,
