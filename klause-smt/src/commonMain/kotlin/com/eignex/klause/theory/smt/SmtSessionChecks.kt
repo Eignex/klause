@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.smt
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.lp.BranchBounds
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionQuery
@@ -59,7 +60,7 @@ class SmtSessionChecks(
         get() = if (hasOpenQuery) nonlinear.queryRefinements else settledRefinements
 
     // How far the cost of the last check falls among the points that keep the choices of its model.
-    var optimum: BranchCell.Optimum? = null
+    var optimum: BranchBounds? = null
         private set
 
     internal fun reset(

@@ -3,12 +3,11 @@ package com.eignex.klause.theory
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.linear.ExactComparison
 import com.eignex.klause.ir.linear.ExactWitness
-import com.eignex.klause.ir.linear.exactComparison
+import com.eignex.klause.lp.BranchOptimum
+import com.eignex.klause.lp.appendBranchRows
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -31,6 +30,7 @@ import com.eignex.klause.lp.engine.certifyLpResult
 import com.eignex.klause.lp.engine.inequalityLpModel
 import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
 import com.eignex.klause.lp.engine.refinementCache
+import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
 import com.eignex.klause.solution.Sample
@@ -202,14 +202,14 @@ internal class RealLeafOptimization(
                 val cell = cellOptimum(model, found.reals, cancellation)
                 if (cancellation()) return
                 when (cell) {
-                    is CellOptimum.Attained -> {
-                        incumbent = cell.reals
-                        value = cell.value
+                    is BranchOptimum.Attained -> {
+                        incumbent = cell.point
+                        value = cell.objective
                     }
-                    is CellOptimum.Infimum -> if (floor == null || cell.value < floor) infimum = cell.value
-                    is CellOptimum.Unbounded ->
-                        decide(RealOptimizationResult.Unbounded(cell.reals, cell.direction))
-                    is CellOptimum.Undecided -> decide(undecided(cell.stop))
+                    is BranchOptimum.Limit -> if (floor == null || cell.bound < floor) infimum = cell.bound
+                    is BranchOptimum.Unbounded ->
+                        decide(RealOptimizationResult.Unbounded(cell.origin ?: found.reals, cell.direction))
+                    is BranchOptimum.Undecided -> decide(undecided(cell.reason?.realStop()))
                 }
             }
         }
@@ -238,32 +238,23 @@ internal class RealLeafOptimization(
         return total
     }
 
-    private sealed interface CellOptimum {
-        class Attained(val reals: List<BigFraction>, val value: BigFraction) : CellOptimum
-
-        // The polyhedron's infimum, which a strict row keeps it from attaining.
-        class Infimum(val value: BigFraction) : CellOptimum
-        class Unbounded(val reals: List<BigFraction>, val direction: List<BigFraction>) : CellOptimum
-        class Undecided(val stop: RealOptimizationStop? = null) : CellOptimum
-    }
-
     // The exact optimum over the polyhedron of `model` that `point` selects, which contains `point`.
     private suspend fun WorkCursor<RealOptimizationResult>.cellOptimum(
         model: Problem,
         point: List<BigFraction>,
         cancellation: ExecutionControl,
-    ): CellOptimum {
+    ): BranchOptimum {
         val captured = try {
             captureCell(model, point)
-        } catch (stopped: ContinuationStop) {
-            return CellOptimum.Undecided(stopped.reason.realStop())
-        } ?: return CellOptimum.Undecided()
+        } catch (stop: ContinuationStop) {
+            return BranchOptimum.Undecided(stop.reason)
+        } ?: return BranchOptimum.Undecided()
         val (rows, bounds, lp) = captured
         checkpoint(spent)
-        if (cancellation()) return CellOptimum.Undecided(RealOptimizationStop.CANCELLED)
+        if (cancellation()) return BranchOptimum.Undecided(ContinuationDecline.CANCELLED)
         solveFast(lp, rows, bounds, point, cancellation)?.let { return it }
         checkpoint(spent)
-        if (cancellation()) return CellOptimum.Undecided(RealOptimizationStop.CANCELLED)
+        if (cancellation()) return BranchOptimum.Undecided(ContinuationDecline.CANCELLED)
         val remaining = limits.copy(
             maxWork = remainingWork,
             maxAllocation = funding.remainingAllocation,
@@ -280,24 +271,24 @@ internal class RealLeafOptimization(
             remainingWork = { remainingWork },
         ) { checkpoint(spent) }
         checkpoint(spent)
-        if (cancellation()) return CellOptimum.Undecided(RealOptimizationStop.CANCELLED)
+        if (cancellation()) return BranchOptimum.Undecided(ContinuationDecline.CANCELLED)
         val columns = bounds.size
         return when (exact) {
             is LpExactOptimization.Optimum -> attain(exact.point.take(columns), rows, bounds, point)
-                ?: CellOptimum.Undecided()
+                ?: BranchOptimum.Undecided()
             is LpExactOptimization.Infimum -> {
                 val endpoint = exact.endpoint.take(columns)
                 if (endpoint.size == columns && holds(endpoint, rows, bounds, closure = true)) {
-                    CellOptimum.Infimum(objectiveAt(endpoint))
-                } else CellOptimum.Undecided()
+                    BranchOptimum.Limit(objectiveAt(endpoint))
+                } else BranchOptimum.Undecided()
             }
             is LpExactOptimization.Unbounded -> {
                 val direction = exact.direction.take(columns)
                 if (direction.size == columns && recedes(direction, rows, bounds)) {
-                    CellOptimum.Unbounded(point, direction)
-                } else CellOptimum.Undecided()
+                    BranchOptimum.Unbounded(direction)
+                } else BranchOptimum.Undecided()
             }
-            is LpExactOptimization.Declined -> CellOptimum.Undecided(exact.reason.realStop())
+            is LpExactOptimization.Declined -> BranchOptimum.Undecided(exact.reason)
         }
     }
 
@@ -346,7 +337,7 @@ internal class RealLeafOptimization(
         bounds: List<ExactLpBounds>,
         point: List<BigFraction>,
         cancellation: ExecutionControl,
-    ): CellOptimum? {
+    ): BranchOptimum? {
         if (remainingWork == 0L || funding.remainingAllocation == 0L || remainingPivots == 0) return null
         val started = TimeSource.Monotonic.markNow()
         val activeNs = if (cancellation.workScheduled) null else {
@@ -369,7 +360,7 @@ internal class RealLeafOptimization(
                 val direction = unboundedness.direction.take(columns)
                 if (start.size == columns && direction.size == columns && holds(start, rows, bounds) &&
                     recedes(direction, rows, bounds)
-                ) CellOptimum.Unbounded(start, direction) else null
+                ) BranchOptimum.Unbounded(direction, start) else null
             }
             else -> null
         }
@@ -434,10 +425,10 @@ internal class RealLeafOptimization(
         rows: List<ExactRationalInequality>,
         bounds: List<ExactLpBounds>,
         point: List<BigFraction>,
-    ): CellOptimum.Attained? {
+    ): BranchOptimum.Attained? {
         if (optimum.size != bounds.size || !holds(optimum, rows, bounds)) return null
         val value = objectiveAt(optimum)
-        return CellOptimum.Attained(optimum, value).takeIf { value <= objectiveAt(point) }
+        return BranchOptimum.Attained(optimum, value).takeIf { value <= objectiveAt(point) }
     }
 
     private fun chargeCell(work: Long, allocation: Long) {
@@ -468,21 +459,15 @@ internal class RealLeafOptimization(
         val mixed = ArrayList<ExactRationalInequality>()
         for (factor in model.factors) {
             admit(1L, 0L)
-            fun comparison(row: LinearRow): ExactComparison {
+            val form = factor.linearForm
+            if (form == null || form is LinearForm.Relaxation) {
+                if (factor.variables.reals.isNotEmpty()) return null
+                continue
+            }
+            val selected = form.appendBranchRows(columns, witness, mixed, validateAll = false) { row ->
                 admit(row.size + 1L, row.size * 128L + 256L)
-                return row.exactComparison(columns,
-                    row.activator == LinearRow.ALWAYS || witness.truth(row.activator), witness::truth)
             }
-            when (val form = factor.linearForm) {
-                is LinearForm.Conjunction -> for (row in form.rows) comparison(row).rowsInto(mixed, witness)
-                is LinearForm.Disjunction -> {
-                    val selected = form.rows.firstNotNullOfOrNull { row ->
-                        comparison(row).takeIf { it.holdsAt(witness) }
-                    } ?: return null
-                    selected.rowsInto(mixed, witness)
-                }
-                else -> if (factor.variables.reals.isNotEmpty()) return null
-            }
+            if (!selected) return null
         }
         admit(1L, mixed.size * 8L)
         val rows = ArrayList<ExactRationalInequality>(mixed.size)
@@ -530,10 +515,7 @@ internal class RealLeafOptimization(
             val bound = bounds[real]
             bound.lower?.let { point[real] >= it.number.value } != false &&
                 bound.upper?.let { point[real] <= it.number.value } != false
-        } && rows.all { row ->
-            val activity = activity(row, point)
-            if (row.strict && !closure) activity < row.rhs else activity <= row.rhs
-        }
+        } && point.satisfiesSourceRows(rows, closure = closure)
 
     // Whether moving along `direction` keeps every row and bound and lowers the objective.
     private fun recedes(
@@ -546,13 +528,7 @@ internal class RealLeafOptimization(
             (sign >= 0 || bounds[real].lower == null) && (sign <= 0 || bounds[real].upper == null)
         }
         return bounded && objectiveAt(direction) < BigFraction.ZERO &&
-            rows.all { activity(it, direction) <= BigFraction.ZERO }
-    }
-
-    private fun activity(row: ExactRationalInequality, point: List<BigFraction>): BigFraction {
-        var total = BigFraction.ZERO
-        for (k in row.columns.indices) total += row.coefficients[k] * point[row.columns[k]]
-        return total
+            direction.satisfiesSourceRows(rows, direction = true)
     }
 }
 
