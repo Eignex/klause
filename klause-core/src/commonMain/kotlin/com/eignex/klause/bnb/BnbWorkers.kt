@@ -24,7 +24,6 @@ class BnbWorkers<A : BnbNodeAdapter>(
     val stopped: Boolean get() = scope != null && (scope.isCancelled || finished.load() != 0L)
     val shared = BnbSharedTree(
         dfsTieBreak = config.dfsTieBreak,
-        reliabilityThreshold = config.reliabilityThreshold,
         integralityTolerance = config.integralityTolerance,
         boundPruningTolerance = config.boundPruningTolerance,
         concurrent = scope != null,

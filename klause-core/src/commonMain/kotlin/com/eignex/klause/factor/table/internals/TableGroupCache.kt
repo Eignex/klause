@@ -45,11 +45,6 @@ class TableGroupCache(
 
     val hasNoop: Boolean get() = noop.load() != null
 
-    fun isNoop(mins: LongArray, maxs: LongArray): Boolean {
-        val bounds = noop.load() ?: return false
-        return bounds.mins.contentEquals(mins) && bounds.maxs.contentEquals(maxs)
-    }
-
     fun matchesNoop(domainAt: (Int) -> IntDomain): Boolean {
         val bounds = noop.load() ?: return false
         for (col in 0 until arity) {

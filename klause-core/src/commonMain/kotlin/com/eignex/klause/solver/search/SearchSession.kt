@@ -18,7 +18,7 @@ class SearchSession(
     private val maxChecks: Long = Long.MAX_VALUE,
     cancellation: ExecutionControl = ExecutionControl.Never,
     learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
-    private val branchers: List<SearchBrancher> = emptyList(),
+    branchers: List<SearchBrancher> = emptyList(),
     private val atoms: SearchAtomRegistry? = null,
     executionControls: SearchExecutionControls = SearchExecutionControlAdapter(cancellation),
     proposals: List<SearchBranchProposal>,
@@ -53,24 +53,19 @@ class SearchSession(
         executionControls: SearchExecutionControls,
     ) : this(components, maxChecks, cancellation, learnedDb, branchers, atoms, executionControls, emptyList())
 
+    private val branchers = branchers.toList()
     private val proposals = proposals.toList()
 
     init {
         atoms?.attach()
     }
 
-    private val components: List<SearchComponent>
-    private val assertionRecipients: List<SearchComponent>
-
-    init {
-        if (components.any { it is LiteralSplitComponent }) {
-            // Both delivery cursors must refer to the same installation throughout the session.
-            this.components = components.toList()
-            assertionRecipients = this.components.filterNot { it is NonAssertingComponent }
-        } else {
-            this.components = components
-            assertionRecipients = components
-        }
+    // Delivery, leaf checks and the single-component fast path must share one installation.
+    private val components = components.toList()
+    private val assertionRecipients = if (this.components.any { it is LiteralSplitComponent }) {
+        this.components.filterNot { it is NonAssertingComponent }
+    } else {
+        this.components
     }
 
     private var watchedBooleans: DynamicBits? = null

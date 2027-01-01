@@ -14,14 +14,10 @@ import kotlin.time.TimeSource
 class BnbEngine(
     private val adapter: BnbNodeAdapter,
     private val config: BnbConfig = BnbConfig(),
-    val pseudocosts: PseudocostStore = PseudocostStore(
-        config.reliabilityThreshold,
-        config.integralityTolerance,
-    ),
+    val pseudocosts: PseudocostStore = PseudocostStore(config.integralityTolerance),
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     val shared: BnbSharedTree = BnbSharedTree(
         dfsTieBreak = config.dfsTieBreak,
-        reliabilityThreshold = config.reliabilityThreshold,
         integralityTolerance = config.integralityTolerance,
         boundPruningTolerance = config.boundPruningTolerance,
         concurrent = false,

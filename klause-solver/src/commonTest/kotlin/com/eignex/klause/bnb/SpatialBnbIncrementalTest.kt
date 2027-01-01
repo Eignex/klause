@@ -349,7 +349,8 @@ class SpatialBnbIncrementalTest {
             val term = engine.run(ExecutionControl.Never)
             val opt = assertIs<BnbTerminal.Optimal>(term)
             assertTrue(abs(opt.objective) <= 1e-3)
-            assertTrue(engine.pseudocosts.hasHistory(0) || engine.pseudocosts.hasHistory(1))
+            val store = engine.pseudocosts
+            assertTrue((0..1).any { store.downObservations(it) > 0 || store.upObservations(it) > 0 })
         }
     }
 

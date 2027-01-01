@@ -38,15 +38,10 @@ sealed interface BnbClaimResult {
 @InternalKlauseApi
 class BnbSharedTree(
     dfsTieBreak: Boolean = false,
-    reliabilityThreshold: Int = 8,
     integralityTolerance: Double = 0.0,
     private val boundPruningTolerance: Double = 0.0,
     val concurrent: Boolean = false,
-    val pseudocosts: PseudocostStore = PseudocostStore(
-        reliabilityThreshold,
-        integralityTolerance,
-        Mutex(concurrent),
-    ),
+    val pseudocosts: PseudocostStore = PseudocostStore(integralityTolerance, Mutex(concurrent)),
     private val onTerminal: (() -> Unit)? = null,
 ) {
     @InternalKlauseApi

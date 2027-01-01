@@ -43,7 +43,8 @@ fun propagateRow(
     sign: Long,
     b: IntervalBounds,
     visit: (() -> Boolean)? = null,
-): Boolean =
+): Boolean {
+    var changed = false
     try {
         val effBound = mulExact(sign, bound)
         var minActivity = 0L
@@ -62,9 +63,8 @@ fun propagateRow(
                 minActivity = addExact(minActivity, mulExact(a, if (a > 0L) b.loVal(v) else b.hiVal(v)))
             }
         }
-        var changed = false
         for (idx in coeffs.indices) {
-            if (visit != null && !visit()) return false
+            if (visit != null && !visit()) break
             // A collapsed pair is tighter than the rows imply, so nothing may be derived off it.
             if (b.crossed) break
             val a = mulExact(sign, coeffs[idx])
@@ -81,10 +81,11 @@ fun propagateRow(
             val cand = (if (a > 0L) floorDivOrNull(num, a) else ceilDivOrNull(num, a)) ?: continue
             if (b.tighten(v, a > 0L, cand)) changed = true
         }
-        changed
     } catch (_: CheckedLongOverflowException) {
-        false
+        // Earlier tightenings remain valid and can require another pass over dependent rows.
     }
+    return changed
+}
 
 // An unbounded term, or activity past 64 bits, leaves the row possible.
 @Suppress("ReturnCount")
