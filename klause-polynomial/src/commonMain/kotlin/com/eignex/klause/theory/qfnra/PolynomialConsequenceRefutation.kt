@@ -71,7 +71,7 @@ private class PolynomialConsequenceRefutation(
         for (atom in atoms) {
             arithmetic.step()
             val term = atom.polynomial.terms.singleOrNull() ?: continue
-            val variable = term.monomial.variables.singleOrNull() ?: continue
+            val variable = term.monomial.univariateVariable ?: continue
             if (term.monomial.exponent(variable) != 1) continue
             val allowed = relationSigns(atom.relation)
             val required = if (term.coefficient.signum() > 0) allowed else negateSigns(allowed)
@@ -142,9 +142,8 @@ private class PolynomialConsequenceRefutation(
             count += terms.size
             for (term in terms) {
                 if (!admitted(term.coefficient)) return false
-                for (variable in term.monomial.variables) {
+                term.monomial.forEachPower { variable, degree ->
                     arithmetic.step()
-                    val degree = term.monomial.exponent(variable)
                     if (captureDegrees) inputDegrees[variable] = maxOf(inputDegrees[variable] ?: 0, degree)
                     else if (degree > (inputDegrees[variable] ?: 0)) return false
                 }
@@ -162,10 +161,10 @@ private class PolynomialConsequenceRefutation(
         val terms = polynomial.terms
         val first = terms.firstOrNull() ?: return polynomial
         val powers = LinkedHashMap<Int, Int>()
-        for (variable in first.monomial.variables) {
+        first.monomial.forEachPower { variable, firstDegree ->
             arithmetic.step()
-            if ((signs[variable] ?: ALL_SIGNS) and ZERO_SIGN != 0) continue
-            var degree = first.monomial.exponent(variable)
+            if ((signs[variable] ?: ALL_SIGNS) and ZERO_SIGN != 0) return@forEachPower
+            var degree = firstDegree
             for (term in terms) {
                 arithmetic.step()
                 degree = minOf(degree, term.monomial.exponent(variable))
@@ -175,7 +174,7 @@ private class PolynomialConsequenceRefutation(
         if (powers.isEmpty()) return polynomial
         val divisor = Monomial.of(powers)
         return Polynomial.of(terms.map { term ->
-            repeat(term.monomial.variables.size + powers.size + 1) { arithmetic.step() }
+            repeat(term.monomial.variableCount + powers.size + 1) { arithmetic.step() }
             PolynomialTerm(checkNotNull(term.monomial.quotient(divisor)), term.coefficient)
         })
     }
@@ -190,17 +189,16 @@ private class PolynomialConsequenceRefutation(
             val terms = atom.polynomial.terms
             val occurrences = HashMap<Int, Int>()
             for (term in terms) {
-                for (variable in term.monomial.variables) {
+                term.monomial.forEachPower { variable, _ ->
                     arithmetic.step()
                     occurrences[variable] = (occurrences[variable] ?: 0) + 1
                 }
             }
             for (term in terms) {
-                for (variable in term.monomial.variables) {
+                term.monomial.forEachPower { variable, degree ->
                     arithmetic.step()
-                    if (variable in used || occurrences[variable] != 1 || term.monomial.exponent(variable) != 1)
-                        continue
-                    val rank = listOf(term.monomial.variables.size, inputDegrees.getValue(variable),
+                    if (variable in used || occurrences[variable] != 1 || degree != 1) return@forEachPower
+                    val rank = listOf(term.monomial.variableCount, inputDegrees.getValue(variable),
                         terms.size, index, variable)
                     val previous = best
                     if (previous == null || rank.indices.firstOrNull {
@@ -238,7 +236,7 @@ private class PolynomialConsequenceRefutation(
             val updated = LinkedHashMap<Monomial, BigFraction>()
             var changed = false
             for (term in terms) {
-                repeat(term.monomial.variables.size + pivot.term.monomial.variables.size + 1) { arithmetic.step() }
+                repeat(term.monomial.variableCount + pivot.term.monomial.variableCount + 1) { arithmetic.step() }
                 val quotient = term.monomial.quotient(pivot.term.monomial)
                 if (quotient == null) {
                     if (!merge(updated, term.monomial, term.coefficient, limit)) return null
@@ -247,9 +245,9 @@ private class PolynomialConsequenceRefutation(
                 changed = true
                 for (other in replacements) {
                     arithmetic.step()
-                    for (variable in other.monomial.variables) {
+                    other.monomial.forEachPower { variable, otherDegree ->
                         arithmetic.step()
-                        val degree = quotient.exponent(variable).toLong() + other.monomial.exponent(variable)
+                        val degree = quotient.exponent(variable).toLong() + otherDegree
                         if (degree > inputDegrees.getValue(variable)) return null
                     }
                     val monomial = quotient.times(other.monomial)
@@ -330,14 +328,14 @@ private class PolynomialConsequenceRefutation(
     }
 
     private fun reflected(center: Monomial, side: Monomial): Monomial? {
-        for (variable in side.variables) {
+        side.forEachPower { variable, _ ->
             arithmetic.step()
             if (center.exponent(variable) == 0) return null
         }
         val powers = LinkedHashMap<Int, Int>()
-        for (variable in center.variables) {
+        center.forEachPower { variable, centerDegree ->
             arithmetic.step()
-            val degree = 2L * center.exponent(variable) - side.exponent(variable)
+            val degree = 2L * centerDegree - side.exponent(variable)
             if (degree !in 0L..inputDegrees.getValue(variable).toLong()) return null
             if (degree > 0) powers[variable] = degree.toInt()
         }
@@ -346,9 +344,9 @@ private class PolynomialConsequenceRefutation(
 
     private fun common(left: Monomial, right: Monomial): Monomial {
         val powers = LinkedHashMap<Int, Int>()
-        for (variable in left.variables) {
+        left.forEachPower { variable, leftDegree ->
             arithmetic.step()
-            val degree = minOf(left.exponent(variable), right.exponent(variable))
+            val degree = minOf(leftDegree, right.exponent(variable))
             if (degree > 0) powers[variable] = degree
         }
         return Monomial.of(powers)
@@ -356,10 +354,10 @@ private class PolynomialConsequenceRefutation(
 
     private fun monomialSigns(monomial: Monomial): Int {
         var product = POSITIVE_SIGN
-        for (variable in monomial.variables) {
+        monomial.forEachPower { variable, degree ->
             arithmetic.step()
             var factor = signs[variable] ?: ALL_SIGNS
-            if (monomial.exponent(variable) and 1 == 0) factor = evenPowerSigns(factor)
+            if (degree and 1 == 0) factor = evenPowerSigns(factor)
             product = multiplySigns(product, factor)
         }
         return product

@@ -27,6 +27,10 @@ class Monomial private constructor(
     fun variableAt(index: Int): Int = coordinateIds[index]
     fun degreeAt(index: Int): Int = degrees[index]
 
+    internal inline fun forEachPower(action: (Int, Int) -> Unit) {
+        for (index in coordinateIds.indices.reversed()) action(coordinateIds[index], degrees[index])
+    }
+
     fun exponent(variable: Int): Int {
         val index = indexOfVariable(variable)
         return if (index >= 0) degrees[index] else 0

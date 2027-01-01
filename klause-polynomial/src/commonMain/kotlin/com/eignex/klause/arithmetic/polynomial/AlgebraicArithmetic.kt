@@ -645,9 +645,7 @@ class AlgebraicArithmetic(
         for ((monomial, coefficient) in polynomial.terms) {
             arithmetic.step()
             var term = rational(coefficient)
-            for (variable in monomial.variables) {
-                term = multiply(term, power(variable, monomial.exponent(variable)))
-            }
+            monomial.forEachPower { variable, exponent -> term = multiply(term, power(variable, exponent)) }
             result = add(result, term)
         }
         return result
@@ -758,18 +756,17 @@ class AlgebraicArithmetic(
         coordinateExpressions: MutableMap<Int, RationalPolynomial>,
     ): RationalPolynomial {
         var result = RationalPolynomial.ZERO
-        for (term in coefficient.terms) {
+        terms@ for (term in coefficient.terms) {
             arithmetic.step()
             var scalar = term.coefficient
             var product = RationalPolynomial.ONE
-            for (id in term.monomial.variables) {
+            term.monomial.forEachPower { id, exponent ->
                 arithmetic.step()
-                val exponent = term.monomial.exponent(id)
                 val value = coordinates.getValue(id)
                 val rationalValue = value.rational
                 if (rationalValue != null) {
                     scalar *= rationalPower(rationalValue, exponent)
-                    if (scalar.isZero) break
+                    if (scalar.isZero) continue@terms
                 } else {
                     val expression = coordinateExpressions.getOrPut(id) {
                         resolveExtensionCoordinate(value, origins, originExpressions, modulus)
@@ -778,10 +775,8 @@ class AlgebraicArithmetic(
                     product = univariate.multiplyModulo(product, factor, modulus)
                 }
             }
-            if (!scalar.isZero) {
-                val scaled = if (scalar == BigFraction.ONE) product else univariate.scale(product, scalar)
-                result = univariate.add(result, scaled)
-            }
+            val scaled = if (scalar == BigFraction.ONE) product else univariate.scale(product, scalar)
+            result = univariate.add(result, scaled)
         }
         return result
     }
@@ -835,10 +830,10 @@ class AlgebraicArithmetic(
         for ((monomial, coefficient) in polynomial.terms) {
             arithmetic.step()
             var term = coefficient
-            for (variable in monomial.variables) {
+            monomial.forEachPower { variable, exponent ->
                 arithmetic.step()
                 val value = requireNotNull(coordinates[variable]?.rational) { "missing rational coordinate" }
-                term *= rationalPower(value, monomial.exponent(variable))
+                term *= rationalPower(value, exponent)
             }
             result += term
         }
@@ -1131,9 +1126,9 @@ class AlgebraicArithmetic(
         for ((monomial, coefficient) in polynomial.terms) {
             arithmetic.step()
             var term = RationalInterval(coefficient, coefficient)
-            for (variable in monomial.variables) {
+            monomial.forEachPower { variable, exponent ->
                 arithmetic.step()
-                term = intervalMultiply(term, power(variable, monomial.exponent(variable)))
+                term = intervalMultiply(term, power(variable, exponent))
             }
             result = intervalAdd(result, term)
         }
