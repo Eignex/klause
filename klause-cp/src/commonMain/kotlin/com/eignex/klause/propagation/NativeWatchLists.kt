@@ -96,9 +96,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
     }
 
-    fun borrowContiguous(lit: Int, capacity: Int = capacity(lit)): LongArray? =
-        if (capacity == 0 && overflow.isNotEmpty()) overflow[lit] else null
-
     fun borrowOverflow(lit: Int): LongArray? = if (overflow.isNotEmpty()) overflow[lit] else null
 
     fun replacementPage(offset: Int): LongArray? = replacements[offset ushr NATIVE_REPLACEMENT_SHIFT]
@@ -407,7 +404,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     // The scan starts after retirement compaction and can only shrink this literal's list.
-    fun swapRemoveScanned(lit: Int, index: Int, size: Int, capacity: Int, flat: LongArray?): Long {
+    fun swapRemoveScanned(lit: Int, index: Int, size: Int, capacity: Int, tail: LongArray?): Long {
         val last = size - 1
         var work = removalWork(lit, size, capacity) + 4L
         var removedLearned = false
@@ -422,7 +419,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 entry != 0L && isLearned(entry)
             } else false
             if (index != last) {
-                val moved = if (last >= capacity) overflow[lit]!![last - capacity] else initialAt(lit, start + last)
+                val moved = if (last >= capacity) checkNotNull(tail)[last - capacity] else initialAt(lit, start + last)
                 if (repPage != null) repPage[offset and NATIVE_REPLACEMENT_MASK] = moved or Long.MIN_VALUE
                 else setInitial(lit, offset, moved)
                 val delta = (if (last >= capacity && isLearned(moved)) 1 else 0) - (if (oldLearned) 1 else 0)
@@ -434,10 +431,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 adjustLearnedPrefix(lit, -1)
                 removedLearned = true
             }
-        } else if (flat != null) {
-            flat[index] = flat[last]
         } else {
-            val entries = overflow[lit]!!
+            val entries = checkNotNull(tail)
             entries[index - capacity] = entries[last - capacity]
         }
         if (size > capacity && last == capacity) releaseOverflow(lit)

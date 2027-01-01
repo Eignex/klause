@@ -1070,8 +1070,7 @@ class NativeSatState internal constructor(
         val cleaned = cleaning || cursor?.trim == true
         resume = null
         if (initialSize == 0) return true
-        val flat = watches.borrowContiguous(falseLit, sourceCapacity)
-        val overflowEntries = if (flat == null && initialSize > sourceCapacity) {
+        val overflowEntries = if (initialSize > sourceCapacity) {
             watches.borrowOverflow(falseLit)
         } else null
         val compactSeed = watchSeed.isCompact
@@ -1092,11 +1091,7 @@ class NativeSatState internal constructor(
             var handlePage: IntArray? = null
             val spanBias: Int
             val chunkStart: Int
-            if (flat != null) {
-                directEntries = flat
-                spanBias = 0
-                chunkStart = limit
-            } else if (wi >= sourceCapacity) {
+            if (wi >= sourceCapacity) {
                 directEntries = checkNotNull(overflowEntries)
                 spanBias = -sourceCapacity
                 chunkStart = limit
@@ -1178,7 +1173,7 @@ class NativeSatState internal constructor(
                     state.work += work + 1L
                     work = 0L
                     if (blockerTruth != 0) {
-                        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                        if (sourceCapacity == 0 && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                         recordConflict(h)
                         return false
                     }
@@ -1271,7 +1266,7 @@ class NativeSatState internal constructor(
                         state.work += watchRemovalWork(falseLit, wi)
                         removeWatchAt(falseLit, wi)
                     } else {
-                        work += watches.swapRemoveScanned(falseLit, wi, listSize, sourceCapacity, flat)
+                        work += watches.swapRemoveScanned(falseLit, wi, listSize, sourceCapacity, overflowEntries)
                     }
                     listSize--
                     addWatch(newLit, h, otherLit)
@@ -1281,7 +1276,7 @@ class NativeSatState internal constructor(
                 state.work += work + 1L
                 work = 0L
                 if (otherTruth != 0) {
-                    if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                    if (sourceCapacity == 0 && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     recordConflict(h)
                     return false
                 }
@@ -1303,7 +1298,7 @@ class NativeSatState internal constructor(
             }
         }
         state.work += work
-        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+        if (sourceCapacity == 0 && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
         return true
     }
 
