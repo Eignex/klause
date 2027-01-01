@@ -261,7 +261,7 @@ class LpModelTest {
         assertFailsWith<IllegalArgumentException> { model.recentered(listOf(one)) }
         assertTrue(model.sameAuthority(model.recentered(listOf(zero))))
         assertEquals(2.0.toRawBits(), model.rhs(0).ieeeBits)
-        assertNotNull(exactLpStateKey(model))
+        assertNotNull(exactLpStateKey(assertNotNull(LpExactState(model).toWorkingModel())))
     }
 
     @Test
@@ -285,7 +285,7 @@ class LpModelTest {
                     ExactLpObjective(listOf(if (slot == 4) value else zero, zero), if (slot == 5) value else zero),
                 )
 
-                assertNotNull(exactLpStateKey(model), "slot $slot")
+                assertNotNull(exactLpStateKey(assertNotNull(LpExactState(model).toWorkingModel())), "slot $slot")
                 assertTrue(model.sameAuthority(model.copy()))
             }
         }

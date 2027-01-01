@@ -5,8 +5,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.magnitudeBitLength
 
-@InternalKlauseApi
-class CaptureWriter(
+internal class CaptureWriter(
     private val valueLimit: Int = Int.MAX_VALUE,
     private val byteLimit: Int = Int.MAX_VALUE,
 ) {
@@ -66,12 +65,17 @@ class CaptureWriter(
         value.forEach(::bool)
     }
 
-    fun model(value: LpCapturedModel) {
+    private fun doubles(value: DoubleArray) {
+        int(value.size)
+        value.forEach { long(it.toRawBits()) }
+    }
+
+    fun writeModel(value: LpModel) {
         int(value.n)
         int(value.m)
-        ints(value.colPtr)
-        ints(value.rowIdx)
-        longs(value.colVal)
+        ints(value.csc.colPtr)
+        ints(value.csc.rowIdx)
+        longs(value.csc.colVal)
         longs(value.rhs)
         longs(value.cost)
         longs(value.lower)
@@ -95,19 +99,19 @@ class CaptureWriter(
         }
         longs(value.flippedRhs)
         bools(value.colContinuous)
-        int(value.numericAuthority.wireCode)
+        int(if (value.doubleView == null) 1 else 2)
         nullable(value.doubleView) {
             ints(it.colPtr)
             ints(it.rowIdx)
-            longs(it.colValBits)
-            longs(it.rhsBits)
-            longs(it.costBits)
-            longs(it.lowerBits)
+            doubles(it.colVal)
+            doubles(it.rhs)
+            doubles(it.cost)
+            doubles(it.lower)
             bools(it.hasLower)
-            longs(it.upperBits)
+            doubles(it.upper)
             bools(it.hasUpper)
-            long(it.objConstantBits)
-            longs(it.loShiftBits)
+            long(it.objConstant.toRawBits())
+            doubles(it.loShift)
             bool(it.inexactCoefficients)
             exactShifts(it.shifts.value)
         }
@@ -144,8 +148,7 @@ private fun senseWireCode(sense: Sense): Int = when (sense) {
     Sense.MAXIMIZE -> 2
 }
 
-@InternalKlauseApi
-fun CaptureWriter.exactState(state: LpExactState) {
+internal fun CaptureWriter.exactState(state: LpExactState) {
     exactModel(state.baseModel)
     long(state.matrixRevision)
     long(state.boundRevision)
@@ -170,6 +173,7 @@ fun CaptureWriter.exactState(state: LpExactState) {
         long(it.witness)
         int(it.depth)
     }
+    exactModel(state.model)
 }
 
 internal class CaptureBudgetExceeded : RuntimeException()
@@ -231,8 +235,7 @@ private fun CaptureWriter.exactObjectivePayload(objective: ExactLpObjective) {
     int(senseWireCode(objective.sense))
 }
 
-@InternalKlauseApi
-fun CaptureWriter.exactModel(model: ExactLpModel) {
+private fun CaptureWriter.exactModel(model: ExactLpModel) {
     int(model.n)
     repeat(model.n) { column ->
         val entries = model.entries(column)
@@ -256,24 +259,19 @@ fun CaptureWriter.exactModel(model: ExactLpModel) {
 }
 
 @InternalKlauseApi
-fun exactLpStateKey(model: LpModel): ByteArray? {
-    model.exactState?.let { return LpExactCapture.stateKey(it) }
-    var size = model.n.toLong() * 16 + model.m.toLong() * 16 + model.csc.colVal.size.toLong() * 3
-    model.doubleView?.let { size += it.colVal.size.toLong() * 3 }
-    for (premises in model.rowPremises) {
-        if (premises != null) {
-            size += premises.vars.size.toLong() * 3 + premises.boolLits.size
-        }
+inline fun LpModel.stateKeySize(visitPremise: () -> Unit = {}): Long {
+    var size = n.toLong() * 16 + m.toLong() * 16 + csc.colVal.size.toLong() * 3
+    doubleView?.let { size += it.colVal.size.toLong() * 3 }
+    for (premises in rowPremises) {
+        visitPremise()
+        if (premises != null) size += premises.vars.size.toLong() * 3 + premises.boolLits.size
     }
-    if (size > MAX_EXACT_STATE_KEY_VALUES) return null
-    val captured = LpCapturedModel.captureOrNull(model) ?: return null
-    return CaptureWriter().apply { model(captured) }.toByteArray()
+    return size
 }
 
 @InternalKlauseApi
-fun exactLpStateKey(model: ExactLpModel): ByteArray? {
-    if (model.keySize > MAX_EXACT_STATE_KEY_VALUES) return null
-    val state = LpExactState(model)
-    if (state.toWorkingModel() == null) return null
-    return LpExactCapture.stateKey(state)
+fun exactLpStateKey(model: LpModel): ByteArray? {
+    model.exactState?.let { return LpExactCapture.stateKey(it) }
+    if (model.stateKeySize() > MAX_EXACT_STATE_KEY_VALUES || !model.validForCapture()) return null
+    return CaptureWriter().apply { writeModel(model) }.toByteArray()
 }
