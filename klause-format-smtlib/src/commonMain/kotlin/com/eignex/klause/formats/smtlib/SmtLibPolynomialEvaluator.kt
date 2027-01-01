@@ -4,8 +4,6 @@ import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.SourceBoolId
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
@@ -33,41 +31,25 @@ import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.remainderOf as bigRemainder
 
-internal val REAL_FUNCTIONS = setOf("exp", "log", "sin", "cos", "pi")
-
-internal enum class Sort {
-    BOOL,
-    INT,
-    REAL;
-
-    fun variable(index: Int): PolynomialValue = when (this) {
-        BOOL -> PolynomialValue.Boolean(PolynomialRealFormula.BooleanVariable(SourceBoolId(index)))
-        INT, REAL -> PolynomialValue.Real(PolynomialExpression.Variable(SourceRealId(index)), integer = this == INT)
-    }
-}
-
 internal sealed interface PolynomialValue {
     data class Boolean(val formula: PolynomialRealFormula) : PolynomialValue
-    data class Real(val expression: PolynomialExpression, val integer: kotlin.Boolean = false) : PolynomialValue
+    data class Real(val expression: PolynomialExpression) : PolynomialValue
 }
 
 internal fun PolynomialValue.boolean(): PolynomialRealFormula =
     (this as? PolynomialValue.Boolean)?.formula ?: smtUnsupported("polynomial Boolean operand expected")
 
-private fun PolynomialValue.integral(): Boolean = (this as? PolynomialValue.Real)?.integer == true
-
 private fun PolynomialValue.real(): PolynomialExpression =
     (this as? PolynomialValue.Real)?.expression ?: smtUnsupported("polynomial real operand expected")
 
 internal class SmtLibPolynomialEvaluator(
-    bindings: SmtBindings<PolynomialValue, Sort>,
+    bindings: SmtBindings<PolynomialValue, Unit>,
     private val lowering: PolynomialRealLowering,
-    private val validateOnly: Boolean = false,
     cancellation: ExecutionControl = ExecutionControl.Never,
     private val functions: FunctionSourceLowering? = null,
-) : SmtTermWalk<PolynomialValue, Sort>(cancellation, bindings, stepUnits = 0) {
+) : SmtTermWalk<PolynomialValue, Unit>(cancellation, bindings, stepUnits = 0) {
     override fun literal(node: SExpr.Atom): PolynomialValue? = polynomialLiteral(node.text, cancellation)?.let {
-        PolynomialValue.Real(constant(it), integer = '.' !in node.text)
+        PolynomialValue.Real(constant(it))
     }
 
     override fun unbound(node: SExpr.Atom): PolynomialValue = when {
@@ -80,13 +62,7 @@ internal class SmtLibPolynomialEvaluator(
     override fun application(node: SExpr.SList) {
         val head = node.polynomialHead()
         val arguments = node.items.drop(1)
-        val shadowed = lookup(head) != null
-        val macro = if (shadowed) null else visible(head)?.macro
-        if (macro != null) return call(macro, arguments)
-        if (shadowed && head in REAL_FUNCTIONS) {
-            smtUnsupported("a numeric binding cannot be invoked as a function")
-        }
-        validateOperator(node, head)
+        visible(head)?.macro?.let { return call(it, arguments) }
         withOperands(arguments) { push(combine(head, it)) }
     }
 
@@ -97,7 +73,7 @@ internal class SmtLibPolynomialEvaluator(
         }
         is PolynomialValue.Real -> when (value.expression) {
             is PolynomialExpression.Constant, is PolynomialExpression.Variable -> value
-            else -> IdentityKey(value.expression) to value.integer
+            else -> IdentityKey(value.expression)
         }
     }
 
@@ -119,30 +95,25 @@ internal class SmtLibPolynomialEvaluator(
         return when (value) {
             is PolynomialValue.Boolean -> PolynomialValue.Boolean(conjunction(listOf(value.formula) + domains))
             is PolynomialValue.Real -> PolynomialValue.Real(
-                lowering.conditional(conjunction(domains), value.expression, value.expression), value.integer,
+                lowering.conditional(conjunction(domains), value.expression, value.expression),
             )
         }
     }
 
     private fun combine(head: String, args: List<PolynomialValue>): PolynomialValue {
         return when (head) {
-            "+" -> PolynomialValue.Real(sum(args.map { it.real() }, cancellation), args.all { it.integral() })
+            "+" -> PolynomialValue.Real(sum(args.map { it.real() }, cancellation))
             "-" -> PolynomialValue.Real(
                 if (args.size == 1) negate(args.single().real(), cancellation)
                 else sum(
                     listOf(args.first().real()) + args.drop(1).map { negate(it.real(), cancellation) }, cancellation,
                 ),
-                args.all { it.integral() },
             )
-            "*" -> PolynomialValue.Real(product(args.map { it.real() }, cancellation), args.all { it.integral() })
+            "*" -> PolynomialValue.Real(product(args.map { it.real() }, cancellation))
             "/" -> {
                 var value = args.first().real()
                 for (argument in args.drop(1)) {
-                    val divisor = rational(argument.real())
-                    if (divisor == null) {
-                        if (validateOnly) continue
-                        smtUnsupported("nonconstant polynomial divisor")
-                    }
+                    val divisor = rational(argument.real()) ?: smtUnsupported("nonconstant polynomial divisor")
                     if (divisor.isZero) smtUnsupported("zero polynomial divisor")
                     value = product(listOf(value, constant(divisor.reciprocal())), cancellation)
                 }
@@ -151,10 +122,7 @@ internal class SmtLibPolynomialEvaluator(
             "^" -> {
                 val base = args[0].real()
                 val value = rational(args[1].real())
-                if (value == null) {
-                    if (validateOnly) return PolynomialValue.Real(base, args[0].integral())
-                    smtUnsupported("polynomial power requires a constant exponent")
-                }
+                    ?: smtUnsupported("polynomial power requires a constant exponent")
                 if (!value.isInteger || value.signum() < 0) {
                     smtUnsupported("polynomial power requires a nonnegative integer exponent")
                 }
@@ -165,7 +133,7 @@ internal class SmtLibPolynomialEvaluator(
                 } else {
                     widePower(base, value.num)
                 }
-                PolynomialValue.Real(expression, args[0].integral())
+                PolynomialValue.Real(expression)
             }
             "exp", "log", "sin", "cos" -> {
                 val capture = functions ?: smtUnsupported("real functions require source-preserving admission")
@@ -175,10 +143,7 @@ internal class SmtLibPolynomialEvaluator(
             "pi" -> PolynomialValue.Real(
                 (functions ?: smtUnsupported("pi requires source-preserving admission")).pi(),
             )
-            "to_real" -> {
-                if (!args.single().integral()) smtUnsupported("to_real requires an integer operand")
-                PolynomialValue.Real(args.single().real())
-            }
+            "to_real" -> args.single()
             "and" -> PolynomialValue.Boolean(conjunction(args.map { it.boolean() }))
             "or" -> PolynomialValue.Boolean(disjunction(args.map { it.boolean() }))
             "not" -> PolynomialValue.Boolean(not(args.single().boolean()))
@@ -196,10 +161,7 @@ internal class SmtLibPolynomialEvaluator(
                             ?: PolynomialRealLowering.conditional(condition, args[1].boolean(), args[2].boolean()),
                     )
                 } else {
-                    PolynomialValue.Real(
-                        lowering.conditional(condition, args[1].real(), args[2].real()),
-                        args[1].integral() && args[2].integral(),
-                    )
+                    PolynomialValue.Real(lowering.conditional(condition, args[1].real(), args[2].real()))
                 }
             }
             "=", "distinct", "<", "<=", ">", ">=" -> PolynomialValue.Boolean(comparison(head, args))
@@ -221,9 +183,6 @@ internal class SmtLibPolynomialEvaluator(
     }
 
     private fun comparison(head: String, args: List<PolynomialValue>): PolynomialRealFormula {
-        if (head == "distinct" && args.any { it is PolynomialValue.Boolean } &&
-            args.any { it !is PolynomialValue.Boolean }
-        ) smtUnsupported("distinct requires operands of the same sort")
         if (head == "distinct") return PolynomialDistinct(args.map { value ->
             cancellation.polynomialSourceCheckpoint(1)
             when (value) {
@@ -242,33 +201,9 @@ internal class SmtLibPolynomialEvaluator(
         }
         return conjunction(args.zipWithNext { left, right ->
             if (left is PolynomialValue.Boolean) {
-                val equality = equivalence(left.formula, right.boolean())
-                if (op != PolynomialRelation.EQ) smtUnsupported("ordered polynomial comparison requires real operands")
-                equality
+                equivalence(left.formula, right.boolean())
             } else relation(left.real(), op, right.real())
         })
-    }
-
-    private fun validateOperator(node: SExpr.SList, head: String) {
-        when (head) {
-            "not", "to_real" -> node.polynomialSize(2)
-            "exp", "log", "sin", "cos" -> {
-                if (functions == null) smtUnsupported("real functions require source-preserving admission")
-                node.polynomialSize(2)
-            }
-            "pi" -> {
-                if (functions == null) smtUnsupported("pi requires source-preserving admission")
-                node.polynomialSize(1)
-            }
-            "ite" -> node.polynomialSize(4)
-            "^" -> node.polynomialSize(3)
-            "+", "*", "and", "or" -> Unit
-            "-" -> if (node.items.size < 2) smtUnsupported("polynomial subtraction requires an operand")
-            "/", "xor", "=>", "=", "distinct", "<", "<=", ">", ">=" -> {
-                if (node.items.size < 3) smtUnsupported("polynomial operator '$head' requires at least two operands")
-            }
-            else -> smtUnsupported("unsupported polynomial operator '$head'")
-        }
     }
 
     private fun conjunction(values: List<PolynomialRealFormula>): PolynomialRealFormula =
@@ -281,15 +216,6 @@ internal class SmtLibPolynomialEvaluator(
         if (functions == null) equivalent(left, right) else conjunction(listOf(
             disjunction(listOf(not(left), right)), disjunction(listOf(left, not(right))),
         ))
-
-    override fun coerce(value: PolynomialValue, sort: Sort): PolynomialValue {
-        when (sort) {
-            Sort.BOOL -> value.boolean()
-            Sort.REAL -> return PolynomialValue.Real(value.real())
-            Sort.INT -> if (!value.integral()) smtUnsupported("polynomial integer operand expected")
-        }
-        return value
-    }
 }
 
 private fun polynomialLiteral(text: String, cancellation: ExecutionControl): BigFraction? {

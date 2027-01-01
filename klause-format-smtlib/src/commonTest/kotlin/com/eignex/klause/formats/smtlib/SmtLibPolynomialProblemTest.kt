@@ -54,7 +54,7 @@ class SmtLibPolynomialProblemTest {
         val cases = listOf(
             "(declare-const x Real) (assert (= (^ x (+ 1 1)) 2))",
             "(declare-const x Real) (assert (let ((n 2)) (= (^ x n) 2)))",
-            "(declare-const x Real) (define-fun f ((n Real)) Real (^ x n)) (assert (= (f 2) 2))",
+            "(declare-const x Real) (define-fun f ((n Int)) Real (^ x n)) (assert (= (f 2) 2))",
         )
         for (source in cases) {
             val parsed = SmtLibPolynomial.parse(source)
