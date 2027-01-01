@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.WorkMeter
 
@@ -16,15 +17,14 @@ internal inline fun LocalSearchState.adjustBoolBreakMake(
 ) {
     if (!boolScoresInitialized) return
     val f = factors[factorId]
-    val vars = problem.factors[factorId].boolVars
-    if (setup != null) setup.charge(1L + vars.size)
-    else if (chargeFactorRefreshes && vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
-    for (w in vars) {
-        val d = f.deltaIfBoolFlipped(this, factorId, w)
-        if (d > 0) {
-            cachedBoolBreakCount[w] += sign
-        } else if (d < 0) {
-            cachedBoolMakeCount[w] += sign
+    problem.factors[factorId].withBooleanScope(distinct = true) { scope, literals ->
+        if (setup != null) setup.charge(1L + scope.size)
+        else if (chargeFactorRefreshes && scope.isNotEmpty()) inspectionWork?.charge(scope.size.toLong())
+        for (entry in scope) {
+            val w = if (literals) Lit.variable(entry) else entry
+            val d = f.deltaIfBoolFlipped(this, factorId, w)
+            if (d > 0) cachedBoolBreakCount[w] += sign
+            else if (d < 0) cachedBoolMakeCount[w] += sign
         }
     }
 }
